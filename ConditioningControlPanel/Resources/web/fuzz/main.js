@@ -39,7 +39,6 @@ import { findLlama, mountShopLlama } from './ui/llama-drops.js';
 import { mountTransmission } from './ui/transmission.js';
 import { endingNudge } from './ui/nudges.js';
 import { endAnswerHook } from './ui/recap/ask.js';   // lane S, Christmas update item 7: the one optional question on the recap
-import { isChristmas as snowSeason } from './sim/season.js';   // lane S, Christmas update item 4: the snow file loads only in season
 import { mountLockedTile, doorOpener } from './ui/shop-locked.js';
 import { runLinks } from './ui/run-links.js';   // small: one outside link a run, ads and doors together (lane D)   // small: one greyed tile at the end of the shop   // small: the ending and pause doors to the full game   // the transmission card, the pen sign and the llama-8 card
 import { mountHomeTip } from './ui/phone.js';
@@ -516,7 +515,7 @@ function start(init) {
     if (isSmall(ed)) mountLockedTile({ doc: document, win: window, send: bridge.send, ed, links: doorLinks, gentle: doorGentle });   // small: the one locked tile, late, opening the door card
     /* small: the pause card's nudge line (ui/nudges.js mountPauseNudge) is no longer mounted (lane D, owner 2026-11-24). */
     pen();   // the herd, top left, from the first second
-    if (snowSeason()) import('./ui/season-snow.js').then((m) => m.mountSeasonSnow({ doc: document, win: window, gentle: ui.gentle, frozen: () => engine.paused || engine.suspended || engine.stopped })).catch((err) => console.error('snow:', err));   // lane S: settled snow on the counter and the shop tiles
+    if (isChristmas()) import('./ui/season-snow.js').then((m) => m.mountSeasonSnow({ doc: document, win: window, gentle: ui.gentle, frozen: () => engine.paused || engine.suspended || engine.stopped })).catch((err) => console.error('snow:', err));   // lane S: settled snow on the counter and the shop tiles
     /* The transmission (CONTRACT.md 6.5): at 4 llamas the card, then the pen sign; in small the nudge and the llama-8 card.
        The pen is read live: a llama found mid-run remounts it. */
     mountTransmission({ doc: document, win: window, cards: ui.cards, on: bridge.on, send: bridge.send, llamas: () => run.herd, clock: () => run.clock, extras, save: persist, pen: () => document.getElementById('llama-pen') });

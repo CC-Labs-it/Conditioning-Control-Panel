@@ -10,8 +10,8 @@ const src = readFileSync(new URL('../ui/season-snow.js', import.meta.url), 'utf8
 test('off season nothing loads: main.js only imports the snow file behind the season switch', () => {
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.doesNotMatch(main, /^import[^\n]*season-snow/m, 'no static import');
-  assert.match(main, /if \(snowSeason\(\)\) import\('\.\/ui\/season-snow\.js'\)/);
-  assert.match(main, /import \{ isChristmas as snowSeason \} from '\.\/sim\/season\.js';/);
+  assert.match(main, /if \(isChristmas\(\)\) import\('\.\/ui\/season-snow\.js'\)/);
+  assert.match(main, /import \{ isChristmas \} from '\.\/sim\/season\.js';/);
 });
 
 test('a build step grows some caps by one, never past full, and stops when all are full', () => {
