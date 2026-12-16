@@ -257,6 +257,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("camera", _ => MainShellWindow.StopCameraForPanic(), After: ["gaze-minigame", "webcam-calibration"]),   // decision C: last, fire-and-forget; gaze reads it
         };
 
+        /// <summary>The rows whose only job is to stop a toy (review Y4, Y5; rows B23, B24). The six-blink stop runs
+        /// them (hard rule 6: never more permissive than the panic key). A new row that only stops a toy goes here
+        /// too (BlinkStopTests).</summary>
+        internal static readonly string[] ToyStopIds = { "goon-toys", "audio-sync", "haptics", "remote-haptics" };
+
         /// <summary>WPF AnyGameSurfaceOwnsTheScreen. Sample BEFORE <see cref="StopAll"/>.</summary>
         internal static bool AnyOwnsTheScreen()
         {
