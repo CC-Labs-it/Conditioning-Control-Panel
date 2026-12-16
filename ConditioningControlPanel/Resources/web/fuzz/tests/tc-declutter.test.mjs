@@ -124,12 +124,13 @@ const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
 const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
 test('the counter card: solid, over the fire and under the digits, with no blur on the count', () => {
-  assert.match(COUNTER_CARD_CSS, /#counter\[data-score-heat\]::after \{\s*content:'';position:absolute;z-index:0;/);
+  assert.match(COUNTER_CARD_CSS, /#counter\[data-score-heat\]::after \{\s*content:'';position:absolute;z-index:-1;/);
+  assert.match(COUNTER_CARD_CSS, /#counter\[data-score-heat\] > \.score-heat-art \{ z-index:-2; \}/, 'the fire under the card');
   assert.match(COUNTER_CARD_CSS, /background:color-mix\(in srgb,#140f1c 86%,var\(--niche,#6b5cff\)\);/);
   assert.match(COUNTER_CARD_CSS, /#counter\[data-score-heat\] \{ filter:none; \}/);
   const heat = src('../ui/unlocks/basics/score-heat.js');
-  assert.match(heat, /\.score-heat-art \{\s*position:absolute;z-index:0;/, 'the fire stays at z 0, before the card in paint order');
-  assert.match(heat, /#counter\[data-score-heat\] > :is\(#count,#fz-roll,#cur\) \{\s*position:relative;z-index:1;/, 'the digits stay over both');
+  assert.match(heat, /#counter\[data-score-heat\] > :is\(#count,#fz-roll,#cur\) \{\s*position:relative;z-index:1;/, 'the digits over both; a plain word (Vague Counter) paints over negative z too');
+  assert.match(heat, /isolation:isolate/, 'the negative z stays inside the counter');
   assert.match(heat, /\$\{COUNTER_CARD_CSS\}\s*`\);/, 'the card rules come after the heat rules they refine');
 });
 

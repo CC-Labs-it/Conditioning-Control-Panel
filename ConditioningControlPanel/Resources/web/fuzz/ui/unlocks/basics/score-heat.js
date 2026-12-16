@@ -271,14 +271,15 @@ export function paintScoreInk(score, digits, pose, seconds) {
 /* Christmas update, lane P (2026-12-16, handoff-1216/tc-christmas/BRIEF.md item 6, decluttering: "the counter stays solid
  * and readable all run"; permanent, phone and desktop alike, since the late desktop screen had the same pale count on a pale
  * page). With Score Heat the count stands on a solid card in the theme's own dark ink. The card is the counter's ::after:
- * #counter is its own stacking context, the card paints after the fire's canvas at the same z and under the digits (z 1),
- * so the fire burns behind the card and licks out around it instead of running through the digits. The ink's moving tint
+ * #counter is its own stacking context, the fire's canvas goes to z -2 and the card to z -1, so the fire burns behind the
+ * card and licks out around it, and every text inside the counter (the digits, a word a theme puts there) paints over it. The ink's moving tint
  * keeps half its strength, so a dark theme colour never pulls a digit down towards the card, and no blur from a combo
  * reaches the count (the button keeps its own). Censored's black bar still hides the number on purpose. */
 export const COUNTER_CARD_CSS = `
     #counter[data-score-heat] { filter:none; }
+    #counter[data-score-heat] > .score-heat-art { z-index:-2; }
     #counter[data-score-heat]::after {
-      content:'';position:absolute;z-index:0;inset:-.04em -.28em 0;border-radius:.2em;pointer-events:none;
+      content:'';position:absolute;z-index:-1;inset:-.04em -.28em 0;border-radius:.2em;pointer-events:none;
       background:color-mix(in srgb,#140f1c 86%,var(--niche,#6b5cff));
       box-shadow:0 0 0 .06em color-mix(in srgb,#140f1c 55%,var(--niche,#6b5cff)),0 .08em .22em #0008;
     }
