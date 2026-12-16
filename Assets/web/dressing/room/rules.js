@@ -151,3 +151,30 @@ export function putSlot(list, i, rec, max = SLOTS_PRIME) {
   while (out.length && out[out.length - 1] == null) out.pop();
   return out;
 }
+
+/** Whether the 3D render loop should run right now: open, revealed, not paused by a video, and visible. */
+export function shouldRunLoop({ open, revealed, hostPaused, hidden }) {
+  return Boolean(open && revealed && !hostPaused && !hidden);
+}
+
+/** Whether off-screen thumbnail snapshots may draw on the GPU: never while paused for a video or hidden. */
+export function canTakeThumbnails({ hostPaused, hidden, width, height }) {
+  return Boolean(!hostPaused && !hidden && width >= 8 && height >= 8);
+}
+
+/** Max data URL slice per IPC frame so JSON lines stay well below the 64 KB Electron shell pipe cap. */
+export const PHOTO_CHUNK_CHARS = 32 * 1024;
+
+/** Build outbound photo frame(s): one `photo` frame for small payloads, or bounded `photo-chunk` frames for large PNGs. */
+export function photoFrames(png, { id = 'p1', chunkSize = PHOTO_CHUNK_CHARS } = {}) {
+  if (typeof png !== 'string' || !png.length) return [];
+  const cap = Number.isInteger(chunkSize) && chunkSize > 0 ? chunkSize : PHOTO_CHUNK_CHARS;
+  if (png.length <= cap) return [{ type: 'photo', png }];
+  const tag = String(id || 'p1').slice(0, 64);
+  const total = Math.ceil(png.length / cap);
+  const out = [];
+  for (let index = 0; index < total; index++) {
+    out.push({ type: 'photo-chunk', id: tag, index, total, data: png.slice(index * cap, (index + 1) * cap) });
+  }
+  return out;
+}

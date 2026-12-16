@@ -64,7 +64,11 @@ function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, 
     removeMenu() { this.menuRemoved = true; }
     setPosition(x, y) { this.positions.push([x, y]); }
     setFullScreen(on) { this.fullscreen = on; }
-    show() { this.shown = true; }
+    isFullScreen() { return !!this.fullscreen; }
+    show() { this.shown = true; this.hidden = false; }
+    showInactive() { this.shownInactive = true; this.hidden = false; }
+    hide() { this.hidden = true; }
+    blur() { this.blurred = true; }
     focus() { this.focused = true; }
     isFocused() { return initialFocus; }
     isDestroyed() { return this.dead; }
@@ -552,4 +556,31 @@ test('shell-fullscreen toggles window fullscreen and media host forwards Origin/
   });
   assert.equal(atlasGet.options.headers.get('origin'), stable);
   assert.equal(media({ url: 'https://ccp.assets/ccp.expo/manifest.json', method: 'PUT', headers: new Headers() }).status, 403);
+});
+
+test('shell-video-cover yields fullscreen/visibility for covering videos and restores cleanly', async () => {
+  const f = fixture(); f.input({ type: 'launch', url: `${origin}/dressing/room/index.html?ccp_t=${token}` }); await turn();
+  const w = f.windows[0];
+  w.setFullScreen(true);
+
+  // Fullscreen video: exits fullscreen and hides shell so video is never occluded.
+  f.input({ type: 'shell-video-cover', on: true, fullscreen: true });
+  assert.equal(w.fullscreen, false);
+  assert.equal(w.hidden, true);
+
+  // Video ends: restores window without stealing focus and restores fullscreen.
+  f.input({ type: 'shell-video-cover', on: false, fullscreen: false });
+  assert.equal(w.hidden, false);
+  assert.equal(w.shownInactive, true);
+  assert.equal(w.fullscreen, true);
+
+  // Floating video: exits fullscreen and blurs without hiding the shell window.
+  w.blurred = false;
+  f.input({ type: 'shell-video-cover', on: true, fullscreen: false });
+  assert.equal(w.fullscreen, false);
+  assert.equal(w.hidden, false);
+  assert.equal(w.blurred, true);
+
+  f.input({ type: 'shell-video-cover', on: false, fullscreen: false });
+  assert.equal(w.fullscreen, true);
 });

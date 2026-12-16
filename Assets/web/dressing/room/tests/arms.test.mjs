@@ -1,9 +1,9 @@
 // Room for her arms in a wide piece (lane ARMS, avwear-1215): the per-piece data (../../viewer/stage/clearance.js),
-// LIFE's arm clearance on a small stand-in skeleton (../../viewer/life/index.js, run for real), its copy in the bake,
-// and the wiring in the room and the bake. Run: node --test Assets/web/dressing/room/tests/
+// LIFE's arm clearance on a small stand-in skeleton (../../viewer/life/index.js, run for real),
+// and the wiring in the room and the bake (both sharing ../../viewer/life/). Run: node --test Assets/web/dressing/room/tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from '../../../vendor/three/three.core.js';
 import { ARM_ROOM, armRoom } from '../../viewer/stage/clearance.js';
 import { createLife } from '../../viewer/life/index.js';
@@ -128,19 +128,22 @@ test('LIFE: the room eases in when she dresses and out when she undresses, and i
   assert.ok(wrist(l) > 0.29, 'no jump to the smaller room');
 });
 
-test('the bake keeps the clearance block of LIFE word for word, and both callers set it', () => {
-  const block = (s) => { const a = s.indexOf('  // ---- arm clearance'); const b = s.indexOf('  // ---- end of arm clearance'); assert.ok(a > 0 && b > a); return s.slice(a, b); };
-  const room = src('../../viewer/life/index.js'), bake = src('../../bake/life/index.js');
-  assert.equal(block(bake), block(room));
-  for (const s of [room, bake]) {
-    assert.match(s, /\n    armClearance\(dt\);\n    applyBones\(\);/);
-    assert.match(s, /setArmClearance,\n/);
-  }
+test('the room and the bake share single-source viewer/life/ with arm clearance wired in both', () => {
+  assert.equal(existsSync(new URL('../../bake/life/', import.meta.url)), false, 'duplicate bake/life/ directory is removed');
+  const life = src('../../viewer/life/index.js');
+  const a = life.indexOf('  // ---- arm clearance');
+  const b = life.indexOf('  // ---- end of arm clearance');
+  assert.ok(a > 0 && b > a);
+  assert.match(life, /\n    armClearance\(dt\);\n    applyBones\(\);/);
+  assert.match(life, /setArmClearance,\n/);
   const boot = src('../boot.js');
   assert.match(boot, /import \{ armRoom \} from '\.\.\/viewer\/stage\/clearance\.js';/);
+  assert.match(boot, /import\('\.\.\/viewer\/life\/index\.js'\)/);
   assert.match(boot, /life\.setArmClearance\(armNow\(\), \{ instant: calmMotion \}\); life\.update\(dt\);/, 'every frame, before LIFE runs');
   assert.match(boot, /life\.setArmClearance\(armNow\(\), \{ instant: true \}\);/, 'set at once behind the cover');
   const bk = src('../../bake/bake.js');
+  assert.match(bk, /import \{ createLife \} from '\.\.\/viewer\/life\/index\.js';/);
+  assert.match(bk, /new URL\('\.\.\/viewer\/life\/acting\.json', import\.meta\.url\)/);
   assert.match(bk, /import \{ armRoom \} from '\.\.\/viewer\/stage\/clearance\.js';/);
   assert.match(bk, /life\.setArmClearance\(armRoomNow, \{ instant: true \}\);/);
   assert.match(bk, /let armRoomNow = ARM_ROOM_R;/);
