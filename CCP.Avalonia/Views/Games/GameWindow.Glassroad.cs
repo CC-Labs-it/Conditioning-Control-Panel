@@ -231,12 +231,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (!_grCounterOpen) return;
             _grCounterOpen = false;
-            if (!_grOpen || _closing || reason == PrizeCounterRules.ClosePanic || reason == PrizeCounterRules.CloseAppExit) return;
+            if (!_grOpen || _closing) return;
+            var worn = reason == PrizeCounterRules.CloseWear ? CounterWornItem : null;
+            var (resend, focus) = GlassroadHostRules.CounterReturn(reason, kartWorn: worn != null);
             try
             {
-                Post(GlassroadHostRules.OwnedFrame(PrizeOwnership.Grants));
-                // Wear without a kart hands focus to the other wardrobe (WPF GlassroadRules.cs:119).
-                if (reason != PrizeCounterRules.CloseWear)
+                if (resend) Post(GlassroadHostRules.OwnedFrame(PrizeOwnership.Grants, worn));
+                if (focus)
                 {
                     if (RaceShell != null) RaceShell.Focus();
                     else { Activate(); Web.Focus(); }
