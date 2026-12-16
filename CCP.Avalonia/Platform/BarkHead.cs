@@ -108,6 +108,12 @@ internal static class BarkHead
             Wire<Action>(h => game.GameCompleted += h, h => game.GameCompleted -= h, () => e.Raise("BubbleCountCompleted"));
             Wire<Action>(h => game.GameFailed += h, h => game.GameFailed -= h, () => e.Raise("BubbleCountFailed"));
         }
+        // WPF BarkService.cs:896-902: the app-lifetime relay, wired whether or not it is connected.
+        var relay = Views.Tabs.RemoteControlTabView.Relay.Value;
+        Wire<EventHandler<string>>(h => relay.CommandReceived += h, h => relay.CommandReceived -= h,
+            (_, action) => e.Raise("RemoteCommandReceived", c => c.Set("command", action ?? "")));
+        Wire<EventHandler>(h => relay.ControllerConnectedChanged += h, h => relay.ControllerConnectedChanged -= h,
+            (_, _) => e.Raise("ControllerConnectedChanged"));
         Wire<Action>(h => Views.Overlays.BubbleOverlay.Popped += h, h => Views.Overlays.BubbleOverlay.Popped -= h, () => e.Raise("BubblePopped"));
         // WPF AttachSessionEngine (BarkService.cs:956-1003, MainWindow.Presets.cs:1627). Stopped fuses WPF's
         // SessionStopped and SessionCompleted, which WPF raises in that order (SessionEngine.cs:395, :438).
