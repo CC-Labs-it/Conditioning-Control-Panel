@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -71,6 +72,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
             var mutex = CreateMutex(MutexName + suffix, out bool owned);
+            if (!owned && CloseOlder() > 0)
+            {
+                try { owned = mutex.WaitOne(StaleTakeoverWait); }
+                catch (AbandonedMutexException) { owned = true; }
+            }
             if (!owned)
             {
                 bool? acked = RequestShow(pipe, payload);
@@ -171,6 +177,82 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
             catch { return false; } // Missing, inaccessible or exited: never a kill target.
         }
+
+        /// <summary>Tests swap it so nothing real is closed.</summary>
+        internal static Func<int> CloseOlder = CloseOlderBuilds;
+        /// <summary>The build an executable belongs to, null when it cannot be read; the test probe swaps it.</summary>
+        internal static Func<string, Version?> BuildOf = ReadBuild;
+        internal static TimeSpan OlderExitWait = TimeSpan.FromSeconds(5);   // a clean exit saves the settings; tests shorten it
+        const string DeletedMark = " (deleted)";   // the kernel's suffix for a running file that was replaced or removed
+
+        internal static Version? ReadBuild(string exePath)
+        {
+            try
+            {
+                // The Linux apphost carries no version, so the managed dll beside it answers.
+                var dll = Path.Combine(Path.GetDirectoryName(exePath) ?? "", typeof(SingleInstance).Assembly.GetName().Name + ".dll");
+                if (!File.Exists(dll)) return null;
+                var v = FileVersionInfo.GetVersionInfo(dll);
+                return v.FileVersion is null ? null : new Version(v.FileMajorPart, v.FileMinorPart, v.FileBuildPart, v.FilePrivatePart);
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>True when the copy running from <paramref name="otherPath"/> should make room for ours: its files
+        /// were replaced or removed under it, or it is a lower build in another folder. Unknown builds stay.</summary>
+        internal static bool IsOlderBuild(string? selfPath, string? otherPath)
+        {
+            if (Normalize(selfPath) is not { } self || string.IsNullOrWhiteSpace(otherPath)) return false;
+            if (otherPath.EndsWith(DeletedMark, StringComparison.Ordinal)) return true;
+            if (IsSameBuild(self, otherPath)) return false;
+            return BuildOf(self) is { } ours && BuildOf(otherPath) is { } theirs && theirs < ours;
+        }
+
+        /// <summary>Linux has no installer that closes the old app: a tester unpacks the new build beside the old one,
+        /// which still runs, and the launch was handed to the OLD copy and ended without a window (preview 1216).
+        /// So a newer build asks an older copy of this profile to exit, the same SIGTERM a logout sends, and only
+        /// kills it when it is frozen. Returns how many are gone. Windows: Setup already does this.</summary>
+        static int CloseOlderBuilds()
+        {
+            if (!OperatingSystem.IsLinux()) return 0;
+            int closed = 0;
+            try
+            {
+                string? self = Normalize(Environment.ProcessPath);
+                if (!IsAppExecutable(self)) return 0;
+                string suffix = SandboxSuffix();
+                using var me = Process.GetCurrentProcess();
+                foreach (var proc in Process.GetProcessesByName(me.ProcessName))
+                {
+                    using (proc)
+                    {
+                        try
+                        {
+                            if (proc.Id == Environment.ProcessId) continue;
+                            var other = ImagePath(proc);
+                            if (!IsOlderBuild(self, other) || !HasProfileMarker(proc, suffix)) continue;
+                            Serilog.Log.Information("[LIFECYCLE] An older copy is still running (pid {Pid}, {Path}); closing it", proc.Id, other);
+                            SendSignal(proc.Id, SigTerm);
+                            if (!proc.WaitForExit(OlderExitWait))
+                            {
+                                // Frozen: its second SIGTERM hands other apps their volume back and ends it without the UI.
+                                SendSignal(proc.Id, SigTerm);
+                                if (!proc.WaitForExit(TimeSpan.FromSeconds(2))) proc.Kill();
+                                if (!proc.WaitForExit(TimeSpan.FromSeconds(5))) continue;
+                            }
+                            closed++;
+                        }
+                        catch (Exception ex) { Serilog.Log.Warning("[LIFECYCLE] Could not close an older copy: {Error}", ex.Message); }
+                    }
+                }
+            }
+            catch (Exception ex) { Serilog.Log.Warning("[LIFECYCLE] Could not look for older copies: {Error}", ex.Message); }
+            return closed;
+        }
+
+        const int SigTerm = 15;
+        [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
+        static extern int SendSignal(int pid, int signal);
 
         /// <summary>WPF App.xaml.cs:4157-4217: terminate every OTHER process running our exact executable;
         /// returns how many were actually terminated. Each verdict is logged.</summary>

@@ -206,6 +206,32 @@ namespace CCP.Avalonia.Tests
         /// <summary>WPF's kill fails closed (App.xaml.cs:4141-4155): only our exact, readable executable path is a
         /// target, and a host shared by unrelated processes (dotnet, testhost) never kills anything.</summary>
         [Fact]
+        public void OnlyALowerOrReplacedBuildMakesRoom()
+        {
+            var keep = SingleInstance.BuildOf;
+            SingleInstance.BuildOf = p => p.Contains("1215") ? new Version(7, 4, 8, 0) : p.Contains("1217") ? new Version(7, 4, 8, 1217) : null;
+            try
+            {
+                Assert.True(SingleInstance.IsOlderBuild("/a/1217/CCP.Avalonia", "/a/1215/CCP.Avalonia"));
+                Assert.False(SingleInstance.IsOlderBuild("/a/1215/CCP.Avalonia", "/a/1217/CCP.Avalonia"));
+                Assert.False(SingleInstance.IsOlderBuild("/a/1217/CCP.Avalonia", "/b/1217/CCP.Avalonia"));
+                Assert.False(SingleInstance.IsOlderBuild("/a/1217/CCP.Avalonia", "/a/other/CCP.Avalonia"));
+                Assert.False(SingleInstance.IsOlderBuild("/a/1217/CCP.Avalonia", null));
+                // A new build unpacked over the folder of a running one.
+                Assert.True(SingleInstance.IsOlderBuild("/a/1217/CCP.Avalonia", "/a/1217/CCP.Avalonia (deleted)"));
+            }
+            finally { SingleInstance.BuildOf = keep; }
+        }
+
+        [Fact]
+        public void ThisBuildCarriesItsNumber()
+        {
+            var build = SingleInstance.ReadBuild(System.IO.Path.Combine(AppContext.BaseDirectory, "CCP.Avalonia"));
+            Assert.NotNull(build);
+            Assert.True(build!.Revision >= 1217, build.ToString());
+        }
+
+        [Fact]
         public void TheStaleKillOnlyTargetsThisExactBuild()
         {
             Assert.True(SingleInstance.IsAppExecutable("/opt/ccp/CCP.Avalonia"));

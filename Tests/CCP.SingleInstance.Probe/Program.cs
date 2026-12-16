@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Avalonia.Platform;
 
@@ -13,9 +15,16 @@ if (args[0] is "marker" or "unknown")
     return;
 }
 SingleInstance.ShowAckTimeoutMs = 500;
+SingleInstance.OlderExitWait = TimeSpan.FromSeconds(1);
+// Every copy of the probe is the same file, so a test writes the build number beside it.
+SingleInstance.BuildOf = exe => Path.Combine(Path.GetDirectoryName(exe)!, "build.txt") is var f && File.Exists(f)
+    ? Version.Parse(File.ReadAllText(f)) : null;
+// A frozen app: the UI thread that would act on the first SIGTERM never runs, nor does the second one end it.
+using var deaf = args[0] == "frozen" && !OperatingSystem.IsWindows()
+    ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, c => c.Cancel = true) : null;
 var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 using var instance = SingleInstance.Claim(SingleInstance.SandboxSuffix(),
-    _ => args[0] == "wedged" ? never.Task : Task.CompletedTask);
+    _ => args[0] is "wedged" or "frozen" ? never.Task : Task.CompletedTask);
 if (instance == null) { Console.WriteLine("ACKED"); return; }
 instance.EndStartupPhase();
 Console.WriteLine("READY");
