@@ -765,6 +765,16 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
+        /// ccp-bugs #1900: how long an audio-sync level holds without a fresh update. The page reports
+        /// playback about 30 times a second while it is visible (BrowserAudioSyncScript, 33 ms) and a
+        /// background tab's timers run once a second at worst, so 2 s is far above any normal gap; a page
+        /// that stops reporting with no pause or end message (a hidden page stops its animation frames)
+        /// no longer leaves the toy running at its last level. Per instance for tests.
+        /// </summary>
+        internal const int DefaultAudioSyncHoldMs = 2000;
+        internal int AudioSyncHoldMs { get; set; } = DefaultAudioSyncHoldMs;
+
+        /// <summary>
         /// Continuous intensity for audio-synced playback. Called at 20-50 Hz by AudioSyncService;
         /// this now costs a lock and an array write — the 10 Hz mixer loop does the sending.
         /// </summary>
@@ -776,7 +786,7 @@ namespace ConditioningControlPanel.Services
                 return Task.CompletedTask;
             }
             var clamped = Math.Clamp(intensity, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
-            _mixer.SetLayer(HapticLayer.AudioSync, clamped);
+            _mixer.SetLayer(HapticLayer.AudioSync, clamped, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 
@@ -798,7 +808,7 @@ namespace ConditioningControlPanel.Services
                 ? 0
                 : Math.Clamp(v, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
 
-            _mixer.SetLayerPerActuator(HapticLayer.AudioSync, new[] { Clamp(lowBand), Clamp(highBand) });
+            _mixer.SetLayerPerActuator(HapticLayer.AudioSync, new[] { Clamp(lowBand), Clamp(highBand) }, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 
@@ -829,7 +839,7 @@ namespace ConditioningControlPanel.Services
             double Clamp(double v) => Math.Clamp(v, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
             var own = new Dictionary<string, ToyLayerValue>(StringComparer.Ordinal);
             foreach (var (key, level) in byToy) own[key] = new ToyLayerValue(Clamp(level), null);
-            _mixer.SetLayerByToy(HapticLayer.AudioSync, Clamp(intensity), null, own);
+            _mixer.SetLayerByToy(HapticLayer.AudioSync, Clamp(intensity), null, own, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 
@@ -844,7 +854,7 @@ namespace ConditioningControlPanel.Services
             var own = new Dictionary<string, ToyLayerValue>(StringComparer.Ordinal);
             foreach (var (key, bands) in byToy)
                 own[key] = new ToyLayerValue(0, new[] { Clamp(bands.Low), Clamp(bands.High) });
-            _mixer.SetLayerByToy(HapticLayer.AudioSync, 0, new[] { Clamp(lowBand), Clamp(highBand) }, own);
+            _mixer.SetLayerByToy(HapticLayer.AudioSync, 0, new[] { Clamp(lowBand), Clamp(highBand) }, own, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 

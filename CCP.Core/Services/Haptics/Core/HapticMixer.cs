@@ -709,7 +709,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// take the shared value. Every later SetLayer, envelope or stop clears the map.
         /// </summary>
         public void SetLayerByToy(HapticLayer layer, double value, double[]? perMotor,
-                                  IReadOnlyDictionary<string, ToyLayerValue>? byToy)
+                                  IReadOnlyDictionary<string, ToyLayerValue>? byToy, int autoZeroMs = 0)
         {
             if (_disposed) return;
             var shared = CleanToyValue(new ToyLayerValue(value, perMotor));
@@ -730,7 +730,6 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 var i = (int)layer;
                 _layerEnvelopes[i] = null;
                 _layerValues[i] = shared.Value;
-                _layerAutoZeroAt[i] = 0;
                 if (!ReferenceEquals(_layerSplits[i], shared.PerMotor))
                 {
                     _layerSplits[i] = shared.PerMotor;
@@ -739,6 +738,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 if (_layerTargets[i] != null) { _layerTargets[i] = null; RecomputeAnyLayerTargetLocked(); }
                 SetByToyLocked(i, copy);
                 live = shared.Value > 0 || AnyToyValueLocked(i);
+                _layerAutoZeroAt[i] = live && autoZeroMs > 0 ? Environment.TickCount64 + autoZeroMs : 0;
             }
             if (live) Start();
         }
@@ -795,8 +795,9 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// Passing null (or an empty array) clears the breakdown and leaves the layer scalar.
         /// The split rides through soft-ramp, master multiplier, master cap and per-device trim
         /// unchanged: only the RATIO between motors comes from here.
+        /// <paramref name="autoZeroMs"/> &gt; 0 makes the layer self-clear, as <see cref="SetLayer"/>.
         /// </summary>
-        public void SetLayerPerActuator(HapticLayer layer, double[]? perMotor)
+        public void SetLayerPerActuator(HapticLayer layer, double[]? perMotor, int autoZeroMs = 0)
         {
             if (_disposed) return;
 
@@ -819,7 +820,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 _layerEnvelopes[i] = null;
                 _layerSplits[i] = copy;
                 _layerValues[i] = scalar;
-                _layerAutoZeroAt[i] = 0;
+                _layerAutoZeroAt[i] = scalar > 0 && autoZeroMs > 0 ? Environment.TickCount64 + autoZeroMs : 0;
                 RecomputeAnySplitLocked();
                 if (_layerTargets[i] != null) { _layerTargets[i] = null; RecomputeAnyLayerTargetLocked(); }
                 SetByToyLocked(i, null);
@@ -941,6 +942,9 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 {
                     _layerAutoZeroAt[i] = 0;
                     _layerValues[i] = 0;
+                    // A band split or per-toy values expire with the level they belong to (ccp-bugs #1900).
+                    if (_layerSplits[i] != null) { _layerSplits[i] = null; RecomputeAnySplitLocked(); }
+                    SetByToyLocked(i, null);
                 }
             }
         }
