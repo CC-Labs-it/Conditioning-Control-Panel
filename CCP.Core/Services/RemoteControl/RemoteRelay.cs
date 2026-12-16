@@ -384,6 +384,8 @@ namespace ConditioningControlPanel.Services
             if (!IsActive) return;
             _loop?.Cancel();
             Interlocked.Increment(ref _leaveGeneration);
+            // A looping remote pattern must not keep queueing levels through teardown (review Y2, row B26).
+            try { RemoteCommands.RemoteHaptics.Stop(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] exit: remote haptic stop failed"); }
             Remote.RemoteWearer.HandBackAllButStrict();
             Remote.RemoteWearer.ReleaseSafetyState();
             Remote.RemoteWearer.Drop();

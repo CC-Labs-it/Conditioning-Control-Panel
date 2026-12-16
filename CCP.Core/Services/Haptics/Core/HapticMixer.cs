@@ -184,6 +184,9 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// <summary>One-shot latch for <see cref="ShutdownStopBlocking"/> so the deterministic
         /// shutdown stop cannot burn its budget twice (App.OnExit calls it, then Dispose does).</summary>
         private int _shutdownStopped;
+        /// <summary>Set by the exit stop (review Y2, row B26): through the rest of teardown every drive call (play, a
+        /// non-zero layer, an envelope, a position) is a no-op, while zeros still go out. Never cleared.</summary>
+        private volatile bool _draining;
 
         /// <summary>Fires on the loop thread with a short human string ("FlashClick 55%") for the
         /// UI's activity readout. Subscribers MUST marshal to the dispatcher themselves.</summary>
@@ -688,6 +691,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         {
             if (_disposed) return;
             value = double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
+            if (_draining && value > 0) return;
             lock (_gate)
             {
                 var i = (int)layer;
@@ -724,6 +728,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 }
             }
 
+            if (_draining && (shared.Value > 0 || copy?.Values.Any(t => t.Value > 0) == true)) return;
             bool live;
             lock (_gate)
             {
@@ -813,6 +818,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                     if (v > scalar) scalar = v;
                 }
             }
+            if (_draining && scalar > 0) return;
 
             lock (_gate)
             {
@@ -890,7 +896,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         public void PlayLayerEnvelope(HapticLayer layer, IReadOnlyList<double> values, int totalMs,
                                       ToyRole? targetOverride, bool isTest)
         {
-            if (_disposed || values == null || values.Count == 0 || totalMs <= 0) return;
+            if (_disposed || _draining || values == null || values.Count == 0 || totalMs <= 0) return;
             var copy = new double[values.Count];
             for (int i = 0; i < copy.Length; i++) copy[i] = Math.Clamp(values[i], 0, 1);
             lock (_gate)
@@ -963,7 +969,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// the only transients a test window lets through while the master toggle is off.</summary>
         public HapticSequence Play(IReadOnlyList<HapticPulseStep> steps, bool isTest)
         {
-            if (_disposed || steps == null || steps.Count == 0) return HapticSequence.Completed();
+            if (_disposed || _draining || steps == null || steps.Count == 0) return HapticSequence.Completed();
             if (!AdmitsPulse(_settings.Enabled, IsGateOpen, isTest)) return HapticSequence.Completed();
 
             var now = Environment.TickCount64;
@@ -1245,6 +1251,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// </summary>
         public void ShutdownStopBlocking(TimeSpan? cap = null)
         {
+            _draining = true;   // before the stop: nothing can drive a toy again behind it
             if (Interlocked.Exchange(ref _shutdownStopped, 1) != 0) return;
             var budget = cap ?? ShutdownFlushCap;
             try
@@ -1260,6 +1267,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// so a bounded blocking wait HERE is correct — never on the UI thread.</summary>
         private void OnProcessExit(object? sender, EventArgs e)
         {
+            _draining = true;
             try
             {
                 lock (_gate) ClearAllInternal(completeSequences: true);
@@ -1272,7 +1280,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// generic mixer — position is placement, not intensity. Phase F (FunScript) owns this.</summary>
         public Task SetPositionAsync(string deviceKey, double position01, CancellationToken ct = default)
         {
-            if (_disposed || !IsGateOpen) return Task.CompletedTask;
+            if (_disposed || _draining || !IsGateOpen) return Task.CompletedTask;
             var device = _devices.Find(deviceKey);
             if (device == null || !device.Enabled) return Task.CompletedTask;
             var actuator = device.Actuators.FirstOrDefault(a => a.Type == ActuatorType.Position);
