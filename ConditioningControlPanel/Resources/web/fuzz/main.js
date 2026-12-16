@@ -58,6 +58,7 @@ import { createNotesDesk } from './ui/notes-card.js';
 import { startStaleCheck } from './ui/stale-check.js';
 import { BUILD_TREE } from './data/build-stamp.js';
 import { isChristmas } from './sim/season.js';   // lane X (Christmas): the one season switch
+import { seasonMarks } from './sim/season.js';   // lane UPGRADES (Christmas): the lifetime mark of a bought Christmas look
 
 const qs = new URLSearchParams(location.search);
 /* Dev doors (jumps, granted items, cheat wallets, the age-gate skip they carry) open only on a local preview.
@@ -525,6 +526,7 @@ function start(init) {
     engine.subscribe('golden-llama', () => llamaFound(findLlama(life)));
     mountShopLlama({ doc: document, life, onFind: llamaFound, gentle: ui.gentle });
     if (isChristmas()) import('./ui/season-antler.js').then((m) => m.mountAntler({ engine })).catch((err) => console.error('antler llama:', err));   // lane X (Christmas): the antler llama, fetched in season only
+    if (isChristmas() || seasonMarks(life).length) import('./ui/season-ups.js').then((m) => m.mountSeasonUps({ engine })).catch((err) => console.error('season ups:', err));   // lane UPGRADES (Christmas): Snow Shovel and Fairy Lights, in season or for a player who bought one in a season
     mountHomeTip({ doc: document, win: window, storage: fresh ? memoryStorage() : preferenceStorage });   // iPhone Safari, once
     engine.syncQuiet();
     ui.drawPhrase();

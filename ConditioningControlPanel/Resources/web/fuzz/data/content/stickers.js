@@ -77,6 +77,10 @@ const RAW = [
    * ui/season-antler.js), shown only once earned (sim/stickers.js shown: the same rule as a retired ending), and then
    * kept for good. A lifetime counter, so it never touches the run meter, Full Box or Every Ending. DRAFT copy. */
   { ...add('x_antler', 'watch', 'Reindeer Adjacent', 'Not quite a reindeer, and it never claimed to be one.', 'Tap the llama in antlers three times during the Christmas season.', 'life.antler:3', drawn('x_antler')), season: 'christmas' },
+  /* lane UPGRADES (Christmas round 2, owner survey 2026-12-16): the second seasonal sticker, kept for good and paying
+   * nothing, like the first. Counts presses that knocked snow off (ui/season-ups.js), fifty in a lifetime: the number is
+   * SEASON_UPS.stickerClears in sim/season.js, kept equal by tests/season-ups.test.mjs. DRAFT copy. */
+  { ...add('x_snow', 'watch', 'Seasonal Staff', 'The snow came back every time, and so did you.', 'Knock snow off things fifty times during the Christmas season.', 'life.snow:50', drawn('x_snow')), season: 'christmas' },
 
   old('ac_fork', 'choose', 'Pick a side at a fork.', clip('sign')),
   old('ac_fork5', 'choose', 'Pick at all five forks in a run.', clip('stairs')),
@@ -160,4 +164,4 @@ export const STICKER_NOTE_COPY = Object.freeze({
 });
 
 /* Lifetime counters the book reads (life.tally). Anything else in a save is dropped. */
-export const LIFE_TALLIES = Object.freeze(['golden', 'terms', 'wakeRuns', 'antler']);   // antler: lane X (Christmas), taps on the antler llama
+export const LIFE_TALLIES = Object.freeze(['golden', 'terms', 'wakeRuns', 'antler', 'snow']);   // antler: lane X (Christmas), taps on the antler llama; snow: lane UPGRADES, presses that knocked snow off
