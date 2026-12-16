@@ -845,8 +845,10 @@ namespace ConditioningControlPanel.Avalonia
         {
             var log = new Services.Moderation.ModerationLog(new Services.Moderation.ModerationSession());
             var guard = new Services.Moderation.ModerationGuard();
+            // The old app kept the file in its roaming folder (ModerationCounter()); RoamingData is that folder for a
+            // player and stays inside a CCP_USERDATA_DIR sandbox, so a test hit never lands in the real file.
             var counter = new Services.Moderation.ModerationCounter(
-                Path.Combine(CorePaths.UserData, "moderation-counter.json"));
+                Path.Combine(CorePaths.RoamingData, "moderation-counter.json"));
             try { counter.LoadFromDisk(); }
             catch (Exception ex) { Serilog.Log.Debug("ModerationCounter.LoadFromDisk failed: {Error}", ex.Message); }
             CoreModerationLog.CounterProvider = () => counter;
