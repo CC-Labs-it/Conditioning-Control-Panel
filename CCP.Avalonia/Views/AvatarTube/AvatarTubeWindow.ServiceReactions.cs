@@ -11,8 +11,6 @@ public partial class AvatarTubeWindow
 {
     private AchievementEngine? _reactionAchievements;
     private MandatoryVideoScheduler? _reactionVideo;
-    private bool _videoAnnouncementShowing;
-    private int _videoAnnouncementLength;
     private const string VideoAnnouncementAudio = "Ooh! Pretty spir-rals...";
     internal Action<string>? AchievementReactionSink; // test seam
 
@@ -30,7 +28,7 @@ public partial class AvatarTubeWindow
         if (_reactionAchievements != null) _reactionAchievements.Unlocked -= OnTubeAchievementUnlocked;
         _reactionAchievements = null;
         if (_reactionVideo != null) { _reactionVideo.VideoAboutToStart -= OnTubeVideoAboutToStart; _reactionVideo.VideoForceStopped -= OnTubeVideoForceStopped; }
-        _videoAnnouncementShowing = false;
+        if (_currentSpeechSource == SpeechSource.VideoAnnouncement) _currentSpeechSource = SpeechSource.Preset;
         _reactionVideo = null;
     }
 
@@ -53,7 +51,7 @@ public partial class AvatarTubeWindow
             Services.Safety.PanicAftermath.TriggersSilenced() || _isPlayingUninterruptibleClip || _isWaitingForAi || _isShowingAiBubble ||
             !IsAvatarVisibleOnScreen || Windows.EmiDesk.EmiDeskService.Instance.AvatarMuted) return;
         var line = Loc.Get("avatar_video_announcement");
-        GiggleCore(line, false, CompanionEventAudio.Resolve(VideoAnnouncementAudio), false, null, videoAnnouncement: true);
+        GiggleCore(line, false, CompanionEventAudio.Resolve(VideoAnnouncementAudio), false, null, SpeechSource.VideoAnnouncement);
     }
 
     private void OnTubeVideoForceStopped()
@@ -67,17 +65,7 @@ public partial class AvatarTubeWindow
     private void FinishVideoAnnouncement(MandatoryVideoScheduler? video, int? generation)
     {
         if (video == null || !ReferenceEquals(video, _reactionVideo) || video.PlaybackGeneration != generation) return;
-        CancelQueuedVideoAnnouncement();
-        if (!_videoAnnouncementShowing) return;
-        _videoAnnouncementShowing = false;
-        try { _stopSpoken(); } catch { }
-        _stopSpoken = static () => { };
-        // Listening, thinking, or chat may have taken the bubble without starting new speech.
-        if (_isListeningBubble || _isWaitingForAi || _isShowingChatHistory || _isPlayingUninterruptibleClip) return;
-        CancelTriggerAnimation();
-        _speechTimer?.Stop();
-        _speechBubble.IsVisible = false;
-        NoteSpeechEnded(SpeechSource.Preset, _videoAnnouncementLength);
+        CancelSpeech(SpeechSource.VideoAnnouncement);
     }
 
     // WPF AvatarTubeWindow.Reactions.cs:525-529. Ignore an event posted before the tube closed.

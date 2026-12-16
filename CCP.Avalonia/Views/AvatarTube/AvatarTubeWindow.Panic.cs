@@ -33,7 +33,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             System.Threading.Interlocked.Increment(ref _levelReactionVersion);
             RunOnAvatar(() =>
             {
-                _videoAnnouncementShowing = false;
+                _currentSpeechSource = SpeechSource.Preset;
                 LockReactionGeneration++;
                 try { StopAvatarGlow(); } catch { }
                 // WPF Speech.cs:1881 leaves look-picker fades running; only settle pending roster paint.
