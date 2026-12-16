@@ -327,7 +327,10 @@ internal sealed partial class MandatoryVideoOverlay
         f.Fade = new VideoReveal(_videoFadeSeconds, tick => w.RequestAnimationFrame(_ => tick()),
             opacity => f.Surface.Picture.Opacity = opacity, () => { faded = true; ShowWhenReady(); });
         if (f.Surface.Reveal is { } reveal)
+        {
             reveal.Present(() => { revealed = true; ShowWhenReady(); });
+            RaiseVideoWindow(f.Window);
+        }
         else revealed = true;
         if (!f.Closed) f.Fade.Start();
     }

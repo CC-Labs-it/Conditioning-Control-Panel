@@ -150,7 +150,8 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
 
   const { createAddons } = await import('../viewer/addons/addons.js');
   // prepare: a loaded hairstyle or piece has its shaders built off the main thread before it is first drawn.
-  const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts: OPTS, prepare });
+  // autoTick: false drives addons.step() from frame() so paused/closed rooms run zero background rAF loops.
+  const addons = createAddons({ scene, model, manifest, parts, look, morphs, opts: OPTS, prepare, autoTick: false });
   // the room her hanging arms keep for what she wears now (lane ARMS: a wide skirt's hem took her hands into it)
   const armNow = () => armRoom([...outfits.filter((p) => parts.isWorn(p.id)).map((p) => p.id), ...(addons.wear?.() || []).map((w) => 'w:' + w)], morphs.getMorph);
 
@@ -233,10 +234,11 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   let shownY = null;
   function frame(time) {
     timer.update(time);
-    const dt = Math.min(timer.getDelta(), 0.1);
+    const dt = Math.max(0, Math.min(timer.getDelta(), 0.1));
     mixer.update(dt);
     if (life && !lifeBroken) { try { life.setArmClearance(armNow(), { instant: calmMotion }); life.update(dt); } catch (e) { lifeBroken = true; console.warn('[editor] life paused:', e); } }
     look.update?.();
+    addons.step();
     for (const h of hooks) h(dt);
     cam.update(dt);
     const wantY = modelRoot.position.y;
@@ -300,7 +302,16 @@ export async function bootStage(canvas, { onProgress = () => {}, onStep = () => 
   await breath();
   mark('first-frame');
   window.__dbgB = renderer.info.programs.map((p) => p.name + '|' + p.cacheKey.length + '|' + p.cacheKey.slice(0, 400));
-  function run(on) { on = !!on; if (on === running) return; running = on; renderer.setAnimationLoop(on ? frame : null); }
+  function run(on) {
+    on = !!on;
+    if (on === running) return;
+    running = on;
+    if (on) {
+      if (typeof timer.reset === 'function') timer.reset();
+      else timer.update(performance.now());
+    }
+    renderer.setAnimationLoop(on ? frame : null);
+  }
 
   // ----- camera turn (one eased full turn round her) and how far the camera is from the full-body framing
   let spin = null;

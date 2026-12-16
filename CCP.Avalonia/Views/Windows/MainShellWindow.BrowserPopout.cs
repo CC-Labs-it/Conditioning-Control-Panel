@@ -104,6 +104,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF RestoreWindowForBrowserSurface (#1138): Activate cannot reveal a hidden/minimized shell.
             if (!IsVisible) ShowFromTray();
             else if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            // The dressing room sheet covers BrowserWebHost inside this window and stacks its native view above it:
+            // close it cleanly (saving her look and keeping the page warm) so an embedded video is never audio-only.
+            if (Games.DressingRoomHost.IsOpenIn(this))
+                Games.DressingRoomHost.CloseFor(Games.DressingRoomHost.CloseVideo);
             ShowTab("settings");
             RevealDashboardBrowser("focus-surface");   // WPF Browser.cs:349
             Activate();

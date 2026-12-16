@@ -151,3 +151,13 @@ export function putSlot(list, i, rec, max = SLOTS_PRIME) {
   while (out.length && out[out.length - 1] == null) out.pop();
   return out;
 }
+
+/** Whether the 3D render loop should run right now: open, revealed, not paused by a video, and visible. */
+export function shouldRunLoop({ open, revealed, hostPaused, hidden }) {
+  return Boolean(open && revealed && !hostPaused && !hidden);
+}
+
+/** Whether off-screen thumbnail snapshots may draw on the GPU: never while paused for a video or hidden. */
+export function canTakeThumbnails({ hostPaused, hidden, width, height }) {
+  return Boolean(!hostPaused && !hidden && width >= 8 && height >= 8);
+}
