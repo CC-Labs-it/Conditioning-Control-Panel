@@ -1,8 +1,9 @@
 // PORTED from ConditioningControlPanel/Chaos/ChaosEStimOverlay.cs (ChaosEStimOverlay + ChaosEStimGlow).
 // The maths (bolt path, strike timeline, halo follow and pulse) is Core's ChaosEStimMath; this file only draws.
 //
-// Charged player pops (BubbleOverlay.EStimClick) and the e_stim toy (ChaosRunHost.Toys) call this overlay.
-// Free synergy discharges are not ported yet. The e-stim DEVICE output is untouched.
+// Charged player pops (BubbleOverlay.EStimClick), the e_stim toy (ChaosRunHost.Toys), and free synergy
+// discharges (BodyBuzz, ElectrifiedVictim / EStimBurstAt, Aftermath residue) call this overlay.
+// The e-stim DEVICE output is untouched.
 
 using System;
 using System.Collections.Generic;
