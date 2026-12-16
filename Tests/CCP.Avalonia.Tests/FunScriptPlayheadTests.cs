@@ -62,7 +62,7 @@ public sealed class FunScriptPlayheadTests
         Assert.Matches(@"RunModal\s*=\s*QueueOnLadder;", offer);
         Assert.Matches(@"Task QueueOnLadder\(Func<Task> show\)\s*\{\s*StartupLadder\.EnqueueModal\(\s*,\s*\d+,\s*show\);", offer);
         Assert.Matches(@"else await RunModal\(async \(\) =>", offer);
-        Assert.Matches(@"finally\s*\{\s*_modalUp = false;\s*Views\.Windows\.MainShellWindow\.IsStartupDialogShowing = false;\s*RemoteMediaOffer\.FlushPending\(\);",
+        Assert.Matches(@"finally\s*\{\s*_modalUp = false;\s*Views\.Windows\.MainShellWindow\.IsStartupDialogShowing = false;\s*if \(generation == PresentationGeneration\) RemoteMediaOffer\.FlushPending\(\);",
             Src("Platform", "StartupLadder.cs"));
     }
 
