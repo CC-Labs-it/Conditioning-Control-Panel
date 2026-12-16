@@ -947,7 +947,7 @@ document.addEventListener('DOMContentLoaded',scan);})();";
             }
             if (AllFramesDocumentStartScript is { } frameScript)
             {
-                _allFramesInstall ??= InstallAllFramesAsync(frameScript);
+                _allFramesInstall ??= InstallAllFramesAsync(frameScript, engine);
                 await BoundedNativeStep(_allFramesInstall, "all-frame document-start script");
                 if (Stale()) return;
             }
@@ -976,12 +976,12 @@ document.addEventListener('DOMContentLoaded',scan);})();";
             OnScrolllerGate(engine, gated);
         }
 
-        private async Task<bool> InstallAllFramesAsync(string script)
+        private async Task<bool> InstallAllFramesAsync(string script, int engine)
         {
             try
             {
                 if (AllFramesDocumentStartInstaller is { } install) return await install(script);
-                if (OperatingSystem.IsWindows()) { await InstallWindowsDocumentStart(script); return true; }
+                if (OperatingSystem.IsWindows()) { await InstallWindowsAllFrames(script, engine); return true; }
                 return await Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), script, allFrames: true);
             }
             catch (Exception ex) { Log.Debug("WebHost: all-frame script install failed: {E}", ex.Message); return false; }
@@ -1016,6 +1016,45 @@ document.addEventListener('DOMContentLoaded',scan);})();";
                 throw new InvalidOperationException("WebView2 core unavailable");
             var core = Microsoft.Web.WebView2.Core.CoreWebView2.CreateFromComICoreWebView2(win.CoreWebView2);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+        }
+
+        // WPF BrowserService.cs:344-491: document-created script in all frames plus FrameCreated web message forwarding.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        private async Task InstallWindowsAllFrames(string script, int engine)
+        {
+            if (_web?.TryGetPlatformHandle() is not IWindowsWebView2PlatformHandle win || win.CoreWebView2 == IntPtr.Zero)
+                throw new InvalidOperationException("WebView2 core unavailable");
+            var core = Microsoft.Web.WebView2.Core.CoreWebView2.CreateFromComICoreWebView2(win.CoreWebView2);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+            try
+            {
+                core.FrameCreated += (_, args) =>
+                {
+                    try
+                    {
+                        args.Frame.WebMessageReceived += (_, fe) =>
+                        {
+                            if (engine != _scrolllerEngine) return;
+                            OnWebMessage(SelectWebMessageBody(fe.TryGetWebMessageAsString, () => fe.WebMessageAsJson));
+                        };
+                    }
+                    catch (Exception ex) { Log.Debug("WebHost: frame web message hook failed: {E}", ex.Message); }
+                };
+            }
+            catch (Exception ex) { Log.Warning("WebHost: FrameCreated hook failed: {E}", ex.Message); }
+        }
+
+        // WPF MainWindow.Browser.cs:1107-1114: string body first, JSON fallback for object payloads.
+        internal static string? SelectWebMessageBody(Func<string?> tryString, Func<string?> fallbackJson)
+        {
+            try
+            {
+                var text = tryString();
+                if (!string.IsNullOrEmpty(text)) return text;
+            }
+            catch (ArgumentException) { }
+            return fallbackJson();
         }
 
         private bool _explicitNavigate;

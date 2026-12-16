@@ -176,7 +176,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void HookBrowserCard()
         {
-            BrowserWebHost.AllFramesDocumentStartScript = FrameMediaScript;
+            BrowserWebHost.AllFramesDocumentStartScript = FrameMediaScript + "\n" + Windows.MainShellWindow.BrowserMediaReporterScript;
             BrowserWebHost.RouteBrowserPopups = true; // WPF BrowserService.cs:538-562
             _ = BrowserWebHost.SetMutedAsync(CoreSettings.Current.BrowserVideoMuted); // seed before adapter creation
             BrowserWebHost.BrowserProcessFailed += OnBrowserCrash;

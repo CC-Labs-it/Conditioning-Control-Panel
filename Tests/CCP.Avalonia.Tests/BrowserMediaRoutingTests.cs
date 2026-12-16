@@ -71,4 +71,46 @@ public sealed class BrowserMediaRoutingTests
         }
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public Task HomeInstallsMediaReporterForAllFramesBeforeNavigation() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            var host = shell.FindControl<SettingsTabView>("SettingsTab")!.FindControl<WebHost>("BrowserWebHost")!;
+            var installed = new List<string>();
+            host.AllFramesDocumentStartInstaller = script =>
+            {
+                installed.Add(script);
+                return Task.FromResult(true);
+            };
+
+            host.NewScrolllerEngine();
+            await host.PrepareScrolllerGate(1, true);
+            Assert.Single(installed);
+            Assert.Contains(MainShellWindow.BrowserMediaReporterScript, installed[0]);
+            Assert.Contains(SettingsTabView.FrameMediaScript, installed[0]);
+
+            // Recreated engine installs the all-frames media reporter again before navigation.
+            host.NewScrolllerEngine();
+            await host.PrepareScrolllerGate(2, true);
+            Assert.Equal(2, installed.Count);
+            Assert.Contains(MainShellWindow.BrowserMediaReporterScript, installed[1]);
+        }
+        finally
+        {
+            BrowserMediaSession.Shared.OnMediaStopped("test");
+            shell.Close();
+        }
+    });
+
+    [Fact]
+    public void FrameMessageBodyPrefersStringAndFallsBackToJson()
+    {
+        Assert.Equal("{\"type\":\"ccpMedia\"}", WebHost.SelectWebMessageBody(() => "{\"type\":\"ccpMedia\"}", () => "\"json\""));
+        Assert.Equal("{\"type\":\"videoStarted\"}", WebHost.SelectWebMessageBody(() => throw new ArgumentException("object"), () => "{\"type\":\"videoStarted\"}"));
+        Assert.Equal("{\"type\":\"fsExit\"}", WebHost.SelectWebMessageBody(() => "", () => "{\"type\":\"fsExit\"}"));
+    }
 }
