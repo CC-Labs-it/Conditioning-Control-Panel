@@ -12,7 +12,9 @@ using Avalonia.Styling;
 using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.Fyp.Online;
 using Serilog;
 
@@ -22,13 +24,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// The title bar's "Online 42%" pill (WPF MainWindow.OnlineMeter.cs PaintOnlineMeterPill / OnlineMeterPill_Click):
     /// visible from every tab while online media is in the source, consented and switched on; a click opens the Assets
     /// tab, where the card sits. Percent only, never MB.
-    /// <para>The ring inside the pill (OnlineMeterRing) and the spent hover card with its "See plans" are both here.</para>
+    /// <para>The ring inside the pill (OnlineMeterRing) and the spent hover card with its "See plans" are both here,
+    /// and so is the spent corner notice (WPF MainWindow.OnlineMeter.cs:497-552).</para>
     /// </summary>
     public partial class MainShellWindow
     {
         private bool _onlinePillWired;
         private Popup? _onlineHover;
-        private DispatcherTimer? _onlineHoverLeave;
+        private DispatcherTimer? _onlineHoverLeave, _onlineSpentWait;
+        private readonly OnlineSpentNoticeQueue _onlineSpentQueue = new();
+        internal bool OnlineSpentPolling => _onlineSpentWait?.IsEnabled == true;
         internal StackPanel? OnlineHoverBody => _onlineHover?.Child is Border b ? b.Child as StackPanel : null;
 
         // This window loads with AvaloniaXamlLoader.Load (no generated fields): the pill's parts by name.
@@ -44,7 +49,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 OnlineMeterHead.Start();
                 OnlineMeterHead.Refresh += RefreshOnlineMeterPill;
-                Closed += (_, _) => { OnlineMeterHead.Refresh -= RefreshOnlineMeterPill; CloseOnlineHover(); };
+                // WPF MainWindow.OnlineMeter.cs:64-68: the spent notice waits out a hold on a 3 s poll.
+                _onlineSpentWait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+                _onlineSpentWait.Tick += (_, _) => ReleaseOnlineSpentNotice();
+                ScrolllerAllowance.SpentReached += OnOnlineAllowanceSpent;
+                Closed += (_, _) =>
+                {
+                    OnlineMeterHead.Refresh -= RefreshOnlineMeterPill;
+                    ScrolllerAllowance.SpentReached -= OnOnlineAllowanceSpent;
+                    _onlineSpentWait.Stop();
+                    CloseOnlineHover();
+                };
                 Deactivated += (_, _) => CloseOnlineHover();
                 if (OnlinePill is not { } pill) return;
                 _onlineHoverLeave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
@@ -168,6 +183,68 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void OpenOnlineHelp()
         {
             OpenOnlineMeterHelp();
+        }
+
+        private void OnOnlineAllowanceSpent(object? sender, EventArgs e) => Dispatcher.UIThread.Post(QueueOnlineSpentNotice);
+
+        private static bool OnlineNoticeHolding()
+        {
+            try { return FriendsLanding.World().Holding; } catch { return true; }
+        }
+
+        /// <summary>SpentReached (once per local day): the notice waits while a session, Lockdown, Strict Lock or
+        /// program holds (WPF MainWindow.OnlineMeter.cs:497-504).</summary>
+        internal void QueueOnlineSpentNotice()
+        {
+            RefreshOnlineMeterPill();
+            _onlineSpentQueue.Arm(ScrolllerAllowance.Now());
+            ReleaseOnlineSpentNotice();
+        }
+
+        /// <summary>WPF MainWindow.OnlineMeter.cs:506-518.</summary>
+        internal void ReleaseOnlineSpentNotice()
+        {
+            try
+            {
+                if (_onlineSpentQueue.TryRelease(ScrolllerAllowance.Now(), OnlineNoticeHolding()) && ScrolllerAllowance.Spent)
+                    ShowOnlineSpentNotice();
+                if (_onlineSpentQueue.Pending) _onlineSpentWait?.Start();
+                else _onlineSpentWait?.Stop();
+            }
+            catch (Exception ex) { Log.Debug("Online spent notice queue: {E}", ex.Message); }
+        }
+
+        /// <summary>WPF MainWindow.OnlineMeter.cs:522-552: a corner notice in the shared FriendNotices stack, bottom
+        /// right of the game, panel or launcher screen. A hold that folds it before it is read puts it back in the queue.</summary>
+        private void ShowOnlineSpentNotice()
+        {
+            try
+            {
+                RefreshOnlineMeterPill();
+                var tier = OnlineMeterRules.SpentNoticePlansTier(ScrolllerAllowance.Plan, LockdownActive);
+                var notice = new FriendNotice(NoticeKind.Watch, "ccp:online-media", Loc.Get("online_meter_label"),
+                    DateTimeOffset.UtcNow, OnlineMeterRules.NoticeLifetimeMs);
+                FriendNotices.Present(FriendsLanding.ActiveGameWindow() ?? FriendsLanding.Anchor(), notice, new NoticeLook
+                {
+                    Line = Loc.Get("online_toast_spent"),
+                    Icon = () => new Grid
+                    {
+                        Width = 34,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Children = { new OnlineMeterRing { Width = 22, Height = 22, Tone = OnlineMeterTone.Spent, Percent = 100, Margin = new Thickness(0, 4, 0, 0) } },
+                    },
+                    ActionLabel = tier != null ? Loc.Get("online_see_plans") : null,
+                    Act = tier is int t ? _ => OpenOnlinePlans(t) : null,
+                    // Missed = ran out, pushed off, or folded by a hold; only the hold brings it back.
+                    Missed = _ =>
+                    {
+                        if (!OnlineNoticeHolding()) return;
+                        _onlineSpentQueue.Arm(ScrolllerAllowance.Now());
+                        _onlineSpentWait?.Start();
+                    },
+                });
+            }
+            catch (Exception ex) { Log.Debug("Online spent notice: {E}", ex.Message); }
         }
 
         internal void RefreshOnlineMeterPill()
