@@ -339,6 +339,44 @@ public sealed class HapticsHeadTests
         });
     }
 
+    /// <summary>WPF StudioTabView.Haptics.cs:40-47 + MainWindow.TabNavigation.cs:393: leaving Studio collapses
+    /// an ANCESTOR of the haptics page, and WPF's ancestor-aware IsVisible stops the 1 Hz poll and the
+    /// toy pattern preview. Avalonia's IsVisible is the page's own, so both kept running.</summary>
+    [Fact]
+    public void LeavingStudioStopsLiveStatusTimerAndPatternPreview()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            EnsureApplication();
+            WithHaptics(premium: true, mock: true, (h, _) =>
+            {
+                h.Settings.Enabled = true;
+                Assert.True(h.ConnectAsync().Result);
+                var tab = new HapticsTabView();
+                var studio = new Border { Child = tab };
+                var host = new Window { Content = studio };
+                host.Show();
+                try
+                {
+                    Assert.NotNull(tab.LiveStatusTimer);
+                    tab.CmbPatternToy.SelectedIndex = 1;
+                    tab.BtnPatternPlay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.True(tab.PreviewRunning);
+
+                    studio.IsVisible = false;   // the shell hides StudioTab, not the page
+                    Assert.Null(tab.LiveStatusTimer);
+                    Assert.False(tab.PreviewRunning);
+                    Assert.True(tab.LastPreview.Wait(3000));
+                    Dispatcher.UIThread.RunJobs();
+
+                    studio.IsVisible = true;
+                    Assert.NotNull(tab.LiveStatusTimer);
+                }
+                finally { host.Close(); }
+            });
+        });
+    }
+
     /// <summary>WPF HapticsSetupWindow.xaml.cs, from the Studio rack's "?" (MainWindow.Haptics.cs:668):
     /// pick Mock, Next commits the provider, Connect works without premium (toys are free since
     /// 2026-11-11, HapticsAccess.IsOpen) and connects, lists the (virtual) toys, swaps Connect for Done, Test buzz reaches
