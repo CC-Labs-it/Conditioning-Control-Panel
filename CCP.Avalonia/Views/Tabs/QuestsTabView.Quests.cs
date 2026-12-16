@@ -89,6 +89,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             var destination = QuestDestinations.For(category);
             if (destination == null || TopLevel.GetTopLevel(this) is not Windows.MainShellWindow shell) return;
+            Platform.QuestSfx.Open();
             Windows.SettingsPaletteWindow.Navigate(shell, destination.ToPaletteEntry(category));
         }
 
