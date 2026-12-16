@@ -1182,9 +1182,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Debug("QuizWindow: praise failed: {Error}", ex.Message); }
         }
 
-        /// <summary>The praise clip for <paramref name="modId"/>, or null for the chime (WPF IsVanillaMod, :1456-1461).</summary>
+        /// <summary>The praise clip for <paramref name="modId"/>, or null for the chime (WPF IsVanillaMod, :1456-1461).
+        /// B35: the mod audio policy decides, so Locked gets the chime like CCP Default and no mod id.</summary>
         internal static string? PraiseVoice(string? modId) =>
-            string.IsNullOrWhiteSpace(modId) || string.Equals(modId, ConditioningControlPanel.Models.BuiltInMods.CCPDefaultId, StringComparison.OrdinalIgnoreCase)
+            !ConditioningControlPanel.Services.ModAudioPolicy.UsesSharedSubAudio(modId)
                 ? null : Platform.SoundPath.Resolve("GOOD GIRL.mp3");
 
         private static void PlayResultSound() => PlaySound("result.mp3", 1f);
