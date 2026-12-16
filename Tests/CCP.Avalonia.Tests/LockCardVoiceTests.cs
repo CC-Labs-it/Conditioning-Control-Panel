@@ -61,6 +61,62 @@ public sealed class LockCardVoiceTests
         Assert.True(mic.Starts >= SilentMicCounter.ListensToFallBack);
     });
 
+    /// <summary>Review finding T2: a phrase the speech model never recognises answered "Again, slower" for ever. After
+    /// five misses in a row the card falls back to typing; it stays open and unsolved, so the phrase must be typed.</summary>
+    [Fact]
+    public Task APhraseTheModelNeverHearsFallsBackToTyping() => Run(Wav(), "hello my darling", async (card, mic) =>
+    {
+        await Until(() => !card.VoiceMode, 120);
+        Assert.False(card.IsCompleted);
+        Assert.True(LockCardWindow.IsAnyOpen());   // no exit, no skip: the lock is solved by typing the phrase
+        Assert.True(mic.Starts >= PhraseMissCounter.MissesToFallBack);
+    });
+
+    [Fact]
+    public void FiveMissesInARowFallBack()
+    {
+        var c = new PhraseMissCounter();
+        for (int i = 1; i < PhraseMissCounter.MissesToFallBack; i++)
+            Assert.False(c.Note(timedOut: false, "one zero zero", matched: false, louder: false), $"miss {i}");
+        Assert.True(c.Note(timedOut: true, "one zero", matched: false, louder: false));   // words before the timeout still miss
+        Assert.Equal(5, c.Misses);
+    }
+
+    [Fact]
+    public void FourMissesThenAMatchDoNotFallBack()
+    {
+        var c = new PhraseMissCounter();
+        for (int i = 0; i < 4; i++) Assert.False(c.Note(false, "wrong words", false, false));
+        Assert.False(c.Note(false, "the phrase", matched: true, louder: false));
+        Assert.Equal(0, c.Misses);
+        for (int i = 0; i < 4; i++) Assert.False(c.Note(false, "wrong words", false, false));   // the count starts again
+        Assert.True(c.Note(false, "wrong words", false, false));
+    }
+
+    [Fact]
+    public void SilenceAndLouderNeitherCountNorResetAMissRun()
+    {
+        var c = new PhraseMissCounter();
+        var silent = new SilentMicCounter();
+        void Listen(bool timedOut, string transcript, bool matched, bool louder, double peak, bool missFallback)
+        {
+            Assert.Equal(missFallback, c.Note(timedOut, transcript, matched, louder));
+            Assert.False(silent.Note(timedOut, transcript, matched, louder, peak));
+        }
+        Listen(false, "wrong", false, false, 0.05, false);
+        Listen(false, "wrong", false, false, 0.05, false);
+        Listen(true, "", false, false, 0.001, false);            // a quiet pause between attempts
+        Listen(true, "", false, false, 0, false);                // digital silence: the silent counter's fact, not this one's
+        Listen(true, "", false, louder: true, 0.01, false);      // "Louder": a near-match, not a miss
+        Assert.Equal(2, c.Misses);
+        Assert.Equal(0, silent.SilentListens);                    // the "Louder" listen reset the silent run
+        Listen(false, "wrong", false, false, 0.05, false);
+        Listen(false, "wrong", false, false, 0.05, false);
+        Listen(false, "wrong", false, false, 0.05, true);         // five misses in a row, pauses between them
+        Assert.False(PhraseMissCounter.IsMiss(true, " ", false, false));
+        Assert.True(PhraseMissCounter.IsMiss(false, "", false, false));   // a final result with no words is the card's "Again"
+    }
+
     [Fact]
     public void ADeadMicFallsBackAfterTheThirdSilentListen()
     {

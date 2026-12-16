@@ -992,6 +992,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             int consecutiveUnavailable = 0;
             var silentMic = new SilentMicCounter();
+            var misses = new PhraseMissCounter();   // per card: a new card starts at zero
             try
             {
                 // WPF :1060-1064: a wake/PTT loop just stood down still holds its capture for a beat (StopWakeLoop
@@ -1039,6 +1040,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     {
                         // A dead microphone (digital silence, three listens in a row): never trap the user.
                         FallBackToTextMidSession("the microphone delivered only silence");
+                        break;
+                    }
+                    if (misses.Note(res.TimedOut, res.Transcript, res.Matched, louder))
+                    {
+                        // The speech model missed the phrase too often in a row: typing, the same notice. The card is
+                        // still solved only by the phrase, now typed.
+                        FallBackToTextMidSession($"the speech model missed the phrase {PhraseMissCounter.MissesToFallBack} times in a row");
                         break;
                     }
 
