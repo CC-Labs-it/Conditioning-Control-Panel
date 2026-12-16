@@ -298,6 +298,23 @@ public sealed class AvatarTubeWindowingTests
         Assert.False(w.IsVisible);
     });
 
+    /// <summary>CB review: the click-bounce wrapper must not hide the per-image scale (mod avatar,
+    /// Rain clip) from the input shape, or an enlarged avatar lets clicks through.</summary>
+    [Fact]
+    public Task InputShapeFollowsAScaledAvatarImage() => Run(detached: true, (main, tube) =>
+    {
+        tube.InputShapeWriter = _ => { };
+        var host = tube.FindControl<Grid>("AvatarBounceHost")!;
+        var img = host.Children.OfType<Image>().First(i => i.IsVisible && i.Source != null);
+        img.RenderTransform = new global::Avalonia.Media.ScaleTransform(1, 1.6);
+        Dispatcher.UIThread.RunJobs();
+        tube.ApplyInputShape();
+        var hostTop = host.TranslatePoint(new Point(0, 0), tube)!.Value.Y;
+        var top = img.TranslatePoint(new Point(img.Bounds.Width / 2, 2), tube)!.Value;
+        Assert.True(top.Y < hostTop - 2, $"scaled top {top.Y} not above host top {hostTop}");
+        Assert.True(TubeInputShape.Hits(tube.InputRects!, (int)top.X, (int)top.Y), $"no input at {top}");
+    });
+
     [Fact]
     public Task DetachedShapeHasNoDockCutButStillPassesTheClearAir() => Run(detached: true, (main, tube) =>
     {
