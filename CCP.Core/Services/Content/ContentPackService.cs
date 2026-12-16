@@ -444,7 +444,7 @@ namespace ConditioningControlPanel.Services.Packs
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
                 var err = TryRead<PackDownloadErrorResponse>(json);
-                var reset = DateTime.TryParse(err?.ResetTime, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
+                var reset = DateTime.TryParse(err?.ResetTime, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
                     ? parsed : DateTime.UtcNow.AddHours(24);
                 throw new PackRateLimitException(err?.Message ?? "Download limit exceeded. Try again later.", reset);
             }

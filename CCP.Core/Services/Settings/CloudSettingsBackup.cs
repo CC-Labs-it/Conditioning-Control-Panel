@@ -574,7 +574,8 @@ namespace ConditioningControlPanel.Services
             {
                 var backup = await FetchAsync(settings);
                 if (backup == null) return null;
-                return (DateTime.TryParse((string?)backup["backed_up_at"], out var dt) ? dt : null, (string?)backup["app_version"]);
+                return (DateTime.TryParse((string?)backup["backed_up_at"], System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var dt) ? dt : null, (string?)backup["app_version"]);
             }
             catch (Exception ex)
             {

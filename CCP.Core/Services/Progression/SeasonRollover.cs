@@ -35,7 +35,9 @@ public static class SeasonRollover
     {
         if (string.IsNullOrWhiteSpace(serverSeason) || !ProfileAdopt.LooksLikeMonthKey(serverSeason)
             || !string.Equals(s.CurrentSeason, serverSeason, StringComparison.Ordinal)) return null;
-        var ended = string.IsNullOrEmpty(s.SeasonStatsSeason)
+        // A key stored on a PC set to the Thai, Saudi or Persian calendar ("2569-12", "1448-06") would refuse every
+        // later rollover or file the recap under a year that never was: read it as no key at all.
+        var ended = string.IsNullOrEmpty(s.SeasonStatsSeason) || !IsPlausibleKey(s.SeasonStatsSeason, DateTime.UtcNow)
             ? SeasonNumbering.Previous(serverSeason) : s.SeasonStatsSeason;
         if (!ProfileAdopt.LooksLikeMonthKey(ended) || string.CompareOrdinal(serverSeason, ended) <= 0) return null;
 
@@ -70,4 +72,8 @@ public static class SeasonRollover
         s.SeasonStatsSeason = serverSeason;
         return meaningful ? snap : null;
     }
+
+    /// <summary>A stored "yyyy-MM" whose year lies between 2020 and one above the current UTC year.</summary>
+    internal static bool IsPlausibleKey(string key, DateTime utcNow) =>
+        SeasonNumbering.TryParse(key, out var year, out _) && year >= 2020 && year <= utcNow.Year + 1;
 }
