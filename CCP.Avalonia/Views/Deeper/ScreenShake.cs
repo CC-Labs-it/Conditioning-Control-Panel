@@ -44,6 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => Shake(intensity, durationMs)); return; }
             intensity = double.IsFinite(intensity) ? Math.Clamp(intensity, 0, 1) : 0;
             if (intensity <= 0 || durationMs <= 0) return;
+            if (!Allowed()) return;   // B34: no caller waits on a shake, so a skipped one simply never starts
             try
             {
                 Stop();   // restores the last shake's transforms before the windows are read again
@@ -69,6 +70,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 _timer.Start();
             }
             catch (Exception ex) { Log.Debug("Deeper screen_shake: {E}", ex.Message); Stop(); }
+        }
+
+        /// <summary>B34 (review G8): no shake while Gentle Visuals is on, and none with Motion Off; Full and Reduced
+        /// shake as before. The member's own Motion setting, never the Windows flag.</summary>
+        internal static bool Allowed(ConditioningControlPanel.Models.MotionLevel motion, bool gentleVisuals)
+            => !gentleVisuals && motion != ConditioningControlPanel.Models.MotionLevel.Off;
+
+        private static bool Allowed()
+        {
+            try
+            {
+                var s = CoreSettings.Current;
+                return Allowed(s?.MotionLevel ?? ConditioningControlPanel.Models.MotionLevel.Full, s?.GentleVisuals == true);
+            }
+            catch (Exception ex) { Log.Debug("Deeper screen_shake settings read: {E}", ex.Message); return true; }
         }
 
         // WPF's native web views do not inherit the root transform. The page timer self-expires;

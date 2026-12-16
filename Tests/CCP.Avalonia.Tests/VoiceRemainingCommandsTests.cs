@@ -94,6 +94,43 @@ public sealed class VoiceRemainingCommandsTests
             return Task.CompletedTask;
         });
 
+    // B34 (review G8): with Gentle Visuals on, or Motion Off, the voice shake (and every other ScreenShake caller)
+    // never starts; Full and Reduced shake as before. Shake is fire-and-forget, so nothing waits on a skipped one.
+    [Theory]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, false, true)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Reduced, false, true)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, true, false)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Reduced, true, false)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Off, false, false)]
+    public Task ShakeCommandHonoursMotionOffAndGentleVisuals(ConditioningControlPanel.Models.MotionLevel motion, bool gentle, bool shakes) =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureApp();
+            Assert.Equal(shakes, ScreenShake.Allowed(motion, gentle));
+            var shell = new MainShellWindow();
+            shell.Show();
+            var a = (Control)shell.Content!;
+            var prior = a.RenderTransform;
+            var windows = ScreenShake.WindowsProvider;
+            var saved = (CoreSettings.Current.MotionLevel, CoreSettings.Current.GentleVisuals);
+            try
+            {
+                ScreenShake.WindowsProvider = () => new[] { shell };
+                (CoreSettings.Current.MotionLevel, CoreSettings.Current.GentleVisuals) = (motion, gentle);
+                Say(shell, "shake the screen");
+                Assert.Equal(shakes, ScreenShake.IsRunning);
+                if (!shakes) Assert.Same(prior, a.RenderTransform);
+            }
+            finally
+            {
+                ScreenShake.Stop();
+                ScreenShake.WindowsProvider = windows;
+                (CoreSettings.Current.MotionLevel, CoreSettings.Current.GentleVisuals) = saved;
+                shell.Close();
+            }
+            return Task.CompletedTask;
+        });
+
     [Fact]
     public Task VideoCommandsPauseWithoutHealingResumeAndRespectStrictAndGraceHolds() =>
         AvaloniaTestDispatcher.RunAsync(async () =>
