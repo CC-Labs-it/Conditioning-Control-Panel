@@ -261,9 +261,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 else ConfigureWindow(w, w._bounds, false, false);
             }
             w.Restart(files, spawnRatePerSec, durationSec, gifSize, fallSpeed, opacity, startScale);
+            try { RecordPicks(MediaLogPaths(files)); }
+            catch (Exception ex) { Log.Debug("GifCascade: media log failed: {E}", ex.Message); }
             RunId++;
             Log.Information("GifCascade: raining (pool={N}, spread=[{L:F0}..{R:F0}], chaos={Chaos})",
                 files.Count, w._cascade.SpawnLeft, w._cascade.SpawnLeft + w._cascade.SpawnWidth, chaosRun);
+        }
+
+        /// <summary>ccp-bugs #1777: the batch a cascade rains goes in the Media Log (test seam).</summary>
+        internal static Action<IReadOnlyList<string>> RecordPicks = picks => App.MediaHistory?.RecordImages(picks);
+
+        /// <summary>The Media Log rows for a batch: a local pick by its path, an online pick by its URL
+        /// (FlashOverlay's rule), or by its poster when the URL is no longer known.</summary>
+        internal static List<string> MediaLogPaths(IReadOnlyList<string> files)
+        {
+            var list = new List<string>(files.Count);
+            foreach (var file in files)
+            {
+                if (!file.StartsWith(RemotePoster, StringComparison.Ordinal)) { list.Add(file); continue; }
+                int separator = file.IndexOf('\0', 1);
+                var poster = separator >= 0 ? file.Substring(1, separator - 1) : file.Substring(1);
+                list.Add(RemoteFlashSource.SourceUrlOf(poster) ?? poster);
+            }
+            return list;
         }
 
         /// <summary>Re-stack the live window above a mandatory video (or demote when ChaosPinOnTop is off).</summary>

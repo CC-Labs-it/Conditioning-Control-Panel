@@ -77,7 +77,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal Func<double> WatchNow = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         internal Action<double> WatchCredit = seconds => Dispatcher.UIThread.Post(() => CoreProgression.TrackVideoWatched(seconds));
 
-        internal void MarkWatchPlaying() { lock (_watch) _watch.MarkPlaying(WatchNow()); }
+        internal void MarkWatchPlaying()
+        {
+            lock (_watch) _watch.MarkPlaying(WatchNow());
+            // ccp-bugs #1777: the clip goes in the Media Log once, when it starts playing (native or browser).
+            if (System.Threading.Interlocked.Exchange(ref _clipLogged, 1) == 0) RecordClip(_videoPath);
+        }
+        private int _clipLogged;
+        /// <summary>Test seam for the Media Log entry (thread-safe service; the native player calls from its own thread).</summary>
+        internal Action<string> RecordClip = path => App.MediaHistory?.RecordVideo(path);
         internal void NoteWatchPosition(double seconds) { lock (_watch) _watch.NotePosition(seconds); }
         internal void CreditWatchTime()
         {
