@@ -5,7 +5,8 @@ import { EMI_BOSS_LINES, EMI_BUY_ANY, EMI_BUY_ITEM, EMI_BUY_LANE, EMI_HATS, EMI_
 import { FAKE_CALL } from '../../../data/content/fakes.js';
 import { BY_ID } from '../../../data/items.js';
 import { EMI_COPY } from './copy.js';
-import { drawFace, getEmi, onEmiTap } from './emi.js';
+import { drawFace, getEmi, onEmiTap, santaSvg, SANTA_BOX } from './emi.js';
+import { isChristmas } from '../../../sim/season.js';   // Christmas round 2: the three small ones wear her Santa hat
 import { FONT, cardUp, h, pick, picker, slot } from './kit.js';
 import { frameRect } from '../../perf.js';
 
@@ -231,6 +232,20 @@ export const EMI_UNLOCKS = {
         const m = { el, x: 40 + i * 90, y: 0, tx: 0, ty: 0, state: 'walk', wait: 0, dir: i % 2 ? -1 : 1 };
         return m;
       });
+      /* Christmas round 2 (owner: "Hat on the copies too"): in season each small one wears EMI's own pixel Santa hat at her
+       * spot (SANTA_BOX), while she wears hers; the player's own Hat pick takes it off them too. With no EMI on the page they
+       * wear it, as she would. Nothing is built off season. */
+      const hatBox = { l: size * SANTA_BOX.left / 100, t: size * SANTA_BOX.top / 100, w: size * SANTA_BOX.width / 100, h: size * SANTA_BOX.height / 100 };
+      if (isChristmas()) {
+        const hatSrc = `data:image/svg+xml,${encodeURIComponent(santaSvg())}`;
+        for (const m of minis) {
+          m.hat = ctx.el('img', `position:absolute;left:0;top:0;width:${hatBox.w.toFixed(2)}px;height:${hatBox.h.toFixed(2)}px;image-rendering:pixelated;pointer-events:none;will-change:transform;`, null, 'floaters');
+          m.hat.src = hatSrc; m.hat.alt = ''; m.hat.dataset.miniSanta = '1';
+        }
+        const emiWearsSanta = () => { const own = minis[0].el.ownerDocument.querySelector('.xe-sprite>img.xe-santa'); return own ? own.hasAttribute('data-on') : true; };
+        let worn = true;
+        ctx.every(600, () => { const on = emiWearsSanta(); if (on === worn) return; worn = on; for (const m of minis) m.hat.style.display = on ? '' : 'none'; });
+      }
       const floorY = () => frameRect(ctx.parts.buttonWrap).bottom + 22 - size;   // the frame's one geometry answer (hectic-run round)
       for (const m of minis) { m.y = floorY(); m.x = Math.min(ctx.bounds().w - size, m.x); }
       let turn = 0;
@@ -262,6 +277,7 @@ export const EMI_UNLOCKS = {
               if (m.x < 2) { m.x = 2; m.dir = 1; } else if (m.x > w - size - 2) { m.x = w - size - 2; m.dir = -1; }
             }
             m.el.style.transform = `translate(${m.x}px,${m.y}px) scaleX(${m.dir})`;
+            if (m.hat) m.hat.style.transform = `translate(${m.x + (m.dir < 0 ? size - hatBox.l - hatBox.w : hatBox.l)}px,${m.y + hatBox.t}px) scaleX(${m.dir})`;
           }
         },
       };

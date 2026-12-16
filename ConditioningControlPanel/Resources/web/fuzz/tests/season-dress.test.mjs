@@ -101,3 +101,15 @@ test('the swarm, the takeover and the small UI copies all ask the one rule', () 
   assert.match(ui, /if \(santa\(\)\) hatOn\(mini, true\);/);
   assert.match(ui, /digitHat\(on && !!santa\(\)\);/);
 });
+
+test('the three small EMIs wear her Santa hat in season, and only while she wears hers', () => {
+  const unlocks = read('../ui/unlocks/extras/emi-unlocks.js');
+  const mini = unlocks.slice(unlocks.indexOf('em_mini: {'), unlocks.indexOf('em_nap: {'));
+  assert.ok(mini.length > 200, 'the em_mini block was found');
+  assert.match(mini, /if \(isChristmas\(\)\) \{/, 'no hat element is built off season');
+  assert.match(mini, /santaSvg\(\)/, 'her own hat drawing');
+  assert.match(mini, /SANTA_BOX\.left/, 'at her own spot');
+  assert.match(mini, /\.xe-sprite>img\.xe-santa/, 'they follow the hat EMI wears');
+  assert.match(mini, /pointer-events:none/, 'the hat takes no presses');
+  assert.match(mini, /if \(m\.hat\) m\.hat\.style\.transform/, 'the hat moves with its small EMI');
+});
