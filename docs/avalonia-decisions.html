@@ -1823,5 +1823,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Alternatives: keep refusing until restart (the dead end); ask before adopting (a dismissed dialog was still a dead end); open on the fallback port without saving it (storage lost again next launch).</li>
 <li>Evidence: PR #5229; tests <code>WebAssetServerPortTests</code>, <code>GameWindowTests.RaceDoors_TakenSavedPort_OpenOnTheNewOriginWithOneNotice</code>.</li>
 </ul>
+<h2 id="2026-12-03-cb-review-active-bonus-base">CB review 2026-12-03: Active-bonus chips hide the localized base entry (shell-enhancements; CB review on #4159)</h2>
+<ul>
+<li>Decision: the Enhancements header and the named active-bonus list skip the breakdown entry whose source equals <code>Loc.Get(&quot;skill_mult_base&quot;)</code> (<code>EnhancementsTabView.axaml.cs:448,764</code>).</li>
+<li>Why: <code>SkillTreeRules.GetMultiplierBreakdown</code> labels the base entry with the localized string. WPF <code>MainWindow.Enhancements.cs:269</code> and <code>:2097</code> skip only the English literal <code>&quot;Base&quot;</code>, so WPF shows a base +100% chip in every non-English language. The port fixes that bug on purpose; English behaves as WPF.</li>
+<li>Test: <code>EnhancementsTabTests.LocalizedBaseIsNotShownAsActiveBonus</code> (German; fails with the literal filter).</li>
+</ul>
 </body>
 </html>
