@@ -25,11 +25,23 @@ namespace ConditioningControlPanel.Services.Commands
         /// </summary>
         internal static int Repeats(int amount) => Math.Clamp(amount, 1, MaxRepeats);
 
+        /// <summary>The card's phrase: trimmed, at most <see cref="MaxMantraChars"/> UTF-16 units, and never cut inside a
+        /// surrogate pair (review finding T3: half an emoji is a character no keyboard types).</summary>
+        internal static string Phrase(string? mantra)
+        {
+            var phrase = (mantra ?? string.Empty).Trim();
+            if (phrase.Length > MaxMantraChars)
+            {
+                phrase = phrase.Substring(0, MaxMantraChars);
+                if (char.IsHighSurrogate(phrase[^1])) phrase = phrase[..^1];
+            }
+            return phrase;
+        }
+
         public Task<bool> ExecuteAsync()
         {
             var amount = Repeats(_data.Amount);
-            var phrase = (_data.Mantra ?? string.Empty).Trim();
-            if (phrase.Length > MaxMantraChars) phrase = phrase.Substring(0, MaxMantraChars);
+            var phrase = Phrase(_data.Mantra);
             if (string.IsNullOrEmpty(phrase)) return Task.FromResult(false);
 
             try
