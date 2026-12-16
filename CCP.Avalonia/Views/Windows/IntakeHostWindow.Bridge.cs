@@ -183,7 +183,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             // Drain the posted stand-down before waiting for the capture to release.
             await Dispatcher.UIThread.InvokeAsync(() => { });
-            for (int waited = 0; waited < 600 && Speech()?.IsListening == true; waited += 25)
+            for (int waited = 0; waited < 600 && Platform.PulseMicSource.CaptureBusy(Speech()); waited += 25)
                 await Task.Delay(25, ct).ConfigureAwait(false);
         }
 
