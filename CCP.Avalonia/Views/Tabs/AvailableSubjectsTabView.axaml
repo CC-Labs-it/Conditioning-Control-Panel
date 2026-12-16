@@ -124,7 +124,7 @@
    <StackPanel Grid.Row="1">
     <WrapPanel>
      <Button x:Name="BtnHostChess" Theme="{StaticResource LobbyPill}" Click="BtnHostChess_Click"><StackPanel Orientation="Horizontal" Spacing="6"><fx:IconGlyph x:Name="ChessHostLock" Kind="LockClosed" Size="13"/><TextBlock Text="{loc:Str lobby_host_chess}"/></StackPanel></Button>
-     <Button x:Name="BtnHostGoon" Theme="{StaticResource LobbyPill}" IsEnabled="False"><StackPanel Orientation="Horizontal" Spacing="6"><fx:IconGlyph x:Name="GoonHostLock" Kind="LockClosed" Size="13"/><TextBlock Text="{loc:Str lobby_host_goon}"/></StackPanel></Button>
+     <Button x:Name="BtnHostGoon" Theme="{StaticResource LobbyPill}" Click="BtnHostGoon_Click"><StackPanel Orientation="Horizontal" Spacing="6"><fx:IconGlyph x:Name="GoonHostLock" Kind="LockClosed" Size="13"/><TextBlock Text="{loc:Str lobby_host_goon}"/></StackPanel></Button>
      <Button x:Name="BtnBecomeASubject" Theme="{StaticResource LobbyPill}" Click="BtnBecomeASubject_Click" ToolTip.Tip="{loc:Str desc_optin_directory_consent}">
       <StackPanel Orientation="Horizontal" Spacing="6"><fx:IconGlyph x:Name="RemoteHostLock" Kind="LockClosed" Size="13"/><TextBlock Text="{loc:Str lobby_host_remote}"/></StackPanel>
      </Button>
@@ -150,7 +150,7 @@
        <StackPanel><TextBlock x:Name="TxtLobbyEmpty" Text="{loc:Str lobby_empty_open}" Theme="{StaticResource LobbyColumnEmpty}"/>
         <WrapPanel HorizontalAlignment="Center" Margin="0,8,0,4">
          <Button x:Name="BtnEmptyHostChess" Theme="{StaticResource LobbyPill}" Click="BtnHostChess_Click"><TextBlock Text="{loc:Str lobby_host_chess}"/></Button>
-         <Button x:Name="BtnEmptyHostGoon" Theme="{StaticResource LobbyPill}" IsEnabled="False"><TextBlock Text="{loc:Str lobby_host_goon}"/></Button>
+         <Button x:Name="BtnEmptyHostGoon" Theme="{StaticResource LobbyPill}" Click="BtnHostGoon_Click"><TextBlock Text="{loc:Str lobby_host_goon}"/></Button>
         </WrapPanel>
        </StackPanel>
       </Border>

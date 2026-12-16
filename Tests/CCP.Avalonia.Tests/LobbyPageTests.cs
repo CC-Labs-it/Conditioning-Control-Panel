@@ -16,6 +16,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
@@ -431,7 +432,9 @@ public sealed class LobbyPageTests
     [InlineData("BtnBecomeASubject")]
     [InlineData("BtnHostChess")]
     [InlineData("BtnEmptyHostChess")]
-    public void SignedOutHostButtonOpensSignIn(string button) => Run(() =>
+    [InlineData("BtnHostGoon")]
+    [InlineData("BtnEmptyHostGoon")]
+    public void SignedOutHostButtonOpensSignIn(string button) => Run(() => WithGoonRegistered(() =>
     {
         var shell = new MainShellWindow();
         shell.Show();
@@ -450,7 +453,93 @@ public sealed class LobbyPageTests
             foreach (var child in shell.OwnedWindows.ToArray()) child.Close();
             shell.Close();
         }
+    }));
+
+    [Theory]
+    [InlineData("BtnHostGoon")]
+    [InlineData("BtnEmptyHostGoon")]
+    public void GoonHostButtonsStayClosedUntilGoonIsRegistered(string button) => Run(() =>
+    {
+        var hadGoon = GameWindow.Games.Remove("goon", out var previous);
+        var shell = new MainShellWindow();
+        try { Assert.False(Named<Button>(Named<AvailableSubjectsTabView>(shell, "AvailableSubjectsTab"), button).IsEnabled); }
+        finally
+        {
+            shell.Close();
+            if (hadGoon) GameWindow.Games["goon"] = previous!;
+        }
     });
+
+    private static void WithGoonRegistered(Action body)
+    {
+        var hadGoon = GameWindow.Games.TryGetValue("goon", out var previous);
+        GameWindow.Games["goon"] = new("goon", "launcher_game_goon_title", "");
+        try { body(); }
+        finally
+        {
+            if (hadGoon) GameWindow.Games["goon"] = previous!;
+            else GameWindow.Games.Remove("goon");
+        }
+    }
+
+    [Theory]
+    [InlineData("BtnHostGoon")]
+    [InlineData("BtnEmptyHostGoon")]
+    public void GoonHostButtonsRequireSignInThenPremiumBeforeLaunching(string button) => Run(() => WithGoonRegistered(() =>
+    {
+        var premium = CoreEntitlement.HasPremiumProvider;
+        var free = CoreEntitlement.IsFreeTodayProvider;
+        var refusal = CoreEntitlement.ShowDeniedHandler;
+        var launch = PlayTabView.LaunchGame;
+        var launched = new System.Collections.Generic.List<string>();
+        var denied = new System.Collections.Generic.List<ConditioningControlPanel.Services.TierVerdict>();
+        var shell = new MainShellWindow();
+        shell.Show();
+        try
+        {
+            var page = Named<AvailableSubjectsTabView>(shell, "AvailableSubjectsTab");
+            page.ReadGates = () => LobbyGates.From(false, false, false);
+            CoreEntitlement.HasPremiumProvider = () => false;
+            CoreEntitlement.IsFreeTodayProvider = _ => true;
+            CoreEntitlement.ShowDeniedHandler = v => denied.Add(v);
+            PlayTabView.LaunchGame = launched.Add;
+            shell.ShowTab("availablesubjects");
+            var pill = Named<Button>(page, button);
+            Assert.True(pill.IsEnabled);
+
+            pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(shell.OwnedWindows, w => w is LoginDialog);
+            Assert.Empty(denied);
+            Assert.Empty(launched);
+            foreach (var child in shell.OwnedWindows.ToArray()) child.Close();
+
+            page.ReadGates = () => LobbyGates.From(true, false, false);
+            pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var verdict = Assert.Single(denied);
+            Assert.Equal(Loc.Get("lobby_game_goon"), verdict.Feature);
+            Assert.Equal(ConditioningControlPanel.Models.PatreonTier.Level1, verdict.Required);
+            Assert.Empty(launched);
+
+            page.ReadGates = () => LobbyGates.From(true, true, true);
+            CoreEntitlement.HasPremiumProvider = () => true;
+            pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Single(denied);
+            Assert.Equal("goon", Assert.Single(launched));
+
+            PlayTabView.LaunchGame = _ => throw new InvalidOperationException("host launch failed");
+            pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        finally
+        {
+            foreach (var child in shell.OwnedWindows.ToArray()) child.Close();
+            shell.Close();
+            CoreEntitlement.HasPremiumProvider = premium;
+            CoreEntitlement.IsFreeTodayProvider = free;
+            CoreEntitlement.ShowDeniedHandler = refusal;
+            PlayTabView.LaunchGame = launch;
+        }
+    }));
 
     [Fact]
     public void RemoteHostButtonChecksGateThenOpensConsentPageWithoutStartingSession() => Run(() =>
