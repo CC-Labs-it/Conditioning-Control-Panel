@@ -29,6 +29,7 @@ import { RECAP_COPY as R } from '../unlocks/extras/copy.js';
 import { createIntro, SOUNDS, SCALE, arrowPath } from './intro.js';
 import { RECAP_SURE, createSure } from './sure.js';   // Renew and New run ask first (owner 2026-12-01)
 import { BOOK_EVENT, newInRun, stickerArt } from '../sticker-book.js';
+import { mountAsk } from './ask.js';   // the one optional question when a run ends (Christmas update item 7, permanent)
 
 const CLIP = 'assets/clipart/';
 const SOURCE = 'recap';
@@ -71,7 +72,8 @@ let starCache = null;
 const starSvg = (i) => { starCache ||= STAR_SVGS.map((f) => { try { return f(); } catch { return ''; } }); return starCache[i % starCache.length]; };
 
 /**
- * Opens the card. hooks: { renew, renewDust, renewCurrency, keepPlaying, canKeepPlaying, newRun, routeNames, nudge }.
+ * Opens the card. hooks: { renew, renewDust, renewCurrency, keepPlaying, canKeepPlaying, newRun, routeNames, nudge, endAnswer }.
+ * endAnswer (ui/recap/ask.js endAnswerHook): the one optional question, only when the host counts the answer.
  * nudge (small edition only, ui/nudges.js): one quiet door to the full game beside New run, from the player's press.
  * openLink(url) follows the game's link rule (real press only). Returns the root element (id l-credits).
  */
@@ -236,6 +238,8 @@ export function openRunRecap({ cards, doc, id, run, life, hooks, audio, name = '
   const closeSure = () => { sureBox.hidden = true; nextRow.hidden = false; };
   sureYes.addEventListener('click', () => { closeSure(); sure.yes(); });
   sureNo.addEventListener('click', () => { sure.no(); closeSure(); });
+  /* The one optional question (ui/recap/ask.js): last in the Next run panel, small, only for a host that counts it. */
+  if (hooks.endAnswer) mountAsk({ doc, parent: next, hook: hooks.endAnswer, calm });
 
   // 5 poster or hero, stickers, credit
   h('div', 'rr-pshadow', null, posterCol).setAttribute('aria-hidden', 'true');

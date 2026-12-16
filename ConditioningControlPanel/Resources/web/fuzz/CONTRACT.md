@@ -37,6 +37,7 @@ this file disagree, this file wins until it is amended here first. Shape and hyg
 | `open-url` | `url` | The player pressed a real link. The page only ever sends https on `cclabs.app`, `www.cclabs.app` or `app.cclabs.app` (any path) or exactly `https://discord.gg/YxVAMt4qaZ`, `https://neal.fun/` or `https://neal.fun/stimulation-clicker/` (the credit, `ui/links.js`), from inside a press; the page is untrusted, so the host checks the same rule and opens it in the system browser (the website: a new tab, `noopener`). Unhosted the page opens a new tab itself. |
 | `tab` | `title: string or null, icon?: 'sheet' or null` | A framed page cannot rename the browser tab: the Disguised Tab and the away titles ask the host to. `title` null = the host's own title; `icon` omitted = unchanged, null = the host's own icon, else a NAME from the host's fixed set (only `sheet`), never a URL. The host trims the title to 80 plain characters. The desktop host may ignore it (its window title is its own). |
 | `achievement` | `id` | A sticker (the game's achievement, `data/content/stickers.js` id) went in this save's Sticker Book for the FIRST time, earned while playing with the Achievements row owned. Additive and optional: a host that ignores it changes nothing, and the page never waits for an answer. Never sent for the backlog the row finds when it is bought, nor on a reload or a loaded save (those go in the book quietly), nor again for a sticker the save already holds, so a host may reward each id once per save. Hidden stickers are only ever sent once earned. Pricing, if any, is the host's (no amount on the wire). |
+| `end-answer` | `pick` | The one optional question on the recap when a run ends (`ui/recap/ask.js`, Christmas update 2026-12-16, permanent): the player's own tap on one answer. `pick` is a fixed id, one of `more_endings more_toys less_on_screen shorter_run its_good`; no name, no account id, no free text, nothing else about the run. Sent only to a host that sent `caps.endAnswer: true`, at most once per ended run, and the page stops asking on a save after three answers or three ignored times. The website counts it on the funnel counter as `cta_clicked`, key `tc_end_<pick>`. A host without the cap never sees the question, so it never gets the frame. |
 
 ## 2. Host -> page
 
@@ -72,6 +73,7 @@ caps: {
   ownMedia: { folder: bool, path?: string, library?: bool, mediaOrigin?: url },  // section 3.3; the host keeps and serves the player's own folder, or (library) the app's own pictures
   dev: bool,                   // the hidden dev console (ui/preview-bar-model.js): only a host that prices nothing sends it (the standalone program); never the website, never the CCP app
   unsealed: bool,              // section 6.1; the host's small edition plays now, never the sealed notice (the standalone program); never the CCP app
+  endAnswer: bool,             // section 1 `end-answer`: the host counts the recap's one optional question; missing = the question never shows (the website only)
 }
 mod: 'default' | 'bambi' | 'sissy' | 'locked' | 'drone'
 ```
@@ -100,7 +102,7 @@ sections 1 and 2; only the transport differs (`bridge.js`, transport `web`):
   `event.origin === parentOrigin && event.source === parent`; objects or JSON strings. The host posts to the game's origin.
 - `caps.plan` (web host, the account's effective plan): `basic` and `prime` get no CCP ads (owner 2026-11-08); missing = free.
 - No `init` within 4 s = standalone (`hosted:false`, empty caps), so a broken embed never hangs the game.
-- `init`: `{protocol:1, lang, reduced, motion, gentle, mod, caps:{platform:'web', edition:'small'|'full', scrolller:{consent, clips:true}, plan?:'free'|'basic'|'prime'}, identity?:{displayName}}`.
+- `init`: `{protocol:1, lang, reduced, motion, gentle, mod, caps:{platform:'web', edition:'small'|'full', scrolller:{consent, clips:true}, plan?:'free'|'basic'|'prime', endAnswer?:true}, identity?:{displayName}}`.
   `edition` is `small` for a visitor without an account and for a free account, `full` for a signed-in subscriber
   (Basic or Prime). `identity` is absent for a visitor without an account. The website sends no `caps.expo`.
   No `mediaOrigin`, no `origin:'device'`: `scrolller-feed` rows are remote Scrolller CDN urls (`https://*.scrolller.com/...`),
