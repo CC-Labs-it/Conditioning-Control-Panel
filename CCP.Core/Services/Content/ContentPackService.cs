@@ -149,6 +149,9 @@ namespace ConditioningControlPanel.Services.Packs
 
         // ---- catalogue ----
 
+        /// <summary>WPF BuiltInPacks without store stamping, for unseeded heads/tests.</summary>
+        public static List<ContentPack> CreateBuiltInPacks() => NewBuiltInPacks().ToList();
+
         /// <summary>WPF GetBuiltInPacks: the two built-in packs with live installed/active state.</summary>
         public List<ContentPack> GetBuiltInPacks() => Stamp(NewBuiltInPacks().ToList());
 
