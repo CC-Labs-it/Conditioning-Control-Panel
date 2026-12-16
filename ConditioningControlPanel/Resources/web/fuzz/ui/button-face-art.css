@@ -84,13 +84,14 @@
 .fz-face .tc-parcel.arrived {background:#fff0f6;border-color:#c96a8c}
 .fz-face .tc-parcel.arrived .tc-pc-copy b {color:#b0386a;font-style:italic}
 .gentle .fz-face .tc-pc-track i {transition:none}
-/* lane UPGRADES (Christmas round 2): the Bauble style. The ornament is the button: its body takes the theme's button
-   colour, the band the panel colour, the dots the stamp colour. A press swings it a little on its hook (none under Gentle). */
+/* lane UPGRADES (Christmas round 2): the Bauble style. The ornament is the button. Its colours are the ones of the
+   Christmas dressing (the candy cane's red and cream, the cap's gold) in every theme: on theme colours a dark page turned
+   it into a black ball. A press swings it a little on its hook (none under Gentle). */
 .fz-face .tc-bauble {display:block;width:86px;height:100px;transform-origin:50% 6%;transition:transform .12s ease-out}
 .fz-face .tc-bauble svg {display:block;width:100%;height:100%;overflow:visible}
-.fz-face .tc-bb-body {fill:var(--btn-fill,var(--btn,#d4d0c8))}
-.fz-face .tc-bb-band {fill:var(--panel,#e4e1da)}
-.fz-face .tc-bb-dot {fill:var(--stamp,#a3232b)}
+.fz-face .tc-bb-body {fill:#d92b45}
+.fz-face .tc-bb-band {fill:#fbf7ef}
+.fz-face .tc-bb-dot {fill:#e7c66b}
 #world #btn[data-art-face=bauble].down .tc-bauble {transform:rotate(-4deg)}
 .gentle #world #btn[data-art-face=bauble].down .tc-bauble {transform:none}
 @media (prefers-reduced-motion: reduce) {#world #btn[data-art-face=bauble].down .tc-bauble {transform:none}}

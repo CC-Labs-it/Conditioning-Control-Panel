@@ -162,6 +162,8 @@ test('bauble: a Button Shop face inside its own box, no press of its own, worn o
   assert.equal(SKIN_NAMES.bauble, 'Bauble');
   const css = src('../ui/button-face-art.css');
   assert.match(css, /\.fz-face \.tc-bauble \{display:block;width:86px;height:100px/);
+  assert.match(css, /\.fz-face \.tc-bb-body \{fill:#d92b45\}/, 'a red ornament in every theme, never the theme colour (black on a dark page)');
+  assert.doesNotMatch(css.slice(css.indexOf('.tc-bb-body'), css.indexOf('.tc-bb-dot') + 60), /var\(--/, 'no theme colour on the ornament');
   assert.match(css, /\.gentle #world #btn\[data-art-face=bauble\]\.down \.tc-bauble \{transform:none\}/);
   assert.match(src('../ui/button-wardrobe.css'), /\.fz-face \{[^}]*pointer-events:none/);
   const run = (bubble) => ({ owned: { bubble: 1 }, off: {}, store: { bubble } });

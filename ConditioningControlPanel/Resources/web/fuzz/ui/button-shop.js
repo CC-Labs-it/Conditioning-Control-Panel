@@ -38,7 +38,7 @@ const BASE_STYLES = [
   { id: 'emi', name: 'EMI', hint: 'Pet her with every tap. She likes a steady hand.', price: 3000 },
   /* lane UPGRADES (Christmas round 2, owner survey 2026-12-16): listed in season for everyone, and off season only for a
    * player who bought it in a season (sim/season.js seasonRowShows), or a run that already owns it. DRAFT copy. */
-  { id: 'bauble', name: 'Bauble', hint: 'The main button becomes a tree ornament, in your own colours.', price: SEASON_UPS.baublePrice, season: 'bauble' },
+  { id: 'bauble', name: 'Bauble', hint: 'The main button becomes a tree ornament.', price: SEASON_UPS.baublePrice, season: 'bauble' },
 ];
 /** A seasonal style shows when its season is on, when the player bought it in a season, or when this run owns it. */
 export const styleListed = (style, { on = isChristmas(), life = null, owned = false } = {}) => !style?.season || owned || seasonRowShows(style.season, { on, life });
