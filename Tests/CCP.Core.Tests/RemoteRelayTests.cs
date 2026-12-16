@@ -1335,6 +1335,62 @@ public sealed class RemoteRelayTests
         Assert.Equal("no pattern", RemoteCommands.Execute("haptic_pattern", new JObject()));
     });
 
+    // Review M1 (row B22): the server does not empty the queue when the controller leaves, so a looping pattern
+    // and "show spiral" sent just before a disconnect arrive in the same poll as the leave. Nothing in that poll
+    // runs; a normal connected poll still runs its commands.
+    [Fact]
+    public void Commands_that_arrive_with_the_leave_never_run() => WithSteppedHaptics((clock, sent) =>
+    {
+        var f = new FakeRelay();
+        var ran = new List<string>();
+        using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9",
+            (a, p) => { ran.Add(a); return RemoteCommands.Execute(a, p); }, _ => { }, f) { AutoPoll = false };
+        r.StartAsync("full").Wait();
+        Poll(f, "{\"controller_connected\":true}"); r.PollOnceAsync().Wait();
+        Assert.True(r.ControllerConnected);
+
+        Poll(f, "{\"controller_connected\":false,\"commands\":[{\"id\":\"1\",\"action\":\"haptic_pattern\",\"params\":" + Loop
+            + "},{\"id\":\"2\",\"action\":\"show_spiral\"}]}");
+        r.PollOnceAsync().Wait();
+        Assert.False(r.ControllerConnected);
+        Assert.Empty(ran);
+        Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+        var n = sent.Count;
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(n, sent.Count);
+
+        // A poll that still says nobody is connected runs nothing either.
+        Poll(f, Cmd("3", "haptic_pattern", Loop).Replace("\"controller_connected\":true", "\"controller_connected\":false"));
+        r.PollOnceAsync().Wait();
+        Assert.Empty(ran);
+        Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+
+        // A controller that comes back and sends a command is served as before.
+        Poll(f, Cmd("4", "haptic_pattern", Loop)); r.PollOnceAsync().Wait();
+        Assert.Equal(new[] { "haptic_pattern" }, ran);
+        Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+    });
+
+    // Row B22: the leave generation is noted before the controller state is applied, so a command of the poll
+    // that carries the leave and lands late on the UI is refused as "the controller left".
+    [Fact]
+    public async Task The_leave_generation_is_read_before_the_leave_of_the_same_poll()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        r.Now = () => now;
+        await r.StartAsync("full");
+        Poll(f, "{\"controller_connected\":true,\"controller_idle\":true}");
+        await r.PollOnceAsync();
+        Assert.True(r.ControllerConnected);
+        now = now.AddSeconds(121);   // the idle drop lands in this poll, beside a command
+        Poll(f, "{\"controller_connected\":true,\"controller_idle\":true,\"commands\":[{\"id\":\"1\",\"action\":\"start_flash\"}]}");
+        await r.PollOnceAsync();
+        Assert.False(r.ControllerConnected);
+        Assert.Empty(_ran);
+    }
+
     // Safety review P1/P2: a command fetched before a panic or a leave never runs after it, however
     // late its UI dispatch lands; a late enable_strict_lock that did land before the leave is released.
     [Fact]

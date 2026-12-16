@@ -288,17 +288,20 @@ namespace ConditioningControlPanel.Services
                 var result = JObject.Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
                 _consecutiveFailures = 0;
                 _pollBackedOff = false;
+                // Fetched before a panic or a leave: never runs after it, however late its dispatch lands. Noted
+                // BEFORE the controller state is applied, so a leave in this same poll makes these commands stale
+                // (review M1, row B22).
+                var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration);
                 var changed = ApplyControllerState(result["controller_connected"]?.Value<bool>() ?? false,
                                                    result["controller_idle"]?.Value<bool>() ?? false,
                                                    Remote.RemoteControllerName.Sanitize(result["controller_name"]?.Type == JTokenType.String ? result["controller_name"]!.ToString() : null));
 
                 string? lastId = null, lastAction = null;
-                // Fetched before a panic or a leave: never runs after it, however late its dispatch lands.
-                var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration);
                 foreach (var cmd in result["commands"] as JArray ?? new JArray())
                 {
                     var action = cmd["action"]?.ToString();
-                    if (string.IsNullOrEmpty(action) || !IsActive) continue;
+                    // No controller connected after this poll: nothing it queued runs (a leave, or the idle drop).
+                    if (string.IsNullOrEmpty(action) || !IsActive || !ControllerConnected) continue;
                     RunCommand(action, cmd["params"] as JObject, gen);
                     (lastId, lastAction) = (cmd["id"]?.ToString(), action);
                 }
