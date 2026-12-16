@@ -12,6 +12,8 @@ import * as Ld from './season-snow-ledge.js';
 import { FLAKE, CLUMP0, CRYSTAL0, BOKEH, SPARKLE, CHUNK0, PUFF, DUST } from './season-snow-fall.js';
 
 const LEVELS = [8, 16, 32, 64], LEVEL_X = [0, 10, 28, 62], ROW_H = 66, ROWS = 12;
+/** How far a drip may hang below the edge (px): the piles stay above their edge. */
+export const DRIP_MAX = 3;
 
 function makeCanvas(doc, w, h) {
   if (typeof OffscreenCanvas !== 'undefined' && !doc) return new OffscreenCanvas(w, h);
@@ -201,7 +203,8 @@ export function renderCap(doc, l, ppd, now, { blur = true } = {}) {
       if (m <= 1.2 || h[dc] < 1 || Ld.hold(l, dc) < 0.5) continue;
       const gy = (gp[dc] || 0) + 1.6;
       path.lineTo(dx + d.wd, gy);
-      path.quadraticCurveTo(dx, gy + d.len * 2, dx - d.wd, gy);
+      // CCP hangs icicles up to 17 px; here a drip hangs at most DRIP_MAX px, over the edge's own border, never over a name or a price
+      path.quadraticCurveTo(dx, gy + Math.min(d.len * 2, DRIP_MAX), dx - d.wd, gy);
     }
     path.lineTo(x, (gp[i] || 0) + 1.6);
   }

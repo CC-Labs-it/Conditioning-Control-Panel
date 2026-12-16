@@ -30,8 +30,8 @@
  * when it is more), press true for a tap or click, x and y the viewport point in CSS px. Nothing is paid or counted here.
  * No sound. */
 
-import { canvasDpr, viewSize, worldTurn, unturn, untiltRect, tuneHost, PHONE_SHELL, LITE } from './perf.js';
-import { seeded, fullSum } from './season-snow-ledge.js';
+import { canvasDpr, viewSize, worldTurn, unturn, untiltRect, frameRect, tuneHost, PHONE_SHELL, LITE } from './perf.js';
+import { seeded, fullSum, place } from './season-snow-ledge.js';
 import * as Sc from './season-snow-scene.js';
 import { buildAtlas, paintFrame } from './season-snow-paint.js';
 
@@ -140,6 +140,18 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
   const scrollAt = new Map();     // a scrolling box -> its scrollTop at the last walk
   const ptr = { inside: false, x: 0, y: 0, cx: 0, cy: 0, seq: 0, sent: 0, acc: 0 };
   const drag = { el: null, x: 0, y: 0, moved: false };
+  /* the counter moves with the stage between walks (its digits grow, the meters above it come and go): it is followed
+     every frame through frameRect, the rect app.js already reads at the start of each frame (ui/perf.js), so following it
+     costs no layout of its own */
+  const follow = { el: null, heat: 0, radius: 0 };
+  function followCounter() {
+    const l = scene.byKey.get('counter');
+    if (!l || !l.found || !follow.el?.isConnected) return;
+    const r0 = frameRect(follow.el), fs = follow.heat;
+    const raw = fs ? { left: r0.left - 0.28 * fs, top: r0.top - 0.04 * fs, width: r0.width + 0.56 * fs, height: r0.height + 0.08 * fs } : r0;
+    const b = turn ? unturn(raw, turn) : raw;
+    if (Math.abs(b.left - l.x0) > 0.5 || Math.abs(b.top - l.y) > 0.5 || Math.abs(b.left + b.width - l.x1) > 0.5) place(l, b.left, b.left + b.width, b.top, b.height, follow.radius, l.room);
+  }
 
   function size() {
     const v = viewSize();
@@ -226,6 +238,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
           radius = 0.2 * fs;
         }
         add('counter', 'counter', counter, box, radius);
+        follow.el = counter; follow.heat = counter.hasAttribute('data-score-heat') ? (parseFloat(cs.fontSize) || 16) : 0; follow.radius = radius;
       }
     }
     for (const el of doc.querySelectorAll(sheet ? SHEET_TILE_SEL : TILE_SEL)) {
@@ -305,6 +318,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     const now = clock();
     size();
     if (sheet !== sheetOpen() || now - lastWalk >= WALK_EVERY || now >= walkSoonAt) walk(now);
+    if (!sheet) followCounter();
     capsA = Math.min(1, capsA + dt / 0.6);
     const ploughed = Sc.step(scene, now, dt, w, h, { falling: !sheet, calm: false, capsA, ptr: ptr.inside ? ptr : null });
     if (ploughed) ptr.acc += knockShare(ploughed.l, ploughed.removed);
