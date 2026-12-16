@@ -76,7 +76,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             CmbWebcamMonitor.SelectionChanged += CmbWebcamMonitor_SelectionChanged;
 
             SyncFromSettings();
-            PopulateMicDevices();
             RefreshWebcamAvailability();
         }
 
@@ -128,7 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         public void OnSectionShown()
         {
             SyncFromSettings();
-            PopulateMicDevices();
+            _ = PopulateMicDevicesAsync(force: false);
             _ = PopulateWebcamDevices();
             PopulateWebcamMonitors();
             RefreshQuickRecalHint();
@@ -159,6 +158,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
+            System.Threading.Interlocked.Increment(ref _micScanGeneration);
             _cancelPanicCapture?.Invoke();
             _cancelPauseCapture?.Invoke();
             _cancelPttCapture?.Invoke();
@@ -267,16 +267,52 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex) { Log.Warning(ex, "Settings/Devices: device chips refresh failed"); }
         }
 
+        private int _micScanGeneration;
+
+        /// <summary>The latest in-flight microphone enumeration (tests await it).</summary>
+        internal Task MicRefreshTask { get; private set; } = Task.CompletedTask;
+
         /// <summary>
-        /// The WPF PopulateMicDevices, against <see cref="CoreSpeech"/> instead of SpeechService.
-        /// An empty enumeration means no head has seeded the seam, and clearing on that would
-        /// leave a blank ComboBox where the XAML's "System default" placeholder sits - so the
-        /// list is only replaced when there is a real one to replace it with.
+        /// The WPF PopulateMicDevices, run off the UI thread against <see cref="CoreSpeech"/> so a slow
+        /// or wedged pactl never freezes Settings. An empty enumeration keeps the XAML placeholder.
         /// </summary>
-        private void PopulateMicDevices()
+        private Task PopulateMicDevicesAsync(bool force)
         {
-            var devices = CoreSpeech.EnumerateInputDevices();
-            if (devices.Count == 0) return;   // no speech head attached; keep the placeholder
+            if (!force && !MicRefreshTask.IsCompleted) return MicRefreshTask;
+            var provider = CoreSpeech.EnumerateInputDevicesProvider;
+            if (provider == null) return MicRefreshTask = Task.CompletedTask;
+            var gen = System.Threading.Interlocked.Increment(ref _micScanGeneration);
+            var task = RunMicScanAsync(gen, provider);
+            MicRefreshTask = task;
+            return task;
+        }
+
+        private async Task RunMicScanAsync(int gen, Func<System.Collections.Generic.IReadOnlyList<SpeechInputDevice>> enumerate)
+        {
+            System.Collections.Generic.IReadOnlyList<SpeechInputDevice> devices;
+            try
+            {
+                devices = await Task.Run(enumerate).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Devices: microphone enumeration failed");
+                return;
+            }
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (gen != System.Threading.Volatile.Read(ref _micScanGeneration)) return;
+                    ApplyMicDevices(devices);
+                });
+            }
+            catch (OperationCanceledException) { }
+        }
+
+        private void ApplyMicDevices(System.Collections.Generic.IReadOnlyList<SpeechInputDevice> devices)
+        {
+            if (devices == null || devices.Count == 0) return;   // no speech head attached; keep the placeholder
 
             int saved = CoreSettings.Current.SpeechInputDeviceIndex;
             _micPopulating = true;   // Clear() raises SelectionChanged here as it does on WPF
@@ -310,7 +346,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             ApplyVoiceLive(reopen: true);
         }
 
-        private void BtnMicRefresh_Click(object? sender, RoutedEventArgs e) => PopulateMicDevices();
+        private void BtnMicRefresh_Click(object? sender, RoutedEventArgs e) => _ = PopulateMicDevicesAsync(force: true);
 
         // =====================================================================================
         //  webcam

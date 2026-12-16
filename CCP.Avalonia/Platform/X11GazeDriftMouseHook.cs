@@ -26,11 +26,18 @@ internal sealed class X11GazeDriftMouseHook : IDisposable
         _thread = new Thread(() => Listen(display, opcode, click)) { IsBackground = true, Name = "gaze-click-x11" };
         _thread.Start();
     }
+    private static readonly object AvailabilityGate = new();
+    private static string? _cachedDisplayKey;
+    private static bool? _cachedAvailable;
+
+    private static bool IsWayland() =>
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+        || string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase);
+
     private static IntPtr Open(out int opcode)
     {
         opcode = 0;
-        if (IntPtr.Size != 8 || !OperatingSystem.IsLinux() || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ||
-            string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero;
+        if (IntPtr.Size != 8 || !OperatingSystem.IsLinux() || IsWayland()) return IntPtr.Zero;
         IntPtr display = IntPtr.Zero;
         try
         {
@@ -44,9 +51,21 @@ internal sealed class X11GazeDriftMouseHook : IDisposable
     }
     internal static bool Available()
     {
+        if (IntPtr.Size != 8 || !OperatingSystem.IsLinux() || IsWayland()) return false;
+        var key = (Environment.GetEnvironmentVariable("DISPLAY") ?? "") + "\0" + (Environment.GetEnvironmentVariable("XAUTHORITY") ?? "");
+        lock (AvailabilityGate)
+        {
+            if (_cachedAvailable is { } cached && _cachedDisplayKey == key) return cached;
+        }
         var display = Open(out _);
-        if (display == IntPtr.Zero) return false;
-        XCloseDisplay(display); return true;
+        var available = display != IntPtr.Zero;
+        if (available) XCloseDisplay(display);
+        lock (AvailabilityGate)
+        {
+            _cachedDisplayKey = key;
+            _cachedAvailable = available;
+        }
+        return available;
     }
     internal static IDisposable? Start(Action<int, int> click)
     {

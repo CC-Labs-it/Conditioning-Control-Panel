@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -312,15 +313,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         /// A seam so tests never read the desktop.</summary>
         internal static Func<List<string>> RunningApps = Platform.Win32Windows.RunningAppsSource;
 
+        private bool _dndPickerLoading;
+
+        /// <summary>The latest in-flight DND app-picker scan (tests await it).</summary>
+        internal Task DndPickerTask { get; private set; } = Task.CompletedTask;
+
         /// <summary>
         /// WPF BtnDndPickApp_Click (:172): a menu of every process that owns a window; already-listed
-        /// ones are ticked and inert, a pick appends to the list.
+        /// ones are ticked and inert, a pick appends to the list. Enumerated off the UI thread so
+        /// X11/Wayland compositor IPC never freezes Settings.
         /// </summary>
-        private void BtnDndPickApp_Click(object? sender, RoutedEventArgs e)
+        private void BtnDndPickApp_Click(object? sender, RoutedEventArgs e) =>
+            DndPickerTask = OpenDndPickerAsync();
+
+        private async Task OpenDndPickerAsync()
         {
+            if (_dndPickerLoading) return;
+            _dndPickerLoading = true;
             try
             {
-                var running = RunningApps();
+                var source = RunningApps;
+                var running = await Task.Run(source);
+                if (VisualRoot == null) return;
                 Log.Information("[DND] app picker opened: {Apps}", string.Join(", ", running));
                 var menu = WpfPlacement.Apply(new ContextMenu { MaxHeight = 420 }, WpfPlacementMode.Bottom);   // WPF Bottom: left edges level
                 if (running.Count == 0)
@@ -354,6 +368,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex)
             {
                 Log.Warning(ex, "[DND] app picker failed to open");
+            }
+            finally
+            {
+                _dndPickerLoading = false;
             }
         }
 

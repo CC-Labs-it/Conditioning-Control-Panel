@@ -22,7 +22,7 @@ namespace CCP.Avalonia.Tests;
 public sealed class PerformanceDndPickerTests
 {
     [Fact]
-    public Task PickAppAppendsToTheBoxAndTicksListedOnes() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task PickAppAppendsToTheBoxAndTicksListedOnes() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
@@ -49,6 +49,7 @@ public sealed class PerformanceDndPickerTests
             box.Text = "vlc, potplayer";   // typed, not yet blurred out of
 
             pick.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await section.DndPickerTask.WaitAsync(System.TimeSpan.FromSeconds(5));
             Dispatcher.UIThread.RunJobs();
             var items = section.PickerMenu!.Items.Cast<MenuItem>().ToList();
             Assert.Equal(new[] { "mpv", "vlc" }, items.Select(i => ((TextBlock)i.Header!).Text));
@@ -63,6 +64,7 @@ public sealed class PerformanceDndPickerTests
             // Nothing to offer: one inert line says so.
             apps.Clear();
             pick.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await section.DndPickerTask.WaitAsync(System.TimeSpan.FromSeconds(5));
             Dispatcher.UIThread.RunJobs();
             var only = Assert.Single(section.PickerMenu!.Items.Cast<MenuItem>());
             Assert.Equal(Loc.Get("set2_dnd_pick_empty"), only.Header);
@@ -75,6 +77,5 @@ public sealed class PerformanceDndPickerTests
             PerformanceSettingsSection.RunningApps = oldApps;
             CoreSettings.ServiceProvider = oldSettings;
         }
-        return Task.CompletedTask;
     });
 }
