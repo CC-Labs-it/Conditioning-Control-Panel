@@ -397,30 +397,42 @@ namespace ConditioningControlPanel.Services
             Step("resumed", () => Resumed?.Invoke(pausedFor < TimeSpan.Zero ? TimeSpan.Zero : pausedFor));
         }
 
-        // A user START brought global features back. Restore the session's pending starts and
-        // lock-card window. This runner has no session Mind Wipe, so the global one stays off.
+        // WPF MainWindow.StartStop.cs:134-141 and SessionEngine.cs:651-682: a user START brought
+        // global features back. Resume the parked run, hold back pending starts, re-arm the
+        // lock-card window, and replace global Mind Wipe with the session's own.
         public void ResumeAfterEngineStart()
         {
             if (!SessionClockSafety.StartResumesParkedSession(CoreEngine.IsRunning, IsRunning, IsPaused)) return;
             Step("resume:features", Resume);
+            if (!CoreEngine.IsRunning || !IsRunning || IsPaused || CurrentSession is not { } session) return;
+            bool StillActive() => CoreEngine.IsRunning && IsRunning && !IsPaused && ReferenceEquals(CurrentSession, session);
+            var ss = session.Settings;
             foreach (var name in _deferred.PendingNames.Distinct().ToList())
-                Step("resume:" + name, () =>
+            {
+                Action? stop = name switch
                 {
-                    switch (name)
-                    {
-                        case "flash": CoreFlash.Stop(); break;
-                        case "subliminal": CoreSubliminal.Stop(); break;
-                        case "bouncing text": CoreBouncingText.Stop(); break;
-                        case "lock cards": LockCardScheduler.Instance.Stop(); break;
-                    }
-                });
-            if (CurrentSession?.Settings.LockCardEnabled == true && !_deferred.IsPending("lock cards"))
+                    "flash" => CoreFlash.Stop,
+                    "subliminal" => CoreSubliminal.Stop,
+                    "bouncing text" => CoreBouncingText.Stop,
+                    "mandatory videos" => () => CoreEngine.Video?.Stop(),
+                    "lock cards" => LockCardScheduler.Instance.Stop,
+                    "bubble count" => () => CoreEngine.BubbleCount?.Stop(),
+                    _ => null, // mind wipe below; audio whispers is a settings flag the engine never starts
+                };
+                if (stop != null) Step("resume:hold-" + name, stop);
+            }
+            if (!StillActive()) return;
+            if (ss.LockCardEnabled && !_deferred.IsPending("lock cards"))
                 Step("resume:lock-cards", () =>
                 {
                     LockCardScheduler.Instance.Stop();
-                    LockCardScheduler.Instance.Start(Remaining.TotalMinutes);
+                    if (StillActive()) LockCardScheduler.Instance.Start(Remaining.TotalMinutes);
                 });
-            Step("resume:mind-wipe", CoreMindWipe.Stop);
+            if (!StillActive()) return;
+            Step("resume:mind-wipe-stop", CoreMindWipe.Stop);
+            if (StillActive() && ss.MindWipeEnabled && !_deferred.IsPending("mind wipe"))
+                Step("resume:mind-wipe", () =>
+                    CoreMindWipe.StartSession(ss.MindWipeBaseMultiplier, ss.MindWipeVolume / 100.0));
         }
 
         private void StartAt(string name, int minute, Action start, Action stop)

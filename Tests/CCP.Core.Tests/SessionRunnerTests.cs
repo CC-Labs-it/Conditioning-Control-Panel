@@ -1185,6 +1185,154 @@ public sealed class SessionRunnerTests : IDisposable
         }
     }
 
+    // WPF SessionEngine.cs:675-681: stop global Mind Wipe and restart session mode when due.
+    [Fact]
+    public void ResumeAfterEngineStart_RestartsActiveSessionMindWipe_AndHoldsPendingMindWipe()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.MindWipeEnabled, s.MindWipeLoop, s.MindWipeFrequency, s.MindWipeVolume, s.AudioOnlySession);
+        var hooks = (CoreMindWipe.StartProvider, CoreMindWipe.StartLoopProvider, CoreMindWipe.StartSessionProvider, CoreMindWipe.StopProvider);
+        var calls = new System.Collections.Generic.List<string>();
+        CoreMindWipe.StartProvider = (f, v) => calls.Add($"start {f:0} {v * 100:0}");
+        CoreMindWipe.StartLoopProvider = v => calls.Add($"loop {v * 100:0}");
+        CoreMindWipe.StartSessionProvider = (b, v) => calls.Add($"session {b} {v * 100:0}");
+        CoreMindWipe.StopProvider = () => calls.Add("stop");
+        try
+        {
+            (s.MindWipeEnabled, s.MindWipeLoop, s.MindWipeFrequency, s.MindWipeVolume, s.AudioOnlySession) = (true, true, 9, 85, false);
+            var session = OneMinute();
+            session.DurationMinutes = 10;
+            session.Settings.MindWipeEnabled = true;
+            session.Settings.MindWipeStartMinute = 3;
+            session.Settings.MindWipeBaseMultiplier = 2;
+            session.Settings.MindWipeVolume = 60;
+
+            _runner.Start(session);
+            _runner.Pause();
+            CoreEngine.Stop();
+            calls.Clear();
+            CoreEngine.Start(resumingSession: true);
+            Assert.Contains("loop 85", calls);
+            _runner.ResumeAfterEngineStart();
+            Assert.Equal("stop", calls.Last());
+            Assert.DoesNotContain(calls, c => c.StartsWith("session "));
+
+            _runner.Tick(TimeSpan.FromMinutes(3));
+            Assert.Equal("session 2 60", calls.Last());
+
+            _runner.Pause();
+            CoreEngine.Stop();
+            calls.Clear();
+            CoreEngine.Start(resumingSession: true);
+            _runner.ResumeAfterEngineStart();
+            var stopIndex = calls.LastIndexOf("stop");
+            Assert.True(stopIndex >= 0);
+            Assert.Equal("session 2 60", calls.Last());
+            Assert.True(calls.LastIndexOf("session 2 60") > stopIndex);
+        }
+        finally
+        {
+            _runner.Stop();
+            (CoreMindWipe.StartProvider, CoreMindWipe.StartLoopProvider, CoreMindWipe.StartSessionProvider, CoreMindWipe.StopProvider) = hooks;
+            (s.MindWipeEnabled, s.MindWipeLoop, s.MindWipeFrequency, s.MindWipeVolume, s.AudioOnlySession) = saved;
+        }
+    }
+
+    // WPF SessionEngine.cs:664,666: hold back deferred mandatory videos and bubble count after engine start.
+    [Fact]
+    public void ResumeAfterEngineStart_HoldsBackDeferredVideosAndBubbleCountUntilTheirMinute()
+    {
+        var previousVideo = CoreEngine.Video;
+        var previousCount = CoreEngine.BubbleCount;
+        var video = new MandatoryVideoScheduler(new NoVideoHost());
+        var count = new BubbleCountScheduler(new NoCountHost(), new PopQuizSchedulerTests.FakeClock(), () => Array.Empty<string>());
+        var s = CoreSettings.Current;
+        var saved = (s.MandatoryVideosEnabled, s.VideosPerHour, s.BubbleCountEnabled, s.BubbleCountFrequency, s.AudioOnlySession);
+        try
+        {
+            CoreEngine.Video = video;
+            CoreEngine.BubbleCount = count;
+            s.AudioOnlySession = false;
+            var session = OneMinute();
+            session.DurationMinutes = 10;
+            var ss = session.Settings;
+            (ss.MandatoryVideosEnabled, ss.VideosPerHour, ss.MandatoryVideosStartMinute) = (true, 6, 3);
+            (ss.BubbleCountEnabled, ss.BubbleCountFrequency, ss.BubbleCountStartMinute) = (true, 4, 3);
+
+            _runner.Start(session);
+            Assert.False(video.IsRunning || count.IsRunning);
+            _runner.Pause();
+            CoreEngine.Stop();
+            CoreEngine.Start(resumingSession: true);
+            Assert.True(video.IsRunning && count.IsRunning);
+
+            _runner.ResumeAfterEngineStart();
+            Assert.False(video.IsRunning);
+            Assert.False(count.IsRunning);
+
+            _runner.Tick(TimeSpan.FromMinutes(3));
+            Assert.True(video.IsRunning && count.IsRunning);
+        }
+        finally
+        {
+            _runner.Stop();
+            video.Stop();
+            count.Stop();
+            CoreEngine.Video = previousVideo;
+            CoreEngine.BubbleCount = previousCount;
+            (s.MandatoryVideosEnabled, s.VideosPerHour, s.BubbleCountEnabled, s.BubbleCountFrequency, s.AudioOnlySession) = saved;
+        }
+    }
+
+    // WPF SessionEngine.cs:653: a panic/stop during Resume must win over queued lock-card and Mind Wipe restarts.
+    [Fact]
+    public void ResumeAfterEngineStart_PanicDuringResumeWinsOverLockCardAndMindWipeRestart()
+    {
+        var s = CoreSettings.Current;
+        var savedAudioOnly = s.AudioOnlySession;
+        var hooks = (CoreMindWipe.StartProvider, CoreMindWipe.StartSessionProvider, CoreMindWipe.StopProvider);
+        bool mindWipeRunning = false;
+        int mindWipeSessionStarts = 0;
+        CoreMindWipe.StartProvider = (_, _) => mindWipeRunning = true;
+        CoreMindWipe.StartSessionProvider = (_, _) => { mindWipeRunning = true; mindWipeSessionStarts++; };
+        CoreMindWipe.StopProvider = () => mindWipeRunning = false;
+        Action<TimeSpan> panicOnResume = _ => { _runner.Pause(); CoreEngine.Stop(); };
+        try
+        {
+            s.AudioOnlySession = false;
+            var session = OneMinute();
+            session.DurationMinutes = 10;
+            session.Settings.LockCardEnabled = true;
+            session.Settings.LockCardStartMinute = 0;
+            session.Settings.MindWipeEnabled = true;
+            session.Settings.MindWipeStartMinute = 0;
+            session.Settings.MindWipeBaseMultiplier = 2;
+            session.Settings.MindWipeVolume = 60;
+
+            _runner.Start(session);
+            _runner.Pause();
+            CoreEngine.Stop();
+            mindWipeSessionStarts = 0;
+            _runner.Resumed += panicOnResume;
+
+            CoreEngine.Start(resumingSession: true);
+            _runner.ResumeAfterEngineStart();
+
+            Assert.True(_runner.IsPaused);
+            Assert.False(CoreEngine.IsRunning);
+            Assert.False(LockCardScheduler.Instance.IsRunning);
+            Assert.False(mindWipeRunning);
+            Assert.Equal(0, mindWipeSessionStarts);
+        }
+        finally
+        {
+            _runner.Resumed -= panicOnResume;
+            _runner.Stop();
+            (CoreMindWipe.StartProvider, CoreMindWipe.StartSessionProvider, CoreMindWipe.StopProvider) = hooks;
+            s.AudioOnlySession = savedAudioOnly;
+        }
+    }
+
     private static string Fixture([CallerFilePath] string here = "") =>
         Path.Combine(Path.GetDirectoryName(here)!, "Fixtures", "session_log_runner_wpf.json");
 }
