@@ -116,9 +116,35 @@ namespace ConditioningControlPanel.Services
         // Ambient trigger bubbles fly their spec's chaos motion row; plain ambient bubbles use Motion (Bubbles v2).
         public Chaos.ChaosMotion TriggerMotion { get; private set; }
         private double _vx, _vy, _startY, _left, _right;
-        private double _darterTelegraphMs, _darterLifeMs, _darterPhase, _darterPunch;
+        private double _darterTelegraphMs, _darterActiveMs, _darterLifeMs, _darterPhase, _darterPunch, _spankCooldownMs;
         private int _darterBounces;
         private bool _darterEscaping;
+
+        /// <summary>Remaining darter telegraph time in ms (WPF BubbleService.cs:2727).</summary>
+        public double TelegraphRemainingMs => Math.Max(0, _darterTelegraphMs);
+        /// <summary>Elapsed active darter time in ms after telegraph finishes, scaled by field pace (WPF :4031).</summary>
+        public double DarterActiveMs => _darterActiveMs;
+        /// <summary>True when a darter is caught after its telegraph and within QuickWindowMs (WPF :3320, :4879).</summary>
+        public bool WasQuickCatch => Spec is { IsDarter: true } && _darterTelegraphMs <= 0 && _darterActiveMs <= Spec.QuickWindowMs;
+
+        /// <summary>WPF Bubble.Spank (BubbleService.cs:4899-4912): redirect a darter/sweeper, boost speed
+        /// (+18%, capped at 2.2x) and reset bounces, with a 250 ms cooldown.</summary>
+        public bool Spank(Random random)
+        {
+            if (Popping || Spec is not { IsDarter: true } spec || _spankCooldownMs > 0) return false;
+            _spankCooldownMs = 250;
+            double baseSpd = spec.DarterSpeed > 0 ? spec.DarterSpeed : Chaos.ChaosBubbleVariants.DARTER_SPEED;
+            double spd = Math.Sqrt(_vx * _vx + _vy * _vy);
+            if (spd < 0.01) spd = baseSpd;
+            spd = Math.Min(spd * 1.18, baseSpd * 2.2);
+            double a = random.NextDouble() * Math.PI * 2;
+            _vx = Math.Cos(a) * spd;
+            _vy = Math.Sin(a) * spd;
+            _darterEscaping = false;
+            _darterBounces = 0;
+            _darterPunch = 0.35;
+            return true;
+        }
 
         public enum Result { Alive, Missed, Done, Detonated, Defused, Shattered, TeaseDenied, TreatExpired }
 
@@ -534,6 +560,7 @@ namespace ConditioningControlPanel.Services
                 if (_darterTelegraphMs > 0) _darterTelegraphMs -= FuseStepMs;
                 else
                 {
+                    _darterActiveMs += FuseStepMs * Math.Max(ts, 0.15);   // WPF BubbleService.cs:4031
                     X += _vx * ts; Y += _vy * ts;
                     double top = _top + Size + 50, bottom = _bottom - Size - 50;
                     if (!_darterEscaping)
@@ -556,6 +583,7 @@ namespace ConditioningControlPanel.Services
                             return Result.Done;
                     }
                 }
+                if (_spankCooldownMs > 0) _spankCooldownMs -= FuseStepMs;
                 _darterLifeMs -= FuseStepMs * Math.Max(ts, 0.15);
                 return _darterLifeMs <= 0 ? Result.Done : Result.Alive;
             }

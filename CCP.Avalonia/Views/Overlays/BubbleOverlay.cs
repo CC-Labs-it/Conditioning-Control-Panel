@@ -772,6 +772,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Field.Bubbles.Clear();
             ChaosRipples.Clear();   // hand-ported from #4776: no ripple or hover outlives the field
             ChaosResidues.Clear();
+            RabbitTrails.Clear();
+            RabbitTrailSteps.Clear();
             _hoverScreen = -1;
             foreach (var w in Windows) w.Sync();
             RequestFrame();
@@ -936,8 +938,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void PopChaos(AmbientBubble b)
         {
             if (b.Popping || b.Spec == null || Field.HoldChaos) return;   // held: the click is swallowed
-            // WPF BubbleService.cs:4645-4669: instant pops preserve touch-only and escort immunity.
+            // WPF BubbleService.cs:4828-4842: instant pops preserve touch-only, sweeper, and escort immunity.
             if (b.Spec.IsTease || b.Spec.IsBrittle) return;
+            if (b.Spec.IsDarter && b.Spec.IsSweeper) { b.Spank(Field.Random); RequestFrame(); return; }
             if (IsShielded(b)) { BounceShield(b); return; }
             if (b.IsLiveThreat)
             {
@@ -1453,6 +1456,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static readonly Dictionary<(double Blur, double Opacity), DropShadowEffect> LuckyShadows = new();
         private static readonly Dictionary<double, DropShadowEffect> EnragedShadows = new();
+        private static readonly Dictionary<double, DropShadowEffect> SweeperShadows = new();
         internal static DropShadowEffect? GlowEffect(AmbientBubble b, double k)
         {
             // WPF Bubble.Enrage (BubbleService.cs:2756) replaces any glow with a #FF2D2D flare, blur 30 at 0.95.
@@ -1462,6 +1466,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (!EnragedShadows.TryGetValue(blur, out var flare))
                     EnragedShadows[blur] = flare = new DropShadowEffect { Color = Color.FromRgb(0xFF, 0x2D, 0x2D), BlurRadius = blur, OffsetX = 0, OffsetY = 0, Opacity = 0.95 };
                 return flare;
+            }
+            // WPF BubbleService.cs:3200, :3857: GG sweeper rabbits glow ally-amber (#FF8A14, blur 36, opacity 1.0).
+            if (b.Spec?.IsSweeper == true)
+            {
+                var blur = 36 * k;
+                if (!SweeperShadows.TryGetValue(blur, out var amber))
+                    SweeperShadows[blur] = amber = new DropShadowEffect { Color = Color.FromRgb(0xFF, 0x8A, 0x14), BlurRadius = blur, OffsetX = 0, OffsetY = 0, Opacity = 1.0 };
+                return amber;
             }
             if (b.LuckyGlowBlur <= 0) return null;
             var key = (b.LuckyGlowBlur * k, b.Spec?.IsGolden == true ? 0.55 : 0.8);
