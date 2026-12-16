@@ -1699,7 +1699,7 @@ namespace ConditioningControlPanel.Avalonia
                 StartMods();
                 // Once the active mod is known (its overrides key the entries): decode the art the last
                 // launch's first seconds asked for on worker threads, ahead of the shell build that wants it.
-                if (SplashOnStartup) Helpers.StartupArt.Start(StartupArtManifest, Helpers.ModArt.PrewarmOverride, Helpers.ModArt.Prewarm);
+                if (SplashOnStartup) Helpers.StartupArt.Start(StartupArtManifest, Helpers.ModArt.PrewarmOverride, Helpers.ModArt.Prewarm, Helpers.StartupArt.StockList);
                 // Every panic opens Circe's Tab safety hold through this one seam (PanicSurfaces, PanicWatchdog,
                 // a controller's trigger_panic in Core RemoteCommands).
                 ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => Platform.ChasterHead.Service;
