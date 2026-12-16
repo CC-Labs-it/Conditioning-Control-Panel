@@ -839,7 +839,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void EStimClick(AmbientBubble source)
         {
-            if (_estimCharges <= 0 || source.Spec is not { IsLive: false, IsDarter: false, IsFreeze: false }) return;
+            // WPF BubbleService.cs:1686-1689,1719 wires the conduct callback to chaos bubbles only, never ambient triggers.
+            if (_estimCharges <= 0 || source.AmbientTrigger || source.Spec is not { IsLive: false, IsDarter: false, IsFreeze: false }) return;
             static double Dist2(AmbientBubble a, AmbientBubble b) =>
                 (a.CenterX - b.CenterX) * (a.CenterX - b.CenterX) + (a.CenterY - b.CenterY) * (a.CenterY - b.CenterY);
             const double Reach2 = 600 * 600;
