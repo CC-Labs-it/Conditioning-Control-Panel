@@ -1,11 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using Xunit;
 
@@ -13,27 +20,55 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class CompanionLinkLauncherTests
 {
-    [Fact]
-    public Task OfflineRejectionCannotFallThroughToExternalBrowser() => AvaloniaTestDispatcher.RunAsync(async () =>
+    [Theory]
+    [InlineData("https://127.0.0.1/video", 1)]
+    [InlineData("http://127.0.0.1/video", 0)]
+    public Task OfflineEmbeddedRefusalShowsToastAndFallsBackOnlyForHttps(string url, int expectedExternal) =>
+        AvaloniaTestDispatcher.RunAsync(async () =>
     {
         ChatThresholdLinksTests.Setup();
-        var oldOffline = ConditioningControlPanel.CoreSettings.Current.OfflineMode;
+        var oldSettings = CoreSettings.ServiceProvider;
         var oldNavigate = CompanionLinkLauncher.Navigate;
         var oldOpen = AppUpdater.OpenUrl;
         var oldRelay = RemoteControlTabView.Relay;
-        var opens = 0;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        settings.Current.OfflineMode = true;
+        (settings.Current.Welcomed, settings.Current.HasAcceptedAgeVerification,
+            settings.Current.WhatMovedCardShown, settings.Current.AvatarEnabled) = (true, true, 1, false);
+        var toasts = new StackPanel();
+        ConditioningControlPanel.Avalonia.App.Notifications.AttachHost(toasts);
+        toasts.Children.Clear();
+        var shell = new MainShellWindow();
+        var external = new List<string>();
         try
         {
-            ConditioningControlPanel.CoreSettings.Current.OfflineMode = true;
-            RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => oldRelay.Value);
-            CompanionLinkLauncher.Navigate = _ => Task.FromResult<bool?>(false);
-            AppUpdater.OpenUrl = (_, _) => { opens++; return Task.CompletedTask; };
-            await CompanionLinkLauncher.OpenAsync("https://127.0.0.1/video");
-            Assert.Equal(0, opens);
+            var host = shell.Named<SettingsTabView>("SettingsTab")!.FindControl<WebHost>("BrowserWebHost")!;
+            var embeddedNavigations = 0;
+            host.NavigationInvoker = _ => { embeddedNavigations++; return true; };
+            host.NewScrolllerEngine()(true);
+            RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => throw new InvalidOperationException());
+            CompanionLinkLauncher.Navigate = shell.NavigateCompanionUrlAsync;
+            AppUpdater.OpenUrl = (_, target) => { external.Add(target); return Task.CompletedTask; };
+
+            await CompanionLinkLauncher.OpenAsync(url);
+
+            Assert.Equal(0, embeddedNavigations);
+            Assert.Null(host.Source);
+            Assert.Contains(
+                toasts.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.Text == Loc.Get("browser_toast_offline_blocked"));
+            Assert.Equal(expectedExternal, external.Count);
+            if (expectedExternal != 0) Assert.Equal(url, external[0]);
         }
         finally
         {
-            ConditioningControlPanel.CoreSettings.Current.OfflineMode = oldOffline;
+            foreach (var child in toasts.Children)
+                if (child is Control c && c.Tag is DispatcherTimer timer) timer.Stop();
+            ConditioningControlPanel.Avalonia.App.Notifications.AttachHost(new StackPanel());
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            CoreSettings.ServiceProvider = oldSettings;
             CompanionLinkLauncher.Navigate = oldNavigate;
             AppUpdater.OpenUrl = oldOpen;
             RemoteControlTabView.Relay = oldRelay;

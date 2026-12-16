@@ -26,8 +26,9 @@ internal static class CompanionLinkLauncher
             if (!CompanionLinkNavigation.TryBrowserUri(url, out var uri)) return;
             // The shell claims the browser interaction and requests video autoplay after the page loads.
             if (await Navigate(url!) != false) return;
-            // WPF MainWindow/MainWindow.Browser.cs:657-667: offline also blocks external fallback.
-            if (CoreSettings.Current.OfflineMode) return;
+            // WPF MainWindow/MainWindow.Browser.cs:661-666 blocks embedded navigation in offline mode
+            // (showing the offline toast and returning false), and Views/Controls/Companion/Runtime/
+            // CompanionLinkLauncher.cs:49-65 falls through to the external HTTPS opener on false.
             if (CompanionLinkNavigation.CanOpenExternally(uri!))
                 await AppUpdater.OpenUrl(MainShellWindow.Current, url!);
         }
