@@ -79,9 +79,14 @@ namespace ConditioningControlPanel
             UpdatePauseKeyButton();
             // Offline mode lives on Settings · Data now (its System-popup twin is read-only).
             AppSettingsTab.ChkOfflineMode.IsChecked = s.OfflineMode;
-            // PHASE 8: the five LegacyDashboardHost performance twins are gone. Settings · Performance
-            // seeds its own controls (PerformanceSettingsSection.LoadFromSettings) and SaveSettings
-            // already reads only those, so there is nothing left to mirror here.
+            // PHASE 8: the five LegacyDashboardHost performance twins are gone, and Settings ·
+            // Performance seeds its own controls in its Loaded handler. That is not soon enough:
+            // MainWindow's own Loaded runs before the section's, and with "start engine on launch"
+            // it calls StartEngine -> SaveSettings, which read the XAML default of
+            // ChkAutoPerformance (IsChecked="True") back into the settings and saved it, so Auto
+            // Performance turned itself back on at every launch (ccp-bugs #1760). Seed the section
+            // here too, so every SaveSettings read-back below sees the stored values.
+            AppSettingsTab?.SectionPerformance?.SyncFromSettings();
             // Phase 2: Settings · Notifications owns this toggle now (it was unreachable in the
             // collapsed LegacyDashboardHost). Same property, same round-trip, new home.
             if (AppSettingsTab?.ChkIntakeNudge != null) AppSettingsTab.ChkIntakeNudge.IsChecked = s.IntakeNudgeEnabled;
