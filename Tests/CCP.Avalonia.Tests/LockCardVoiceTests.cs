@@ -50,6 +50,61 @@ public sealed class LockCardVoiceTests
         Assert.False(card.IsCompleted);
     }, holdMic: true);
 
+    /// <summary>ccp-bugs #1852: a microphone that opens but sends only digital silence (a virtual mic whose app is not
+    /// running) left the card listening forever. Three silent listens with no level fall back to typing.</summary>
+    [Fact]
+    public Task ADeadMicrophoneFallsBackToTyping() => Run(Array.Empty<byte>(), Spoken, async (card, mic) =>
+    {
+        await Until(() => !card.VoiceMode, 60);
+        Assert.False(card.IsCompleted);
+        Assert.True(LockCardWindow.IsAnyOpen());   // the lock still has to be solved, by typing
+        Assert.True(mic.Starts >= SilentMicCounter.ListensToFallBack);
+    });
+
+    [Fact]
+    public void ADeadMicFallsBackAfterTheThirdSilentListen()
+    {
+        var c = new SilentMicCounter();
+        Assert.False(c.Note(timedOut: true, "", matched: false, louder: false, peakLevel: 0));
+        Assert.False(c.Note(timedOut: true, null, matched: false, louder: false, peakLevel: 1.0 / 32768));   // dithered silence
+        Assert.True(c.Note(timedOut: true, " ", matched: false, louder: false, peakLevel: 0));
+        Assert.Equal(3, c.SilentListens);
+    }
+
+    [Fact]
+    public void AQuietRealMicNeverFallsBack()
+    {
+        // A real microphone in a quiet room: a noise floor above zero (about -60 dBFS) and no words, forever.
+        var c = new SilentMicCounter();
+        for (int i = 0; i < 20; i++)
+            Assert.False(c.Note(timedOut: true, "", matched: false, louder: false, peakLevel: 0.001), $"listen {i + 1}");
+        // Even the quietest analogue floor (three 16-bit steps) is not a dead mic.
+        for (int i = 0; i < 20; i++)
+            Assert.False(c.Note(timedOut: true, "", matched: false, louder: false, peakLevel: 3.0 / 32768), $"listen {i + 1}");
+    }
+
+    [Fact]
+    public void AnythingHeardResetsTheCount()
+    {
+        var c = new SilentMicCounter();
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(false, "hello my darling", false, false, 0.05));   // a spoken wrong phrase
+        Assert.Equal(0, c.SilentListens);
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, louder: true, 0));                // a "Louder" result
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(false, "", matched: true, false, 0));              // a match
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, false, 0.01));                   // a level, no words
+        Assert.Equal(0, c.SilentListens);
+        Assert.False(c.Note(true, "one", false, false, 0));                   // words with no level still reset
+        Assert.Equal(0, c.SilentListens);
+    }
+
     /// <summary>Closing mid-listen (panic) cuts the open mic now, not when its 10 s window ends;
     /// Run's tail checks every Start was stopped.</summary>
     [Fact]
