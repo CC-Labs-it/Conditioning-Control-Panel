@@ -87,6 +87,71 @@ public sealed class LoopbackOAuthTests
     }
 
     [Fact]
+    public async Task PreconnectedCallback_SurvivesRejectedState()
+    {
+        var port = FreePort();
+        using var oauth = new LoopbackOAuth(port, useHttpListener: false);
+        var first = Wait(oauth);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        var stream = client.GetStream();
+        // A partial request ensures the server has accepted this connection before the other callback.
+        await stream.WriteAsync(Encoding.ASCII.GetBytes("GET /callback/?code=good&state="));
+        await Task.Delay(200);
+        await BrowserGet("127.0.0.1", port, "code=bad&state=wrong");
+        await Assert.ThrowsAsync<SecurityException>(() => first);
+        var second = Wait(oauth, 2000);
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"{oauth.State} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n"));
+        Assert.Equal("good", (await second)["code"]);
+    }
+
+    [Fact]
+    public async Task EarlyRequestsBeforeWait_AreHandled_AndCallbackServesUtf8Charset()
+    {
+        var port = FreePort();
+        using var oauth = new LoopbackOAuth(port, useHttpListener: false);
+
+        // A stray request before WaitAsync must be rejected immediately rather than hanging.
+        var stray = await RawGet(port, "GET /favicon.ico HTTP/1.1", $"localhost:{port}")
+            .WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal("HTTP/1.1 404 Not Found", stray);
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}/callback/?code=early&state={oauth.State}");
+        req.Headers.Host = $"localhost:{port}";
+        var responseTask = http.SendAsync(req);
+
+        var query = await Wait(oauth, ms: 2000);
+        using var response = await responseTask;
+        Assert.Equal("early", query["code"]);
+        Assert.Equal("utf-8", response.Content.Headers.ContentType?.CharSet);
+    }
+
+    [Fact]
+    public async Task Dispose_ClosesIdlePreconnectedSocketImmediately()
+    {
+        var port = FreePort();
+        using var silent = new TcpClient();
+        using (var oauth = new LoopbackOAuth(port, useHttpListener: false))
+        {
+            _ = Wait(oauth);
+            await silent.ConnectAsync(IPAddress.Loopback, port);
+            // Partial bytes ensure the server accepted the socket into HandleAsync before Dispose.
+            await silent.GetStream().WriteAsync(Encoding.ASCII.GetBytes("GET /callback/"));
+            await Task.Delay(100);
+        }
+
+        // Dispose must tear down the active client socket immediately instead of waiting 30 s.
+        var buf = new byte[1];
+        try
+        {
+            var read = await silent.GetStream().ReadAsync(buf).AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(0, read);
+        }
+        catch (IOException) { } // peer reset/closed immediately
+    }
+
+    [Fact]
     public async Task ErrorCallback_ServesFailurePage_AndReturnsError()
     {
         var port = FreePort();
