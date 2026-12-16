@@ -214,6 +214,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             CoreSettings.Current.AutoPerformanceMode = ChkAutoPerformance.IsChecked ?? true;
             Log.Information("Auto performance mode set to {Enabled}", CoreSettings.Current.AutoPerformanceMode);
             CoreSettings.Save();
+            // The tier feeds Env.AllowAmbientLoops, so running loops re-read it now (WPF MainWindow.UiUpdates.cs:2536).
+            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
         }
 
         private void ChkUnifiedOverlay_Changed(object? sender, RoutedEventArgs e)
