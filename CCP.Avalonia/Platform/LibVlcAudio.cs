@@ -185,12 +185,56 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         /// <summary>Throws when libvlc is not installed; the caller then leaves CoreAudio unseeded.</summary>
-        public LibVlcAudio(params string[] options)
+        public LibVlcAudio(params string[] options) : this(CreateNative(options, null)) { }
+
+        /// <summary>The expensive native half of the shared engine: <see cref="InitializeNative"/> and the LibVLC
+        /// (which loads every plugin DLL; about 9 s on one player's first start under an antivirus scan, ccp-bugs
+        /// #1932). <see cref="Error"/> holds what today's constructor would have thrown.</summary>
+        internal sealed record NativeEngine(LibVLC? Engine, string[] Options, System.Runtime.ExceptionServices.ExceptionDispatchInfo? Error, long ElapsedMs);
+
+        /// <summary>Builds the native half; never throws (a failure is carried in <see cref="NativeEngine.Error"/>).</summary>
+        internal static NativeEngine CreateNative(string[] options, Func<string[], LibVLC>? create)
+        {
+            var clock = Stopwatch.StartNew();
+            try
+            {
+                // No global --no-video: video shares this instance. Audio media opt out per item instead.
+                var effectiveOptions = EngineOptions(options, OperatingSystem.IsWindows());
+                var vlc = create != null ? create(effectiveOptions) : CreateRealNative(effectiveOptions);
+                return new NativeEngine(vlc, effectiveOptions, null, clock.ElapsedMilliseconds);
+            }
+            catch (Exception ex)
+            {
+                return new NativeEngine(null, Array.Empty<string>(), System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex), clock.ElapsedMilliseconds);
+            }
+        }
+
+        private static LibVLC CreateRealNative(string[] effectiveOptions)
         {
             InitializeNative();
-            // No global --no-video: video shares this instance. Audio media opt out per item instead.
-            var effectiveOptions = EngineOptions(options, OperatingSystem.IsWindows());
-            var vlc = new LibVLC(effectiveOptions);
+            return new LibVLC(effectiveOptions);
+        }
+
+        /// <summary>App start-up: the native half on a background task, so the window's thread never waits on the
+        /// plugin load. Linux sets VLC_PLUGIN_PATH (a native setenv) and the library resolver here, on the calling
+        /// thread, because setenv beside another thread's getenv is unsafe; only the load itself moves.</summary>
+        internal static Task<NativeEngine> StartNative(string[] options, Func<string[], LibVLC>? create = null)
+        {
+            if (create == null && OperatingSystem.IsLinux())
+            {
+                try { LibVlcNative.Install(); }
+                catch (Exception ex) { return Task.FromResult(new NativeEngine(null, Array.Empty<string>(), System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex), 0)); }
+            }
+            return Task.Run(() => CreateNative(options, create));
+        }
+
+        /// <summary>The cheap half, on the UI thread in today's order: publishes the shared engine and its options.
+        /// Throws what the native half threw, so the caller's "audio disabled" path is unchanged.</summary>
+        internal LibVlcAudio(NativeEngine native)
+        {
+            native.Error?.Throw();
+            var vlc = native.Engine ?? throw new InvalidOperationException("LibVLC is unavailable");
+            var effectiveOptions = native.Options;
             if (Shared == null) { _sharedOptions = effectiveOptions; Shared = vlc; }
             if (OperatingSystem.IsLinux()) Log.Information("[Audio] libVLC {Version} loaded from {File}", vlc.Version, LibVlcNative.Loaded ?? "default probing");
             vlc.SetUserAgent("Conditioning Control Panel", "CCP"); // the name pactl shows for our streams

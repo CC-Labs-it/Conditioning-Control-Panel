@@ -1162,6 +1162,9 @@ namespace ConditioningControlPanel.Avalonia
             // through startup. One UI thread here, so startup yields a frame per step instead.
             var splash = SplashOnStartup && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime
                 ? Views.Windows.SplashScreen.ShowOnOwnThread() : null;
+            // Behind a splash every step already resumes from a frame wait, so the audio step may wait for the
+            // native LibVLC built on a background task; without one startup stays synchronous (inline creation).
+            _audioBehindSplash = splash != null;
             var start = StartBehindSplash(splash, StartDesktop,
                 () => (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow, DesktopStartupCompleted);
             // Without a splash every step completed inline, so a startup failure throws here as before;
@@ -1342,8 +1345,15 @@ namespace ConditioningControlPanel.Avalonia
             Views.Overlays.WinterHats.Wire();
         }
 
+        private bool _audioBehindSplash;
+
         private async Task StartDesktop(Func<double, string, Task> step)
         {
+            // ccp-bugs #1932: the LibVLC plugin load (321 DLLs, each scanned by an antivirus on a first start) froze the
+            // window for about 9 s on the UI thread. Its native half starts now on a background task; the audio step
+            // below takes the finished engine with an await, and everything the engine publishes stays at that step.
+            var nativeVlc = _audioBehindSplash && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime
+                ? Platform.LibVlcAudio.StartNative(Array.Empty<string>()) : null;
             await step(0.0, "Starting...");
             // WPF OnStartup paints these three while it starts logging and makes its folders (App.xaml.cs:2402,2542,2658);
             // here logging started in Program.Main, but the player reads the same line-up and the bar never runs back.
@@ -1802,7 +1812,15 @@ namespace ConditioningControlPanel.Avalonia
                 try
                 {
                     var vlcClock = System.Diagnostics.Stopwatch.StartNew();
-                    var vlc = new Platform.LibVlcAudio();
+                    Platform.LibVlcAudio vlc;
+                    if (nativeVlc is null) vlc = new Platform.LibVlcAudio();
+                    else
+                    {
+                        // Never .Result here: the await leaves the UI thread free while the plugins load.
+                        var native = await nativeVlc;
+                        StartupTrace("STARTUP", $"LibVLC built off the UI thread in {native.ElapsedMs} ms, waited {vlcClock.ElapsedMilliseconds} ms");
+                        vlc = new Platform.LibVlcAudio(native);
+                    }
                     StartupTrace("STARTUP", $"LibVLC created in {vlcClock.ElapsedMilliseconds} ms");
                     vlc.Seed();
                     Platform.BrainDrainPlayer.Instance = new Platform.BrainDrainPlayer(vlc.PrepareVoice);
