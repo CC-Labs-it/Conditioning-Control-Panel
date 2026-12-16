@@ -846,6 +846,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             try
             {
                 if (!IsVisible) return;
+                if (ModCreatorWindow.BringOpenToFront()) { Close(); return; }
                 await new ModCreatorWindow().ShowDialogSafe(this);
             }
             catch (Exception ex)
