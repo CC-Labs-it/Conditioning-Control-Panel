@@ -137,4 +137,31 @@ public sealed class LobbyPollTests {
         var signedOut = new RemoteLobbyApi(http, () => null, () => "https://example.invalid");
         Assert.Empty((await signedOut.FetchAsync()).Seats);
     }
+    // WPF LobbyService.WatchBadge (LobbyService.cs:114-150): the rail badge alone polls every
+    // 2 min and asks for a round only when the last one is that old; a full lease beside it wins.
+    [Fact]
+    public async Task BadgeLeasePollsSlowlyAndAFullLeaseWins() {
+        var timer = new Timer(); var calls = 0; long now = 1_000_000;
+        using var lobby = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => { calls++; return Task.FromResult(PbpLobbyReply.Empty); },
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)), nowMs: () => now);
+        var badge = lobby.WatchBadge();
+        Assert.True(timer.Running); Assert.Equal(LobbyPollPlan.Badge, timer.Interval);
+        Assert.Equal(1, calls); // the first lease asks at once
+        Assert.Equal(LobbyPollPlan.Badge, timer.Interval); // a good badge-only round keeps the slow pace
+        timer.Fire(); Assert.Equal(2, calls);
+        badge.Dispose(); Assert.False(timer.Running);
+        now += 1000;
+        badge = lobby.WatchBadge(); Assert.Equal(2, calls); // the last round is fresh: no round on taking the lease
+        var full = lobby.Watch(); await lobby.RefreshAsync();
+        Assert.Equal(LobbyPollPlan.Base, timer.Interval);
+        full.Dispose();
+        Assert.True(timer.Running); Assert.Equal(LobbyPollPlan.Badge, timer.Interval);
+        badge.Dispose(); Assert.False(timer.Running);
+        now += (long)LobbyPollPlan.Badge.TotalMilliseconds;
+        var before = calls;
+        using var again = lobby.WatchBadge();
+        Assert.Equal(before + 1, calls); // two minutes on: the lease asks at once
+    }
 }

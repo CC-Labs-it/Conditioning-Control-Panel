@@ -26,12 +26,16 @@ public partial class AvailableSubjectsTabView : UserControl
 {
     internal bool IsNarrow { get; private set; }
     internal int SelectedColumn { get; private set; }
-    internal Func<LobbyGates> ReadGates = () => LobbyGates.From(Platform.FriendsHead.Identity() != null,
+    internal Func<LobbyGates> ReadGates = CurrentGates;
+    /// <summary>WPF MainWindow.CurrentLobbyGates.</summary>
+    internal static LobbyGates CurrentGates() => LobbyGates.From(Platform.FriendsHead.Identity() != null,
         TierGate.HasPremium, TierGate.RequiresPremium(Loc.Get("tab_remote_control"), "remote").Allowed);
     internal Func<LobbyPoll>? CreateLobby;
+    internal LobbyPoll? SharedLobby; // stands in for LobbyHead.Service in tests; never disposed by the page
     // Prime gate and the Linux race card live behind GameWindow.LaunchFriendRace (owner B2).
     internal Action<string> OpenRace = room => GameWindow.LaunchFriendRace(room);
     private LobbyPoll? _lobby;
+    private bool _ownsLobby, _reloadFromFeed;
     private IDisposable? _lease;
     private LobbySnapshot _snapshot = LobbySnapshot.Empty;
     // Stable sources: a show, an entitlement refresh or a poll with unchanged data rebuilds nothing,
@@ -57,8 +61,13 @@ public partial class AvailableSubjectsTabView : UserControl
         {
             if (_lobby == null)
             {
-                _lobby = CreateLobby?.Invoke() ?? BuildLobby();
+                // One feed with the rail badge, as WPF App.Lobby; a test's own poll is disposed with the page.
+                _ownsLobby = CreateLobby != null;
+                _lobby = CreateLobby?.Invoke() ?? SharedLobby ?? Platform.LobbyHead.Service;
                 _lobby.Changed += OnLobbyChanged;
+                // WPF EnterLobbyTab paints App.Lobby.Snapshot (MainWindow.Lobby.cs:87); rows painted before the first load stay.
+                if (_snapshot.IsEmpty || _reloadFromFeed) OnLobbyChanged(_lobby.Snapshot);
+                _reloadFromFeed = false;
             }
             Repaint();
             SyncWatch();
@@ -68,7 +77,8 @@ public partial class AvailableSubjectsTabView : UserControl
         Unloaded += (_, _) =>
         {
             _lease?.Dispose(); _lease = null;
-            if (_lobby != null) { _lobby.Changed -= OnLobbyChanged; _lobby.Dispose(); _lobby = null; }
+            if (_lobby != null) { _lobby.Changed -= OnLobbyChanged; if (_ownsLobby) _lobby.Dispose(); _lobby = null; }
+            _reloadFromFeed = true; // unheard rounds may belong to another account: reload reads the feed
             SubjectsAmbientFx.Stop();
         };
     }
@@ -100,7 +110,9 @@ public partial class AvailableSubjectsTabView : UserControl
     {
         var gates = ReadGates();
         // WPF recomputes the error panel from LastRoundOk on every paint (MainWindow.Lobby.cs:116).
-        PaintSnapshot(gates.SignedIn ? _snapshot with { SignedIn = true } : LobbySnapshot.Empty, gates,
+        // The feed's snapshot is empty after an account switch, so a reopen never shows the last account's rows.
+        var snapshot = _lobby?.SnapshotIsCurrent == false ? LobbySnapshot.Empty : _snapshot;
+        PaintSnapshot(gates.SignedIn ? snapshot with { SignedIn = true } : LobbySnapshot.Empty, gates,
             gates.SignedIn && _lobby?.LastRoundOk == false);
     }
 
