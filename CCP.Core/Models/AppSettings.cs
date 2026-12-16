@@ -4245,7 +4245,7 @@ namespace ConditioningControlPanel.Models
         public List<string> BubbleTriggerVariants
         {
             get => _bubbleTriggerVariants;
-            set { _bubbleTriggerVariants = value ?? new List<string>(); OnPropertyChanged(); }
+            set { _bubbleTriggerVariants = Services.BubbleTriggerVariantList.Distinct(value); OnPropertyChanged(); }
         }
         // Bubbles v2 (wave 2): the Brain Drain bubble in the trigger pool. Default ON so a bought
         // prize shows up without a second opt-in; ownership itself is never read from here (that is
