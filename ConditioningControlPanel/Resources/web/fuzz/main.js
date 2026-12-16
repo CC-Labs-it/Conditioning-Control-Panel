@@ -525,6 +525,7 @@ function start(init) {
     engine.subscribe('golden-llama', () => llamaFound(findLlama(life)));
     mountShopLlama({ doc: document, life, onFind: llamaFound, gentle: ui.gentle });
     if (isChristmas()) import('./ui/season-antler.js').then((m) => m.mountAntler({ engine })).catch((err) => console.error('antler llama:', err));   // lane X (Christmas): the antler llama, fetched in season only
+    if (isChristmas()) import('./ui/season-dress.js').then((m) => m.mountSeasonDress({ doc: document, win: window, gentle: ui.gentle })).catch((err) => console.error('dress:', err));   // lane DRESS (Christmas round 2): candy canes on the counter, mistletoe over the button
     mountHomeTip({ doc: document, win: window, storage: fresh ? memoryStorage() : preferenceStorage });   // iPhone Safari, once
     engine.syncQuiet();
     ui.drawPhrase();

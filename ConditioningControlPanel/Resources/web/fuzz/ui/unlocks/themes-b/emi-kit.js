@@ -6,6 +6,7 @@ import { EMI_BARKS } from '../../../data/content/emi-takeover.js';
 import { LITE, frameRect } from '../../perf.js';
 import { shopDoor } from '../../shop.js';
 import * as T from '../../../sim/takeover.js';
+import { santaSvg, SANTA_BOX } from '../extras/emi.js';   // lane DRESS (Christmas round 2): the same Santa hat on her copies
 
 export const art = (name) => `assets/img/emi/${name}.png`;
 export const SWAY = ['body-sway1', 'body-sway2', 'body-sway3', 'body-sway4'];
@@ -41,7 +42,24 @@ ${FACE_CSS}
 .et-err .ln{min-height:1.45em;white-space:pre-wrap;}
 .et-err .ln span{background:#16110d;padding:1px 6px;box-decoration-break:clone;-webkit-box-decoration-break:clone;}
 @media (max-width:520px){.et-err{font-size:12.5px;}.et-err .eh img{height:32px;}}
+.et-emi>img.et-santa{left:${SANTA_BOX.left.toFixed(3)}%;top:${SANTA_BOX.top.toFixed(3)}%;width:${SANTA_BOX.width.toFixed(3)}%;height:${SANTA_BOX.height.toFixed(3)}%;image-rendering:pixelated;opacity:0;transition:opacity .45s ease-out;}
+.et-emi>img.et-santa[data-on]{opacity:1;}
 `;
+
+/* lane DRESS (Christmas round 2, 2026-12-16; owner's survey answer "Hat on the copies too"): EMI's copies in the themed scenes
+ * (the swarm, the takeover, the UI takeover's small EMIs) wear the Santa hat exactly when EMI herself does. The hat is the
+ * one emi.js draws (santaSvg, the CCP pixel hat) at the same spot on the same 859 x 869 sprite (SANTA_BOX). */
+/** Does a copy of EMI wear the Santa hat? Never off season. With the desk EMI on the page: when her Santa hat is on (the
+ *  player's own em_hat pick takes it off her, and so off every copy). With no desk EMI: yes, since in season she wears it
+ *  until the player picks a hat. Pure: reads `desk.el.isConnected` and `desk.santaOn`. */
+export function copiesWearSanta({ xmas = false, desk = null } = {}) {
+  if (!xmas) return false;
+  if (desk?.el?.isConnected) return !!desk.santaOn;
+  return true;
+}
+let santaUrl = '';
+/** The hat as an image url, built once (in season only: nothing calls this off season). */
+export const santaSrc = () => (santaUrl ||= `data:image/svg+xml,${encodeURIComponent(santaSvg())}`);
 
 /* ---- the art: pose pictures kept as blob urls (a pose swap never refetches), faces painted once and reused ---- */
 
@@ -102,7 +120,7 @@ export function sprite(doc, size, crisp = false, pictures = null) {
   picImg.className = 'et-p'; picImg.alt = ''; picImg.referrerPolicy = 'strict-origin'; picImg.decoding = 'async';
   scr.append(faceImg, picImg);
   el.append(body, scr);
-  let lease = null;
+  let lease = null, santa = null;
   const s = {
     el, body, scr, face: '', poseName: 'body-idle', pic: null,
     setFace(name) { if (name === s.face || !faces[name]) return; s.face = name; faceImg.src = faces[name]; },
@@ -123,6 +141,21 @@ export function sprite(doc, size, crisp = false, pictures = null) {
     },
     /** The screen switched off: no face, no picture. */
     dark(on) { if (on) { s.show(null); scr.dataset.off = '1'; } else delete scr.dataset.off; },
+    /** lane DRESS: the Santa hat on or off (a 450 ms fade). Built on the first `true`, so off season there is none. */
+    santa(on) {
+      on = !!on;
+      if (!santa) {
+        if (!on) return;
+        santa = doc.createElement('img');
+        santa.className = 'et-santa'; santa.alt = ''; santa.draggable = false;
+        santa.src = santaSrc();
+        santa.toggleAttribute('data-on', true);   // a new copy arrives wearing it, no fade
+        el.appendChild(santa);
+        return;
+      }
+      santa.toggleAttribute('data-on', on);
+    },
+    get santaOn() { return !!santa?.hasAttribute('data-on'); },
     dispose() { s.show(null); sprites.delete(s); },
   };
   picImg.addEventListener('load', () => {
