@@ -93,7 +93,7 @@ internal sealed class DecodedLoopInput : MediaInput
     {
         try
         {
-            var count = checked((int)(length / sizeof(float)));
+            var count = (int)Math.Min(length / sizeof(float), TailedClipInput.MaxSamplesPerRead);
             count -= count % Channels;   // whole interleaved frames only
             if (_buffer.Length < count) _buffer = new float[count];
             int total = 0;
@@ -117,7 +117,7 @@ internal sealed class DecodedLoopInput : MediaInput
 
     public override bool Seek(ulong offset) => false;
     public override void Close() { }
-    protected override void Dispose(bool disposing) { if (disposing) _owner.Dispose(); base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { _owner.Dispose(); _buffer = []; } base.Dispose(disposing); }
 
     /// <summary>The raw-audio demux options that tell LibVLC what <see cref="Read"/> hands it.</summary>
     internal string[] MediaOptions() => [LibVlcAudio.NoVideo, ":demux=rawaud", ":rawaud-fourcc=f32l",

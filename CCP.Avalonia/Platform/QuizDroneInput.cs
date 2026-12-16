@@ -26,7 +26,7 @@ internal sealed class QuizDroneInput(string path) : MediaInput
     {
         try
         {
-            var count = checked((int)(length / sizeof(float)));
+            var count = (int)Math.Min(length / sizeof(float), TailedClipInput.MaxSamplesPerRead);
             count -= count % Channels; // WAV reads must contain whole interleaved frames.
             if (_samples.Length < count) _samples = new float[count];
             int total = 0;
@@ -56,5 +56,5 @@ internal sealed class QuizDroneInput(string path) : MediaInput
     }
     public override bool Seek(ulong offset) => false;
     public override void Close() { }
-    protected override void Dispose(bool disposing) { if (disposing) { _source?.Dispose(); _wave?.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { _source?.Dispose(); _wave?.Dispose(); _samples = []; } base.Dispose(disposing); }
 }
