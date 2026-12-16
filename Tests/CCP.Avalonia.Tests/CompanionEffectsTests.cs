@@ -27,9 +27,12 @@ public sealed class CompanionEffectsTests
             CompanionEffects.Seed();
             Assert.NotNull(CompanionBrain.CommandExecutor);
             Assert.NotNull(CompanionBrain.ActivitiesProvider);
-            Assert.Null(SpiralCommand.Surface);                     // no spiral overlay port
-            // No main window / click-through here: the overlay surface refuses instead of claiming a flash.
+            Assert.NotNull(SpiralCommand.Surface);
+            Assert.NotNull(MediaCommand.HypnoTubeSurface);
+            // No main window / click-through / browser here: surfaces refuse instead of claiming they ran.
             Assert.False(FlashImageCommand.Surface!(3, 1000, 100));
+            Assert.False(SpiralCommand.Surface!(true, 20));
+            Assert.False(MediaCommand.HypnoTubeSurface!("https://hypnotube.com/video/example-1.html"));
         });
     }
 
@@ -309,6 +312,355 @@ public sealed class CompanionEffectsTests
                 CompanionEffects.StartEffect = MainShellWindow.StartEffect;
                 LockCardWindow.ForceCloseAll();
                 (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider) = (provider, lab);
+            }
+        });
+    }
+
+    [Fact]
+    public void RefusedSpiralLeavesTheSavedSettingsAlone()
+    {
+        var (provider, lab) = (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider);
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            service.Current.CompanionPrompt.AllowAiToControlEffects = true;
+            service.Current.SpiralEnabled = false;
+            service.Current.SpiralOpacity = 15;
+            CoreAccount.HasLabAccessProvider = () => true;
+            try
+            {
+                CompanionEffects.Seed();
+                Assert.NotNull(SpiralCommand.Surface);
+                Assert.False(SpiralCommand.Surface!(true, 25));   // no host here: spiral cannot show
+                Assert.False(service.Current.SpiralEnabled);
+                Assert.Equal(15, service.Current.SpiralOpacity);
+                // Main bafe52cfc: an AI "off" carries no opacity and never zeroes the user's.
+                SpiralCommand.Surface!(false, null);
+                Assert.Equal(15, service.Current.SpiralOpacity);
+            }
+            finally
+            {
+                (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider) = (provider, lab);
+            }
+        });
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task SpiralCommandShowsWithEngineOffAndPanicAndRemoteStopClearIt()
+    {
+        var dir = System.IO.Directory.CreateTempSubdirectory("ccp-ai-spiral-");
+        var gif = System.IO.Path.Combine(dir.FullName, "spiral.gif");
+        System.IO.File.WriteAllBytes(gif, System.Convert.FromBase64String(
+            "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"));
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (Application.Current is null)
+                    AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                if (SpiralOverlay.Decoding is { } prior) await prior;
+                var (provider, lab, engine) = (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider, CoreSession.IsEngineRunningProvider);
+                var (pinkChecks, spiralChecks, query, start, remoteRefresh) = (PinkFilterOverlay.SkipPlatformChecksForTests,
+                    SpiralOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, CompanionEffects.StartEffect, RemoteCommands.RefreshOverlays);
+                var service = new SettingsService();
+                var host = new Window();
+                try
+                {
+                    PinkFilterOverlay.Stop(); SpiralOverlay.CloseAll();
+                    CoreSettings.ServiceProvider = () => service;
+                    CoreAccount.HasLabAccessProvider = () => true;
+                    CoreSession.IsEngineRunningProvider = () => false;
+                    service.Current.CompanionPrompt.AllowAiToControlEffects = true;
+                    service.Current.GentleVisuals = false;
+                    service.Current.SpiralEnabled = false;
+                    service.Current.SpiralOpacity = 10;
+                    service.Current.SpiralRandomize = false;
+                    service.Current.SpiralPath = gif;
+                    PinkFilterOverlay.SkipPlatformChecksForTests = true;
+                    SpiralOverlay.SkipPlatformChecksForTests = true;
+                    CompanionEffects.StartEffect = action => action();
+                    var screen = (global::Avalonia.Platform.Screen)System.Activator.CreateInstance(typeof(global::Avalonia.Platform.PlatformScreen),
+                        new object[] { new global::Avalonia.Platform.PlatformHandle(new System.IntPtr(1), "headless-test") })!;
+                    typeof(global::Avalonia.Platform.Screen).GetProperty("Scaling")!.SetValue(screen, 1.0);
+                    typeof(global::Avalonia.Platform.Screen).GetProperty("Bounds")!.SetValue(screen, new PixelRect(0, 0, 800, 600));
+                    typeof(global::Avalonia.Platform.Screen).GetProperty("WorkingArea")!.SetValue(screen, new PixelRect(0, 0, 800, 600));
+                    typeof(global::Avalonia.Platform.Screen).GetProperty("IsPrimary")!.SetValue(screen, true);
+                    ScreenList.QueryOverride = _ => new[] { screen };
+                    host.Show();
+
+                    // Zero target screens: refuses and rolls back settings without leaving a stale decode.
+                    ScreenList.QueryOverride = _ => System.Array.Empty<global::Avalonia.Platform.Screen>();
+                    Assert.False(CompanionEffects.ApplySpiral(host, true, 40));
+                    Assert.False(service.Current.SpiralEnabled);
+                    Assert.Equal(10, service.Current.SpiralOpacity);
+                    ScreenList.QueryOverride = _ => new[] { screen };
+
+                    // Starts after an earlier remote overlay stop, even with the engine off.
+                    RemoteCommands.StopOverlays();
+                    Assert.True(CompanionEffects.ApplySpiral(host, true, 22));
+                    if (SpiralOverlay.Decoding is { } decoding) await decoding;
+                    Assert.True(SpiralOverlay.IsShowing);
+                    Assert.True(service.Current.SpiralEnabled);
+                    Assert.Equal(22, service.Current.SpiralOpacity);
+
+                    // AI "off" preserves saved opacity and refreshes an enabled pink filter (WPF ApplyOverlay).
+                    service.Current.PinkFilterEnabled = true;
+                    service.Current.PinkFilterOpacity = 20;
+                    Assert.True(CompanionEffects.ApplySpiral(host, false, null));
+                    Assert.False(SpiralOverlay.IsShowing);
+                    Assert.Equal(22, service.Current.SpiralOpacity);
+                    Assert.True(PinkFilterOverlay.IsShowing);
+
+                    // Panic clears the AI overlay hold and keeps the spiral off across refreshes.
+                    service.Current.PinkFilterEnabled = false;
+                    Assert.True(CompanionEffects.ApplySpiral(host, true, 25));
+                    if (SpiralOverlay.Decoding is { } restart) await restart;
+                    Assert.True(SpiralOverlay.IsShowing);
+                    PanicSurfaces.All.Single(s => s.Id == "voice-overlays").Stop(null);
+                    Assert.False(SpiralOverlay.IsShowing);
+                    SpiralOverlay.Refresh(host);
+                    Assert.False(SpiralOverlay.IsShowing);
+
+                    // Held behind Wayland portal bind, then panic stops overlays before release: dropped cleanly.
+                    System.Action? pending = null;
+                    CompanionEffects.StartEffect = action => pending = action;
+                    Assert.True(CompanionEffects.ApplySpiral(host, true, 30));
+                    PanicSurfaces.All.Single(s => s.Id == "voice-overlays").Stop(null);
+                    pending!();
+                    Assert.False(SpiralOverlay.IsShowing);
+                    Assert.Equal(25, service.Current.SpiralOpacity);
+                    CompanionEffects.StartEffect = action => action();
+
+                    // Remote stop closes the actual window even under GentleVisuals, and clears AiHold.
+                    Assert.True(CompanionEffects.ApplySpiral(host, true, 18));
+                    if (SpiralOverlay.Decoding is { } gentleRun) await gentleRun;
+                    var window = SpiralOverlay.Shown[0];
+                    service.Current.GentleVisuals = true;
+                    RemoteCommands.RefreshOverlays = () => SpiralOverlay.Refresh(host);
+                    RemoteCommands.StopOverlays();
+                    Assert.False(window.IsVisible);
+                    Assert.False(SpiralOverlay.IsShowing || PinkFilterOverlay.AiHold);
+                    RemoteCommands.ReleaseOverlayStop();
+                    SpiralOverlay.Refresh(host);
+                    Assert.False(SpiralOverlay.IsShowing);
+
+                    // Gate off refuses without showing.
+                    service.Current.GentleVisuals = false;
+                    service.Current.CompanionPrompt.AllowAiToControlEffects = false;
+                    Assert.False(CompanionEffects.ApplySpiral(host, true, 20));
+                    Assert.False(SpiralOverlay.IsShowing);
+                }
+                finally
+                {
+                    RemoteCommands.RefreshOverlays = remoteRefresh;
+                    RemoteCommands.ReleaseOverlayStop();
+                    SpiralOverlay.CloseAll(); PinkFilterOverlay.Stop(); host.Close();
+                    (PinkFilterOverlay.SkipPlatformChecksForTests, SpiralOverlay.SkipPlatformChecksForTests,
+                        ScreenList.QueryOverride, CompanionEffects.StartEffect) = (pinkChecks, spiralChecks, query, start);
+                    (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider, CoreSession.IsEngineRunningProvider) = (provider, lab, engine);
+                }
+            });
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void HypnoTubeSurfaceRespectsGuardsPanicAndPlayerAskedCap()
+    {
+        var (provider, lab) = (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider);
+        var (start, nav, remote) = (CompanionEffects.StartEffect, CompanionEffects.NavigateHypnoTube, CompanionEffects.RemoteControllerConnected);
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var service = new SettingsService();
+            var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+            string? opened = null;
+            var remoteConnected = false;
+            try
+            {
+                CoreSettings.ServiceProvider = () => service;
+                CoreAccount.HasLabAccessProvider = () => true;
+                service.Current.CompanionPrompt.AllowAiToControlEffects = true;
+                service.Current.ProtectBrowserVideoPlayback = true;
+                service.Current.BrowserVideoGraceSeconds = 0;   // isolate from prior tests that ended BrowserMediaSession.Shared
+                service.Current.VideoMaxDurationSeconds = 5;
+                CompanionEffects.Seed();
+                CompanionEffects.StartEffect = action => action();
+                CompanionEffects.RemoteControllerConnected = () => remoteConnected;
+                CompanionEffects.NavigateHypnoTube = url => { opened = url; return true; };
+
+                const string url = "https://hypnotube.com/video/example-123.html";
+                Assert.True(MediaCommand.HypnoTubeSurface!(url));
+                Assert.Equal(url, opened);
+
+                // Remote controller connected refuses.
+                opened = null;
+                remoteConnected = true;
+                Assert.False(MediaCommand.HypnoTubeSurface!(url));
+                Assert.Null(opened);
+                remoteConnected = false;
+
+                // Active browser media playback and its post-playback cool-off refuse.
+                media.OnMediaPlaying(120);
+                Assert.False(MediaCommand.HypnoTubeSurface!(url));
+                Assert.Null(opened);
+                media.OnMediaStopped("done");
+                service.Current.BrowserVideoGraceSeconds = 30;
+                Assert.False(MediaCommand.HypnoTubeSurface!(url));
+                Assert.Null(opened);
+                service.Current.BrowserVideoGraceSeconds = 0;
+
+                // Open lock card refuses.
+                LockCardWindow.ShowOnAllMonitors("good girl", 1, strictMode: false);
+                Assert.False(MediaCommand.HypnoTubeSurface!(url));
+                Assert.Null(opened);
+                LockCardWindow.ForceCloseAll();
+
+                // A mandatory video's verdict screen refuses (shared LockCardWindow.InteractionBusy gate).
+                var verdicts = (System.Collections.Generic.List<Window>)typeof(MandatoryVideoOverlay)
+                    .GetField("_messages", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .GetValue(MandatoryVideoOverlay.Instance)!;
+                var verdict = new Window();
+                verdicts.Add(verdict);
+                try { Assert.False(MediaCommand.HypnoTubeSurface!(url)); }
+                finally { verdicts.Remove(verdict); }
+                Assert.Null(opened);
+
+                // Deferred behind portal bind, then cancelled by panic: dropped cleanly.
+                System.Action? held = null;
+                CompanionEffects.StartEffect = action => held = action;
+                Assert.True(MediaCommand.HypnoTubeSurface!(url));
+                Assert.Null(opened);
+                MainShellWindow.CancelPendingAi();
+                held!();
+                Assert.Null(opened);
+                CompanionEffects.StartEffect = action => action();
+
+                // AI effect gate off refuses.
+                service.Current.CompanionPrompt.AllowAiToControlEffects = false;
+                Assert.False(MediaCommand.HypnoTubeSurface!(url));
+                Assert.Null(opened);
+
+                // WPF App.AiEffects.cs:98-101 (owner 2026-10-13): playerAskedFor takeover plays whole past VideoMaxDurationSeconds.
+                var tornDown = false;
+                var prevTearDown = media.TearDownTakeover;
+                try
+                {
+                    media.TearDownTakeover = () => tornDown = true;
+                    media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true, playerAskedFor: true);
+                    media.OnMediaPlaying(120);
+                    media.OnMediaProgress(10, 120, playedSeconds: 10);
+                    Assert.False(tornDown);
+                    Assert.True(media.IsTakeover);
+                }
+                finally
+                {
+                    media.TearDownTakeover = prevTearDown;
+                    media.OnMediaStopped("test-cleanup");
+                }
+            }
+            finally
+            {
+                LockCardWindow.ForceCloseAll();
+                media.OnMediaStopped("test-cleanup");
+                (CompanionEffects.StartEffect, CompanionEffects.NavigateHypnoTube, CompanionEffects.RemoteControllerConnected) = (start, nav, remote);
+                (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider) = (provider, lab);
+            }
+        });
+    }
+
+    [Fact]
+    public void PlayHypnoTubeFromAiDrivesShellBrowserAndNeverFallsBackExternally()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var (provider, oldShellOpener) = (CoreSettings.ServiceProvider, ConditioningControlPanel.Avalonia.Platform.ExternalOpener.Shell);
+            var service = new SettingsService();
+            var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+            var prevTearDown = media.TearDownTakeover;
+            var externalOpened = new System.Collections.Generic.List<string>();
+            MainShellWindow? shell = null;
+            const string page = "https://127.0.0.1/video/example-123.html";
+            try
+            {
+                CoreSettings.ServiceProvider = () => service;
+                service.Current.Welcomed = true;
+                service.Current.HasAcceptedAgeVerification = true;
+                service.Current.OfflineMode = false;
+                service.Current.ProtectBrowserVideoPlayback = false;
+                service.Current.VideoMaxDurationSeconds = 5;
+                ConditioningControlPanel.Avalonia.Platform.ExternalOpener.Shell = target => { externalOpened.Add(target); return true; };
+
+                shell = new MainShellWindow();
+                shell.Show();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                var web = shell.Named<ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView>("SettingsTab")!
+                    .FindControl<ConditioningControlPanel.Avalonia.Views.Controls.WebHost>("BrowserWebHost")!;
+
+                // No engine: PlayHypnoTubeFromAi refuses, and non-userInitiated NavigateToUrlInBrowser never falls back to ExternalOpener.
+                Assert.False(web.HasEngine);
+                Assert.False(shell.PlayHypnoTubeFromAi(page));
+                Assert.False(shell.NavigateToUrlInBrowser(page, autoPlayFullscreen: true, userInitiated: false));
+                Assert.Empty(externalOpened);
+                Assert.False(media.HoldsScreen);
+
+                // With an engine: failed navigation clears the claimed BrowserMediaSession and does not fall back externally.
+                web.ScriptInvoker = _ => System.Threading.Tasks.Task.FromResult<string?>(null);
+                web.NewScrolllerEngine()(true);
+                web.NavigationInvoker = _ => false;
+                Assert.True(web.HasEngine);
+                Assert.False(shell.PlayHypnoTubeFromAi(page));
+                Assert.False(media.HoldsScreen);
+                Assert.Empty(externalOpened);
+
+                // Offline refuses cleanly.
+                web.NavigationInvoker = _ => true;
+                service.Current.OfflineMode = true;
+                Assert.False(shell.PlayHypnoTubeFromAi(page));
+                Assert.False(media.HoldsScreen);
+                service.Current.OfflineMode = false;
+
+                // Screen-owning web host (Graded Intake) refuses cleanly.
+                var intake = new IntakeHostWindow();
+                try
+                {
+                    intake.Show();
+                    Assert.False(shell.PlayHypnoTubeFromAi(page));
+                    Assert.False(media.HoldsScreen);
+                }
+                finally { intake.Close(); }
+
+                // Success: opens in embedded browser and claims Autonomy takeover with playerAskedFor: true (no length cut).
+                var tornDown = false;
+                media.TearDownTakeover = () => tornDown = true;
+                Assert.True(shell.PlayHypnoTubeFromAi(page));
+                Assert.True(media.IsTakeover);
+                Assert.Equal(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, media.Owner);
+                Assert.Equal(new System.Uri(page), web.Source);
+                media.OnMediaPlaying(120);
+                media.OnMediaProgress(10, 120, playedSeconds: 10);
+                Assert.False(tornDown);
+                Assert.True(media.IsTakeover);
+                Assert.Empty(externalOpened);
+            }
+            finally
+            {
+                media.TearDownTakeover = prevTearDown;
+                media.OnMediaStopped("test-cleanup");
+                LockCardWindow.EndWebVideo();
+                shell?.Close();
+                ConditioningControlPanel.Avalonia.Platform.ExternalOpener.Shell = oldShellOpener;
+                CoreSettings.ServiceProvider = provider;
             }
         });
     }

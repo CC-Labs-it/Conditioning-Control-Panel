@@ -22,7 +22,7 @@ public sealed class BrowserMediaSession
 
     private readonly object _lock = new();
     private readonly TimeProvider _time;
-    private bool _isPlaying, _isTakeover, _hasEverPlayed;
+    private bool _isPlaying, _isTakeover, _hasEverPlayed, _playerAskedFor;
     private MediaOwner? _owner;
     private double _durationSeconds;
     private double? _userCapSeconds;
@@ -72,12 +72,13 @@ public sealed class BrowserMediaSession
     }
 
     /// <summary>WPF ReplaceSession: an app or user navigation hands the session over before it loads.</summary>
-    public void ReplaceSession(MediaOwner owner, bool takeover)
+    public void ReplaceSession(MediaOwner owner, bool takeover, bool playerAskedFor = false)
     {
         lock (_lock)
         {
             _owner = owner;
             _isTakeover = takeover;
+            _playerAskedFor = playerAskedFor;
             _userCapSeconds = null;
             _durationSeconds = 0;
             _hasEverPlayed = false;
@@ -96,7 +97,7 @@ public sealed class BrowserMediaSession
             _isPlaying = true;
             // WPF :248 + VideoLengthCap.BrowserTakeoverSeconds: only a video the app makes the player watch is cut.
             var max = CoreSettings.Current.VideoMaxDurationSeconds;
-            if (!_hasEverPlayed && _isTakeover && max > 0 && _owner is not (MediaOwner.User or MediaOwner.AvatarLink))
+            if (!_hasEverPlayed && _isTakeover && !_playerAskedFor && max > 0 && _owner is not (MediaOwner.User or MediaOwner.AvatarLink))
                 _userCapSeconds = max;
             _hasEverPlayed = true;
             _lastHeartbeat = _time.GetUtcNow();
@@ -145,7 +146,7 @@ public sealed class BrowserMediaSession
                 _lastHeartbeat = _time.GetUtcNow();
                 return;
             }
-            _isPlaying = _isTakeover = _hasEverPlayed = false;
+            _isPlaying = _isTakeover = _hasEverPlayed = _playerAskedFor = false;
             _owner = null;
             _durationSeconds = 0;
             _hardStop = DateTimeOffset.MaxValue;
