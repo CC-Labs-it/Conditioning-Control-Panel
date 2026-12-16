@@ -61,7 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 foreach (var part in _signBands.Values) PaintSign(part.Brush, -1.2);
         }
 
-        internal bool SignMotionRunning => _motion != null || (_signStandalone && _flairMotion != null);
+        internal bool SignMotionRunning => MotionRunning || (_signStandalone && _flairMotion != null);
 
         internal void SignTick() => SignFrame(FxAdorner.Time.GetElapsedTime(_signStart).TotalSeconds);
 
