@@ -108,16 +108,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void OnHapticActivity(object? sender, string message) =>
             Dispatcher.UIThread.Post(() => SetText(TxtHapticActivity, message ?? ""));
 
+        private void OnHapticError(object? sender, string error)
+        {
+            if (string.IsNullOrWhiteSpace(error)) return;
+            Dispatcher.UIThread.Post(() => SetText(TxtHapticActivity, error));
+        }
+
         private void HookHapticService(bool on)
         {
             if (Haptics is not { } h) return;
             h.ConnectionChanged -= OnHapticConnectionChanged;
             h.HapticTriggered -= OnHapticActivity;
+            h.Error -= OnHapticError;
             h.DeviceManager.DevicesChanged -= OnHapticDevicesChanged;
             if (!on) return;
             h.DeviceManager.DevicesChanged += OnHapticDevicesChanged;
             h.ConnectionChanged += OnHapticConnectionChanged;
             h.HapticTriggered += OnHapticActivity;
+            h.Error += OnHapticError;
         }
 
         /// <summary>Toys are free for every account since 2026-11-11: the page asks HapticsAccess, like the mixer.</summary>

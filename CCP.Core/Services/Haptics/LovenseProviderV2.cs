@@ -105,29 +105,13 @@ namespace ConditioningControlPanel.Services.Haptics
         {
             var handler = new HttpClientHandler
             {
-                // LAN-only target, and EXACTLY ONE defect is forgiven: a hostname mismatch, and only
-                // when the address we dialled is loopback, the *.lovense.club alias (which resolves
-                // to a private LAN address) or a private LAN IP typed directly. Lovense Connect
-                // serves the certificate issued for the *.lovense.club alias on the phone itself, so
-                // reaching it at https://<ip>:30010 (the #858 fallback for networks where the alias
-                // cannot resolve) presents a cert whose name never matches the IP we asked for.
-                //
-                // Everything else still fails: an untrusted/expired chain, a revoked cert, a missing
-                // cert, and any name mismatch that arrives BIT-ORed with a chain error - hence the
-                // exact equality rather than a HasFlag test. Any routable address is validated in
-                // full, name mismatch included.
+                // LAN/loopback only: never let Linux http_proxy/ALL_PROXY env vars hijack local toy traffic.
+                UseProxy = false,
                 ServerCertificateCustomValidationCallback = (msg, cert, chain, errors) =>
-                {
-                    if (errors == System.Net.Security.SslPolicyErrors.None) return true;
-                    if (errors != System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch) return false;
-                    var host = msg.RequestUri?.Host ?? "";
-                    return IsLoopback(host) ||
-                           host.EndsWith(".lovense.club", StringComparison.OrdinalIgnoreCase) ||
-                           IsPrivateLanAddress(host);
-                }
+                    ValidateLanCertificate(msg.RequestUri?.Host, cert, chain, errors)
             };
 
-            _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+            _http = new HttpClient(new SandboxGuardHandler(handler)) { Timeout = TimeSpan.FromSeconds(10) };
             // Shown inside Lovense Remote's connected-app row - our branding surface. Setting it
             // as a default header guarantees it rides on EVERY request.
             _http.DefaultRequestHeaders.TryAddWithoutValidation(
@@ -135,6 +119,84 @@ namespace ConditioningControlPanel.Services.Haptics
 
             _events = new LovenseToyEventsClient();
             _events.ToyEvent += OnToyEvent;
+        }
+
+        private sealed class SandboxGuardHandler : DelegatingHandler
+        {
+            public SandboxGuardHandler(HttpMessageHandler inner) : base(inner) { }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                if (!SandboxNet.Allows(request.RequestUri))
+                    throw new HttpRequestException("refused: sandbox");
+                return base.SendAsync(request, cancellationToken);
+            }
+        }
+
+        internal Task<HttpResponseMessage> SendSandboxProbeAsync(Uri uri, CancellationToken ct = default) =>
+            _http.GetAsync(uri, ct);
+
+        /// <summary>
+        /// LAN-only TLS validator shared by the HTTP command client and the Toy Events WebSocket.
+        /// Any public/routable host requires full strict validation (SslPolicyErrors.None).
+        /// For loopback, *.lovense.club, and private LAN IPs:
+        ///  - Forgives RemoteCertificateNameMismatch (Lovense serves its *.lovense.club cert on https://&lt;ip&gt;:30010).
+        ///  - Forgives RemoteCertificateChainErrors ONLY when every chain status is PartialChain or
+        ///    UntrustedRoot (OpenSSL on Linux does not chase missing intermediate CAs via Windows AIA,
+        ///    and local Lovense Connect builds serve self-signed certs), while still rejecting missing,
+        ///    expired, revoked, or invalid-signature certificates.
+        /// </summary>
+        internal static bool ValidateLanCertificate(
+            string? host,
+            System.Security.Cryptography.X509Certificates.X509Certificate? cert,
+            System.Security.Cryptography.X509Certificates.X509Chain? chain,
+            System.Net.Security.SslPolicyErrors errors)
+        {
+            if (errors == System.Net.Security.SslPolicyErrors.None) return true;
+            if (cert == null || (errors & System.Net.Security.SslPolicyErrors.RemoteCertificateNotAvailable) != 0)
+                return false;
+
+            var allowedHost = IsLoopback(host) ||
+                              (host?.EndsWith(".lovense.club", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                              IsPrivateLanAddress(host);
+            if (!allowedHost) return false;
+
+            const System.Net.Security.SslPolicyErrors toleratedErrors =
+                System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch |
+                System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors;
+            if ((errors & ~toleratedErrors) != 0) return false;
+
+            if ((errors & System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors) != 0)
+            {
+                if (chain?.ChainStatus == null || chain.ChainStatus.Length == 0) return false;
+
+                const System.Security.Cryptography.X509Certificates.X509ChainStatusFlags toleratedFlags =
+                    System.Security.Cryptography.X509Certificates.X509ChainStatusFlags.PartialChain |
+                    System.Security.Cryptography.X509Certificates.X509ChainStatusFlags.UntrustedRoot;
+
+                foreach (var status in chain.ChainStatus)
+                {
+                    if (status.Status == System.Security.Cryptography.X509Certificates.X509ChainStatusFlags.NoError)
+                        continue;
+                    if ((status.Status & ~toleratedFlags) != 0)
+                        return false;
+                }
+
+                var now = DateTime.UtcNow;
+                if (cert is System.Security.Cryptography.X509Certificates.X509Certificate2 cert2)
+                {
+                    if (now < cert2.NotBefore.ToUniversalTime() || now > cert2.NotAfter.ToUniversalTime())
+                        return false;
+                }
+                else
+                {
+                    using var parsed = new System.Security.Cryptography.X509Certificates.X509Certificate2(cert);
+                    if (now < parsed.NotBefore.ToUniversalTime() || now > parsed.NotAfter.ToUniversalTime())
+                        return false;
+                }
+            }
+
+            return true;
         }
 
         // ==================================================================
@@ -1111,10 +1173,20 @@ namespace ConditioningControlPanel.Services.Haptics
                 var locals = new List<(IPAddress, IPAddress)>();
                 foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
                 {
-                    if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                    // Linux tun/tap/WireGuard and some virtual LAN interfaces report OperationalStatus.Unknown while active.
+                    if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up &&
+                        nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Unknown)
+                        continue;
+                    if (nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                        continue;
                     foreach (var u in nic.GetIPProperties().UnicastAddresses)
-                        if (u.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && u.IPv4Mask != null)
+                    {
+                        if (u.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                            !IPAddress.IsLoopback(u.Address) &&
+                            u.IPv4Mask != null &&
+                            !u.IPv4Mask.Equals(IPAddress.Any))
                             locals.Add((u.Address, u.IPv4Mask));
+                    }
                 }
                 return locals.Count == 0 ? null : SharesSubnet(ip, locals);
             }

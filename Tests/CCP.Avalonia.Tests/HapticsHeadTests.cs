@@ -604,6 +604,7 @@ public sealed class HapticsHeadTests
                     Assert.False(h.IsConnected, $"{h.ProviderName} {h.DeviceManager.Devices.Count} {string.Join(",", h.DeviceManager.Providers.Select(p => p.Key + p.IsConnected))}");
                     Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("label_failed"), tab.TxtHapticStatus.Text);
                     Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("haptics_connect_failed_hint"), tab.TxtHapticDevices.Text);
+                    Assert.False(string.IsNullOrWhiteSpace(tab.TxtHapticActivity.Text));
                 }
                 finally
                 {
@@ -614,4 +615,28 @@ public sealed class HapticsHeadTests
             });
         });
     }
+
+    [Fact]
+    public void SetupWizardSurfacesProviderDiagnosticOnFailedConnect() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApplication();
+        WithHaptics(premium: true, mock: false, (h, _) =>
+        {
+            var wiz = new ConditioningControlPanel.Avalonia.Views.Windows.HapticsSetupWindow();
+            wiz.Show();
+            Func<bool> pump(Func<bool> f) => () => { Dispatcher.UIThread.RunJobs(); return f(); };
+            void click(Button b) { b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs(); }
+            try
+            {
+                click(wiz.BtnSelectButtplug);
+                click(wiz.BtnNext);
+                click(wiz.BtnConnect);
+                Assert.True(Wait(pump(() => wiz.ConnectResultBox.IsVisible && wiz.BtnConnect.IsEnabled), 15000));
+                Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("wizard_connect_failed"), wiz.TxtConnectStatus.Text);
+                Assert.Contains(ConditioningControlPanel.Localization.Loc.Get("wizard_fail_hint_intiface"), wiz.TxtConnectHint.Text);
+                Assert.Contains("Intiface connection failed", wiz.TxtConnectHint.Text);
+            }
+            finally { wiz.Close(); }
+        });
+    });
 }

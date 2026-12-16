@@ -178,6 +178,29 @@ namespace ConditioningControlPanel.Services.Haptics
         // Connect / reconnect loop
         // ------------------------------------------------------------------
 
+        internal static async Task<ClientWebSocket> OpenCandidateSocketAsync(Uri candidateUri, CancellationToken ct)
+        {
+            if (!SandboxNet.Allows(candidateUri))
+                throw new WebSocketException("refused: sandbox");
+            var ws = new ClientWebSocket();
+            ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+            ws.Options.Proxy = null;
+            ws.Options.RemoteCertificateValidationCallback = (_, cert, chain, errors) =>
+                LovenseProviderV2.ValidateLanCertificate(candidateUri.Host, cert, chain, errors);
+            ws.Options.SetRequestHeader(LovensePatterns.PlatformHeaderName,
+                                        LovensePatterns.PlatformHeaderValue);
+            try
+            {
+                await ws.ConnectAsync(candidateUri, ct).ConfigureAwait(false);
+                return ws;
+            }
+            catch
+            {
+                try { ws.Dispose(); } catch { }
+                throw;
+            }
+        }
+
         private async Task RunAsync(CancellationToken ct)
         {
             var attempt = 0;
@@ -195,14 +218,10 @@ namespace ConditioningControlPanel.Services.Haptics
                     ClientWebSocket? ws = null;
                     try
                     {
-                        ws = new ClientWebSocket();
-                        ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
-                        ws.Options.SetRequestHeader(LovensePatterns.PlatformHeaderName,
-                                                    LovensePatterns.PlatformHeaderValue);
-
+                        var candidateUri = new Uri(candidate);
                         using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                         connectCts.CancelAfter(TimeSpan.FromSeconds(5));
-                        await ws.ConnectAsync(new Uri(candidate), connectCts.Token).ConfigureAwait(false);
+                        ws = await OpenCandidateSocketAsync(candidateUri, connectCts.Token).ConfigureAwait(false);
 
                         opened = true;
                         var openedAt = DateTime.UtcNow;
