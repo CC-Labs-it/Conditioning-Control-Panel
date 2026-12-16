@@ -103,9 +103,11 @@ export function mountSeasonDress({ doc = globalThis.document, win = doc?.default
   }
 
   /* the mistletoe's room: the gap between the button's top and the lowest thing above it in the mistletoe's own column
-     (a meter or toggle of #l-meters, the phrase, the counter), read on mount, on a resize and on a size change, never per
-     frame */
+     (a meter or toggle of #l-meters, the phrase, the counter, the grass strip), read on mount, on a resize, on a size
+     change and when the grass strip comes or goes, never per frame */
   const ABOVE = ['l-meters', 'phrase', 'counter'];
+  /* the grass strip crosses the phone page just above the button, and a tall face (the Bauble) lifts the sprig into it */
+  const grass = () => doc.querySelector('#l-floaters > [data-fate="grass"]');
   const above = () => {
     const out = [];
     for (const id of ABOVE) {
@@ -113,6 +115,8 @@ export function mountSeasonDress({ doc = globalThis.document, win = doc?.default
       if (!el || el.hidden) continue;
       if (id === 'l-meters') out.push(...el.children); else out.push(el);
     }
+    const strip = grass();
+    if (strip) out.push(strip);
     return out;
   };
   function fit() {
@@ -144,12 +148,17 @@ export function mountSeasonDress({ doc = globalThis.document, win = doc?.default
   const sizes = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(refit) : null;
   for (const id of ['btn-wrap', ...ABOVE]) { const el = doc.getElementById(id); if (el) sizes?.observe(el); }
   win.addEventListener('resize', refit, { passive: true });
+  let hadGrass = !!grass();
+  const floaters = doc.getElementById('l-floaters');
+  const strips = floaters ? new win.MutationObserver(() => { const has = !!grass(); if (has !== hadGrass) { hadGrass = has; refit(); } }) : null;
+  strips?.observe(floaters, { childList: true });
 
   return {
     stop() {
       stopped = true;
       win.clearTimeout(fitTimer);
       watch.disconnect();
+      strips?.disconnect();
       sizes?.disconnect();
       win.removeEventListener('resize', refit);
       for (const img of pieces.values()) img.remove();

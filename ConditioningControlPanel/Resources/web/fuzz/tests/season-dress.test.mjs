@@ -61,6 +61,8 @@ test('the mistletoe takes the free room above the button, never less than its mi
   assert.equal(mistletoeHeight(NaN), 0);
   assert.match(DRESS_CSS, /\[data-dress="mistletoe"\]\[data-room="0"\] \{ display: none; \}/);
   assert.match(src, /new win\.ResizeObserver\(refit\)/, 'measured on a size change, never per frame');
+  assert.match(src, /const strip = grass\(\);\s+if \(strip\) out\.push\(strip\);/, 'the grass strip counts as a thing above the button');
+  assert.match(src, /if \(has !== hadGrass\) \{ hadGrass = has; refit\(\); \}/, 'measured again only when the grass strip comes or goes');
 });
 
 test('without a document it does nothing', () => {
