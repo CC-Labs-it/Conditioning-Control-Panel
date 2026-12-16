@@ -90,7 +90,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 LocalizationManager.Instance.LanguageChanged -= OnEyebrowLanguageChanged;
                 StopLobby();
                 CancelLobbyClaim();
-                _lobby?.Dispose();
                 CoreMods.ModChanged -= OnModChanged;
                 PrizeGrants.GrantsChanged -= OnGrantsChanged;
                 UnhookEngine();

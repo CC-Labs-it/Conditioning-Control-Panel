@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -77,7 +78,18 @@ public sealed class NavRailPaintTests
     });
 
     [Fact]
-    public void Badges_FollowNavBadges_DimOnceSeen_CapAtNine_TooltipCounts() => Run(MotionLevel.Off, w =>
+    public void Badges_FollowNavBadges_DimOnceSeen_CapAtNine_TooltipCounts()
+    {
+        // Keep the badge test independent of a lobby refresh while navigating to Social.
+        var pending = new System.Threading.Tasks.TaskCompletionSource<ConditioningControlPanel.Services.Lobby.PbpLobbyReply>();
+        var poll = new ConditioningControlPanel.Services.Lobby.LobbyPoll(new BadgeTimer(), () => true,
+            () => Array.Empty<ConditioningControlPanel.Services.Friends.Friend>(), () => pending.Task,
+            () => System.Threading.Tasks.Task.FromResult(ConditioningControlPanel.Services.GoonGame.OpenTablesReply.Empty),
+            () => System.Threading.Tasks.Task.FromResult(((System.Collections.Generic.IReadOnlyList<ConditioningControlPanel.Services.Lobby.RemoteSeat>)
+                Array.Empty<ConditioningControlPanel.Services.Lobby.RemoteSeat>(), true)));
+        var oldShared = AvailableSubjectsTabView.Shared;
+        AvailableSubjectsTabView.Shared = poll;
+        try { Run(MotionLevel.Off, w =>
     {
         var social = Row(w, NavSections.Social);
         Assert.False(social.Badge!.IsVisible);
@@ -104,7 +116,150 @@ public sealed class NavRailPaintTests
         NavBadges.Set(NavSections.Social, 0);
         Dispatcher.UIThread.RunJobs();
         Assert.False(social.Badge.IsVisible);
+    }); }
+        finally { AvailableSubjectsTabView.Shared = oldShared; poll.Dispose(); }
+    }
+
+    [Fact]
+    public void LauncherLobbySnapshotsFeedAndClearSocialBadge() => Run(MotionLevel.Off, w =>
+    {
+        var launcher = new LauncherWindow();
+        try
+        {
+            var row = new ConditioningControlPanel.Services.Lobby.LobbyRow { Key = "one", Game = ConditioningControlPanel.Services.Lobby.LobbyGame.Chess };
+            var empty = ConditioningControlPanel.Services.Lobby.LobbySnapshot.Empty;
+            launcher.OnLobbyChanged(empty with { Open = new[] { row, row with { Key = "two" } } });
+            Dispatcher.UIThread.RunJobs();
+            var social = Row(w, NavSections.Social);
+            Assert.True(social.Badge!.IsVisible);
+            Assert.Equal("2", social.BadgeText!.Text);
+            launcher.OnLobbyChanged(empty);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(social.Badge.IsVisible);
+        }
+        finally { launcher.Close(); }
     });
+
+    private sealed class BadgeTimer : ConditioningControlPanel.Services.Friends.IUiTimer
+    {
+        public TimeSpan Interval { get; set; }
+        public event EventHandler? Tick;
+        public bool Running;
+        public void Start() => Running = true;
+        public void Stop() => Running = false;
+        public void OnUiThread(Action action) => action();
+        public void Fire() => Tick?.Invoke(this, EventArgs.Empty);
+    }
+
+    [Fact]
+    public void ShellLeasesTheLaunchersLobbyPollForTheSocialBadgeAfterTheLauncherHides()
+    {
+        var timer = new BadgeTimer();
+        var seats = 1;
+        ConditioningControlPanel.Services.Lobby.LobbyPoll Poll(BadgeTimer t) => new(t, () => true,
+            () => Array.Empty<ConditioningControlPanel.Services.Friends.Friend>(),
+            () => System.Threading.Tasks.Task.FromResult(new ConditioningControlPanel.Services.Lobby.PbpLobbyReply(
+                Enumerable.Range(0, seats).Select(i => new ConditioningControlPanel.Services.Lobby.PbpOpenSeat("p_" + i, "H" + i, 300000, 0, 0)).ToList(),
+                Array.Empty<ConditioningControlPanel.Services.Lobby.PbpPlayingGame>(), true)),
+            () => System.Threading.Tasks.Task.FromResult(ConditioningControlPanel.Services.GoonGame.OpenTablesReply.Empty),
+            () => System.Threading.Tasks.Task.FromResult(((System.Collections.Generic.IReadOnlyList<ConditioningControlPanel.Services.Lobby.RemoteSeat>)
+                Array.Empty<ConditioningControlPanel.Services.Lobby.RemoteSeat>(), true)));
+        var poll = Poll(timer);
+        var oldShared = AvailableSubjectsTabView.Shared;
+        AvailableSubjectsTabView.Shared = poll;
+        try
+        {
+            Run(MotionLevel.Off, w =>
+            {
+                var launcher = new LauncherWindow();
+                try
+                {
+                    // One poll for launcher and badge, like WPF's App.Lobby (App.xaml.cs:3373).
+                    Assert.Same(poll, launcher.CreateLobby());
+                    var social = Row(w, NavSections.Social);
+                    Assert.True(timer.Running);   // the visible panel holds the badge lease
+                    seats = 3; timer.Fire(); Dispatcher.UIThread.RunJobs();
+                    Assert.True(social.Badge!.IsVisible);
+                    Assert.Equal("3", social.BadgeText!.Text);
+                    NavBadges.MarkSeen(NavSections.Social);
+                    // The launcher's cached first paint (empty) must not reset the seen mark (WPF LauncherWindow.Lobby.cs:90-122).
+                    launcher.Show(); Dispatcher.UIThread.RunJobs();
+                    Assert.Equal("3", social.BadgeText.Text);
+                    Assert.False(NavBadges.IsFresh(NavSections.Social));
+                    launcher.Hide(); Dispatcher.UIThread.RunJobs();   // the launcher's own refresh timer stops here
+                    Assert.True(timer.Running);
+                    seats = 2; timer.Fire(); Dispatcher.UIThread.RunJobs();
+                    Assert.Equal("2", social.BadgeText.Text);
+                    launcher.Close(); Dispatcher.UIThread.RunJobs();   // must not dispose the shared poll
+                    Assert.True(timer.Running);
+                    w.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
+                    Assert.False(timer.Running);
+                    w.WindowState = WindowState.Normal; Dispatcher.UIThread.RunJobs();
+                    Assert.True(timer.Running);
+                    w.Hide(); Dispatcher.UIThread.RunJobs();
+                    Assert.False(timer.Running);   // hidden to the tray: lease released
+                    w.Show(); Dispatcher.UIThread.RunJobs();
+                    Assert.True(timer.Running);
+                    seats = 0; timer.Fire(); Dispatcher.UIThread.RunJobs();
+                    Assert.False(social.Badge.IsVisible);
+                    w.Close(); Dispatcher.UIThread.RunJobs();
+                    Assert.False(timer.Running);   // closed: the badge lease is released
+                }
+                finally { launcher.Close(); }
+            });
+        }
+        finally { AvailableSubjectsTabView.Shared = oldShared; }
+    }
+
+    [Fact]
+    public void LobbyPageSharesBadgeSnapshotAndReleasesOnlyItsOwnLease()
+    {
+        var timer = new BadgeTimer();
+        var seats = 1;
+        var poll = new ConditioningControlPanel.Services.Lobby.LobbyPoll(timer, () => true,
+            () => Array.Empty<ConditioningControlPanel.Services.Friends.Friend>(),
+            () => System.Threading.Tasks.Task.FromResult(new ConditioningControlPanel.Services.Lobby.PbpLobbyReply(
+                Enumerable.Range(0, seats).Select(i => new ConditioningControlPanel.Services.Lobby.PbpOpenSeat("p_" + i, "H" + i, 300000, 0, 0)).ToArray(),
+                Array.Empty<ConditioningControlPanel.Services.Lobby.PbpPlayingGame>(), true)),
+            () => System.Threading.Tasks.Task.FromResult(ConditioningControlPanel.Services.GoonGame.OpenTablesReply.Empty),
+            () => System.Threading.Tasks.Task.FromResult(((System.Collections.Generic.IReadOnlyList<ConditioningControlPanel.Services.Lobby.RemoteSeat>)
+                Array.Empty<ConditioningControlPanel.Services.Lobby.RemoteSeat>(), true)));
+        var oldShared = AvailableSubjectsTabView.Shared;
+        AvailableSubjectsTabView.Shared = poll;
+        try
+        {
+            Run(MotionLevel.Off, shell =>
+            {
+                var page = new AvailableSubjectsTabView { ReadGates = () => ConditioningControlPanel.Services.Lobby.LobbyGates.From(true, false, false) };
+                var host = new Window { Content = page };
+                try
+                {
+                    host.Show(); Dispatcher.UIThread.RunJobs();
+                    var list = page.FindControl<ItemsControl>("AvailableSubjectsList")!;
+                    var social = Row(shell, NavSections.Social);
+                    Assert.Single(list.Items);
+                    seats = 3; timer.Fire(); Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(3, list.Items.Count);
+                    Assert.Equal("3", social.BadgeText!.Text);
+                    host.Content = null; Dispatcher.UIThread.RunJobs();
+                    Assert.True(timer.Running); // the shell still owns its lease
+                    seats = 2; timer.Fire(); Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(3, list.Items.Count); // detached page is unsubscribed
+                    Assert.Equal("2", social.BadgeText.Text);
+                    host.Content = page; Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(2, list.Items.Count);
+                    host.Content = null; Dispatcher.UIThread.RunJobs();
+                    shell.Hide(); Dispatcher.UIThread.RunJobs();
+                    Assert.False(timer.Running); // neither page nor shell retains a lease
+                    shell.Show(); Dispatcher.UIThread.RunJobs();
+                    seats = 1; timer.Fire(); Dispatcher.UIThread.RunJobs();
+                    Assert.Equal("1", social.BadgeText.Text); // detaching did not dispose the poll
+                }
+                finally { host.Close(); }
+            });
+        }
+        finally { AvailableSubjectsTabView.Shared = oldShared; poll.Dispose(); }
+    }
 
     [Fact]
     public void Hover_NudgesTheMedallionArt() => Run(MotionLevel.Off, w =>

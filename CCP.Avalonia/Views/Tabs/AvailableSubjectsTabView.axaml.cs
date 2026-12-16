@@ -57,10 +57,10 @@ public partial class AvailableSubjectsTabView : UserControl
         {
             if (_lobby == null)
             {
-                _lobby = CreateLobby?.Invoke() ?? BuildLobby();
+                _lobby = CreateLobby?.Invoke() ?? SharedLobby();
                 _lobby.Changed += OnLobbyChanged;
             }
-            Repaint();
+            OnLobbyChanged(_lobby.Snapshot);
             SyncWatch();
             SubjectsAmbientFx.StartLayers(new AmbientFxConfig
                 { Layers = AmbientFxLayers.FogDrift, FogPuffs = 2, Intensity = 0.40 });
@@ -68,10 +68,13 @@ public partial class AvailableSubjectsTabView : UserControl
         Unloaded += (_, _) =>
         {
             _lease?.Dispose(); _lease = null;
-            if (_lobby != null) { _lobby.Changed -= OnLobbyChanged; _lobby.Dispose(); _lobby = null; }
+            if (_lobby != null) { _lobby.Changed -= OnLobbyChanged; _lobby = null; }
             SubjectsAmbientFx.Stop();
         };
     }
+    // One poll per head for the launcher, Social badge and Lobby page, like WPF App.Lobby (App.xaml.cs:3373).
+    internal static LobbyPoll? Shared;
+    internal static LobbyPoll SharedLobby() => Shared ??= BuildLobby();
     internal static LobbyPoll BuildLobby()
     {
         var remote = new RemoteLobbyApi();
