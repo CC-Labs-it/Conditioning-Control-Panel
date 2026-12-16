@@ -9,6 +9,7 @@ namespace CCP.Core.Tests;
 /// Gentle visuals (photosensitivity switch, 2026-10-14): the pure rules every surface reads.
 /// Each surface's wiring is covered next to that surface; these pin the shared arithmetic.
 /// </summary>
+[Collection(SessionStatics.Name)]
 public class GentleVisualsTests
 {
     [Theory]
@@ -28,8 +29,41 @@ public class GentleVisualsTests
     public void Fade_ClampsAnOutOfRangeChoice()
     {
         Assert.Equal(GentleVisuals.MaxFadeSeconds, GentleVisuals.Fade(0, true, 99), 6);
-        Assert.Equal(GentleVisuals.MinFadeSeconds, GentleVisuals.Fade(0, true, 0.01), 6);
+        Assert.Equal(GentleVisuals.RiseFloorMs / 1000.0, GentleVisuals.Fade(0, true, 0.01), 6);
         Assert.Equal(0.0, GentleVisuals.Fade(double.NaN, false, 1), 6);
+    }
+
+    // B33 (review G5): the 0.25 s choice stays stored and listed, but the fade the switch hands out never rises
+    // faster than its own 300 ms floor.
+    [Theory]
+    [InlineData(0.25, 0.3)]
+    [InlineData(0.5, 0.5)]
+    [InlineData(2.0, 2.0)]
+    public void The_fade_handed_out_is_never_under_the_rise_floor(double chosen, double expected)
+    {
+        Assert.Equal(expected, GentleVisuals.GentleSeconds(chosen), 6);
+        Assert.Equal(expected, GentleVisuals.Fade(0, on: true, gentleSeconds: chosen), 6);
+        Assert.Equal(0.0, GentleVisuals.Fade(0, on: false, gentleSeconds: chosen), 6);
+        var s = new AppSettings { GentleFadeSeconds = chosen };
+        Assert.Equal(chosen, s.GentleFadeSeconds, 6);   // the stored choice is untouched
+    }
+
+    [Fact]
+    public void The_live_fade_with_the_quarter_second_choice_is_the_rise_floor()
+    {
+        var previous = ConditioningControlPanel.CoreSettings.ServiceProvider;
+        var service = new SettingsService(System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ccp-gentle-{System.Guid.NewGuid():N}.json"));
+        try
+        {
+            ConditioningControlPanel.CoreSettings.ServiceProvider = () => service;
+            service.Current.GentleFadeSeconds = 0.25;
+            service.Current.GentleVisuals = false;
+            Assert.Equal(0.0, GentleVisuals.FadeSeconds, 6);
+            service.Current.GentleVisuals = true;
+            Assert.Equal(GentleVisuals.RiseFloorMs / 1000.0, GentleVisuals.FadeSeconds, 6);
+            Assert.Equal(GentleVisuals.RiseFloorMs, GentleVisuals.FadeMs(0));
+        }
+        finally { ConditioningControlPanel.CoreSettings.ServiceProvider = previous; }
     }
 
     [Theory]

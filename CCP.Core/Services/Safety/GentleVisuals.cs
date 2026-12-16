@@ -49,6 +49,11 @@ namespace ConditioningControlPanel.Services.Safety
         public static double ClampSpeed(double speed)
             => double.IsNaN(speed) ? DefaultSpeed : Math.Clamp(speed, MinSpeed, MaxSpeed);
 
+        /// <summary>The fade the switch hands out for a stored choice: the choice, clamped, and never under
+        /// <see cref="RiseFloorMs"/>. The stored choice and the list keep 0.25 s; a fade read from the switch
+        /// never rises faster than its own floor (review G5, 2026-12-17).</summary>
+        public static double GentleSeconds(double chosen) => Math.Max(ClampFade(chosen), RiseFloorMs / 1000.0);
+
         // ---- live reads ----
 
         /// <summary>True when the player switched gentle visuals on.</summary>
@@ -56,7 +61,7 @@ namespace ConditioningControlPanel.Services.Safety
 
         /// <summary>The fade length in seconds while on; 0 when off (nothing to lengthen to).</summary>
         public static double FadeSeconds
-            => On ? ClampFade(CoreSettings.Service?.Current?.GentleFadeSeconds ?? DefaultFadeSeconds) : 0;
+            => On ? GentleSeconds(CoreSettings.Service?.Current?.GentleFadeSeconds ?? DefaultFadeSeconds) : 0;
 
         /// <summary>Playback speed for GIFs, spirals and videos: 1 when off.</summary>
         public static double Speed
@@ -86,7 +91,7 @@ namespace ConditioningControlPanel.Services.Safety
         public static double Fade(double normalSeconds, bool on, double gentleSeconds)
         {
             var normal = double.IsNaN(normalSeconds) || normalSeconds < 0 ? 0 : normalSeconds;
-            return on ? Math.Max(normal, ClampFade(gentleSeconds)) : normal;
+            return on ? Math.Max(normal, GentleSeconds(gentleSeconds)) : normal;
         }
 
         public static int RiseMs(int normalMs, bool on) => on ? Math.Max(normalMs, RiseFloorMs) : normalMs;
