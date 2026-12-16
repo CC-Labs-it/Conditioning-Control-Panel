@@ -135,7 +135,7 @@ function grainPattern(doc, g) {
 }
 
 /** Render one cap into l.cap (a small canvas) at ppd device pixels per page px. */
-export function renderCap(doc, l, ppd, now, { blur = true } = {}) {
+export function renderCap(doc, l, ppd, now, { blur = true, ink = false } = {}) {
   l.urgent = false;
   l.capVersion = l.version; l.capPpd = ppd; l.capWidth = Ld.widthOf(l); l.capAt = now;
   const pad = 13, h = l.h, n = l.n, gp = l.gnd;
@@ -243,8 +243,10 @@ export function renderCap(doc, l, ppd, now, { blur = true } = {}) {
   shade.addColorStop(0, 'rgba(150,170,222,0)'); shade.addColorStop(1, 'rgba(132,154,212,.41)');
   g.fillStyle = shade; g.fillRect(-ovL * 1.2 - 1, minG - pk, W + (ovL + ovR) * 1.2 + 2, pk + maxG - minG + 16);
   g.restore();
-  // bright rim along the top: where the light falls on the snow
   g.lineCap = 'round'; g.lineJoin = 'round';
+  // on a pale page (the phone's Shop sheet) white snow on near white vanishes: a thin cool contour, drawn once per re-render
+  if (ink) { g.strokeStyle = 'rgba(84,74,140,.5)'; g.lineWidth = 2.6; g.stroke(top); }
+  // bright rim along the top: where the light falls on the snow
   g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineWidth = 1.1; g.stroke(top);
   g.strokeStyle = 'rgba(255,255,255,.27)'; g.lineWidth = 3.2; g.stroke(top);
   g.restore();
@@ -270,7 +272,7 @@ function drawCapImage(g, l, img, capTop, capH, capLeft, a, now, dpr) {
  * One frame. S = the scene; o = { dpr, capsA, calm, now, w, h, budget }. The caps whose heights changed re-render first
  * (the urgent ones at once, at most `budget` others, each no more than five times a second).
  */
-export function paintFrame(g, doc, atlas, S, { dpr = 1, capsA = 1, calm = false, now = 0, w = 0, h = 0, budget = 2, blur = true } = {}) {
+export function paintFrame(g, doc, atlas, S, { dpr = 1, capsA = 1, calm = false, now = 0, w = 0, h = 0, budget = 2, blur = true, ink = false } = {}) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalAlpha = 1;
   g.clearRect(0, 0, g.canvas.width, g.canvas.height);
@@ -285,7 +287,7 @@ export function paintFrame(g, doc, atlas, S, { dpr = 1, capsA = 1, calm = false,
       const changed = l.capVersion !== l.version;
       if (l.capVersion == null || l.capVersion < 0 || stale || (changed && (l.urgent || (budget > 0 && now - (l.capAt || 0) > 0.2)))) {
         if (!stale && !l.urgent) budget--;
-        renderCap(doc, l, dpr, now, { blur });
+        renderCap(doc, l, dpr, now, { blur, ink });
       }
       const a = capsA * l.alpha * (l.fade ?? 1);
       if (l.capOld && l.capSwapAt != null) {

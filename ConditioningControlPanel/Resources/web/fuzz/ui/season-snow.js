@@ -330,7 +330,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     paint(now);
   }
   function paint(now) {
-    paintFrame(g, doc, atlas, scene, { dpr, capsA, calm: calm(), now, w, h, blur: !phone });
+    paintFrame(g, doc, atlas, scene, { dpr, capsA, calm: calm(), now, w, h, blur: !phone, ink: sheet });
   }
 
   /* gentle visuals / reduced motion: no frame clock; the caps are stepped and drawn once every CALM_EVERY seconds */
