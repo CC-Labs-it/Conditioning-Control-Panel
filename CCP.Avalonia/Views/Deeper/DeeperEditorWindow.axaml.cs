@@ -292,6 +292,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         public DeeperEditorWindow(Enhancement enhancement, string? filePath)
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
+            ToolTip.SetTip(TxtSpeakCorrect, $"Flashed after each correct rep, e.g. 'that's it, {(global::ConditioningControlPanel.Localization.VocabTokens.PetName)}'.");
             BrowserPreview.EnvironmentRequested += ConfigurePreviewEnvironment;
 
             Opened += (_, _) => ApplyDarkTitleBar(TitleBarWindowsOverride ?? OperatingSystem.IsWindows(),
@@ -806,8 +807,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         /// <para><b>The time source crosses.</b> No document-created injection exists, but
         /// <c>WebHost.InvokeScriptAsync</c> does, so <see cref="PollBrowserTimeAsync"/> reads
         /// currentTime/duration/paused off the page on the playhead timer instead of receiving them
-        /// over WebMessage. Fullscreen and zoom do not - see the stub region at the foot of the
-        /// file.</para>
+        /// over WebMessage. Preview fullscreen uses WebHost's native fullscreen
+        /// signal (see <see cref="EnterPreviewFullscreen"/>).</para>
         /// </summary>
         private Task InitializeBrowserAsync(string url)
         {
@@ -1158,6 +1159,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             foreach (var ed in s_open.ToArray())
             {
                 ed.HoverTimeTip.IsVisible = false;
+                if (ed._isPreviewFullscreen || ed._previewFullscreenWindow != null) ed.ExitPreviewFullscreen();
                 var localVideo = ed._browserNavigated && ed.BrowserPreview.Source?.IsFile == true;
                 if (localVideo)
                 {
@@ -2767,7 +2769,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 // Refresh the hardware-gating auto-tags so the catalogue browser can show them on
                 // the card without re-reading the file.
                 if (_enhancement.Metadata != null)
+                {
                     _enhancement.Metadata.AutoTags = EnhancementAutoTagger.Detect(_enhancement);
+                    if (_totalSeconds > 0 && !double.IsNaN(_totalSeconds))
+                        _enhancement.Metadata.MediaDurationSeconds = Math.Round(_totalSeconds, 1);
+                }
 
                 WriteProjectFile(_enhancement, path);
                 _filePath = path;
@@ -2776,6 +2782,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 // UpdateTitle only writes TextBlocks and the linked-files strip, so none of
                 // Avalonia's deferred TextChanged handlers fire and the flag stays clear.
                 UpdateTitle();
+                ShowStripMessage(Loc.Get("deeper_editor_saved_inline"), "DeeperAccentBrush", 2000);
 
                 CoreTutorialEvents.LastSavedEnhancementPath = path;
                 CoreTutorialEvents.Emit("FileSaved");
@@ -3081,18 +3088,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         /// Relinks the project to a new media source, first offering to switch to whichever
         /// project that media already carries.
         ///
-        /// PORTED whole apart from one probe and one button. The embedded probe
-        /// (EnhancementMediaBundler.TryExtract) and the sidecar probe are both Core-backed and run
-        /// for real. ponytail: the third probe - App.EnhancementLibrary.FindMatch over a scan of
-        /// the enhancements folder - does not. FindMatch is the one member of that head-only
-        /// service this window cannot reduce to a few lines, so a project that lives in the library
-        /// but is neither embedded in nor sitting beside the media is not offered here.
-        ///
-        /// WPF's "use the matching project?" prompt was Yes/No/Cancel; MessageDialog is OK/Cancel,
-        /// so OK still switches projects and Cancel now means WPF's No - relink the open project.
-        /// The lost branch is Cancel-out-entirely; a user who wanted that re-picks the old media.
-        /// Nothing is written to disk on either path, so no work is lost either way.
+        /// Probes embedded, sidecar, then library matches, and asks Yes/No/Cancel as WPF does
+        /// (DeeperEditorWindow.xaml.cs:4871-4948). Nothing is written to disk on any path.
         /// </summary>
+        internal Func<Task<UnsavedChangesDialog.Choice>>? ReplaceProjectPromptOverride { get; set; }
+
         private async Task ApplyChangedMediaAsync(string newSource, bool isLocal)
         {
             Enhancement? matched = null;
@@ -3129,20 +3129,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 catch (Exception ex) { Log.Debug("DeeperEditor: sidecar probe failed: {Error}", ex.Message); }
             }
 
-            if (matched != null && !string.IsNullOrEmpty(matchedSource)
-                && await MessageDialog.ConfirmAsync(this, "Deeper",
-                       Loc.Get("deeper_editor_linked_replace_project_q")))
+            if (matched == null)
             {
-                if (!await ConfirmDiscardChangesAsync()) return;
-                // An embedded project is not a file: load it with no path, so a later save writes
-                // a new .ccpenh.json instead of overwriting the media in place.
-                var loadPath = matchedSource!.EndsWith(EnhancementFileSuffix, StringComparison.OrdinalIgnoreCase)
-                    ? matchedSource
-                    : null;
-                TeardownPreview();
-                LoadEnhancement(matched, loadPath);
-                _ = InitializePreviewAsync();
-                return;
+                try
+                {
+                    var mediaTypeFilter = isLocal ? (DeeperPreview.IsLocalVideoFile(newSource) ? MediaTypes.Video : MediaTypes.Audio) : (string?)null;
+                    var libMatch = (App.DeeperLibrary ?? MainShellWindow.Current?.BrowserEnhancementLibrary)?.FindMatch(newSource, mediaTypeFilter)
+                        ?? EnhancementResolver.LibraryMatchProvider?.Invoke(newSource, mediaTypeFilter);
+                    if (libMatch != null) { matched = EnhancementSerializer.LoadFromFile(libMatch.FilePath); matchedSource = libMatch.FilePath; }
+                }
+                catch (Exception ex) { Log.Debug("DeeperEditor: library probe failed: {Error}", ex.Message); }
+            }
+
+            if (matched != null && !string.IsNullOrEmpty(matchedSource))
+            {
+                var choice = ReplaceProjectPromptOverride != null
+                    ? await ReplaceProjectPromptOverride()
+                    : await UnsavedChangesDialog.AskAsync(this, "Deeper", Loc.Get("deeper_editor_linked_replace_project_q"), Loc.Get("btn_yes"), Loc.Get("btn_no"));
+                if (choice == UnsavedChangesDialog.Choice.Cancel) return;
+                if (choice == UnsavedChangesDialog.Choice.Save)
+                {
+                    if (!await ConfirmDiscardChangesAsync()) return;
+                    // An embedded project is not a file: load it with no path, so a later save writes
+                    // a new .ccpenh.json instead of overwriting the media in place.
+                    var loadPath = matchedSource!.EndsWith(EnhancementFileSuffix, StringComparison.OrdinalIgnoreCase)
+                        ? matchedSource
+                        : null;
+                    TeardownPreview();
+                    LoadEnhancement(matched, loadPath);
+                    _ = InitializePreviewAsync();
+                    return;
+                }
             }
 
             // Just relink: point the open project at the new media.
@@ -3284,10 +3301,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
         private void DeeperEditorWindow_KeyDown(object? sender, KeyEventArgs e)
         {
+            if (e.Handled) return;
+            bool fromPreview = ReferenceEquals(sender, BrowserPreview);
             // Don't hijack typing inside text fields.
-            var inTextBox = FocusManager?.GetFocusedElement() is TextBox;
+            var inTextBox = !fromPreview && FocusManager?.GetFocusedElement() is TextBox;
             // WPF DeeperEditorWindow.xaml.cs:5027-5082.
-            var arrowsOwned = inTextBox || FocusManager?.GetFocusedElement() is Slider or ComboBox or ListBox or ListBoxItem;
+            var arrowsOwned = !fromPreview && (inTextBox || FocusManager?.GetFocusedElement() is Slider or ComboBox or ListBox or ListBoxItem);
             bool ctrl = (e.KeyModifiers & KeyModifiers.Control) == KeyModifiers.Control;
             bool shift = (e.KeyModifiers & KeyModifiers.Shift) == KeyModifiers.Shift;
 
@@ -3318,6 +3337,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 DeleteCurrentSelection();
                 e.Handled = true;
             }
+            else if (e.Key is Key.Escape or Key.F11 && _isPreviewFullscreen) { ExitPreviewFullscreen(); e.Handled = true; }
             else if (e.Key == Key.Escape && !inTextBox && HasAnySelection)
             {
                 SelectNothing();
@@ -3342,6 +3362,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 JumpToAdjacentItemStart(forward: e.Key == Key.OemCloseBrackets);
                 e.Handled = true;
             }
+            else if (e.Key == Key.D && !inTextBox && ctrl && HasAnySelection) { DuplicateSelection(); e.Handled = true; }
+            else if ((e.Key == Key.D0 || e.Key == Key.NumPad0) && ctrl) { SetZoom(1.0); e.Handled = true; }
             // Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) - undo / redo. The !inTextBox guard keeps standard
             // text-box undo intact when typing.
             else if (e.Key == Key.Z && !inTextBox && ctrl)
@@ -3438,11 +3460,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         /// <summary>WPF also detached the WebView2 handlers and disposed the CoreWebView2
         /// environment; WebHost owns its control's lifetime, so the page is blanked instead. The
         /// blank matters on a media swap, not on close - without it a swap away from a URL leaves
-        /// the old page's audio running behind whatever replaces it.
-        /// ponytail: exiting preview fullscreen first has nothing to exit - see the stub region at
-        /// the foot of the file.</summary>
+        /// the old page's audio running behind whatever replaces it. Preview fullscreen exits
+        /// first so BrowserPreview is back in PreviewHost (WPF DeeperEditorWindow.xaml.cs:5194).</summary>
         private void TeardownPreview()
         {
+            if (_isPreviewFullscreen || _previewFullscreenWindow != null) ExitPreviewFullscreen();
             _panicStoppedLocalVideo = null;
             StopBrowserPreview();
             _stripMessageTimer?.Stop();
@@ -3450,6 +3472,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             try { _validationTimer?.Stop(); } catch { }
             try { _htFetchCts?.Cancel(); _htFetchCts?.Dispose(); } catch { }
             _htFetchCts = null;
+            // WPF xaml.cs:5252: a save before the next source reports its length must not keep this clip's.
+            _totalSeconds = 0;
+            _currentSeconds = 0;
         }
 
         /// <summary>WPF disposed MediaPlayer, Media, WaveOutEvent and AudioFileReader here. The
@@ -3503,40 +3528,85 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private bool _isPreviewFullscreen;
         private bool _fsTransitionInFlight;
         private Window? _previewFullscreenWindow;
+        internal Func<IDisposable?>? PreviewMoveOverride;
 
-        /// <summary>ponytail: WPF's page-side bridge posted 'ccp_exit_fullscreen' / 'ccp_zoom_in' /
-        /// 'ccp_zoom_out' from a document-created script. NativeWebView HAS WebMessageReceived, but
-        /// it has no AddScriptToExecuteOnDocumentCreatedAsync to install the sender, and both of the
-        /// three messages' destinations (the fullscreen exit, the page zoom) are themselves stubs -
-        /// so a bridge would carry messages nobody could act on.</summary>
-        private void OnPreviewWebMessageReceived(object? sender, EventArgs e) { }
+        // -- Preview fullscreen reparent (WPF DeeperEditorWindow.xaml.cs:696-1034) --
+        private const string ExitFullscreenJs =
+            "window._ccpForcedFs = false; try { var fn = document.exitFullscreen || document.webkitExitFullscreen; if (fn && (document.fullscreenElement || document.webkitFullscreenElement)) fn.call(document); } catch (_) {}";
 
-        /// <summary>ponytail: needs ContainsFullScreenElementChanged, which NativeWebView does not
-        /// have. This is the signal the whole reparent hangs off.</summary>
-        private void OnPreviewFullscreenChanged(object? sender, EventArgs e) { }
+        private static bool TryDetachFromUiParent(Control child)
+        {
+            if (child.Parent is Panel p) p.Children.Remove(child);
+            else if (child.Parent is Decorator dec && ReferenceEquals(dec.Child, child)) dec.Child = null;
+            else if (child.Parent is ContentControl cc && ReferenceEquals(cc.Content, child)) cc.Content = null;
+            else if (child.Parent is global::Avalonia.Controls.Presenters.ContentPresenter cp && ReferenceEquals(cp.Content, child)) cp.Content = null;
+            else if (child.Parent != null) return false;
+            return child.Parent == null;
+        }
 
-        /// <summary>ponytail: part of the fullscreen reparent - detached the WebView2 from whichever
-        /// panel/decorator currently owned it before re-hosting it in the fullscreen window.</summary>
-        private static bool TryDetachFromUiParent(Control child) { _ = child; return false; }
+        private void RestoreBrowserPreview(Window? host = null)
+        {
+            using var _ = PreviewMoveOverride?.Invoke() ?? BrowserPreview?.BeginReparenting();
+            if (host != null) try { host.Content = null; } catch { }
+            if (BrowserPreview == null) return;
+            TryDetachFromUiParent(BrowserPreview);
+            if (PreviewHost != null && BrowserPreview.Parent == null && !PreviewHost.Children.Contains(BrowserPreview))
+                PreviewHost.Children.Insert(0, BrowserPreview);
+        }
 
-        /// <summary>ponytail: needs Forms.Screen.FromHandle + WindowInteropHelper + a borderless
-        /// topmost window. On Linux the Avalonia parts exist (Screens.ScreenFromVisual,
-        /// SystemDecorations="None", Topmost, ShowInTaskbar=false) and WebHost is an ordinary
-        /// control that could be moved between them, but nothing calls this: see
-        /// <see cref="OnPreviewFullscreenChanged"/>.</summary>
-        private void EnterPreviewFullscreen() { }
+        private void EnterPreviewFullscreen()
+        {
+            if (_fsTransitionInFlight || _isPreviewFullscreen || BrowserPreview == null) return;
+            _fsTransitionInFlight = true;
+            Window? built = null;
+            try
+            {
+                var s = Screens.ScreenFromWindow(this)?.Bounds ?? default;
+                built = new Window
+                {
+                    WindowDecorations = WindowDecorations.None, CanResize = false, ShowInTaskbar = false, Topmost = true,
+                    Background = Brushes.Black, WindowStartupLocation = WindowStartupLocation.Manual,
+                    Position = new PixelPoint(s.X + 100, s.Y + 100), Width = 400, Height = 300,
+                };
+                built.AddHandler(KeyDownEvent, (_, a) => { if (a.Key is Key.Escape or Key.F11) { ExitPreviewFullscreen(); a.Handled = true; } }, RoutingStrategies.Tunnel);
+                built.Closing += (_, _) => { if (!_fsTransitionInFlight) ExitPreviewFullscreen(closeHost: false); };
+                built.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(BrowserPreview.Parent, built) || BrowserPreview.Parent == null)
+                    { try { RestoreBrowserPreview(built); } catch (Exception ex) { Log.Debug("DeeperEditor: preview re-parent on close failed: {Error}", ex.Message); } try { BrowserPreview.Focus(); } catch { } }
+                    if (ReferenceEquals(_previewFullscreenWindow, built)) { _previewFullscreenWindow = null; _isPreviewFullscreen = false; }
+                };
+                using (PreviewMoveOverride?.Invoke() ?? BrowserPreview.BeginReparenting())
+                {
+                    if (!TryDetachFromUiParent(BrowserPreview)) return;
+                    built.Content = BrowserPreview; _previewFullscreenWindow = built; built.Show(); built.WindowState = WindowState.FullScreen;
+                }
+                _ = BrowserPreview.InvokeScriptAsync("window._ccpForcedFs = true;");
+                _isPreviewFullscreen = true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "DeeperEditor: failed to enter preview fullscreen");
+                try { RestoreBrowserPreview(built); if (built != null) { built.Topmost = false; built.Close(); } _previewFullscreenWindow = null; _ = BrowserPreview?.InvokeScriptAsync(ExitFullscreenJs); } catch { }
+            }
+            finally { _fsTransitionInFlight = false; }
+        }
 
-        /// <summary>ponytail: the recovery half of the reparent - put BrowserPreview back into
-        /// PreviewHost if the fullscreen window died without an orderly exit.</summary>
-        private void SafeRestoreBrowserPreviewToHost() { }
-
-        /// <summary>ponytail: the orderly half of the reparent.</summary>
-        private void ExitPreviewFullscreen() { }
-
-        /// <summary>ponytail: asked the page itself to leave fullscreen so the site's own player
-        /// chrome stayed consistent. The script channel for this DOES exist now
-        /// (WebHost.InvokeScriptAsync); what does not is anything that would call it.</summary>
-        private void ExitPreviewFullscreenViaScript() { }
+        private void ExitPreviewFullscreen(bool closeHost = true)
+        {
+            if (_fsTransitionInFlight || (!_isPreviewFullscreen && _previewFullscreenWindow == null)) return;
+            _fsTransitionInFlight = true;
+            var host = _previewFullscreenWindow;
+            try
+            {
+                _isPreviewFullscreen = false; _ = BrowserPreview?.InvokeScriptAsync(ExitFullscreenJs);
+                RestoreBrowserPreview(host); _previewFullscreenWindow = null;
+                if (closeHost && host != null) try { host.Topmost = false; host.Close(); } catch (Exception ex) { Log.Debug("DeeperEditor: preview fullscreen close failed: {Error}", ex.Message); }
+                try { BrowserPreview?.Focus(); } catch { }
+            }
+            catch (Exception ex) { Log.Error(ex, "DeeperEditor: failed to exit preview fullscreen"); }
+            finally { _fsTransitionInFlight = false; }
+        }
 
         /// <summary>
         /// Time report from the browser preview, fed by <see cref="PollBrowserTimeAsync"/>. The
@@ -3597,7 +3667,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             Loc.Get("deeper_editor_close_unsaved_prompt"))
         { }
 
-        private UnsavedChangesDialog(string title, string message)
+        private UnsavedChangesDialog(string title, string message, string? primaryLabel = null, string? secondaryLabel = null)
         {
             Title = title;
             Width = 460;
@@ -3607,9 +3677,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = Rsrc<IBrush>("DarkerBgBrush") ?? Brushes.Black;
 
-            var save = MakeButton(Loc.Get("btn_save"), "ActionButton", Choice.Save);
+            var save = MakeButton(primaryLabel ?? Loc.Get("btn_save"), "ActionButton", Choice.Save);
             save.IsDefault = true;
-            var discard = MakeButton(Loc.Get("btn_discard"), "SecondaryButton", Choice.Discard);
+            var discard = MakeButton(secondaryLabel ?? Loc.Get("btn_discard"), "SecondaryButton", Choice.Discard);
             discard.Margin = new Thickness(0, 0, 10, 0);
             var cancel = MakeButton(Loc.Get("btn_cancel"), "SecondaryButton", Choice.Cancel);
             cancel.IsCancel = true;
@@ -3672,7 +3742,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
         /// <summary>Asks, and answers Cancel for the window X - the safe direction, since Cancel
         /// is the only answer that keeps the unsaved work reachable.</summary>
-        internal static async Task<Choice> AskAsync(Window owner, string title, string message)
-            => await new UnsavedChangesDialog(title, message).ShowDialogSafe<Choice?>(owner) ?? Choice.Cancel;
+        internal static async Task<Choice> AskAsync(Window owner, string title, string message,
+            string? primaryLabel = null, string? secondaryLabel = null)
+            => await new UnsavedChangesDialog(title, message, primaryLabel, secondaryLabel).ShowDialogSafe<Choice?>(owner) ?? Choice.Cancel;
     }
 }
