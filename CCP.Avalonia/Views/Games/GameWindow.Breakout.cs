@@ -271,7 +271,7 @@ internal sealed partial class GameWindow
         if (_closing) return;
         // WPF BackRoomHostService.cs:620-632; play.html merges partial settings frames.
         var s = CoreSettings.Current;
-        var motion = s.MotionLevel;
+        var motion = ConditioningControlPanel.Services.Chaos.HostedPageMotion.ForPage(s.MotionLevel, s.GentleVisuals);   // B31
         Post(new { type = "settings", motion = motion.ToString().ToLowerInvariant(),
             reduced = motion != MotionLevel.Full, breakout = BreakoutEntitlementFor(Spec.Id), breakoutStandalone = true,
             intensity = BackRoomWire.IntensityWire(s, motion), intensityChoice = BackRoomWire.IntensityChoiceWire(s),

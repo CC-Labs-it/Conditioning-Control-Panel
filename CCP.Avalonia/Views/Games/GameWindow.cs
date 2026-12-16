@@ -802,7 +802,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var frame = JObject.FromObject(init);
             // WPF BackRoomHostService.cs:684-686: the end card reads the current plan list.
             frame["plans"] = ConditioningControlPanel.Services.Vault.PlanCatalog.ToWire(ConditioningControlPanel.Services.Vault.PlanCatalog.Current);
-            var motion = CoreSettings.Current.MotionLevel;
+            // B31: the member's Motion setting, Full read as Reduced while Gentle Visuals is on (never the Windows flag).
+            var motion = ConditioningControlPanel.Services.Chaos.HostedPageMotion.ForPage(CoreSettings.Current.MotionLevel, CoreSettings.Current.GentleVisuals);
             frame["motion"] = motion.ToString().ToLowerInvariant();
             frame["reduced"] = motion != ConditioningControlPanel.Models.MotionLevel.Full;
             var settings = CoreSettings.Current;
