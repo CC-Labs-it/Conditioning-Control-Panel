@@ -462,6 +462,8 @@ namespace ConditioningControlPanel.Services
                     sp.VelY += 0.15;
                     sp.Alpha -= Lucky ? 0.04 : 0.06;
                 }
+                // WPF BubbleService.cs:3989-3994: a darter bursts bigger and slower.
+                if (!_dissolving && Spec?.IsDarter == true) { Scale += 0.07; Fade -= 0.030; return Fade <= 0 ? Result.Done : Result.Alive; }
                 // Pop animation - expand and fade; lucky pops linger ~50% longer.
                 Scale = _dissolving ? Math.Max(0.1, Scale - 0.02) : Scale + (Deflating ? -0.03 : 0.04);
                 Fade -= _dissolving ? 0.05 : Lucky ? 0.044 : 0.066;
