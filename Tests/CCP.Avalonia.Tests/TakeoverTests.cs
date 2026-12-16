@@ -607,6 +607,28 @@ public sealed class TakeoverTests
         }
     });
 
+    /// <summary>WPF TakeoverAnnouncerOverlay.cs:140-142 AllowsTransparency: with no X11 compositor the
+    /// full-screen cue window would paint opaque over the desktop, so no window opens and nothing queues.</summary>
+    [Fact]
+    public Task NoCompositorRefusesTheCueWindow() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var (require, composited) = (TakeoverAnnouncerOverlay.UsePlatform, TakeoverAnnouncerOverlay.Composited);
+        TakeoverAnnouncerOverlay.UsePlatform = false;
+        TakeoverAnnouncerOverlay.Composited = () => false;
+        try
+        {
+            TakeoverAnnouncerOverlay.Announce("FLASH");
+            Assert.Null(TakeoverAnnouncerOverlay.Window);
+            Assert.Null(TakeoverAnnouncerOverlay.Queue.Current);
+        }
+        finally
+        {
+            TakeoverAnnouncerOverlay.CloseActive();
+            (TakeoverAnnouncerOverlay.UsePlatform, TakeoverAnnouncerOverlay.Composited) = (require, composited);
+        }
+        return Task.CompletedTask;
+    });
+
     /// <summary>P40: the 0.2 s topmost re-raise reads real elapsed time (one slow 0.25 s frame still
     /// raises, though spark dt is capped at 0.1 s), and the alpha is written only when it changes.</summary>
     [Fact]
