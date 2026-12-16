@@ -32,6 +32,32 @@ public sealed class X11KeywordInputTests
     public void CoreStateCarriesShiftCapsAndGroup(byte modifiers, byte group, uint expected) =>
         Assert.Equal(expected, X11KeywordInput.CoreState(modifiers, group));
 
+    // WPF KeywordTriggerService.cs:2247 ToUnicode buffers Ctrl+letter as a control character, never the letter,
+    // so a shortcut cannot complete or join a keyword. X11 maps ControlMask the way XLookupString does.
+    [Theory]
+    [InlineData(0x63u, '\u0003')] // Ctrl+C
+    [InlineData(0x43u, '\u0003')] // Ctrl+Shift+C
+    [InlineData(0x40u, '\u0000')]
+    [InlineData(0x32u, '\u0000')] // Ctrl+2
+    [InlineData(0x33u, '\u001b')] // Ctrl+3
+    [InlineData(0x38u, '\u007f')] // Ctrl+8
+    [InlineData(0x2fu, '\u001f')] // Ctrl+/
+    [InlineData(0x31u, '1')]
+    public void ControlMapsCharactersLikeXLookupString(uint keysym, char expected) =>
+        Assert.Equal(expected, X11KeywordInput.Character(keysym, control: true));
+
+    [Fact]
+    public void ControlCharacterKeepsAWordFromJoiningAcrossAShortcut()
+    {
+        var input = new KeywordTextInput();
+        var now = DateTime.UtcNow;
+        foreach (var c in "portw") input.Append(c, now, 1000);
+        input.Append(X11KeywordInput.Character(0x63, control: true)!.Value, now, 1000);
+        foreach (var c in "ord") input.Append(c, now, 1000);
+        Assert.False(KeywordMatchRules.ContainsWholeWord(input.Text, "portword"));
+        Assert.False(KeywordMatchRules.ContainsWholeWord(input.Text, "portwcord"));
+    }
+
     [Fact]
     public void InvalidAndNonCharacterKeysymsAreIgnored()
     {
