@@ -20,7 +20,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void NumbersInit()
         {
-            StatRun.PointerReleased += (_, _) => { ToggleBill(); FxTagTug(); };
+            StatRun.PointerReleased += (_, _) => { ToggleBill(); FxPop(StatRun, 1.04); FxTagTug(); };
             CapTrack.SizeChanged += (_, _) => LayoutCap(animate: false);
         }
 
@@ -67,11 +67,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (animate && Math.Abs(width - current) <= 0.5) return;
             CapFill.Transitions = null;
             CapFill.Width = double.IsNaN(current) ? 0 : current;
-            CapFill.Transitions = animate && AmbientFxCanvas.Env.AllowTransitions
+            bool shouldAnimate = animate && AmbientFxCanvas.Env.AllowTransitions;
+            CapFill.Transitions = shouldAnimate
                 ? new Transitions { new DoubleTransition { Property = Control.WidthProperty,
                     Duration = TimeSpan.FromSeconds(0.6), Easing = new QuadraticEaseOut() } }
                 : null;
             CapFill.Width = width;
+            CapBloom.Width = width;
+            if (shouldAnimate) StartCapBloom();
+            else StopCapBloom();
         }
 
         internal void ToggleBill()

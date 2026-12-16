@@ -352,7 +352,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             RaffleStatusChip.Background = new SolidColorBrush(Color.FromUInt32(bg));
             TxtRaffleStatus.Foreground = new SolidColorBrush(Color.FromUInt32(fg));
             var due = ChasterRaffle.TicketDue(card);
-            TxtRaffleTicketOn.Text = due is { } d ? Loc.GetF("chaster_raffle_ticket_on", d.ToString("MMM d", CultureInfo.CurrentUICulture)) : "";
+            TxtRaffleTicketOn.Text = due is { } d ? Loc.GetF("chaster_raffle_ticket_on", ChasterRaffle.FormatDueDay(d, CultureInfo.CurrentUICulture)) : "";
             TxtRaffleTicketOn.IsVisible = due != null;
         }
 

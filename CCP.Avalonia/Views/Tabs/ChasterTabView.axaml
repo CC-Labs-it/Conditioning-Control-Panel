@@ -8,6 +8,7 @@
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.ChasterTabView">
     <UserControl.Resources>
         <DropShadowEffect x:Key="KeysNudgeGlow" Color="#E0B052" BlurRadius="24" OffsetX="0" OffsetY="0" Opacity="0.8"/>
+        <DropShadowEffect x:Key="HeroClockGlow" Color="#FFFF69B4" BlurRadius="22" OffsetX="0" OffsetY="0" Opacity="0.45"/>
         <ControlTheme x:Key="CirceCta" TargetType="Button">
             <Setter Property="Background" Value="{DynamicResource AccentGradientBrush}"/>
             <Setter Property="Foreground" Value="White"/>
@@ -153,6 +154,9 @@
     <UserControl.Styles>
         <Style Selector="UniformGrid.keys-nudge">
             <Setter Property="Effect" Value="{StaticResource KeysNudgeGlow}"/>
+        </Style>
+        <Style Selector="StackPanel.hero-clock-glow">
+            <Setter Property="Effect" Value="{StaticResource HeroClockGlow}"/>
         </Style>
     </UserControl.Styles>
 
@@ -469,6 +473,7 @@
                             <Panel x:Name="CapTrack" Height="6" Margin="0,10,0,0">
                                 <Border Background="#22FFFFFF" CornerRadius="3"/>
                                 <Border x:Name="CapFill" Width="0" HorizontalAlignment="Left" CornerRadius="3" Background="#FF6B8A"/>
+                                <Border x:Name="CapBloom" Width="0" HorizontalAlignment="Left" CornerRadius="3" Background="#FFFFC0CB" Opacity="0" IsHitTestVisible="False"/>
                             </Panel>
                         </StackPanel>
                     </Border>
