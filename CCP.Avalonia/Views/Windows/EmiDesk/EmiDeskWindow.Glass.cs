@@ -22,7 +22,7 @@ public partial class EmiDeskWindow
 {
     private static readonly Random GlassRng = new();
     // WPF EmiChannels.All order, the channels this head can paint.
-    internal static readonly string[] GlassChannels = { "pong", "spiral", "rain", "browsing", "shop", "reruns", "coderain", "offair" };
+    internal static readonly string[] GlassChannels = { "pong", "spiral", "video", "rain", "browsing", "shop", "reruns", "coderain", "offair" };
     // Uniform over the feasible pool (WPF EmiChannels.Pick); tests swap it and restore it in finally.
     internal static Func<IReadOnlyList<string>, string> GlassPick = pool => pool[GlassRng.Next(pool.Count)];
     // Per-window test seam: always land this channel when it is feasible, else off-air.
@@ -39,6 +39,7 @@ public partial class EmiDeskWindow
     private PongPainter? _glassPong;
     private CodeRainPainter? _glassCodeRain;
     private SpiralPainter? _glassSpiral;
+    private VideoPainter? _glassVideo;
     private Rectangle? _glassDim;
     private TextBlock? _glassSignal;
     private bool _glassLive, _glassLanded, _glassMotion, _glassOffering;
@@ -60,12 +61,17 @@ public partial class EmiDeskWindow
     {
         if (!_glassLive) return false;
         if (WrongInGrace) return true; // the release of the press it rode in on
-        bool spiral = _glassLanded && _glassChannel == "spiral";
+        string? tapped = _glassLanded ? _glassChannel : null;
+        string? videoPath = _glassVideo?.Path;
         CloseGlass();
-        if (spiral && !ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())
+        if (!ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())
         {
-            GlassSpiralEffect(this);
-            EmiDeskService.Instance.Fire("effectFired", new { channel = "spiral", fromAsk = false });
+            if (tapped == "spiral")
+            {
+                GlassSpiralEffect(this);
+                EmiDeskService.Instance.Fire("effectFired", new { channel = "spiral", fromAsk = false });
+            }
+            else if (tapped == "video") EmiOffers.FireVideo(fromAsk: false, specificPath: videoPath, host: this);
         }
         MaybeLandWrong();
         return true;
@@ -93,6 +99,7 @@ public partial class EmiDeskWindow
         _glassWatch?.Stop();
         _glassWatch = null;
         CloseGlass();
+        EmiOffers.ClearVideoOwnership();
     }
 
     internal void NoteGlassActivity()
@@ -236,6 +243,7 @@ public partial class EmiDeskWindow
             _glassCodeRain.Tick(elapsed);
         }
         _glassSpiral?.Tick(elapsed); // WPF EmiDeskWindow.Glass.cs:421-427: every channel frame.
+        _glassVideo?.Tick(elapsed);
         _glassReruns?.Tick(elapsed);
         _glassShop?.Tick(elapsed);
         if (_glassMotion) _glassBrowsing?.Tick(elapsed); // the pages hold as a still below full motion
@@ -250,6 +258,7 @@ public partial class EmiDeskWindow
     private static bool GlassFeasible(string id) => id switch
     {
         "pong" or "coderain" => PongFeasible(AmbientFxCanvas.Env.Level),
+        "video" => EmiOffers.HasVideos(),
         "reruns" => RerunsPainter.HasMaterial(),
         // Rain refuses in TryShowRainChannel when no picture decodes; PollGlass then draws again without it.
         _ => true,
@@ -279,6 +288,14 @@ public partial class EmiDeskWindow
             _glassSpiral = new SpiralPainter(_glassLayer.Width, _glassLayer.Height);
             _glassSpiral.Attach(_glassLayer);
             _glassSpiral.Tick(0);
+            return;
+        }
+        if (_glassChannel == "video" && VideoPainter.TryBuild(_glassLayer.Width, _glassLayer.Height) is { } video)
+        {
+            _glassLayer.Children.Clear();
+            _glassVideo = video;
+            _glassVideo.Attach(_glassLayer);
+            _glassVideo.Tick(0);
             return;
         }
         if (_glassChannel == "pong" && PongFeasible(AmbientFxCanvas.Env.Level))
@@ -373,6 +390,7 @@ public partial class EmiDeskWindow
     {
         _glassOffering = false;
         CloseGlass();
+        EmiOffers.ClearVideoOwnership();
     }
 
     private void CloseGlass()
@@ -382,7 +400,7 @@ public partial class EmiDeskWindow
         _glassLive = _glassLanded = false;
         _glassFrames?.Stop(); _glassFrames = null;
         if (_glassLayer != null) GlassHost.Children.Remove(_glassLayer);
-        _glassShop = null; _glassReruns = null; _glassPong = null; _glassCodeRain = null; _glassSpiral = null; _glassBrowsing = null; _glassWrong = null; _glassChannel = null;
+        _glassShop = null; _glassReruns = null; _glassPong = null; _glassCodeRain = null; _glassSpiral = null; _glassVideo = null; _glassBrowsing = null; _glassWrong = null; _glassChannel = null;
         _glassLayer = null; _glassDim = null; _glassSignal = null;
         _glassActivity = DateTime.UtcNow;
         _glassIdle = NextGlassIdle();

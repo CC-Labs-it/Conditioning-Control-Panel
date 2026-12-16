@@ -186,6 +186,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (d == null && _lengths != null) _ = _lengths.GetOrComputeDurationAsync(path);
             return d;
         }
+        // WPF EmiOffers.VideoCtx reads the warm cache only: never claim a length it has not measured.
+        internal static double? TryCachedLengthOf(string path) => _lengths?.TryGetDuration(path);
 
         /// <summary>The global panic listener can stop a video right now (LockCardWindow #875's
         /// PanicHookIsInstalled). Tests swap it.</summary>
