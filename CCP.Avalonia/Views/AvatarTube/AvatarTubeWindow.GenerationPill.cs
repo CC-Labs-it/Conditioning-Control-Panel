@@ -82,9 +82,13 @@ public partial class AvatarTubeWindow
         e.Handled = true;
         var s = CoreSettings.Current;
         if (_avatarSetsClosed || s == null || _genPillTarget != PillVisibility.Visible || !RainGateOn()) return;
+        // ccp-bugs #1933 ("the classic and 3d buttons are inverted"): a press picks the half it lands on. The whole pill
+        // used to toggle, so a press on the half already on switched to the other one.
+        var target = AvatarGenerationRule.Pick(s.AvatarGeneration, PressedThreeDHalf(e));
+        if (target == AvatarGenerationRule.Normalize(s.AvatarGeneration)) return;   // the half already on: no change, no pick
         bool watched = ReferenceEquals(s, _rainSettings);
         s.AvatarGenerationChosen = true;   // a picked generation outlives the one-time 3D default (AvatarGenerationRule.ApplyThreeDDefault)
-        s.AvatarGeneration = AvatarGenerationRule.Toggle(s.AvatarGeneration);
+        s.AvatarGeneration = target;
         try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Avatar tube: saving the avatar generation failed ({Error})", ex.Message); }
         Log.Information("Avatar generation switched to {Generation}.", s.AvatarGeneration);
         if (!watched) _ = RefreshRainPlayback();
@@ -93,4 +97,9 @@ public partial class AvatarTubeWindow
         // WPF GenerationPill.cs:122-127: StartReactionOnly(greeting, 0, skipHold) replaces the fresh first idle.
         Dispatcher.UIThread.Post(() => { if (!_avatarSetsClosed && _rainMap != null && IsVisible && ResolveRainReaction("greeting") is { } clip) StartEmoteDecision(EmoteLinePlan.ReactionOnly(clip, 0, 0, skipHold: true)); }, DispatcherPriority.Background);
     }
+
+    /// <summary>True when the press landed on the 3D half (right of where the 3D segment starts), false on the Classic
+    /// half, null when the segment cannot be found (the press then toggles, as before).</summary>
+    private bool? PressedThreeDHalf(PointerPressedEventArgs e)
+        => this.FindControl<Border>("PillSegV2") is { } segV2 ? e.GetPosition(segV2).X >= 0 : null;
 }

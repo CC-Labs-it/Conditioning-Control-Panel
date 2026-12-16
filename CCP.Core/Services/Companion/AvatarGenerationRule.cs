@@ -38,6 +38,11 @@ namespace ConditioningControlPanel.Services.Companion
         /// <summary>The pill's click: V1 -> V2, V2 -> V1.</summary>
         public static string Toggle(string? generation) => IsV2(generation) ? V1 : V2;
 
+        /// <summary>The generation a press on the Classic | 3D pill picks (ccp-bugs #1933): the 3D half is V2, the
+        /// Classic half V1, whatever is on now; an unknown half (null) toggles.</summary>
+        public static string Pick(string? generation, bool? pressedThreeD)
+            => pressedThreeD switch { true => V2, false => V1, null => Toggle(generation) };
+
         /// <summary>
         /// "3D by default" (owner 2026-12-10): new players and everyone who never touched the Classic | 3D pill get the
         /// 3D companion; a generation picked on the pill (<c>AvatarGenerationChosen</c>) stays. Runs once per profile
