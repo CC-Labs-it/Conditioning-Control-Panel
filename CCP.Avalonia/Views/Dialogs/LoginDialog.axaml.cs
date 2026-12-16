@@ -448,17 +448,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 await Task.Delay(400, token);
                 if (token.IsCancellationRequested) return;
 
-                var available = await CheckNameAvailabilityAsync(name);
+                var check = await CheckNameAvailabilityAsync(name);
+
+                // A busy server (429) is not "taken": keep "Checking..." and ask again after its retry_after, while the
+                // typed name stays the same (the token is cancelled by the next keystroke). Bounded: about a minute.
+                for (var round = 0; check.Answer == NameCheckAnswer.Busy && round < NameCheckBusyRounds; round++)
+                {
+                    if (token.IsCancellationRequested) return;
+                    await Task.Delay(TimeSpan.FromSeconds(check.RetryAfterSeconds), token);
+                    if (token.IsCancellationRequested) return;
+                    check = await CheckNameAvailabilityAsync(name);
+                }
 
                 if (token.IsCancellationRequested) return;
 
-                if (available)
+                if (check.Answer == NameCheckAnswer.Available)
                 {
                     SetAvailabilityStatus(Loc.GetF("login_name_available", name), Brushes.LightGreen, true);
                 }
-                else
+                else if (check.Answer == NameCheckAnswer.Taken)
                 {
                     SetAvailabilityStatus(Loc.GetF("login_name_already_taken", name), Brushes.Orange, false);
+                }
+                else
+                {
+                    SetAvailabilityStatus(Loc.Get("login_error_checking_name"), Brushes.Orange, false);
                 }
             }
             catch (TaskCanceledException) { }
@@ -476,7 +490,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             _btnConfirmUsername.IsEnabled = available;
         }
 
-        private async Task<bool> CheckNameAvailabilityAsync(string name)
+        /// <summary>What a name check said: free, taken, busy (ask again later) or could not check.</summary>
+        internal enum NameCheckAnswer { Available, Taken, Busy, Failed }
+
+        /// <summary>How many busy answers in a row are waited out before the step says it could not check.</summary>
+        internal const int NameCheckBusyRounds = 12;
+
+        /// <summary>
+        /// Pure reading of a name check's answer (review F1). "Taken" only when the server said so: a 200 with
+        /// <c>available:false</c>, or a 400 that carries <c>available:false</c> (the server's length rule). A 429 is
+        /// busy, with its <c>retry_after</c> seconds clamped to 1..10 (5 when absent). Anything else could not check.
+        /// </summary>
+        internal static (NameCheckAnswer Answer, int RetryAfterSeconds) ReadNameCheck(int status, string? body)
+        {
+            JObject? json = null;
+            try { if (!string.IsNullOrWhiteSpace(body)) json = JObject.Parse(body); }
+            catch (Exception) { json = null; }
+
+            if (status == 429)
+            {
+                var seconds = 5;
+                var ra = json?["retry_after"];
+                if (ra is { Type: JTokenType.Integer or JTokenType.Float })
+                {
+                    var v = (double)ra;
+                    if (!double.IsNaN(v) && !double.IsInfinity(v)) seconds = (int)Math.Ceiling(Math.Clamp(v, 1, 10));
+                }
+                return (NameCheckAnswer.Busy, Math.Clamp(seconds, 1, 10));
+            }
+
+            var available = json?["available"];
+            var said = available is { Type: JTokenType.Boolean } ? (bool?)(bool)available : null;
+            if (status == 200 && said is bool free) return (free ? NameCheckAnswer.Available : NameCheckAnswer.Taken, 0);
+            if (status == 400 && said == false) return (NameCheckAnswer.Taken, 0);
+            return (NameCheckAnswer.Failed, 0);
+        }
+
+        private async Task<(NameCheckAnswer Answer, int RetryAfterSeconds)> CheckNameAvailabilityAsync(string name)
         {
             try
             {
@@ -492,13 +542,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _firstProviderToken);
 
                 var response = await Http.SendAsync(request);
-                if (!response.IsSuccessStatusCode) return false;
-                return (bool?)JObject.Parse(await response.Content.ReadAsStringAsync())["available"] ?? false;
+                return ReadNameCheck((int)response.StatusCode, await response.Content.ReadAsStringAsync());
             }
             catch (Exception ex)
             {
                 Log.Warning("Name availability check failed: {Error}", ex.Message);
-                return false;
+                return (NameCheckAnswer.Failed, 0);
             }
         }
 
