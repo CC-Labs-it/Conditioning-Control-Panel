@@ -25,6 +25,7 @@ using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Launcher;
 using ConditioningControlPanel.Services.UI;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -99,16 +100,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Serilog.Log.Debug("Games moved note failed: {E}", ex.Message); }
         }
 
-        /// <summary>The head's half of Core <see cref="PanelDoorLink"/>: the Lockdown check and the
-        /// fallback, which is exactly the title bar's "Back to CC Labs" button (BtnBackToLauncher:
-        /// same handler, same Lockdown refusal, a disabled button stays a no-op). The launcher's own
-        /// door API is wired into <see cref="PanelDoorLink.OpenLauncherDoor"/> by the merge, not here.</summary>
+        /// <summary>Wire the launcher door, Lockdown check and title-bar fallback.
+        /// WPF MainWindow.xaml.cs:225.</summary>
         private void WirePanelDoorLink()
         {
             PanelDoorLink.IsLockedDown = () => LockdownActive;
             // Static on purpose: a lambda that captured this shell rooted every closed shell in Core
             // (ShellMemoryTests). The live shell is the one the button belongs to.
             PanelDoorLink.Fallback = static () => { if (Current is { } shell) PressBackToCcLabs(shell); };
+            PanelDoorLink.OpenLauncherDoor = static key =>
+            {
+                if (Current is { } shell && LauncherDoorRules.TryParse(key, out var door))
+                    LauncherWindow.ShowDoor(shell, door);
+            };
         }
 
         internal static void PressBackToCcLabs(MainShellWindow shell)
@@ -149,6 +153,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
             }
             catch (Exception ex) { Serilog.Log.Debug("SyncSectionChrome({Tab}) failed: {E}", tab, ex.Message); }
+        }
+
+        /// <summary>
+        /// A language switch with a page open: the crumb, the pills and the window title are written
+        /// from code on navigation only, so write them again for the tab on screen (WPF 1d6b12dcdb).
+        /// Nothing else of a navigation runs.
+        /// </summary>
+        private void RelabelSectionChrome()
+        {
+            try
+            {
+                if (_windowClosed || string.IsNullOrEmpty(CurrentTab)) return;
+                var tab = CurrentTab;
+                var section = NavSections.SectionForTab(tab);
+                var pageLabel = section == NavSections.Settings ? CurrentSettingsSectionLabel() : null;
+                if (PageStrip is { } strip && !global::Avalonia.VisualTree.VisualExtensions.IsAttachedToVisualTree(strip))
+                {
+                    strip.Relabel();
+                    strip.Show(section, tab, pageLabel);
+                }
+                UpdateNavTitle(section, tab, pageLabel);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug("RelabelSectionChrome failed: {E}", ex.Message);
+            }
         }
 
         /// <summary>The page wash's top-left alpha (about 14%) and its hue line's (about 35%). WPF :138.</summary>
@@ -340,6 +370,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_sectionStripWired || PageStrip is not { } strip) return;
             _sectionStripWired = true;
+            if (!_windowClosed)
+            {
+                void OnLanguage(object? sender, EventArgs e) =>
+                    global::Avalonia.Threading.Dispatcher.UIThread.Post(RelabelSectionChrome);
+                LocalizationManager.Instance.LanguageChanged += OnLanguage;
+                Closed += (_, _) => LocalizationManager.Instance.LanguageChanged -= OnLanguage;
+            }
             // WPF NavStripRules.PillLocked: a paying account sees no tier sign on pages it owns.
             strip.PillLocked = tier => tier > 0 && (tier == 1 ? !CoreAccount.HasPremiumAccess : !CoreAccount.HasLabAccess);
             strip.CanOpen = CanOpenNavTab;
@@ -370,7 +407,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static bool CanOpenNavTab(NavTab tab) => tab.Kind == NavTabKind.Launcher
             ? tab.Key is "mods" or "catalogue" or "phrases" or "medialog"
             : tab.Kind == NavTabKind.Window
-                ? tab.Key == "justdrop" && Services.JustDrop.JustDropService.DoorAvailable
+                ? NavSections.LauncherDoorFor(tab.Key) != null
+                    || (tab.Key == "justdrop" && Services.JustDrop.JustDropService.DoorAvailable)
                 : TabPanels.ContainsKey(tab.Key);
 
         /// <summary>WPF OnSectionPillChosen (:246): launchers through their old handlers, pages and

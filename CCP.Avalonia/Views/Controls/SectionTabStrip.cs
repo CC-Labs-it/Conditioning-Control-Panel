@@ -205,6 +205,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
+            LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
             LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
             NavStripTable.BadgesChanged -= OnBadgesChanged;
             NavStripTable.BadgesChanged += OnBadgesChanged;
@@ -228,7 +229,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         // WPF Rebind (P09): code-set labels are rebuilt on a language switch.
         private void OnLanguageChanged(object? sender, EventArgs e) =>
-            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Rebuild());
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (global::Avalonia.VisualTree.VisualExtensions.IsAttachedToVisualTree(this)) Rebuild();
+            });
 
         /// <summary>The one-line "Moved: Social › Lobby" note, about three seconds, non-modal. WPF :503.</summary>
         public void ShowMovedNote(string text)
@@ -273,6 +277,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _noteFadeTimer.Start();
         }
 
+        internal void StopNoteForPanic()
+        {
+            _noteTimer?.Stop();
+            HideNote();
+        }
+
         internal void HideNote()
         {
             _noteFadeTimer?.Stop();
@@ -281,11 +291,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _movedNote.IsVisible = false;
         }
 
+        /// <summary>
+        /// A language switch: forget the built pills and crumb, so the next <see cref="Show"/> writes
+        /// them again in the new language without crossfading (WPF 1d6b12dcdb).
+        /// </summary>
+        public void Relabel()
+        {
+            _section = null;
+            _crumbKey = null;
+        }
+
         /// <summary>Rebuilds the pills (language switch, a tier change).</summary>
         public void Rebuild()
         {
             var section = _section;
-            _section = null;
+            Relabel();
             Show(section, _tab, section == NavSections.Settings ? SettingsPageLabel?.Invoke() : null);
         }
 
@@ -564,7 +584,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             // Launchers and windows open something else; the page on screen keeps its pill.
             if (tab.Kind is NavTabKind.Tab or NavTabKind.Zone) SetActive(tab.Key, animate: true);
             if (focus) PillFor(tab.Key)?.Focus();
-            if (NavStripTable.AsksBeforeOpening(tab)) { AskBeforeOpening(tab); return; }
+            if (NavStripTable.AsksBeforeOpening(tab) && !PanelDoorLink.RefusedNow(tab.Key)) { AskBeforeOpening(tab); return; }
             TabRequested?.Invoke(tab);
         }
 

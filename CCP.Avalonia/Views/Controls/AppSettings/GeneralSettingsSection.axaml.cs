@@ -61,6 +61,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             OnSectionShown();   // seed from settings; every handler above compares before writing
         }
 
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
+            LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        private void OnLanguageChanged(object? sender, EventArgs e) =>
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(RelabelStartupVideo);
+
+        /// <summary>The startup-video line in the current language: the file's name, or "(random)" (WPF 1d6b12dcdb).</summary>
+        internal static string StartupVideoText(string? path)
+            => string.IsNullOrEmpty(path) || !File.Exists(path)
+                ? Loc.Get("label_random")
+                : Path.GetFileName(path);
+
+        internal void RelabelStartupVideo()
+        {
+            try { TxtStartupVideo.Text = StartupVideoText(CoreSettings.Current.StartupVideoPath); }
+            catch (Exception ex) { Log.Debug("GeneralSettingsSection.RelabelStartupVideo: {E}", ex.Message); }
+        }
+
         /// <summary>The General language surface, owned by the shell's shared language path.</summary>
         internal ComboBox LanguageSelector => CmbLanguageSetting;
 
