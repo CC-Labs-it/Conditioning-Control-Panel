@@ -89,6 +89,8 @@
     if (roll) for (const d of roll.querySelectorAll(':scope > .d, :scope > .c')) take(d);
     else take(document.getElementById('count'));
     take(document.getElementById('cur'));
+    // a theme that shows words in place of the number (Bimbo's): whatever text the counter holds
+    if (!parts.length) for (const el of c.querySelectorAll('*')) if (el.tagName !== 'CANVAS' && [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) take(el);
     const chain = [];
     for (let n = c; n && n !== document.documentElement; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.opacity !== '1' || cs.filter !== 'none') chain.push({ el: name(n), opacity: cs.opacity, filter: cs.filter.slice(0, 60) }); }
     const cs = getComputedStyle(c);
