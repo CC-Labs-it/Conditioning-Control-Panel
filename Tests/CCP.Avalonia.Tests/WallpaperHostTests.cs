@@ -189,6 +189,45 @@ public sealed class WallpaperHostTests
             Directory.Delete(file, true);
         }
     });
+    /// <summary>ccp-bugs #1606: while the moving wallpaper (Dynamic) runs, a Takeover / Surrender Control shuffle never
+    /// writes the desktop under it; once it stops, the same shuffle writes.</summary>
+    [Fact]
+    public async Task ShuffleLeavesTheDesktopAloneWhileTheMovingWallpaperRuns()
+    {
+        var folder = Directory.CreateTempSubdirectory("wallpaper-dynamic-").FullName;
+        File.WriteAllText(Path.Combine(folder, "one.png"), "fixture");
+        var s = CoreSettings.Current;
+        var saved = (s.WallpaperSourceFolder, s.WallpaperOriginalPath, s.MediaSource);
+        try
+        {
+            (s.WallpaperSourceFolder, s.WallpaperOriginalPath, s.MediaSource) = (folder, "", "local");
+            var applied = new List<string>();
+            var dynamic = new MovingWallpaper { IsRunning = true };
+            var host = new WallpaperHost(new Recorder(applied)) { Dynamic = dynamic };
+            Assert.False(await host.ShuffleAsync());
+            Assert.Empty(applied);
+            Assert.False(host.IsActive);
+            Assert.Equal("", s.WallpaperOriginalPath);
+            dynamic.IsRunning = false;
+            Assert.True(await host.ShuffleAsync());
+            Assert.Single(applied);
+            Assert.True(await host.DeactivateAsync());
+        }
+        finally
+        {
+            (s.WallpaperSourceFolder, s.WallpaperOriginalPath, s.MediaSource) = saved;
+            Directory.Delete(folder, true);
+        }
+    }
+    private sealed class MovingWallpaper : IDynamicWallpaper
+    {
+        public bool IsUnavailable => false;
+        public bool IsRunning { get; set; }
+        public void Start() => IsRunning = true;
+        public void Stop() => IsRunning = false;
+        public void RefreshSchedule() { }
+        public bool WaitStopped(TimeSpan timeout) => true;
+    }
     private sealed class Desktop : IWallpaperPlatform
     {
         public bool Restored;

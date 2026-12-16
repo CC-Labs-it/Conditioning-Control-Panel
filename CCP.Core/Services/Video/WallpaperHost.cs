@@ -79,7 +79,8 @@ public sealed partial class WallpaperHost
         lock (_remote) if (_closed) return false;
         // WPF Shuffle :335: the collage owns the desktop while it runs; a Takeover pulse never swaps a raw pool
         // image in over it.
-        if (_collageRunning) return false;
+        // ccp-bugs #1606: the moving wallpaper (Dynamic) owns it too; a write under it fights its picture.
+        if (_collageRunning || Dynamic?.IsRunning == true) return false;
         if (!IsActive && !string.IsNullOrEmpty(Settings().WallpaperOriginalPath)) Restore(once: true);
         // WPF Activate :138-172, in its order: the desktop check and the capture come before the scan, the remote
         // fill and the empty-library offer, so a desktop that cannot be put back never starts a download or an offer.
