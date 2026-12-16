@@ -86,8 +86,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF ApplyDeeperFilterAndSort after a submission record changed: repaint badges.</summary>
         internal void RefreshDeeperLibraryRows() => DeeperModel?.Refresh();
 
-        /// <summary>WPF OpenDeeperFile (MainWindow.DeeperTab.cs:748): load, then the editor.</summary>
-        internal async void OpenDeeperFile(string path)
+        /// <summary>WPF OpenDeeperFile (MainWindow.DeeperTab.cs:705-722): load, then the editor.</summary>
+        internal void OpenDeeperFile(string path)
         {
             try
             {
@@ -98,7 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex)
             {
                 if (ex is not EnhancementLoadException) Log.Warning(ex, "Failed to open Deeper file");
-                if (IsVisible) await MessageDialog.ShowAsync(this, "Deeper", ex.Message);
+                ShowDeeperErrorDialog("Deeper", ex.Message);
             }
         }
 
@@ -111,22 +111,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             foreach (var dialog in DeeperEditorErrors.ToArray()) dialog.Close();
         }
 
+        private void ShowDeeperErrorDialog(string title, string message)
+        {
+            var dialog = new MessageDialog(title, message, showCancel: false);
+            DeeperEditorErrors.Add(dialog);
+            dialog.Closed += (_, _) => DeeperEditorErrors.Remove(dialog);
+            _ = dialog.ShowDialogSafe<bool?>(this);
+        }
+
         internal void OpenDeeperEditor(Models.Deeper.Enhancement enhancement, string? filePath)
         {
             try
             {
-                string? key = filePath is null ? null : DeeperTabViewModel.FullPath(filePath);
+                string? key = string.IsNullOrEmpty(filePath) ? null : DeeperTabViewModel.FullPath(filePath);
                 if (key != null && _deeperOpenEditors.TryGetValue(key, out var existing))
                 {
-                    if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
-                    existing.Activate();
-                    return;
+                    // WPF MainWindow.DeeperTab.cs:576-585: drop a closed (stale) handle and open a fresh editor.
+                    if (existing is { IsVisible: true, PlatformImpl: not null })
+                    {
+                        if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+                        existing.Activate();
+                        return;
+                    }
+                    _deeperOpenEditors.Remove(key);
                 }
                 var window = new DeeperEditorWindow(enhancement, filePath);
                 if (key != null) _deeperOpenEditors[key] = window;
                 window.Closed += (_, _) =>
                 {
-                    if (key != null) _deeperOpenEditors.Remove(key);
+                    if (key != null && _deeperOpenEditors.TryGetValue(key, out var current) && ReferenceEquals(current, window))
+                        _deeperOpenEditors.Remove(key);
                     ReloadDeeperLibraryFromDisk();
                 };
                 if (IsVisible) window.Show(this); else window.Show();
@@ -138,13 +152,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
-        private void ShowDeeperWarningDialog(string message)
-        {
-            var dialog = new MessageDialog("Deeper", message, showCancel: false);
-            DeeperEditorErrors.Add(dialog);
-            dialog.Closed += (_, _) => DeeperEditorErrors.Remove(dialog);
-            _ = dialog.ShowDialogSafe<bool?>(this);
-        }
+        private void ShowDeeperWarningDialog(string message) => ShowDeeperErrorDialog("Deeper", message);
 
         /// <summary>WPF EnhancementPlayerWindow.ShowOrActivate: one player window, reused.</summary>
         internal EnhancementPlayerWindow ShowOrActivateDeeperPlayer()
@@ -234,15 +242,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             OpenDeeperBundledDemo();
         }
 
-        /// <summary>The bundled demo is matched by file name, so a moved library still finds it.</summary>
-        private async void OpenDeeperBundledDemo()
+        /// <summary>WPF OpenDeeperBundledDemo (MainWindow.DeeperTab.cs:97-118): scan the active library
+        /// by filename, so a moved library still finds it.</summary>
+        private void OpenDeeperBundledDemo()
         {
             try
             {
-                var match = DeeperLocalLibrary.Scan().Entries.FirstOrDefault(e =>
+                if (_deeperHubClosed) return;
+                EnsureDeeperLibrary();
+                if (_deeperLibrary is not { } library) return;
+                var match = library.ScanLibrary().FirstOrDefault(e =>
                     string.Equals(Path.GetFileName(e.FilePath), "welcome.ccpenh.json", StringComparison.OrdinalIgnoreCase));
                 if (match != null) { OpenDeeperFile(match.FilePath); return; }
-                if (IsVisible) await MessageDialog.ShowAsync(this, Loc.Get("deeper_dialog_title"), Loc.Get("deeper_demo_missing_text"));
+                ShowDeeperErrorDialog(Loc.Get("deeper_dialog_title"), Loc.Get("deeper_demo_missing_text"));
             }
             catch (Exception ex) { Log.Debug("Open bundled Deeper demo failed: {Error}", ex.Message); }
         }
