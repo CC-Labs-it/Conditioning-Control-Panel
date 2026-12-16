@@ -444,6 +444,26 @@ internal static class AccountSeed
         var s = CoreSettings.Current;
         if (s.OfflineMode || s.UnifiedId != id || string.IsNullOrEmpty(token) || s.AuthToken != token) return;
         ApplyTierReading(EntitlementTierRule.ParseHeartbeatTier(body), "heartbeat");
+        // WPF ProfileSyncService.cs:836-845: the same body also feeds the clean-ledger adopt and the invite week.
+        if (ProfileAdopt.ParseHeartbeatProgression(body) is { } p)
+            App.AdoptServerProgression(p.Level, p.TotalXp, p.Season, null, () => MainShellWindow.Current);
+        ApplyHeartbeatInviteGrant(Services.Invites.InviteRules.ParseHeartbeatGrant(body));
+    }
+
+    /// <summary>WPF InviteGrantSync.ApplyOnUi: a week redeemed on another device opens here; an already
+    /// recorded week still gets its end-of-week timer.</summary>
+    private static void ApplyHeartbeatInviteGrant(DateTime? grantUntilUtc)
+    {
+        var s = CoreSettings.Current;
+        if (!Services.Invites.InviteRules.ApplyGrant(s, grantUntilUtc, DateTime.UtcNow))
+        {
+            if (grantUntilUtc != null && !Views.Controls.Invites.InvitePanel.ExpiryArmed) Views.Controls.Invites.InvitePanel.ArmExpiry();
+            return;
+        }
+        Log.Information("[Invites] heartbeat: invite week opens premium until {Until:u}", s.InviteGrantUntil);
+        CoreSettings.Save();
+        Views.Controls.Invites.InvitePanel.ArmExpiry();
+        Patreon?.NotifyEntitlementRaised(PatreonTier.Level1);
     }
 
     /// <summary>WPF EntitlementTierSync.ApplyOnUi: THE one server tier reading path of this head, from the
