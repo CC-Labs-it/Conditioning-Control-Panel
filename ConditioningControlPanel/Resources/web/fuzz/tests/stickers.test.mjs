@@ -17,8 +17,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SEASONAL = STICKERS.filter((s) => s.season).length;
 const st = (o = {}) => ({ taps: 0, buys: 0, total: 0, clock: 0, picks: {}, owned: {}, tally: {}, ...o });
 
-test('the book: 80 stickers on 9 pages (79 and the Christmas one), every old achievement kept, every page and picture real', () => {
-  assert.equal(STICKERS.length, 80);
+test('the book: 81 stickers on 9 pages (79 and the two Christmas ones), every old achievement kept, every page and picture real', () => {
+  assert.equal(STICKERS.length, 81);
   assert.equal(new Set(STICKERS.map((s) => s.id)).size, STICKERS.length);
   for (const a of ACHIEVEMENTS) {
     const s = STICKER_BY_ID[a.id];
@@ -26,7 +26,7 @@ test('the book: 80 stickers on 9 pages (79 and the Christmas one), every old ach
     assert.equal(s.when, a.when);
     assert.equal(s.hidden, a.hidden);
   }
-  assert.equal(STICKERS.length - ACHIEVEMENTS.length, 47);   // 45, then The Panel (2026-11-21), then the Christmas one (2026-12-16)
+  assert.equal(STICKERS.length - ACHIEVEMENTS.length, 48);   // 45, then The Panel (2026-11-21), then the Christmas one (2026-12-16), then the second Christmas one (lane UPGRADES, round 2)
   const pages = new Set(STICKER_PAGES.map((p) => p.id));
   for (const s of STICKERS) {
     assert.ok(pages.has(s.page), `${s.id} page`);
@@ -155,7 +155,7 @@ test('the Living Ad sticker keeps the latest card as numbers, and a pasted save 
 /* lane X (Christmas, 2026-12-16): one seasonal sticker, three antler llama taps over every run. */
 test('Christmas: the antler sticker is a lifetime one on the Watching page, never an empty slot, and moves no total', () => {
   const x = STICKER_BY_ID.x_antler;
-  assert.equal(SEASONAL, 1);
+  assert.equal(SEASONAL, 2);   // x_antler, and x_snow from lane UPGRADES (round 2, pinned in season-ups.test.mjs)
   assert.equal(x.season, 'christmas');
   assert.equal(x.page, 'watch');
   assert.equal(x.when, 'life.antler:3');

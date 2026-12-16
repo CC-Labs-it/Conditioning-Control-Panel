@@ -11,6 +11,7 @@ import { iconFor } from './icons.js';
 import { plainText } from './rich-text.js';
 import { sfx, squish, tools } from './unlocks/basics/fx.js';
 import { gateLine, gateOf, gateOpen, markSeen, newMark, rowOpen, SHOP_GATES } from './shop-gates.js';
+import { isChristmas, seasonRowShows, SEASON_UPS } from '../sim/season.js';   // lane UPGRADES (Christmas): the Bauble style
 
 /* ui/button-shop.js - the Button Shop is a store (owner 2026-11-07): styles and ribbons are bought here with a live preview,
  * a price that fills as the player saves, a stamp on the buy. The door is a single button icon beside the Cursor Shop's
@@ -35,7 +36,12 @@ const BASE_STYLES = [
   { id: 'human-check', name: 'Human Check', hint: 'Tick the box. Prove you are a person, again and again.', price: 1500 },
   /* EMI (owner 2026-11-08): twice Human Check, since she reacts to every pet; still under the first kinetic ribbon. */
   { id: 'emi', name: 'EMI', hint: 'Pet her with every tap. She likes a steady hand.', price: 3000 },
+  /* lane UPGRADES (Christmas round 2, owner survey 2026-12-16): listed in season for everyone, and off season only for a
+   * player who bought it in a season (sim/season.js seasonRowShows), or a run that already owns it. DRAFT copy. */
+  { id: 'bauble', name: 'Bauble', hint: 'The main button becomes a tree ornament, in your own colours.', price: SEASON_UPS.baublePrice, season: 'bauble' },
 ];
+/** A seasonal style shows when its season is on, when the player bought it in a season, or when this run owns it. */
+export const styleListed = (style, { on = isChristmas(), life = null, owned = false } = {}) => !style?.season || owned || seasonRowShows(style.season, { on, life });
 /* Bought styles: always in the wardrobe list, owned only once store.bubble.faces says so. */
 const SOLD_FACES = BASE_STYLES.filter((s) => s.price > 0).map((s) => s.id);
 const themeFaces = [...new Set([...Object.values(SKIN_ITEMS), ...Object.values(THEME_TASTES).map((t) => t.skin)])]
@@ -74,7 +80,8 @@ export function buttonShopReady(ctx, owned) {
   const fuzz = ctx.state.fuzz, have = new Set(owned);
   /* The wardrobe list always names the sold faces; only a purchase owns them. */
   for (const id of SOLD_FACES) have.delete(id);
-  if (FACE_STYLES.some((s) => s.price > 0 && !have.has(s.id) && !boughtFace(ctx, s.id) && fuzz >= s.price && rowOpen(ctx.state, 'style', s.id))) return true;
+  /* lane UPGRADES (Christmas): a seasonal style never lights the door (no new badge). */
+  if (FACE_STYLES.some((s) => s.price > 0 && !s.season && !have.has(s.id) && !boughtFace(ctx, s.id) && fuzz >= s.price && rowOpen(ctx.state, 'style', s.id))) return true;
   if (gateOpen(ctx.state, 'copies') && Object.entries(COPY_PRICES).some(([field, row]) => Object.entries(row).some(([v, p]) => p > 0 && fuzz >= p && !ownedCopy(bag(ctx), field, v)))) return true;
   return SHOP_WAVES.some((w) => w.price > 0 && !ownedWave(bag(ctx), w.id) && fuzz >= w.price && rowOpen(ctx.state, 'wave', w.id));
 }
@@ -184,6 +191,7 @@ body.gentle #fz-tools .fz-door, #fz-tools .fz-door { transition-duration:.15s; }
 
 export function openButtonShop(ctx, { tab, skinOptions, chooseSkin, onClose }) {
   const doc = ctx.button.el.ownerDocument;
+  const xmas = isChristmas();   // lane UPGRADES (Christmas): asked once per opening
   function node(tag, parent, text, className) {
     const el = doc.createElement(tag);
     if (text) el.textContent = text;
@@ -249,6 +257,7 @@ export function openButtonShop(ctx, { tab, skinOptions, chooseSkin, onClose }) {
   function visibleStyles(owned) {
     const picked = [ctx.pick('f5'), ctx.state.store.taste2?.theme].filter(Boolean);
     const list = FACE_STYLES.filter((s) => {
+      if (!styleListed(s, { on: xmas, life: ctx.life, owned: boughtFace(ctx, s.id) })) return false;   // lane UPGRADES (Christmas)
       if (owned.has(s.id) || s.price > 0) return true;
       if (s.id === 'round') return true;
       if (s.item) return false;
