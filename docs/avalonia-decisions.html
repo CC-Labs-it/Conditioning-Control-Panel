@@ -1823,5 +1823,12 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Alternatives: keep refusing until restart (the dead end); ask before adopting (a dismissed dialog was still a dead end); open on the fallback port without saving it (storage lost again next launch).</li>
 <li>Evidence: PR #5229; tests <code>WebAssetServerPortTests</code>, <code>GameWindowTests.RaceDoors_TakenSavedPort_OpenOnTheNewOriginWithOneNotice</code>.</li>
 </ul>
+<h2 id="2026-12-03-leash-gate-before-ask-rebind">Leash gate before ask rebind (CB review 2026-12-03)</h2>
+<ul>
+<li>WPF order: the 2 s leash timer rebinds the asks first, then checks the gate (<code>ConditioningControlPanel/MainWindow/MainWindow.Leash.cs:87</code>, <code>LeashSurfaces.Rebind(); CheckLeashGate();</code>).</li>
+<li>Port order: gate first, then rebind (<code>CCP.Avalonia/Views/Windows/MainShellWindow.LeashGate.cs</code> <code>LeashGateTick</code>: <code>CheckLeashGate(); RebindLeashAsks();</code>).</li>
+<li>Why: the gate check reads <code>GateDue</code>, which notices a sign-out and clears the snapshot. Run first, it drops the signed-out account's queued ask so the rebind on the same tick cannot show it. CB asked for this order in the 2026-12-03 review of #4060.</li>
+<li>Test: <code>LeashIncomingAskTests.SignOutWhileAwayDropsTheQueuedOfferBeforeTheNextTickShowsIt</code>.</li>
+</ul>
 </body>
 </html>
