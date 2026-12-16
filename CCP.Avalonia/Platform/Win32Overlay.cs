@@ -378,6 +378,27 @@ internal static class Win32Overlay
         return () => Win32Properties.RemoveWndProcHookCallback(main, Hook);
     }
 
+    private const uint WmDpiChanged = 0x02E0, WmEnterSizeMove = 0x0231, WmExitSizeMove = 0x0232;
+
+    /// <summary>WPF MainWindow.xaml.cs:4197-4237: bracket the main window's native move/size loop and
+    /// arm spawn quiescence before the DPI rebuild runs.</summary>
+    internal static void RouteMainDisplayMessage(uint msg)
+    {
+        if (msg == WmEnterSizeMove) ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.BeginInteractiveMove();
+        else if (msg == WmExitSizeMove) ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.EndInteractiveMove();
+        else if (msg == WmDpiChanged) ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.NotifyDisplayChange("wm-dpichanged");
+    }
+
+    internal static void HookMainDisplayMessages(TopLevel main)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Win32Properties.AddWndProcHookCallback(main, (IntPtr _, uint msg, IntPtr _, IntPtr _, ref bool _) =>
+        {
+            try { RouteMainDisplayMessage(msg); } catch { /* never let a hook throw */ }
+            return IntPtr.Zero;
+        });
+    }
+
     /// <summary>WPF BubbleWndProc (Speech.cs:1122-1137): a plain show puts the window on top of the
     /// z-order and its whole owner chain with it, so the app jumps over whatever the player is in
     /// (owner, 2026-10-02). Every show of <paramref name="window"/> is slotted directly above its

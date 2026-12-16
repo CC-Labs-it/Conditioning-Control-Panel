@@ -33,6 +33,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void HookWindowChromeState()
         {
             ScalingChanged += (_, _) => NotifyChromeScalingChanged();
+            // WPF App.xaml.cs:1547-1551 OnDisplaySettingsChanged: topology/resolution changes quiesce spawns too.
+            Screens.Changed += (_, _) => Services.UI.DisplayChangeCoordinator.NotifyDisplayChange("display-settings");
+            Platform.Win32Overlay.HookMainDisplayMessages(this);
             PropertyChanged += (_, e) =>
             {
                 if (e.Property == WindowStateProperty && WindowState != WindowState.Minimized
