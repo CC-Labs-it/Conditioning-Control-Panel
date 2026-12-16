@@ -1,4 +1,7 @@
 {
+  "chaos_gg_rabbits": "GG-Kaninchen vermehren sich",
+  "chaos_label_flung": "GESCHLEUDERT",
+  "chaos_label_spanked": "VERSOHLT",
   "chaos_last_breath_announce": "letzter Atemzug x{0:0}",
   "chaos_no_focus_announce": "NICHT GENUG FOKUS ZUM ENTSCHÄRFEN",
   "chaos_unleashed_announce": "ENTFESSELT",

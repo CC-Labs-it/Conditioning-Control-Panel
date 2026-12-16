@@ -1,4 +1,7 @@
 {
+  "chaos_gg_rabbits": "GG兔子繁殖了",
+  "chaos_label_flung": "甩飞",
+  "chaos_label_spanked": "打屁股",
   "chaos_last_breath_announce": "最后一息 x{0:0}",
   "chaos_no_focus_announce": "专注不足，无法拆除",
   "chaos_unleashed_announce": "释放",
