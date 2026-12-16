@@ -6,34 +6,28 @@ namespace ConditioningControlPanel
         public const string Current =
             "v7.4.9 - The Naughty List\n" +
             "\n" +
-            "this one is the big tidy-up after the tester rounds, with the Dressing Room growing a few new tricks on the side. the new things come first, and everything 7.4.7 and the 7.4.6 pre-release brought is recapped under them for anyone who skipped them.\n" +
+            "this is the biggest change under the hood CCP has had, and your companion steps out of it in 3D. the new things come first, with 7.4.7 and 7.4.6 recapped under them.\n" +
             "\n" +
-            "NEW IN 7.4.9\n" +
-            "- CCP was rebuilt from the inside for this version, which makes it run smoother. your progress, settings and media stay where they are, and the websites you open inside CCP will ask you to sign in once more.\n" +
-            "- Lockdown no longer freezes the app when a mandatory video ends, and if the app's windows ever stop answering for 15 seconds during a Lockdown, the Lockdown ends by itself and every effect and sound stops.\n" +
-            "- the lock card stays on top while effects run instead of flashing, and the companion tube no longer flickers during a Deeper video.\n" +
-            "- the Dressing Room saves whole outfits in slots, lets each mod keep its own 3D outfit, takes a photo of your look, frames the feet and filters to the items you own. any mod can now wear the 3D avatar in its tube, from the Customise window.\n" +
+            "YOUR COMPANION IN 3D\n" +
+            "- the companion in the tube is now a 3D avatar on the Bambi, Sissy and CCP Default mods. if you prefer the drawn one, click the 3D button on the tube to go back to Classic.\n" +
+            "- click the coat hanger under the tube to open the Dressing Room, where you change clothes, hair, makeup and mood, and save whole outfits in slots.\n" +
+            "- two looks and the basics are free, more pieces are in the Prize Counter for Sparkles, and there are Santa, Reindeer, Maid, Nurse and Bunny looks for the season.\n" +
+            "- most clothes take a colour of your choice, and the full colour wheel is Prime.\n" +
+            "- drag her sideways to turn her, and click her head, face, tummy or legs to see what she thinks of it. to move a detached tube, drag the glass or the title.\n" +
+            "- other mods can use the 3D avatar too, from the Customise window.\n" +
+            "\n" +
+            "ALSO NEW IN 7.4.9\n" +
+            "- CCP was rebuilt from the inside, which makes it run smoother. your progress, settings and media stay where they are, and the websites you open inside CCP will ask you to sign in once more.\n" +
+            "- Lockdown no longer freezes the app when a mandatory video ends, and if CCP stops answering for 15 seconds during a Lockdown, the Lockdown ends by itself and every effect and sound stops.\n" +
             "- every toy has its own timing setting, for the toy that always answers a little late.\n" +
-            "- videos the companion opens show up in the Media Log, retired HypnoTube links are dropped from the companion's picks, and activating a prompt keeps your AI settings as you had them.\n" +
-            "- pictures in the 3D games load through one shared picture sheet, which makes Terms & Conditioning, Racing Thoughts and Down the Rabbit Hole run smoother.\n" +
-            "- on Linux, other apps get their volume back after CCP lowered them for a clip, and the 3D games open in their own window.\n" +
-            "- a game window no longer closes by itself when Windows restarts the graphics process in the background, so Terms & Conditioning, the Back Room and the other games stay open.\n" +
-            "- the Dressing Room fills its frame after the window is maximised, and maximising a Deeper video on three or more monitors no longer switches a monitor off.\n" +
+            "- Terms & Conditioning, Racing Thoughts and Down the Rabbit Hole load their pictures in a lighter way and run smoother.\n" +
+            "- voice lines, mantra chants and the sounds in Deeper play to their last word.\n" +
+            "- videos the companion opens show up in the Media Log, and activating a prompt keeps your AI settings as you had them.\n" +
             "- in chess, a dragged piece lands on the square under the cursor.\n" +
-            "- Settings now says to run a game in borderless windowed mode when the effects do not show over the game.\n" +
-            "- a lock card stays readable on top of the bouncing text, pink filter, spiral and bubbles on every monitor, and covers the whole screen on a second monitor with a different scale.\n" +
-            "- in the Dressing Room, a saved outfit keeps the resting mood.\n" +
-            "- the Dressing Room has Santa, Reindeer, Maid, Nurse and Bunny looks, made of twelve new pieces you can also mix with everything else.\n" +
-            "- most clothes in the Dressing Room take a colour of your choice, and the skin tone now reaches her palms and the soles of her feet.\n" +
-            "- you can turn the 3D avatar in the tube by dragging her sideways, and she reacts when you click her head, face, tummy or legs. to move a detached tube, drag the glass or the title.\n" +
-            "- in the Dressing Room, her hands, stance, hair and heels sit better on the clothes, what she wears is listed in one column, and the tube fills with smoke while she changes.\n" +
-            "- voice lines, mantra chants and the sounds in Deeper play to their last word on Windows.\n" +
-            "- in the Deeper player, blink rules work in the first video opened after the app starts.\n" +
-            "- when several sounds lower other apps at once, the other apps come back to their own volume when the last sound ends.\n" +
-            "- the delete account warning says in capitals that there is no undo.\n" +
-            "- a pile of smaller repairs from the tester rounds: the in-app browser after a maximise, EMI no longer covering the Clear button, snow on the Skill Tree icons, and the fog trail behind the bouncing words.\n" +
+            "- a pile of smaller repairs to games, lock cards, Deeper and the in-app browser.\n" +
             "\n" +
-            "FROM 7.4.7: VR IN YOUR HEADSET (PRIME)\n" +
+            "FROM 7.4.7: VR IN YOUR HEADSET (PRIME, IN TESTING)\n" +
+            "- VR is still in testing, and everyone on Prime (Tier 2) can already use it.\n" +
             "- the panel has a new VR page. open app.cclabs.app/vr in the headset's browser and type the code the headset shows into the VR page on your PC to pair the two, and only ever type a code your own headset shows you, because that code signs the headset in to your account.\n" +
             "- once the headset is paired you can pick from the VR page on your PC or from inside the headset: Watch puts Drift or a catalogue session around you, and Play starts one of the 48 levels, each with its own picture in the list.\n" +
             "- when the headset plays a catalogue video, that video's HypnoTube page opens on your PC in plain view and muted while the headset plays the video, so keep the CCP app open while you are under.\n" +
