@@ -257,6 +257,7 @@ public sealed class PanicSurfacesTests
         "awareness-observer",
         "tour",
         "games",
+        "rain-wardrobe",
         "upgrade-intro",
         "first-show", "quest-stamps", "quest-voice",
         "voice-capture",
