@@ -26,8 +26,13 @@ internal sealed class TailedClipInput : MediaInput
     /// <summary>Past this size the clip keeps LibVLC's decoder: the length scan runs on the caller's thread.</summary>
     internal const long MaxSourceBytes = 8L * 1024 * 1024;
 
-    private readonly ISampleProvider _samples;
-    private readonly IDisposable _owner;
+    /// <summary>Most samples decoded per read. LibVLC's prefetch asks for 16 MB at a time when the size is unknown, and
+    /// a buffer that big was kept for every finished clip (LibVLCSharp keeps a disposed player reachable, and its
+    /// EndReached handler reaches this input): 20 GB in 35 minutes with the engine on (soak of 7.4.9, 2026-12-16).</summary>
+    internal const int MaxSamplesPerRead = 16 * 1024;
+
+    private ISampleProvider? _samples;   // dropped with the buffer on dispose, for the same reason
+    private IDisposable? _owner;
     private long _tailLeft;   // silent samples still owed after the clip
     private float[] _buffer = [];
 
@@ -111,13 +116,14 @@ internal sealed class TailedClipInput : MediaInput
     {
         try
         {
-            var count = checked((int)(length / sizeof(float)));
+            if (_samples is not { } samples) return -1;
+            var count = (int)Math.Min(length / sizeof(float), MaxSamplesPerRead);
             count -= count % Channels;   // whole interleaved frames only
             if (_buffer.Length < count) _buffer = new float[count];
             var total = 0;
             while (total < count)
             {
-                var read = _samples.Read(_buffer, total, count - total);
+                var read = samples.Read(_buffer, total, count - total);
                 if (read <= 0) break;
                 total += read;
             }
@@ -136,7 +142,11 @@ internal sealed class TailedClipInput : MediaInput
 
     public override bool Seek(ulong offset) => false;
     public override void Close() { }
-    protected override void Dispose(bool disposing) { if (disposing) _owner.Dispose(); base.Dispose(disposing); }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _owner?.Dispose(); _owner = null; _samples = null; _buffer = []; }
+        base.Dispose(disposing);
+    }
 
     private sealed class Owner(IDisposable decoder, Stream source) : IDisposable
     {

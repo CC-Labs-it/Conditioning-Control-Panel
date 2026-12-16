@@ -19,9 +19,11 @@ namespace CCP.Avalonia.Tests;
 public sealed class OneShotTailTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_one_shot_is_presented_whole_before_the_output_is_flushed(bool fromMemory)
+    [InlineData("file")]
+    [InlineData("memory")]
+    [InlineData("sound")]   // LibVlcAudio.PlaySound: the companion's Audio effect, Deeper play-audio
+    [InlineData("voice")]   // LibVlcAudio.PlayVoice: mantra chants, mind wipe
+    public void A_clip_is_presented_whole_before_the_output_is_flushed(string source)
     {
         var clip = Environment.GetEnvironmentVariable("CCP_ONESHOT_CLIP") is { Length: > 0 } custom && File.Exists(custom)
             ? custom
@@ -47,6 +49,7 @@ public sealed class OneShotTailTests
         var started = TimeSpan.MinValue;
         using var finished = new ManualResetEventSlim();
         var oldConfigure = LibVlcAudio.ConfigureOneShot;
+        var oldVoice = LibVlcAudio.ConfigureVoice;
         var oldTail = LibVlcAudio.TailOneShots;
         LibVlcAudio.TailOneShots = () => Environment.GetEnvironmentVariable("CCP_ONESHOT_UNTAILED") != "1";
         LibVlcAudio.ConfigureOneShot = player =>
@@ -60,18 +63,23 @@ public sealed class OneShotTailTests
                 // DirectSound's drain when its position read fails: back at once, nothing waited for.
                 _ => { });
         };
+        LibVlcAudio.ConfigureVoice = LibVlcAudio.ConfigureOneShot;
+        void Ended() { Interlocked.CompareExchange(ref finishedAt, vlc.Clock, 0); finished.Set(); }
         try
         {
-            var stop = fromMemory
-                ? audio.PlayOneShotBytes(File.ReadAllBytes(clip), Path.GetFileName(clip), 1f, "tail-test", d => started = d,
-                    () => { Interlocked.CompareExchange(ref finishedAt, vlc.Clock, 0); finished.Set(); })
-                : audio.PlayOneShot(clip, 1f, "tail-test", d => started = d,
-                    () => { Interlocked.CompareExchange(ref finishedAt, vlc.Clock, 0); finished.Set(); });
+            switch (source)
+            {
+                case "file": audio.PlayOneShot(clip, 1f, "tail-test", d => started = d, Ended); break;
+                case "memory": audio.PlayOneShotBytes(File.ReadAllBytes(clip), Path.GetFileName(clip), 1f, "tail-test", d => started = d, Ended); break;
+                case "sound": Assert.NotNull(audio.PlaySound(clip, 1f, d => started = d, Ended)); break;
+                default: Assert.NotNull(audio.PlayVoice(clip, 1, false, Ended)); break;
+            }
             Assert.True(finished.Wait(15_000), "the clip must finish on its own");
         }
         finally
         {
             LibVlcAudio.ConfigureOneShot = oldConfigure;
+            LibVlcAudio.ConfigureVoice = oldVoice;
             LibVlcAudio.TailOneShots = oldTail;
         }
 
@@ -85,10 +93,10 @@ public sealed class OneShotTailTests
                 presented += Math.Clamp(beforeCut, 0, frames);
             }
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"{Path.GetFileName(clip)} memory={fromMemory}: {presented} of {clipFrames} clip frames presented before the flush, {handed} handed over");
+            $"{Path.GetFileName(clip)} source={source}: {presented} of {clipFrames} clip frames presented before the flush, {handed} handed over");
         Assert.True(presented >= clipFrames,
             $"only {presented} of the clip's {clipFrames} frames were presented before the output was flushed ({handed} handed over)");
         // The caller is told the clip's own length, not the silent tail's.
-        Assert.InRange(started.TotalMilliseconds, clipLength.TotalMilliseconds - 60, clipLength.TotalMilliseconds + 60);
+        if (source != "voice") Assert.InRange(started.TotalMilliseconds, clipLength.TotalMilliseconds - 60, clipLength.TotalMilliseconds + 60);
     }
 }
