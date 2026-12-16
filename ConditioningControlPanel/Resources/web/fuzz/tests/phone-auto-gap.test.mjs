@@ -120,7 +120,7 @@ test('wired: the cockpit, the pile, the app and the boxes ask the one gate', () 
   assert.match(ck, /shell\?\.open !== 'shop' && \(!gate \|\| gate\.can\(\)\); \} \}\);/);
   assert.match(ck, /const cur = openS\?\.ckOpen \? 'toy:' \+ idOf\(openS\) : null;/);
   const pile = src('../ui/pile.js');
-  assert.match(pile, /const mayOpen = \(it\) => ready\(it\) && \(it\.kind !== 'card' \|\| gateOk \|\| it\.asked\);/);
+  assert.match(pile, /const mayOpen = \(it\) => ready\(it\) && \(it\.kind !== 'card' \|\| gateOk \|\| it\.asked\) && /);   // lane P adds the quiz room's retry after it
   assert.match(pile, /it\.asked = true;/);
   assert.match(src('../ui/app.js'), /gone: \(\) => cockpit\.popupGone\(\), gate: autoGate,/);
   const side = src('../ui/unlocks/basics/side.js');

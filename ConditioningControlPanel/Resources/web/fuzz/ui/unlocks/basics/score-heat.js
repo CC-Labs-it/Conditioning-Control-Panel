@@ -268,6 +268,26 @@ export function paintScoreInk(score, digits, pose, seconds) {
   for(let i=0;i<n;i++) shade(digits[i],n===1?.5:i/(n-1));
 }
 
+/* Christmas update, lane P (2026-12-16, handoff-1216/tc-christmas/BRIEF.md item 6, decluttering: "the counter stays solid
+ * and readable all run"; permanent, phone and desktop alike, since the late desktop screen had the same pale count on a pale
+ * page). With Score Heat the count stands on a solid card in the theme's own dark ink. The card is the counter's ::after:
+ * #counter is its own stacking context, the card paints after the fire's canvas at the same z and under the digits (z 1),
+ * so the fire burns behind the card and licks out around it instead of running through the digits. The ink's moving tint
+ * keeps half its strength, so a dark theme colour never pulls a digit down towards the card, and no blur from a combo
+ * reaches the count (the button keeps its own). Censored's black bar still hides the number on purpose. */
+export const COUNTER_CARD_CSS = `
+    #counter[data-score-heat] { filter:none; }
+    #counter[data-score-heat]::after {
+      content:'';position:absolute;z-index:0;inset:-.04em -.28em 0;border-radius:.2em;pointer-events:none;
+      background:color-mix(in srgb,#140f1c 86%,var(--niche,#6b5cff));
+      box-shadow:0 0 0 .06em color-mix(in srgb,#140f1c 55%,var(--niche,#6b5cff)),0 .08em .22em #0008;
+    }
+    body:not(.tb-hidecount) #counter[data-score-heat] > #count,
+    #counter[data-score-heat] #fz-roll > :is(.d,.c) {
+      --score-ink-fill:color-mix(in srgb,#fffbef 50%,color-mix(in srgb,#fffbef,var(--score-ink-dye) var(--score-ink-strength,0%)));
+    }
+    #counter[data-score-heat] > #cur { color:color-mix(in srgb,#fff4e8 62%,var(--niche-2,#ffd27a)); }`;
+
 export function mountScoreHeat(ctx) {
   const counter = ctx.parts.counter;
   const doc = counter.ownerDocument, win = doc.defaultView;
@@ -302,6 +322,7 @@ export function mountScoreHeat(ctx) {
       position:absolute;z-index:0;left:-${MARGIN_X}px;top:-${MARGIN_Y+SCORE_FIRE_HEADROOM}px;
       width:calc(100% + ${2*MARGIN_X}px);height:calc(100% + ${2*MARGIN_Y+SCORE_FIRE_HEADROOM}px);pointer-events:none;
     }
+    ${COUNTER_CARD_CSS}
   `);
   let width = 0, height = 0, dpr = 1;
   const resize = () => {
