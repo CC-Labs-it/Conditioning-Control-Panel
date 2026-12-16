@@ -283,6 +283,7 @@ internal sealed class LockCardDeadManSwitch
 
     private static void Kill(string message)
     {
+        ToyLastStop.Run();   // row B29: one bounded last stop for the toys (at most 500 ms), never in the way of the kill
         Thread.Sleep(500);   // as WPF: let the file sink write the Fatal line first
         Environment.FailFast(message);
     }

@@ -40,7 +40,12 @@ internal sealed class CrashLog
         RenderFailureReport.WarmAdapters();   // WPF App.xaml.cs:2540: the crash path only prints the list
         RenderPassRecovery.Install();   // GAPS row 11: knows every compositor a render throw can leave stuck
         // WPF App.xaml.cs:2618-2631: a terminating fault closes the session file with its footer.
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Current?.DomainFault(e, LogPipeline.WriteSessionFooter);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            Current?.DomainFault(e, LogPipeline.WriteSessionFooter);
+            // Row B29: the process is ending and no exit handler will run, so the toys get one bounded last stop.
+            if (e.IsTerminating) ToyLastStop.Run();
+        };
         TaskScheduler.UnobservedTaskException += Current.TaskFault;
     }
 
