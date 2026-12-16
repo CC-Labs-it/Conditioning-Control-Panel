@@ -63,6 +63,8 @@ public sealed class LauncherFxTests
                 var launcher = LauncherWindow.Instance!;
                 // Declutter 2026-11-15: the launcher opens on its doors; these tests drive the Games page's tiles.
                 launcher.SeatDoorPage(global::ConditioningControlPanel.Services.Launcher.LauncherDoor.Games);
+                // Three tile rows grow the window once (GrowToFitTiles): let the new size settle first.
+                Dispatcher.UIThread.RunJobs();
                 launcher.UpdateLayout();
                 body(shell, launcher, cues);
             }
