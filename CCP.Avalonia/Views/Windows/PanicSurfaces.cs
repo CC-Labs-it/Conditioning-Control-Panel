@@ -262,6 +262,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// too (BlinkStopTests).</summary>
         internal static readonly string[] ToyStopIds = { "goon-toys", "audio-sync", "haptics", "remote-haptics" };
 
+        /// <summary>The toy rows of the registry, in registry order, and nothing else (row B24, the Haptics page's
+        /// PANIC STOP): no quiet aftermath, no Chaster hold, no video, session or engine stop. A toy stop, not a
+        /// panic. One failing row never skips the rest. Never throws.</summary>
+        internal static void StopToys(MainShellWindow? shell = null)
+        {
+            foreach (var s in All)
+            {
+                if (Array.IndexOf(ToyStopIds, s.Id) < 0) continue;
+                try { s.Stop(shell); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Toy stop: {Id} failed", s.Id); }
+            }
+        }
+
         /// <summary>WPF AnyGameSurfaceOwnsTheScreen. Sample BEFORE <see cref="StopAll"/>.</summary>
         internal static bool AnyOwnsTheScreen()
         {
