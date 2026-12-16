@@ -38,6 +38,7 @@ import { mountLlamaPen, herdOf } from './ui/llama-pen.js';
 import { findLlama, mountShopLlama } from './ui/llama-drops.js';
 import { mountTransmission } from './ui/transmission.js';
 import { endingNudge } from './ui/nudges.js';
+import { endAnswerHook } from './ui/recap/ask.js';   // lane S, Christmas update item 7: the one optional question on the recap
 import { mountLockedTile, doorOpener } from './ui/shop-locked.js';
 import { runLinks } from './ui/run-links.js';   // small: one outside link a run, ads and doors together (lane D)   // small: one greyed tile at the end of the shop   // small: the ending and pause doors to the full game   // the transmission card, the pen sign and the llama-8 card
 import { mountHomeTip } from './ui/phone.js';
@@ -327,6 +328,7 @@ function start(init) {
     newRun,
     renew: renewal ? renew : null,                          // small: no Renewal, the ending leads to New run
     nudge: isSmall(ed) ? endingNudge({ win: window, send: bridge.send, ed }) : null,   // small: the ending's nudge (ui/nudges.js)
+    endAnswer: endAnswerHook({ caps: init.caps, hosted: bridge.isHosted, send: bridge.send, extras, save: persist, runNo: () => life.runs }),   // lane S: only a host that counts it (caps.endAnswer)
     keepPlaying: renewal ? keepPlaying : null,                                          // Endless (onemore): the credits card's Keep playing
     canKeepPlaying: () => renewal && keepPlayingOk(life, run),
     renewCurrency: SKY_CURRENCY,
