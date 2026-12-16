@@ -274,6 +274,7 @@ namespace ConditioningControlPanel.Services
                 if (!resp.IsSuccessStatusCode)
                 {
                     _consecutiveFailures++;
+                    StopToysAfterFailedPolls();
                     if (resp.StatusCode == HttpStatusCode.NotFound) { Log.Warning("[RemoteControl] Session expired during poll"); Cleanup(); }
                     else if ((int)resp.StatusCode == 429)
                     {   // from at least 5 s, so hot mode backs off as hard as cold (WPF d39969827)
@@ -317,8 +318,22 @@ namespace ConditioningControlPanel.Services
             {
                 _consecutiveFailures++;
                 Log.Warning(ex, "[RemoteControl] Poll error (consecutive: {Count})", _consecutiveFailures);
+                StopToysAfterFailedPolls();
             }
             finally { Interlocked.Exchange(ref _pollBusy, 0); }
+        }
+
+        /// <summary>Failed polls in a row after which the remote toys stop (review Y8, row B27).</summary>
+        internal const int FailedPollsBeforeToyStop = 3;
+
+        /// <summary>Review Y8 (row B27): while the wearer's own polls fail, the controller can no longer reach a
+        /// looping pattern to stop it. On the third failure in a row the remote toys stop, with the same stop a
+        /// controller's leave uses, once per run of failures; a later good poll carries on as before.</summary>
+        private void StopToysAfterFailedPolls()
+        {
+            if (_consecutiveFailures != FailedPollsBeforeToyStop) return;
+            Log.Warning("[RemoteControl] {Count} failed polls in a row: remote toys stopped", _consecutiveFailures);
+            try { RemoteCommands.RemoteHaptics.Stop(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] remote haptic stop failed"); }
         }
 
         /// <summary>WPF's connect/idle block (RemoteControlService.cs:537-625). True when connected changed.</summary>

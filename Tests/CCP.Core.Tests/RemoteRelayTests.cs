@@ -1371,6 +1371,37 @@ public sealed class RemoteRelayTests
         Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
     });
 
+    // Review Y8 (row B27): the wearer's own network drops, so the controller can no longer reach a looping pattern.
+    // Three failed polls in a row stop the remote toys, once; a later good poll carries on as before.
+    [Theory]
+    [InlineData(true)]    // no network: the request throws
+    [InlineData(false)]   // the relay answers with a server error
+    public void Three_failed_polls_in_a_row_stop_the_remote_toys(bool throws) => WithSteppedHaptics((clock, sent) =>
+    {
+        var f = new FakeRelay();
+        using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, _ => { }, f) { AutoPoll = false };
+        r.StartAsync("full").Wait();
+        var d = RemoteCommands.RemoteHaptics;
+        Poll(f, Cmd("1", "haptic_pattern", Loop)); r.PollOnceAsync().Wait();
+        Assert.True(d.IsPlaying);
+
+        f.Answer = _ => throws ? throw new HttpRequestException("no network") : Json(HttpStatusCode.InternalServerError, "{}");
+        r.PollOnceAsync().Wait();
+        r.PollOnceAsync().Wait();
+        Assert.True(d.IsPlaying);                  // two failures: a blip, the pattern plays on
+        r.PollOnceAsync().Wait();
+        Assert.False(d.IsPlaying);                 // the third: stopped
+        var n = sent.Count;
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(n, sent.Count);
+        r.PollOnceAsync().Wait();
+        Assert.True(r.IsActive);                   // the session itself stays
+
+        Poll(f, Cmd("2", "haptic_pattern", Loop)); r.PollOnceAsync().Wait();
+        Assert.True(d.IsPlaying);                  // the network is back: the controller is served as before
+        Assert.True(r.ControllerConnected);
+    });
+
     // Row B22: the leave generation is noted before the controller state is applied, so a command of the poll
     // that carries the leave and lands late on the UI is refused as "the controller left".
     [Fact]
