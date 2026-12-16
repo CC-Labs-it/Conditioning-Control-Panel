@@ -32,7 +32,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             return false;
         }
 
-        internal static bool RaceCloudOffered;
         internal static Action<string> RaceRequestPack = id => { _ = App.ReleaseContent?.RequestPackAsync(id); };
         internal static Action<string> RaceNoteUsage = id => ConditioningControlPanel.Services.EmiDesk.EmiState.NoteUsage(id);
 
@@ -129,6 +128,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 case "run-ended":
                     OnRaceRunEnded(o);
                     return true;
+                case "cloud-open":
+                    RaceOpenCloud((string?)o["url"], (bool?)o["front"] != true);
+                    return true;
+                case "cloud-start":
+                    RaceQueue(() => { RaceGetCloud().RequestStart(); Web.FocusPage(); });
+                    return true;
                 case "exit":
                     RaceStopTrack();   // WPF CaucusHostService.cs:383
                     _raceExiting = true;   // the shell arms the 1200 ms close (WPF ArmExitWatchdog)
@@ -143,6 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             try
             {
+                DisposeRaceCloud();
                 if (IsReady && !_raceExiting)
                 {
                     _raceExiting = true;
@@ -196,8 +202,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 reducedMotion = RaceSafe(() => CoreSettings.Current.MotionLevel != MotionLevel.Full, false),
                 // The page plays the bundled host cues when this host does not handle sfx.
                 hostSfx = false,
-                // WPF sends true (:278); the levels host seeds this offer when available.
-                cloud = RaceCloudOffered,
+                cloud = true,
                 racingTracks = RacingAccess.OwnedTracks,
                 returnToCasino = false,   // no Back Room cabinet on this head
             },
@@ -346,6 +351,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             _raceExitWatchdog?.Dispose();
             _raceExitWatchdog = null;
+            DisposeRaceCloud();
             DtrhLoomStore.Changed -= OnRaceLoomChanged;
             RaceMilestonePopup?.Close();
             if (!_raceStarted || _raceDisposed) return;
