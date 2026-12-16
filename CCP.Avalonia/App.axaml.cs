@@ -1215,9 +1215,10 @@ namespace ConditioningControlPanel.Avalonia
             Func<Func<double, string, Task>, Task> start, Func<global::Avalonia.Controls.Window?> shell, Action? completed = null)
         {
             if (splash is null) { await start(static (_, _) => Task.CompletedTask); EndStartup(completed); return; }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                await start((progress, status) => { splash.ShowStep(progress, status); return splash.NextFrame(); });
+                await start((progress, status) => { MarkStartupStep(status, clock.ElapsedMilliseconds); splash.ShowStep(progress, status); return splash.NextFrame(); });
             }
             catch (Exception ex)
             {
@@ -1227,9 +1228,12 @@ namespace ConditioningControlPanel.Avalonia
                 splash.CloseImmediate();
                 throw;
             }
+            MarkStartupStep("Showing the shell", clock.ElapsedMilliseconds);
             var window = shell();
             window?.Show();
             splash.SetProgress(1.0, "Ready!");
+            StartupTrace("STARTUP", StartupStepLine("Ready!", clock.ElapsedMilliseconds));
+            Platform.VideoDiag.UiMark("(idle)");
             // WPF App.xaml.cs:4287-4310: the panel is brought forward before AND after the fade; a launcher boot
             // (the panel tucked away by its Opened routing) brings the launcher forward once the splash is gone.
             if (window is { IsVisible: true }) BringToFront(window);
@@ -1239,6 +1243,21 @@ namespace ConditioningControlPanel.Avalonia
                 else if (BootLauncher() is { IsVisible: true } launcher) BringToFront(launcher);
             });
             EndStartup(completed); // WPF App.xaml.cs:4069-4074: initialization has finished successfully.
+        }
+
+        /// <summary>The trace a bug report attaches (video-diag.log); a test seam. Enqueue-only, never a path.</summary>
+        internal static Action<string, string> StartupTrace = Platform.VideoDiag.Log;
+
+        /// <summary>"Loading settings... after 812 ms": one line per splash step, so a report of a window frozen at
+        /// start names the step it froze in. The status is the splash's own fixed English label.</summary>
+        internal static string StartupStepLine(string status, long elapsedMs) => $"{status} after {elapsedMs} ms";
+
+        /// <summary>The UI mark the hang watchdog names ("Startup.Loading settings...") and one trace line.
+        /// Steps before VideoDiag.Start write no line (its Log drops them); the mark is still set.</summary>
+        private static void MarkStartupStep(string status, long elapsedMs)
+        {
+            Platform.VideoDiag.UiMark("Startup." + status);
+            StartupTrace("STARTUP", StartupStepLine(status, elapsedMs));
         }
 
         /// <summary>The launcher a hidden-panel boot routed to (test seam).</summary>
@@ -1782,7 +1801,9 @@ namespace ConditioningControlPanel.Avalonia
                 // Console as well as Serilog: this head configures no Serilog sink yet.
                 try
                 {
+                    var vlcClock = System.Diagnostics.Stopwatch.StartNew();
                     var vlc = new Platform.LibVlcAudio();
+                    StartupTrace("STARTUP", $"LibVLC created in {vlcClock.ElapsedMilliseconds} ms");
                     vlc.Seed();
                     Platform.BrainDrainPlayer.Instance = new Platform.BrainDrainPlayer(vlc.PrepareVoice);
                     CoreEngine.StartBrainDrain = Platform.BrainDrainPlayer.Instance.Start;

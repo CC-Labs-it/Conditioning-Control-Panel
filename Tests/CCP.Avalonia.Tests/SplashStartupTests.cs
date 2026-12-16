@@ -188,6 +188,45 @@ public sealed class SplashStartupTests
         }
     });
 
+    // ccp-bugs #1932/#1933: a 9 s freeze at the first start had no start-up marks in the trace, so nobody could say which
+    // step held the window. Each splash step now marks the UI thread and writes "STARTUP: <status> after <N> ms".
+    [Fact]
+    public Task EachStepMarksTheUiThreadAndWritesOneTraceLine() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var trace = App.StartupTrace;
+        var lines = new List<string>();
+        var marks = new List<string>();
+        var splash = SplashScreen.ShowOnOwnThread()!;
+        var shell = new Window();
+        try
+        {
+            App.StartupTrace = (tag, message) => lines.Add(tag + ": " + message);
+            var start = App.StartBehindSplash(splash, async step =>
+            {
+                await step(0.2, "Loading settings...");
+                marks.Add(VideoDiag.UiMarkDescription);
+                await step(0.5, "Initializing video service...");
+                marks.Add(VideoDiag.UiMarkDescription);
+            }, () => shell);
+            await LifecycleTestPump.UntilAsync(() => start.IsCompleted, "Startup did not complete.");
+            await start;
+            Assert.StartsWith("Startup.Loading settings... (entered ", marks[0]);
+            Assert.StartsWith("Startup.Initializing video service... (entered ", marks[1]);
+            Assert.Collection(lines,
+                l => Assert.Matches(@"^STARTUP: Loading settings\.\.\. after \d+ ms$", l),
+                l => Assert.Matches(@"^STARTUP: Initializing video service\.\.\. after \d+ ms$", l),
+                l => Assert.Matches(@"^STARTUP: Showing the shell after \d+ ms$", l),
+                l => Assert.Matches(@"^STARTUP: Ready! after \d+ ms$", l));
+            Assert.StartsWith("(idle)", VideoDiag.UiMarkDescription);   // a later hang report never blames start-up
+        }
+        finally
+        {
+            App.StartupTrace = trace;
+            splash.CloseImmediate(); shell.Close(); Dispatcher.UIThread.RunJobs();
+        }
+    });
+
     // WPF App.xaml.cs:2203-3836: the splash lines and bar values a player reads, in order, with the bar never running back.
     [Fact]
     public void TheSplashStepsReadAsWpfs()
