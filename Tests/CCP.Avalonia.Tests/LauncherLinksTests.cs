@@ -143,18 +143,64 @@ public sealed class LauncherLinksTests
         if (OperatingSystem.IsWindows()) return;   // the Windows branch writes a .lnk through COM
         var root = Path.Combine(Path.GetTempPath(), "ccp-shortcut-" + Guid.NewGuid().ToString("N"));
         var (apps, desktop) = (Path.Combine(root, "apps"), Directory.CreateDirectory(Path.Combine(root, "desk")).FullName);
+        var fakeBase = Directory.CreateDirectory(Path.Combine(root, "appdir")).FullName;
+        var pngDir = Directory.CreateDirectory(Path.Combine(fakeBase, "share", "icons", "hicolor", "256x256", "apps")).FullName;
+        var shippedPng = Path.Combine(pngDir, "io.github.CodeBambi.ConditioningControlPanel.png");
+        File.WriteAllBytes(shippedPng, new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+        var bundledWrapper = Path.Combine(fakeBase, "conditioning-control-panel.sh");
+        File.WriteAllText(bundledWrapper, "#!/bin/sh\nexit 0\n");
+        var trusted = new System.Collections.Generic.List<string>();
         try
         {
             (LauncherShortcutWriter.ApplicationsOverride, LauncherShortcutWriter.DesktopOverride) = (apps, desktop);
+            LauncherShortcutWriter.BaseDirectoryOverride = fakeBase;
+            LauncherShortcutWriter.TrustDesktopFileOverride = trusted.Add;
+
             Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut("dtrh"));
             foreach (var folder in new[] { apps, desktop })
             {
                 var path = Path.Combine(folder, "cclabs-dtrh.desktop");
-                Assert.Contains(" --game dtrh\n", File.ReadAllText(path));
+                var text = File.ReadAllText(path);
+                Assert.Contains(" --game dtrh\n", text);
+                Assert.Contains($"Exec=\"{bundledWrapper}\" --game dtrh\n", text);
+                Assert.Contains("Icon=", text);
+                Assert.Contains("StartupWMClass=io.github.CodeBambi.ConditioningControlPanel\n", text);
                 Assert.True(File.GetUnixFileMode(path).HasFlag(UnixFileMode.UserExecute));
             }
+            Assert.Single(trusted, Path.Combine(desktop, "cclabs-dtrh.desktop"));
+
+            // Seed stale duplicate panel entries and an unrelated desktop entry before creating the panel shortcut.
+            var staleDesk = Path.Combine(desktop, "cclabs-panel.desktop");
+            var staleApps = Path.Combine(apps, "cclabs-panel.desktop");
+            var staleContent = "[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\nExec=\"/old/CCP.Avalonia\" --panel\nTerminal=false\n";
+            File.WriteAllText(staleDesk, staleContent);
+            File.WriteAllText(staleApps, staleContent);
+            var unrelated = Path.Combine(desktop, "notes.desktop");
+            File.WriteAllText(unrelated, "[Desktop Entry]\nType=Application\nName=Notes\nExec=kate\n");
+
             Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut(null));
-            Assert.Contains(" --panel\n", File.ReadAllText(Path.Combine(apps, "cclabs-panel.desktop")));
+            var canonicalName = ConditioningControlPanel.Services.Launcher.LauncherShortcuts.LinuxPanelDesktopFileName;
+            var deskPanelPath = Path.Combine(desktop, canonicalName);
+            var appsPanelPath = Path.Combine(apps, canonicalName);
+            Assert.True(File.Exists(deskPanelPath));
+            Assert.True(File.Exists(appsPanelPath));
+            var deskPanelText = File.ReadAllText(deskPanelPath);
+            Assert.Contains($"Exec=\"{bundledWrapper}\" --panel\n", deskPanelText);
+            Assert.Contains($"Icon={shippedPng}\n", deskPanelText);
+            Assert.Contains("Categories=Utility;\n", deskPanelText);
+            Assert.Contains("StartupWMClass=io.github.CodeBambi.ConditioningControlPanel\n", deskPanelText);
+            Assert.False(File.Exists(staleDesk));
+            Assert.False(File.Exists(staleApps));
+            Assert.True(File.Exists(unrelated));
+            Assert.True(File.Exists(Path.Combine(desktop, "cclabs-dtrh.desktop")));
+            Assert.Contains(deskPanelPath, trusted);
+
+            // An existing healthy canonical menu entry (e.g. from install.sh without --panel) is preserved.
+            var installedMenu = "[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\nExec=\"/home/u/.local/bin/conditioning-control-panel\"\nIcon=io.github.CodeBambi.ConditioningControlPanel\nTerminal=false\nCategories=Utility;\n";
+            File.WriteAllText(appsPanelPath, installedMenu);
+            Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut(null));
+            Assert.Equal(installedMenu, File.ReadAllText(appsPanelPath));
+
             Assert.False(LauncherShortcutWriter.TryCreateDesktopShortcut("no-such-game"));
 
             // Without a folder named by the test, a test host writes nothing anywhere.
@@ -164,6 +210,34 @@ public sealed class LauncherLinksTests
         finally
         {
             (LauncherShortcutWriter.ApplicationsOverride, LauncherShortcutWriter.DesktopOverride) = (null, null);
+            LauncherShortcutWriter.BaseDirectoryOverride = null;
+            LauncherShortcutWriter.ExecLineOverride = null;
+            LauncherShortcutWriter.TrustDesktopFileOverride = null;
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void LinuxExecLine_PrefersInstalledUserWrapperWhenPresent()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Path.Combine(Path.GetTempPath(), "ccp-exec-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var home = Path.Combine(root, "home");
+            var appDir = Directory.CreateDirectory(Path.Combine(home, ".local", "opt", "conditioning-control-panel")).FullName;
+            var binDir = Directory.CreateDirectory(Path.Combine(home, ".local", "bin")).FullName;
+            File.WriteAllText(Path.Combine(appDir, "conditioning-control-panel.sh"), "#!/bin/sh\n");
+            var userWrapper = Path.Combine(binDir, "conditioning-control-panel");
+            File.WriteAllText(userWrapper, "#!/bin/sh\n");
+
+            Assert.Equal(XdgAutostart.Quote(userWrapper), LauncherShortcutWriter.ResolveLinuxExecLine(appDir, home));
+            File.Delete(userWrapper);
+            Assert.Equal(XdgAutostart.Quote(Path.Combine(appDir, "conditioning-control-panel.sh")),
+                LauncherShortcutWriter.ResolveLinuxExecLine(appDir, home));
+        }
+        finally
+        {
             try { Directory.Delete(root, true); } catch { }
         }
     }

@@ -224,8 +224,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             w.BuildTiles();
             w.SkipToPanel.IsChecked = CoreSettings.Current.LauncherSkipToPanel;
             if (!w.IsVisible) w.Show();
-            if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
-            w.Activate();
+            App.ForceWindowToFront(w);
             return w;
         }
 
