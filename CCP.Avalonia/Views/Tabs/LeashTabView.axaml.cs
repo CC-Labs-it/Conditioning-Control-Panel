@@ -165,7 +165,7 @@ public partial class LeashTabView : UserControl
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
             GradientStops = { new GradientStop(Color.Parse("#FFE3A0"), 0), new GradientStop(Color.Parse("#FFCF6B"), 1) },
         };
-        var look = F.Pill(Loc.Get("leash_offer_look"), gold, LeashAskCard.Ink, "leash-offer-look", new SolidColorBrush(Color.Parse("#33FFFFFF")));
+        var look = F.Pill(Loc.Get("leash_offer_look"), gold, LeashAskCard.Ink, "leash-offer-look", new SolidColorBrush(Color.Parse("#33FFFFFF")), gold);
         look.Padding = new Thickness(8, 7);
         look.CornerRadius = new CornerRadius(11);
         if (look.Content is TextBlock label) label.FontWeight = FontWeight.SemiBold;

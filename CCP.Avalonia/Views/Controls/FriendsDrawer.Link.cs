@@ -29,7 +29,7 @@ public sealed partial class FriendsDrawer
 
     private Button LinkPill()
     {
-        var pill = Pill(Loc.Get("friends_link_copy"), Raised, Text, "friends-copy-link", Line2);
+        var pill = Pill(Loc.Get("friends_link_copy"), Raised, Text, "friends-copy-link", Line2, Hover);
         if (pill.Content is TextBlock label) label.FontSize = 11;
         pill.Margin = new Thickness(4, 0, 0, 0);
         pill.Padding = new Thickness(8, 2, 8, 2);
@@ -59,7 +59,7 @@ public sealed partial class FriendsDrawer
 
     private Control NewLinkLine()
     {
-        var link = Pill(Loc.Get("friends_link_new"), Brushes.Transparent, Pink, "friends-new-link");
+        var link = Pill(Loc.Get("friends_link_new"), Brushes.Transparent, Pink, "friends-new-link", hoverBg: Brushes.Transparent);
         link.Padding = new Thickness(0);
         link.Click += async (_, _) => await NewLinkAsync();
         return new WrapPanel { Margin = new Thickness(2, 6, 0, 0), Tag = "friends-new-link-line", Children =

@@ -25,7 +25,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls;
 public sealed partial class FriendsDrawer
 {
     private static readonly IBrush ButtonBg = new SolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33)),
-        ButtonHover = new SolidColorBrush(Color.FromRgb(0x3A, 0x1F, 0x66)), Ground = new SolidColorBrush(Color.FromRgb(0x10, 0x0A, 0x1E)),
+        Ground = new SolidColorBrush(Color.FromRgb(0x10, 0x0A, 0x1E)),
         PokeInk = new SolidColorBrush(Color.FromRgb(0x2A, 0x0A, 0x1C));
 
     /// <summary>The picker open inside the open card: "poke", "invite", "watch" or null.</summary>
@@ -129,6 +129,7 @@ public sealed partial class FriendsDrawer
         var b = Pill(sp, ButtonBg, Text, "friends-invite:" + id, Line2);
         (b.CornerRadius, b.Padding, b.HorizontalAlignment, b.HorizontalContentAlignment) =
             (new CornerRadius(10), new Thickness(0), HorizontalAlignment.Stretch, HorizontalAlignment.Stretch);
+        b.Resources["ButtonBorderBrushPointerOver"] = b.Resources["ButtonBorderBrushPressed"] = Lilac;
         b.PointerEntered += (_, _) => { if (b.IsEnabled) b.BorderBrush = Lilac; };
         b.PointerExited += (_, _) => b.BorderBrush = Line2;
         return b;
@@ -189,7 +190,7 @@ public sealed partial class FriendsDrawer
         {
             bool on = _watchTab == tab;
             var b = Pill(Loc.Get("friends_watch_tab_" + tab), on ? Lilac : Brushes.Transparent, on ? Ground : Muted,
-                "friends-watch-tab:" + tab, on ? Lilac : Line2);
+                "friends-watch-tab:" + tab, on ? Lilac : Line2, on ? Lilac : null);
             (b.CornerRadius, b.Padding, b.Margin) = (new CornerRadius(999), new Thickness(10, 3, 10, 3), new Thickness(0, 0, 4, 0));
             b.Click += (_, _) => { _watchTab = tab; Render(); };
             tabs.Children.Add(b);
@@ -236,7 +237,7 @@ public sealed partial class FriendsDrawer
             CaretBrush = Lilac, Padding = new Thickness(6, 3, 6, 3), Tag = "friends-ht-box",
         };
         ToolTip.SetTip(box, Loc.Get("friends_watch_ht_hint"));
-        var send = Pill(Loc.Get("friends_watch_send"), Gold, new SolidColorBrush(Color.FromRgb(0x2A, 0x1C, 0x04)), "friends-ht-send", Gold);
+        var send = Pill(Loc.Get("friends_watch_send"), Gold, new SolidColorBrush(Color.FromRgb(0x2A, 0x1C, 0x04)), "friends-ht-send", Gold, Gold);
         (send.Margin, send.IsEnabled) = (new Thickness(6, 0, 0, 0), false);
         // Text property, not TextChanged: Avalonia raises that one later, so the Send state lagged a frame.
         box.PropertyChanged += (_, e) =>

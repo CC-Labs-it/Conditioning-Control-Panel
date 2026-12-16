@@ -51,7 +51,8 @@ public sealed class LeashExplainWindow : Window
         head.Children.Add(x);
 
         var ok = F.Pill(new TextBlock { Text = Loc.Get("leash_explain_got_it"), FontFamily = F.Display, FontWeight = FontWeight.SemiBold, FontSize = 14,
-            HorizontalAlignment = HorizontalAlignment.Center, Foreground = F.MintInk }, F.Mint, F.MintInk, "leash-explain-got-it", F.Mint);
+            HorizontalAlignment = HorizontalAlignment.Center, Foreground = F.MintInk }, F.Mint, F.MintInk, "leash-explain-got-it", F.Mint,
+            new SolidColorBrush(Color.FromRgb(0x8C, 0xFF, 0xE0)));
         ok.MinWidth = 96;
         ok.Padding = new Thickness(18, 8, 18, 8);
         ok.CornerRadius = new CornerRadius(12);

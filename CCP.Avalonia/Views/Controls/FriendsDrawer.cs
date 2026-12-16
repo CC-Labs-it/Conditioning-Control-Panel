@@ -43,7 +43,13 @@ public sealed partial class FriendsDrawer : Border
     internal static readonly IBrush Raised = Rgb(0x2C, 0x14, 0x50), Line = Rgb(0x3A, 0x2A, 0x5E), Line2 = Rgb(0x4D, 0x3A, 0x78),
         Text = Rgb(0xF1, 0xEA, 0xFF), Muted = Rgb(0xA3, 0x95, 0xC4), Dim = Rgb(0x6F, 0x62, 0x9A), Lilac = Rgb(0xB9, 0x9C, 0xFF),
         Pink = Rgb(0xFF, 0x5F, 0xB4), Mint = Rgb(0x5F, 0xFF, 0xD0), Gold = Rgb(0xFF, 0xCF, 0x6B), Red = Rgb(0xFF, 0x5F, 0x7A),
-        MintInk = Rgb(0x06, 0x2A, 0x1F), Foot = Rgb(0x16, 0x0E, 0x29), OfflineDot = Rgb(0x4A, 0x3F, 0x66);
+        MintInk = Rgb(0x06, 0x2A, 0x1F), Foot = Rgb(0x16, 0x0E, 0x29), OfflineDot = Rgb(0x4A, 0x3F, 0x66),
+        ButtonHover = Rgb(0x3A, 0x1F, 0x66);
+    internal static readonly IBrush HeadBrush = new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+        GradientStops = { new GradientStop(Color.FromRgb(0x2C, 0x14, 0x50), 0), new GradientStop(Color.FromRgb(0x1C, 0x12, 0x33), 1) },
+    };
     internal static readonly FontFamily Display = new("Fredoka, Segoe UI"), Mono = new("Consolas, Courier New");
     private static IBrush Rgb(byte r, byte g, byte b) => new SolidColorBrush(Color.FromRgb(r, g, b));
     public const double DrawerWidth = 300, DrawerMaxHeight = 548;
@@ -99,6 +105,8 @@ public sealed partial class FriendsDrawer : Border
         else
         {
             (Width, MaxHeight, CornerRadius) = (DrawerWidth, DrawerMaxHeight, new CornerRadius(16));
+            // WPF FriendsDrawer.cs:111-114 DropShadowEffect (Blur 30, Depth 10 down, Opacity 0.55) as BoxShadow (P82).
+            BoxShadow = new BoxShadows(new BoxShadow { OffsetX = 0, OffsetY = 10, Blur = 30, Color = Color.FromArgb(0x8C, 0, 0, 0) });
             EscapeClaim.Mark(this); // WPF FriendsDrawer.cs:163-175: only the popup folds on Escape.
         }
         Background = new LinearGradientBrush
@@ -106,7 +114,7 @@ public sealed partial class FriendsDrawer : Border
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
             GradientStops = { new GradientStop(Color.FromRgb(0x24, 0x17, 0x42), 0), new GradientStop(Color.FromRgb(0x1C, 0x12, 0x33), 1) },
         };
-        (BorderBrush, BorderThickness, Focusable) = (Line2, new Thickness(1), true);
+        (BorderBrush, BorderThickness, ClipToBounds, Focusable) = (Line2, new Thickness(1), false, true);
         // WPF FriendsLook.Pill: a disabled pill keeps its own (usually transparent) face and fades to 0.4.
         // Fluent's disabled state would paint the grey ButtonBackgroundDisabled plate instead.
         Styles.Add(new Style(x => x.OfType<Button>().Class(PillClass).Class(":disabled")) { Setters = { new Setter(OpacityProperty, 0.4) } });
@@ -122,7 +130,7 @@ public sealed partial class FriendsDrawer : Border
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,Auto") };
         if (!asPage) LeashSection = new Tabs.LeashTabView(() => Platform.LeashHead.Service, asDrawer: true);
         var (scroll, top, line) = (new ScrollViewer { Content = LeashSection == null ? _list : new StackPanel { Children = { LeashSection, _list } }, Padding = new Thickness(6, 4, 6, 8), MinHeight = 120 }, new Thickness(0, 1, 0, 0), Line);
-        (_head.Background, _head.CornerRadius, _head.BorderBrush, _head.BorderThickness, _head.Padding) = (Raised, new CornerRadius(15, 15, 0, 0), line, new Thickness(0, 0, 0, 1), new Thickness(12, 12, 12, 10));
+        (_head.Background, _head.CornerRadius, _head.BorderBrush, _head.BorderThickness, _head.Padding) = (HeadBrush, new CornerRadius(15, 15, 0, 0), line, new Thickness(0, 0, 0, 1), new Thickness(12, 12, 12, 10));
         (_addBox.IsVisible, _addBox.Padding, _addBox.BorderBrush, _addBox.BorderThickness) = (false, new Thickness(10, 8, 10, 8), line, top);
         (_foot.Background, _foot.BorderBrush, _foot.BorderThickness, _foot.CornerRadius, _foot.Padding) = (Foot, line, top, new CornerRadius(0, 0, 15, 15), new Thickness(8));
         Grid.SetRow(_ask, 1);
@@ -136,7 +144,7 @@ public sealed partial class FriendsDrawer : Border
         (_codeBox.MaxLength, _codeBox.FontSize, _codeBox.Foreground, _codeBox.Background) = (64, 14, Text, Ground);
         (_codeBox.BorderBrush, _codeBox.CaretBrush, _codeBox.Padding, _codeBox.VerticalContentAlignment) = (Line2, Lilac, new Thickness(6, 3, 6, 3), VerticalAlignment.Center);
         ToolTip.SetTip(_codeBox, Loc.Get("friends_add_hint"));
-        _addGo = Pill(Loc.Get("friends_add_go"), Mint, MintInk, "friends-add-go");
+        _addGo = Pill(Loc.Get("friends_add_go"), Mint, MintInk, "friends-add-go", Mint, Mint);
         _addGo.IsEnabled = false;
         _addGo.Margin = new Thickness(6, 0, 0, 0);
         _addGo.Click += (_, _) => _ = AddByCodeAsync();
@@ -167,7 +175,7 @@ public sealed partial class FriendsDrawer : Border
         _addResult.Tag = "friends-add-result";
         // No account yet? A subscriber has an invite code for that (WPF main e2d4e35ef): the link opens
         // the invites card. Shown only to subscribers; a button, so it is keyboard-reachable.
-        var inviteLink = Pill(Loc.Get("friends_invite_link"), Brushes.Transparent, Pink, "friends-invite-link");
+        var inviteLink = Pill(Loc.Get("friends_invite_link"), Brushes.Transparent, Pink, "friends-invite-link", hoverBg: Brushes.Transparent);
         inviteLink.Padding = new Thickness(0);
         inviteLink.Click += (_, _) => InvitesRequested?.Invoke();
         _inviteLine = new WrapPanel { Margin = new Thickness(2, 6, 0, 0), Tag = "friends-invite-line",
@@ -286,7 +294,7 @@ public sealed partial class FriendsDrawer : Border
         var sub = Wrap(Label(Loc.Get("friends_presence_ask_sub"), 11, Muted));
         sub.Margin = new Thickness(0, 2, 0, 0);
         words.Children.Add(sub);
-        var yes = Pill(Loc.Get("friends_presence_yes"), Mint, MintInk, "friends-presence-yes", Mint);
+        var yes = Pill(Loc.Get("friends_presence_yes"), Mint, MintInk, "friends-presence-yes", Mint, Mint);
         var no = Pill(Loc.Get("friends_presence_no"), Raised, Text, "friends-presence-no", Line2);
         foreach (var b in new[] { yes, no }) { b.FontSize = 12; b.CornerRadius = new CornerRadius(8); b.Padding = new Thickness(9, 3, 9, 3); }
         no.Margin = new Thickness(6, 0, 0, 0);
@@ -329,7 +337,7 @@ public sealed partial class FriendsDrawer : Border
             var line = EmptyLine(Loc.Get("friends_signed_out"));
             line.Margin = new Thickness(0, 0, 0, 12);
             // WPF SignInBlock: mint border, radius 10, padding 16,6, 13pt.
-            var btn = Pill(Loc.Get("friends_sign_in"), Mint, MintInk, "friends-sign-in", Mint);
+            var btn = Pill(Loc.Get("friends_sign_in"), Mint, MintInk, "friends-sign-in", Mint, Mint);
             (btn.Padding, btn.CornerRadius, btn.HorizontalAlignment) = (new Thickness(16, 6, 16, 6), new CornerRadius(10), HorizontalAlignment.Center);
             if (btn.Content is TextBlock t) t.FontSize = 13;
             btn.Click += (_, _) => SignInRequested?.Invoke();
@@ -488,9 +496,9 @@ public sealed partial class FriendsDrawer : Border
         if (_confirm is { } c && c.Id == f.Id)
         {
             bool block = c.What == "block";
-            var keep = Pill(Loc.Get("friends_confirm_keep"), Raised, Text, "friends-confirm-keep");
+            var keep = Pill(Loc.Get("friends_confirm_keep"), Raised, Text, "friends-confirm-keep", Line2);
             keep.Click += (_, _) => { FriendsSfx.Click(); _confirm = null; Render(); };   // WPF FriendsDrawer.Blocked.cs:112
-            var yes = Pill(Loc.Get(block ? "friends_menu_block" : "friends_confirm_yes_remove"), Red, Rgb(0x2A, 0x06, 0x10), "friends-confirm-yes");
+            var yes = Pill(Loc.Get(block ? "friends_menu_block" : "friends_confirm_yes_remove"), Red, Rgb(0x2A, 0x06, 0x10), "friends-confirm-yes", Red, Red);
             yes.Margin = new Thickness(6, 0, 0, 0);
             yes.Click += async (_, _) => await ConfirmAsync(f.Id, f.Name, c.What);
             card.Children.Add(new Border
@@ -622,12 +630,12 @@ public sealed partial class FriendsDrawer : Border
         {
             // Drawn in an open drawer: the one who asked may hear it was seen (once per request).
             if (_isOpen) FriendsSeen.Shared.RequestSeen(_svc, r);
-            var accept = Pill(Loc.Get("friends_request_accept"), Mint, MintInk, "friends-accept");
+            var accept = Pill(Loc.Get("friends_request_accept"), Mint, MintInk, "friends-accept", Mint, Mint);
             accept.Click += async (_, _) => await AnswerRequestAsync(r, "accept");
-            var decline = Pill(Loc.Get("friends_request_decline"), Raised, Text, "friends-decline");
+            var decline = Pill(Loc.Get("friends_request_decline"), Raised, Text, "friends-decline", Line2);
             decline.Margin = new Thickness(6, 0, 0, 0);
             decline.Click += async (_, _) => await AnswerRequestAsync(r, "decline");
-            var more = Pill(new IconGlyph { Kind = IconKind.MoreHorizontal, Size = 11 }, Brushes.Transparent, Muted, "friends-request-more");
+            var more = Pill(new IconGlyph { Kind = IconKind.MoreHorizontal, Size = 11 }, Brushes.Transparent, Muted, "friends-request-more", hoverBg: Hover);
             more.Padding = new Thickness(5, 4, 5, 4);
             more.Margin = new Thickness(2, 0, 0, 0);
             ToolTip.SetTip(more, Loc.Get("friends_action_more"));
@@ -659,7 +667,7 @@ public sealed partial class FriendsDrawer : Border
         }
         else
         {
-            var cancel = Pill(Loc.Get("friends_request_cancel"), Raised, Muted, "friends-cancel");
+            var cancel = Pill(Loc.Get("friends_request_cancel"), Raised, Muted, "friends-cancel", Line2);
             cancel.Click += async (_, _) => await AnswerRequestAsync(r, "cancel");
             buttons.Children.Add(cancel);
         }
@@ -809,7 +817,7 @@ public sealed partial class FriendsDrawer : Border
         var mid = new StackPanel { Margin = new Thickness(10, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         mid.Children.Add(Label(b.Name, 13, Muted, Display, FontWeight.Medium));
         if (_results.TryGetValue("blocked:" + b.Id, out var res)) mid.Children.Add(Label(res.Text, 11, res.Good ? Mint : Gold, Display));
-        var unblock = Pill(Loc.Get("friends_unblock"), Raised, Text, "friends-unblock");
+        var unblock = Pill(Loc.Get("friends_unblock"), Raised, Text, "friends-unblock", Line2);
         unblock.Click += async (_, _) => await UnblockAsync(b);
         Grid.SetColumn(mid, 1);
         Grid.SetColumn(unblock, 2);
@@ -842,15 +850,15 @@ public sealed partial class FriendsDrawer : Border
     internal void ToggleBlocked() { FriendsSfx.Click(); _showBlocked = !_showBlocked; Render(); }   // WPF FriendsDrawer.Blocked.cs:185
     private void RenderFoot(FriendsSnapshot snap)
     {
-        var settings = Pill(GlyphContent(IconKind.Settings, Loc.Get("friends_settings"), glyphFg: null), Brushes.Transparent, Muted, "friends-settings");   // WPF E713
+        var settings = Pill(GlyphContent(IconKind.Settings, Loc.Get("friends_settings"), glyphFg: null), Brushes.Transparent, Muted, "friends-settings", hoverBg: Hover);   // WPF E713
         settings.Click += (_, _) => { SettingsRequested?.Invoke(); CloseRequested?.Invoke(); };
         var bell = NoticesButton();
-        var blocked = Pill(new IconGlyph { Kind = IconKind.PersonProhibited, Size = 13 }, Brushes.Transparent, _showBlocked ? Lilac : Dim, "friends-blocked-toggle");   // WPF E8F8
+        var blocked = Pill(new IconGlyph { Kind = IconKind.PersonProhibited, Size = 13 }, Brushes.Transparent, _showBlocked ? Lilac : Dim, "friends-blocked-toggle", hoverBg: Hover);   // WPF E8F8
         ToolTip.SetTip(blocked, Loc.Get("friends_blocked_title"));
         AutomationProperties.SetName(blocked, Loc.Get("friends_blocked_title"));
         blocked.IsEnabled = _svc?.Available == true;
         blocked.Click += (_, _) => ToggleBlocked();
-        var add = Pill(GlyphContent(IconKind.PersonAdd, Loc.Get("friends_add_title"), glyphFg: null), Brushes.Transparent, Muted, "friends-add-open");   // WPF E8FA
+        var add = Pill(GlyphContent(IconKind.PersonAdd, Loc.Get("friends_add_title"), glyphFg: null), Brushes.Transparent, Muted, "friends-add-open", hoverBg: Hover);   // WPF E8FA
         add.HorizontalAlignment = HorizontalAlignment.Right;
         add.IsEnabled = _svc?.Available == true;
         add.Click += (_, _) => ToggleAddBox(!_addBox.IsVisible);
@@ -950,7 +958,7 @@ public sealed partial class FriendsDrawer : Border
     {
         var line = EmptyLine(Loc.Get("social_friends_empty"));
         line.Margin = new Thickness(0, 0, 0, 12);
-        var btn = Pill(Loc.Get("social_friends_empty_add"), Mint, MintInk, "friends-page-empty-add", Mint);
+        var btn = Pill(Loc.Get("social_friends_empty_add"), Mint, MintInk, "friends-page-empty-add", Mint, Mint);
         (btn.Padding, btn.CornerRadius, btn.HorizontalAlignment) = (new Thickness(16, 6, 16, 6), new CornerRadius(10), HorizontalAlignment.Center);
         if (btn.Content is TextBlock t) t.FontSize = 13;
         btn.Click += (_, _) => ToggleAddBox(true);
@@ -970,14 +978,97 @@ public sealed partial class FriendsDrawer : Border
     /// <summary>The class every <see cref="Pill"/> carries (the drawer's disabled-pill style keys on it).</summary>
     internal const string PillClass = "friends-pill";
 
-    /// <summary>A pill button. Text goes in a TextBlock: Avalonia reads "_" in a Button's Content as an access key.</summary>
-    internal static Button Pill(object content, IBrush bg, IBrush fg, string tag, IBrush? border = null) => new()
+    /// <summary>A pill button (WPF FriendsLook.Pill): rounded border, hover colour, 1.02 hover lift,
+    /// 0.97 press squish (snapped at Motion Off). Text goes in a TextBlock: Avalonia reads "_" in a
+    /// Button's Content as an access key.</summary>
+    internal static Button Pill(object content, IBrush bg, IBrush fg, string tag, IBrush? border = null, IBrush? hoverBg = null)
     {
-        Classes = { PillClass },
-        Content = content is string s ? new TextBlock { Text = s, FontFamily = Display, FontSize = 12 } : content,
-        Background = bg, Foreground = fg, BorderBrush = border ?? Brushes.Transparent, BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 3, 9, 3), Tag = tag, VerticalAlignment = VerticalAlignment.Center,
-    };
+        var edge = border ?? Brushes.Transparent;
+        var hover = hoverBg ?? ButtonHover;
+        var b = new Button
+        {
+            Classes = { PillClass },
+            Content = content is string s ? new TextBlock { Text = s, FontFamily = Display, FontSize = 12 } : content,
+            Background = bg, Foreground = fg, BorderBrush = edge, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 3, 9, 3), Tag = tag,
+            VerticalAlignment = VerticalAlignment.Center, Cursor = Hand(),
+            RenderTransformOrigin = RelativePoint.Center, RenderTransform = new ScaleTransform(1, 1),
+        };
+        foreach (var state in new[] { "PointerOver", "Pressed" })
+            (b.Resources["ButtonBackground" + state], b.Resources["ButtonForeground" + state], b.Resources["ButtonBorderBrush" + state]) = (hover, fg, edge);
+        // WPF FriendsLook.cs:131-134 and MotionFx.cs:136-161: hover lift (1.02 / 150 ms) and press squish (0.97 / 80 ms).
+        static void Move(Button target, double value, int ms)
+        {
+            if (target.RenderTransform is not ScaleTransform scale)
+            {
+                scale = new ScaleTransform(1, 1);
+                target.RenderTransformOrigin = RelativePoint.Center;
+                target.RenderTransform = scale;
+            }
+            var settings = CoreSettings.Current;
+            var level = UiMotionPreference.ResolveLevel(settings.MotionLevel, UiMotionPreference.AnimationsEnabled, settings.GentleVisuals);
+            if (level == Models.MotionLevel.Off) scale.Transitions = null;
+            else
+            {
+                // Keep one Transitions collection so interrupted hover/press starts from the current visible scale.
+                scale.Transitions ??= new global::Avalonia.Animation.Transitions
+                {
+                    new global::Avalonia.Animation.DoubleTransition { Property = ScaleTransform.ScaleXProperty, Easing = new global::Avalonia.Animation.Easings.QuadraticEaseOut() },
+                    new global::Avalonia.Animation.DoubleTransition { Property = ScaleTransform.ScaleYProperty, Easing = new global::Avalonia.Animation.Easings.QuadraticEaseOut() },
+                };
+                foreach (var transition in scale.Transitions)
+                    ((global::Avalonia.Animation.DoubleTransition)transition).Duration = TimeSpan.FromMilliseconds(ms);
+            }
+            scale.ScaleX = scale.ScaleY = value;
+        }
+        IBrush HoverBrush() => b.Resources.TryGetValue("ButtonBackgroundPointerOver", out var v) && v is IBrush ov ? ov : hover;
+        IBrush? rest = bg;
+        bool hovering = false;
+        b.PointerEntered += (_, _) =>
+        {
+            if (!b.IsEnabled) return;
+            if (!hovering) rest = b.Background;
+            hovering = true;
+            b.Background = HoverBrush();
+            Move(b, 1.02, 150);
+        };
+        b.PointerExited += (_, _) =>
+        {
+            if (hovering) { hovering = false; b.Background = rest; }
+            if (b.IsEnabled || (b.RenderTransform is ScaleTransform s && s.GetBaseValue(ScaleTransform.ScaleXProperty).GetValueOrDefault(1d) != 1d))
+                Move(b, 1, 150);
+        };
+        b.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (b.IsEnabled && e.GetCurrentPoint(b).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
+                Move(b, ConditioningControlPanel.Services.UI.InteractionPressMotion.ScaleFor(true),
+                    ConditioningControlPanel.Services.UI.InteractionPressMotion.DurationMs);
+        }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        b.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (e.InitialPressMouseButton == MouseButton.Left)
+                Move(b, ConditioningControlPanel.Services.UI.InteractionPressMotion.ScaleFor(false),
+                    ConditioningControlPanel.Services.UI.InteractionPressMotion.DurationMs);
+        }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        b.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != IsEnabledProperty) return;
+            if (!b.IsEnabled)
+            {
+                if (hovering) { hovering = false; b.Background = rest; }
+                if (b.RenderTransform is ScaleTransform s && s.GetBaseValue(ScaleTransform.ScaleXProperty).GetValueOrDefault(1d) != 1d)
+                    Move(b, 1, 150);
+            }
+            else if (b.IsPointerOver)
+            {
+                if (!hovering) rest = b.Background;
+                hovering = true;
+                b.Background = HoverBrush();
+                Move(b, 1.02, 150);
+            }
+        };
+        return b;
+    }
 
     /// <summary>WPF ButtonContent/FootButton: the action's MDL2 glyph (a Fluent icon here, fluent-icons 2026-10-10)
     /// before its label. Action buttons (WPF ButtonContent: glyph 14 lilac, gap 8, text 13 Medium) pass glyphFg;

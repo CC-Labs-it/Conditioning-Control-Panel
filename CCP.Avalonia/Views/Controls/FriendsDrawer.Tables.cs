@@ -96,7 +96,7 @@ public sealed partial class FriendsDrawer
             ? new TextBlock { Text = Loc.Get("friends_table_join"), FontFamily = Display, FontSize = 13 }
             : new IconGlyph { Kind = IconKind.LockClosed, Size = 13 };
         var b = can
-            ? Pill(content, Pink, new SolidColorBrush(Color.FromRgb(0x2A, 0x06, 0x18)), "friends-table-join", Pink)
+            ? Pill(content, Pink, new SolidColorBrush(Color.FromRgb(0x2A, 0x06, 0x18)), "friends-table-join", Pink, Pink)
             : Pill(content, Raised, Text, "friends-table-locked", Line2);
         b.Padding = can ? new Thickness(12, 4, 12, 4) : new Thickness(10, 4, 10, 4);
         b.Margin = new Thickness(6, 0, 0, 0);

@@ -46,7 +46,7 @@ public sealed partial class FriendsDrawer
     private Button NoticesButton()
     {
         var glyph = new IconGlyph { Kind = IconKind.Alert, Size = 13 };
-        var bell = Pill(glyph, Brushes.Transparent, Muted, "friends-notices");
+        var bell = Pill(glyph, Brushes.Transparent, Muted, "friends-notices", hoverBg: Hover);
         void Refresh()
         {
             bool on = CoreSettings.Current.FriendNotificationsEnabled;

@@ -46,7 +46,7 @@ internal sealed class LeashLevelHelp : StackPanel
 
         var toggle = F.Pill(
             new TextBlock { Text = Loc.Get("leash_guide_toggle"), FontFamily = F.Display, FontSize = 11.5, TextDecorations = TextDecorations.Underline },
-            Brushes.Transparent, F.Lilac, "leash-guide-toggle");
+            Brushes.Transparent, F.Lilac, "leash-guide-toggle", hoverBg: Brushes.Transparent);
         toggle.Padding = new Thickness(2, 3, 2, 3);
         toggle.Margin = new Thickness(0, 2, 0, 0);
         toggle.HorizontalAlignment = HorizontalAlignment.Left;
