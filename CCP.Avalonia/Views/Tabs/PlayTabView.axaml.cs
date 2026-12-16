@@ -306,8 +306,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // ---- GAMES -----------------------------------------------------------------------
 
+        private static readonly Action<string> DefaultLaunchGame = id => Games.GameWindow.Launch(id);
+
         /// <summary>How a games card opens its game: the launcher's own door. Tests capture it.</summary>
-        internal static Action<string> LaunchGame { get; set; } = id => Games.GameWindow.Launch(id);
+        internal static Action<string> LaunchGame { get; set; } = DefaultLaunchGame;
+
+        internal static void LaunchFromPanel(string id, Windows.MainShellWindow? panel)
+        {
+            if (ReferenceEquals(LaunchGame, DefaultLaunchGame)) Games.GameWindow.Launch(id, panel);
+            else LaunchGame(id);
+        }
 
         /// <summary>WPF MainWindow.PlayTab.cs:56, BreakoutHostService.cs:14-17: Lab gate.</summary>
         private void BtnPlayBreakout_Click(object? sender, RoutedEventArgs e) => Owner?.LaunchPlayBreakout();
