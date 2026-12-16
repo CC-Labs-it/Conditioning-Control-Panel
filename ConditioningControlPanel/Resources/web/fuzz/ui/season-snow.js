@@ -204,9 +204,13 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     }
     return null;
   }
+  /* a picture a power-up pops over the page takes no clicks (styles.css [data-pop-picture]), so the hit test below never
+     sees it: its box, read once a walk, covers the edges under it too */
+  let pops = [];
   function covered(el, raw) {
     const x = raw.left + raw.width / 2, y = raw.top + Math.min(4, raw.height / 2);
     if (x < 0 || y < 0 || x > w || y > h) return false;
+    for (const p of pops) if (x >= p.left && x <= p.right && y >= p.top && y <= p.bottom && !p.el.contains(el)) return true;
     const hit = doc.elementFromPoint?.(x, y);
     if (!hit || hit === canvas) return false;
     if (el.contains(hit) || hit.contains(el)) return false;
@@ -218,6 +222,8 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     sheet = sheetOpen();
     canvas.classList.toggle('tc-snow-sheet', sheet);
     turn = world.id === 'world' ? worldTurn(world) : null;
+    pops = [];
+    if (!sheet) for (const el of doc.querySelectorAll('[data-pop-picture]')) { const r = el.getBoundingClientRect(); if (r.width > 0 && r.height > 0) pops.push({ el, left: r.left, right: r.right, top: r.top, bottom: r.bottom }); }
     const cands = [];
     const add = (kind, key, el, raw, radius) => {
       if (!raw || raw.width < 20 || raw.bottom < 0 || raw.top > h || raw.right < 0 || raw.left > w) return;
