@@ -16,6 +16,18 @@ const PET_PAY_S = 8, PET_COOLDOWN_MS = 60000;   // reaching glee on the pet ladd
 const JEAL_PAY_S = 15;                          // saying hello while she blocks the shop
 
 const HAT_EMOJI = { top: '🎩', party: '🎉', duck: '🦆', globe: '🔮' };
+/** lane X (Christmas, 2026-12-16): the Santa hat's line when the player picks it. DRAFT. */
+export const SANTA_HAT = Object.freeze({ id: 'santa', name: 'Santa hat', line: 'I checked the list twice. You are on it.' });
+/** One press on Hat: { xmas: the Santa hat exists (in season), mode: ctx.store 'xmas', i: the run's pick } -> what she
+ *  wears next: { santa, i, mode } (mode: the new 'xmas' value, or null to leave it). Off season it is the old cycle. */
+export function hatPress({ xmas = false, mode, i = 0 } = {}) {
+  const n = EMI_HATS.length, k = Number.isInteger(i) && i >= 0 && i < n ? i : 0;
+  if (!xmas) return { santa: false, i: (k + 1) % n, mode: null };
+  if (!mode) return { santa: false, i: k, mode: 'own' };   // the first press this run: their own pick wins
+  if (mode === 'santa') return { santa: false, i: 0, mode: 'own' };
+  if (k === n - 1) return { santa: true, i: k, mode: 'santa' };   // after the snow globe: Santa, then round again
+  return { santa: false, i: k + 1, mode: null };
+}
 const mmss = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** Comment on a buy. Item line first, then the lane, then anything. */
@@ -120,14 +132,31 @@ export const EMI_UNLOCKS = {
       const wear = (i, say) => {
         const hat = EMI_HATS[i];
         ctx.store.set('i', i);
+        e.santa?.(false);
         e.hat.textContent = HAT_EMOJI[hat.id];
         ctx.anim(e.hat, [{ transform: 'translateY(-16px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'ease-out' });
         if (say) { e.say(hat.line); e.mood('glee', 900); }
       };
-      wear(ctx.store.get('i') ?? 0, !ctx.store.get('worn'));
+      /* lane X (Christmas, 2026-12-16): in season she wears the Santa hat (emi.js) until the player presses Hat; that press
+       * puts back the run's own pick, and from then on the Santa hat is one more stop in the cycle, after the snow globe.
+       * ctx.store 'xmas': unset = Santa by default, 'own' = the player's pick, 'santa' = Santa picked. Off season (no Santa
+       * hat on her) 'xmas' is never read and 'i' is always one of EMI_HATS, so a Santa pick falls back to the hat before it. */
+      const wearSanta = (say) => {
+        e.hat.textContent = '';
+        e.santa(true);
+        if (say) { e.say(SANTA_HAT.line); e.mood('glee', 900); }
+      };
+      const xmas = !!e.hasSanta;
+      if (xmas && ctx.store.get('xmas') !== 'own') wearSanta(false);
+      else wear(ctx.store.get('i') ?? 0, !ctx.store.get('worn'));
       ctx.store.set('worn', 1);
-      btn.addEventListener('click', () => { wear(((ctx.store.get('i') ?? 0) + 1) % EMI_HATS.length, true); e.lastTouch = ctx.state.clock; });
-      return { off() { btn.remove(); e.hat.textContent = ''; } };
+      btn.addEventListener('click', () => {
+        e.lastTouch = ctx.state.clock;
+        const next = hatPress({ xmas, mode: ctx.store.get('xmas'), i: ctx.store.get('i') ?? 0 });
+        if (next.mode) ctx.store.set('xmas', next.mode);
+        if (next.santa) wearSanta(true); else wear(next.i, true);
+      });
+      return { off() { btn.remove(); e.hat.textContent = ''; e.santa?.(xmas); } };
     },
   },
 

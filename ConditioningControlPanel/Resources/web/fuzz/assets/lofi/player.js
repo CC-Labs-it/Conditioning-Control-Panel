@@ -20,12 +20,23 @@ globalThis.FuzzFM = (() => {
     }));
     return imageCache.get(url);
   }
+  /* lane X (Christmas, 2026-12-16): a row with `season` plays only while options.season names it, and only on its own
+   * station: the first of the station's seasonal songs opens its set and the second sits in the middle of it. Never in
+   * another station's tail, and never on a station that borrows a set (Censored borrows Trance): Goon and Censored have
+   * none. Without options.season the queue is exactly what it was. */
+  function queueFor(skin, tracks, season=null) {
+    const home=homeSets[skin] || skin;
+    const plain=tracks.filter(t=>!t.season);
+    const own=plain.filter(t=>t.station===home);
+    const gifts=season && !homeSets[skin] ? tracks.filter(t=>t.season===season && t.station===home) : [];
+    gifts.forEach((t,i)=>own.splice(i===0 ? 0 : 1+Math.ceil((own.length-1)/2),0,t));
+    return [...own, ...plain.filter(t=>t.station!==home)];
+  }
   function mount(host, options) {
     const doc=host.ownerDocument;
     const skin=skinFor(options.niche) || "trance";
-    const home=homeSets[skin] || skin;
     const tracks=globalThis.FUZZ_TRACKS;
-    const queue=[...tracks.filter(t=>t.station===home), ...tracks.filter(t=>t.station!==home)];
+    const queue=queueFor(skin,tracks,options.season || null);
     const meta=globalThis.FUZZ_ART[skin];
     const prefix=options.base || "";
     const root=doc.createElement("div");
@@ -119,7 +130,7 @@ globalThis.FuzzFM = (() => {
       const track=queue[current];
       intent=play;failed=false;
       setReadout(track);
-      envelope=atob(globalThis.FUZZ_WAVES.tracks[track.id] || "");
+      envelope=atob(globalThis.FUZZ_WAVES.tracks[track.id] || globalThis.FUZZ_XMAS_WAVES?.tracks?.[track.id] || "");
       displayedTime=-1;paintWave(0,false);
       const pick=++picks;
       open(prefix+track.src,options.remote?.(track) || null,missed);
@@ -198,5 +209,5 @@ globalThis.FuzzFM = (() => {
       previous.onclick=toggle.onclick=next.onclick=null;root.remove();
     }};
   }
-  return {mount,skinFor};
+  return {mount,skinFor,queueFor};
 })();

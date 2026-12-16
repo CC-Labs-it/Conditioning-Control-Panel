@@ -2,6 +2,7 @@
 import { mountVolumeSlider } from './volume-slider.js';
 import { phoneTag, phoneToyCss } from './phone-toy.js';  // phone cockpit
 import { readMedia, remoteFile } from '../media-base.js';  // CCP 7.4.3: tracks the host keeps off disk
+import { isChristmas } from '../../sim/season.js';  // lane X (Christmas): the stations' seasonal songs, in season only
 /* Phone cockpit (handoff-1129/tc-phone-cockpit, owner: "make its waveform bigger with play/pause and skip clearly visible on
  * it, the animation below unchanged"): the pill fills the width, play/pause and skip sit on a tall waveform, the desk art
  * under it is untouched. Back stays on the opened radio. */
@@ -52,12 +53,16 @@ export function mountLofi(ctx) {
     doc.head.append(css);
   }
   let player = null, removed = false;
-  const files = ['tracks.js', 'art.js', 'waveforms.js', 'player.js'];
+  /* lane X (Christmas, 2026-12-16): asked once at mount; off season the seasonal envelopes are never fetched and the
+   * player leaves the seasonal rows out of every queue (assets/lofi/player.js queueFor). */
+  const season = isChristmas() ? 'christmas' : null;
+  const files = ['tracks.js', 'art.js', 'waveforms.js', 'player.js', ...(season ? ['christmas-waves.js'] : [])];
   const media = readMedia(ctx.caps);
   Promise.all(files.map(name => import(new URL(name, assets).href))).then(() => {
     if (removed) return;
     player = globalThis.FuzzFM.mount(host, {
       niche: ctx.pick('f5'),
+      season,
       base: assets.href,
       /* CCP 7.4.3: a track not shipped plays from caps.media.lofi; with caps.media but no base (Offline Mode) it is skipped. */
       remote: media.lofi ? track => remoteFile(media.lofi, track.src) : null,

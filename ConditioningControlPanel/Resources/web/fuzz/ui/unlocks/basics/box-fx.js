@@ -10,6 +10,7 @@
 
 import { docOf, spawn } from './fx.js';
 import { CONFIG } from '../../../data/config.js';
+import { isChristmas } from '../../../sim/season.js';   // lane X (Christmas): the box comes gift wrapped in season
 
 const INK = '#2a2130';
 const PAPER = '#fffdf5';
@@ -56,6 +57,29 @@ const LID_T = [[6, 37], [29, 26], [94, 29], [71, 40]];
 const BODY_OUT = P([[13, 51], [66, 54], [88, 44], [89, 89], [67, 99], [12, 97]]);
 const LID_OUT = P([[6, 37], [29, 26], [94, 29], [94, 43], [72, 55], [7, 53]]);
 
+/* ---- Christmas paper (lane X, 2026-12-16): in season the box is wrapped in star paper. Crayon stars in the paper white
+ * and little dots in the ribbon colour over the theme's own body colour, so every theme still looks like itself; the
+ * ribbon, bow, seal, ink, size, timing and pay are untouched. Off season none of this is drawn. ---- */
+const star = (cx, cy, r, turn = 0) => {
+  const pts = [];
+  for (let i = 0; i < 10; i++) {
+    const a = (turn + i * 36 - 90) * Math.PI / 180, k = i % 2 ? r * 0.45 : r;
+    pts.push([+(cx + Math.cos(a) * k).toFixed(2), +(cy + Math.sin(a) * k).toFixed(2)]);
+  }
+  return P(pts);
+};
+/** Star and dot spots per face, clear of the ribbon bands and the "?" seal. */
+export const PAPER_SPOTS = Object.freeze({
+  front: { stars: [[21, 62, 4.4, 8], [57, 64, 4, -12], [20, 88, 3.8, 20], [58, 89, 4.2, 4]], dots: [[27, 75], [52, 77], [29, 94], [53, 57]] },
+  side: { stars: [[77, 57, 3.6, 14], [79, 88, 3.4, -6]], dots: [[74, 69], [84, 82]] },
+  lid: { stars: [[16, 45, 3.6, -10], [61, 47, 3.6, 16]], dots: [[24, 48], [53, 48]] },
+});
+export function paperSvg(face, c) {
+  const s = PAPER_SPOTS[face];
+  return wax(s.stars.map(([x, y, r, t]) => star(x, y, r, t)).join(' '), PAPER, 'opacity=".92"')
+    + `<g filter="url(#wax)">${s.dots.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.5" fill="${c.b}"/>`).join('')}</g>`;
+}
+
 function bodySvg(c) {
   const ribF = P([[34, 52.5], [45, 53], [45.5, 98.4], [34.5, 97.9]]);
   const ribS = P([[66.5, 74], [88.5, 64], [88.7, 72], [66.7, 82]]);
@@ -73,6 +97,7 @@ function bodySvg(c) {
     + `<path d="${mouth}" fill="#2b1a33"/>` + `<path d="${back}" fill="${c.a}" opacity=".55"/>` + `<path d="${back}" fill="#1a0f22" opacity=".35"/>`
     + inked(mouth, 3)
     + wax(P(FRONT), c.a) + wax(shadeS, c.a)
+    + (c.paper ? paperSvg('front', c) + paperSvg('side', c) : '')   // lane X: Christmas paper, under the side's shade
     + `<path d="${shadeS}" fill="#1a0f22" opacity=".26"/>`
     + `<clipPath id="sd"><path d="${shadeS}"/></clipPath><g opacity=".35" clip-path="url(#sd)">${wax(hatch.join(' '), 'none', `stroke="#1a0f22" stroke-width="2.2" stroke-linecap="round"`)}</g>`
     + wax(ribF, c.b) + wax(ribS, c.b) + `<path d="${ribS}" fill="#1a0f22" opacity=".2"/>`
@@ -97,7 +122,7 @@ function lidSvg(c) {
   const above = P([[-4, -4], [104, -4], [104, 44], [94, 44], [72, 56], [7, 54], [-4, 54]]);
   return svg(`<clipPath id="lidcut"><path d="${above}"/></clipPath><g clip-path="url(#lidcut)">${cutout(LID_OUT)}</g>` + cutout(loopL) + cutout(loopR)
     + wax(P(LID_T), c.a) + `<path d="${P(LID_T)}" fill="#fff" opacity=".22"/>`
-    + wax(P(LID_F), c.a) + wax(P(LID_S), c.a) + `<path d="${P(LID_S)}" fill="#1a0f22" opacity=".26"/>`
+    + wax(P(LID_F), c.a) + wax(P(LID_S), c.a) + (c.paper ? paperSvg('lid', c) : '') + `<path d="${P(LID_S)}" fill="#1a0f22" opacity=".26"/>`
     + wax(ribT, c.b) + wax(ribX, c.b) + wax(ribF, c.b) + wax(ribS, c.b) + `<path d="${ribS}" fill="#1a0f22" opacity=".2"/>`
     + inked(ribT, 2) + inked(ribX, 2) + inked(ribF, 2.2) + inked(ribS, 2)
     + inked(P(LID_T), 3) + inked(P(LID_F)) + inked(P(LID_S)) + inked(LID_OUT, 3.8)
@@ -109,8 +134,8 @@ function lidSvg(c) {
 
 const urlOf = (s) => `url("data:image/svg+xml,${encodeURIComponent(s)}")`;
 const cache = new Map();
-function art(ctx) {
-  const c = resolve(ctx), key = `${c.a}|${c.b}|${c.ink}`;
+function art(ctx, paper = false) {
+  const c = { ...resolve(ctx), paper }, key = `${c.a}|${c.b}|${c.ink}|${paper ? 'paper' : ''}`;
   if (!cache.has(key)) {
     if (cache.size > 8) cache.clear();
     cache.set(key, { body: urlOf(bodySvg(c)), lid: urlOf(lidSvg(c)), a: c.a, b: c.b });
@@ -159,7 +184,7 @@ function particle(ctx, css, frames, opts) {
   return d;
 }
 
-export function createBoxFx(ctx) {
+export function createBoxFx(ctx, { paper = isChristmas() } = {}) {   // lane X: asked once, when Mystery Boxes mount
   const doc = docOf(ctx);
   ctx.css(CSS);
   const mk = (cls, parent) => { const e = doc.createElement(cls === 'fuse-i' ? 'i' : 'span'); if (cls !== 'fuse-i') e.className = cls; parent.appendChild(e); return e; };
@@ -167,7 +192,7 @@ export function createBoxFx(ctx) {
   /** Builds one box at (x, y) on the over layer. Returns a handle with the moves side.js plays. */
   function make(x, y, label, { side: sideAt = null } = {}) {
     const { w } = ctx.bounds();
-    const look = art(ctx);
+    const look = art(ctx, paper);
     const b = ctx.el('button', `left:${x}px;top:${y}px;`, null, 'over');
     b.type = 'button';
     b.className = calm(ctx) ? 'fz-box calm' : 'fz-box';
