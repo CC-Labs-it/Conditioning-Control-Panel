@@ -18,7 +18,7 @@ public partial class AvatarTubeWindow
 {
     private bool _rosterAvatarSwitchPending;
     private int _avatarSwitchGeneration;
-    private bool _avatarSetsClosed;
+    private volatile bool _avatarSetsClosed;
     private Action _cancelAvatarSwitch = static () => { };
 
     // Timer seam, like SpeechDelayScheduler: tests advance the fade boundary without sleeping.
