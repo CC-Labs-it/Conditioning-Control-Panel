@@ -31,7 +31,7 @@ test('the small sticker book never shows a sticker it cannot give as missing, an
   assert.ok(kept.includes('e_ll_end') && kept.includes('n_toybox'), 'an earned one still shows');
   /* Full: the same book as before. */
   const fresh = createLife();
-  assert.deepEqual(ids(shown(fresh)), ids(STICKERS.filter((s) => !s.legacy)));
+  assert.deepEqual(ids(shown(fresh)), ids(STICKERS.filter((s) => !s.legacy && !s.season)));   // lane X: a seasonal sticker shows once earned
   assert.deepEqual(ids(shown(fresh, null)), ids(shown(fresh)));
   assert.equal(STICKERS.some((s) => stickerAsleep(s, null)), false);
 });
