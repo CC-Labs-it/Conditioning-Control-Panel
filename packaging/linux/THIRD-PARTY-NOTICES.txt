@@ -75,10 +75,12 @@ The Racing Thoughts engine is not bundled; see RT-ENGINE-NOTICES.txt.
    copyright line.
 
 9. Bundled VLC 3.0.24 (libvlc, libvlccore, plugins, codecs)
-   PLACEHOLDER: not bundled yet. The change that adds lib/vlc fills this section
-   with the libvlc/libvlccore licence (LGPL-2.1-or-later), the plugin and codec
-   list (FFmpeg, mpg123, vorbis, opus, flac, vpx, dav1d, ...), their notices and
-   where the corresponding source is published.
+   LGPL-2.1-or-later. Built from source by packaging/linux/vlc/build.sh, not
+   from NuGet. Files: lib/libvlc.so.5, lib/libvlccore.so.9,
+   lib/libvlc_pulse.so.0, lib/vlc/plugins/. The statically linked libraries
+   (FFmpeg, mpg123, vorbis, opus, flac, vpx, dav1d, ...), their licences and
+   codecs are listed in VLC-NOTICES.txt; licence texts are in lib/vlc/licenses/.
+   Corresponding source: SOURCES.txt.
 
 
 ======================================================================
