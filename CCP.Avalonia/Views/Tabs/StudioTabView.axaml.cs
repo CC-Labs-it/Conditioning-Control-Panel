@@ -1562,6 +1562,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// absent.</summary>
         private AppSettings? _hookedSettings;
         private bool _modHooked;
+        private int _modRepaintQueued;
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
@@ -1579,6 +1580,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (!_modHooked)
             {
                 CoreMods.ModChanged += OnModChanged;
+                LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
                 _modHooked = true;
             }
         }
@@ -1588,8 +1590,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnSettingsCurrentReplaced;
             UnbindDotListener();
 
-            if (_modHooked) CoreMods.ModChanged -= OnModChanged;
-            _modHooked = false;
+            if (_modHooked)
+            {
+                CoreMods.ModChanged -= OnModChanged;
+                LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
+                _modHooked = false;
+            }
 
             ConditioningControlPanel.Services.Prizes.PrizeGrants.GrantsChanged -= OnPrizeGrantsChanged;
             ConditioningControlPanel.Services.Super.SuperAccess.Changed -= OnSuperChanged;
@@ -1638,10 +1644,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Dispatcher.UIThread.Post(RefreshDots, DispatcherPriority.Normal);
         }
 
-        /// <summary>ModChanged can be raised off the UI thread; marshal before touching brushes.
-        /// This is the authoritative "the mod answers differently now" signal and the only one the
-        /// rack gets on this head, so the accent and the captions ride on it.</summary>
-        private void OnModChanged(object? sender, ModPackage mod) =>
-            Dispatcher.UIThread.Post(RepaintModAwareChrome);
+        /// <summary>WPF MainWindow.UiUpdates.cs:253, :286-294 (ccp-bugs#1100): queue one coalesced
+        /// Background repaint so RefreshDots always reads PinkBrush after RefreshThemeAwareElements,
+        /// and ride LanguageChanged for the rack's mod-aware captions, tooltips and group counts.</summary>
+        private void OnModChanged(object? sender, ModPackage mod) => QueueModAwareRepaint();
+
+        private void OnLanguageChanged(object? sender, EventArgs e) => QueueModAwareRepaint();
+
+        private void QueueModAwareRepaint()
+        {
+            if (System.Threading.Interlocked.Exchange(ref _modRepaintQueued, 1) != 0) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                System.Threading.Interlocked.Exchange(ref _modRepaintQueued, 0);
+                if (VisualRoot == null) return;
+                RepaintModAwareChrome();
+            }, DispatcherPriority.Background);
+        }
     }
 }
