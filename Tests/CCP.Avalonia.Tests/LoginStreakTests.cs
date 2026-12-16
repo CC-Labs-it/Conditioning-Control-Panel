@@ -174,6 +174,27 @@ public class LoginStreakTests
         Assert.Equal(shield, p.PendingStreakBonus);
     }
 
+    // Review finding TM4 (row B38): a clock that went back across midnight leaves the last launch tomorrow.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALastLaunchAfterTodayIsTheSameDayAndSpendsNothing(bool offline)
+    {
+        var today = new DateTime(2026, 4, 7);
+        var s = new AppSettings { OfflineMode = offline, UnifiedId = offline ? null : "cloud-id", StreakShieldsRemaining = 1, StreakFixCharges = 1 };
+        s.UnlockedSkills.Add("good_girl_streak");
+        s.UnlockedSkills.Add("oopsie_insurance");
+        var p = new AchievementProgress { LastLaunchDate = today.AddDays(1), ConsecutiveDays = 5 };
+        Assert.False(LoginStreakHead.Update(p, s, today, false));
+        Assert.Equal(5, p.ConsecutiveDays);
+        Assert.Equal(5, s.CurrentStreak);
+        Assert.Equal(1, s.StreakShieldsRemaining);
+        Assert.Equal(1, s.StreakFixCharges);
+        Assert.False(p.PendingStreakBreak);
+        Assert.False(p.PendingStreakBonus);
+        Assert.Empty(s.StreakShieldUsedDates);
+    }
+
     [Fact]
     public void CloudGapWaitsAndAdoptsPhoneDayWithoutSpendingShield()
     {

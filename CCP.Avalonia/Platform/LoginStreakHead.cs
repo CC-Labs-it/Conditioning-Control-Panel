@@ -74,7 +74,7 @@ internal static class LoginStreakHead
         {
             p.ConsecutiveDays = Math.Max(1, p.ConsecutiveDays);
         }
-        else if (last == today)
+        else if (last >= today)   // a last launch after today (the clock went back across midnight) is "same day", never a gap
         {
             s.CurrentStreak = p.ConsecutiveDays;
             s.LastStreakDate = p.LastLaunchDate;
