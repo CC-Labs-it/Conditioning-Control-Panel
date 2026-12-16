@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using ConditioningControlPanel.Services.Flash;
 using ConditioningControlPanel.Services.MediaFiles;
+using ConditioningControlPanel.Services.Video.Browser;
 using Serilog;
 
 namespace ConditioningControlPanel.Services
@@ -99,6 +100,8 @@ namespace ConditioningControlPanel.Services
                 return null;
             }
             _temps.Track(temp);
+            if (_type == ContentPackStore.VideoType)
+                BrowserUnsafeVideoCache.RegisterStableKey(temp, $"pack:{entry.PackId}|{entry.File.OriginalName}");
             return temp;
         }
 
