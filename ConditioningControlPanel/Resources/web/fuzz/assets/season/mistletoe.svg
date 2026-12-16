@@ -39,6 +39,5 @@
     <use href="#b1" xlink:href="#b1" fill="#f7f3e6" stroke-width="1.4"/><use href="#b2" xlink:href="#b2" fill="#f7f3e6" stroke-width="1.4"/>
     <use href="#b3" xlink:href="#b3" fill="#f7f3e6" stroke-width="1.4"/><use href="#b4" xlink:href="#b4" fill="#f7f3e6" stroke-width="1.4"/>
   </g>
-  <g fill="#28232b"><circle cx="30.8" cy="23.2" r=".55"/><circle cx="27.1" cy="26.6" r=".5"/><circle cx="34.3" cy="26.7" r=".5"/><circle cx="30.7" cy="30" r=".5"/></g>
   <g fill="#ffffff"><circle cx="29" cy="21.3" r=".8"/><circle cx="25.5" cy="24.8" r=".7"/><circle cx="32.7" cy="24.9" r=".7"/><circle cx="29.1" cy="28.2" r=".7"/></g>
 </svg>

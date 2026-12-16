@@ -9,9 +9,10 @@
  *                stops in the card's side margin, so it never reaches a digit. Sized in em, so they follow the counter's
  *                size on the phone and the desktop. The middle of the top edge stays free for lane SNOW2's piles.
  *   mistletoe    a sprig on a red bow, hanging just above the main button (#btn-wrap), centred, so it moves and scales with
- *                the button, the Big Button and the phone cockpit. Its size is the free room above the button, measured
- *                on mount, on a resize and when the button or the meters change size (never per frame); with less room
- *                than DRESS_MISTLETOE_MIN px it is not shown, so it never sits on the meters or the button's face.
+ *                the button, the Big Button and the phone cockpit. Its size is the free room above the button in its own
+ *                column (up to the lowest meter, toggle, phrase or counter there), measured on mount, on a resize and when
+ *                the button or the meters change size (never per frame); with less room than DRESS_MISTLETOE_MIN px it is
+ *                not shown, so it never sits on a meter, a toggle or the button's face.
  *
  * Every piece is a plain <img> of art in assets/season/ (drawn in the clip art's hand: dark ink outline, flat fills, an opaque
  * grey shadow), aria-hidden, takes no presses (pointer-events: none), carries no badge and no sound, is still, and fades in
@@ -101,24 +102,33 @@ export function mountSeasonDress({ doc = globalThis.document, win = doc?.default
     return moved;
   }
 
-  /* the mistletoe's room: the gap between the button's top and the bottom of what stands above it in the page (the
-     meters, the phrase, the counter), read on mount, on a resize and on a size change, never per frame */
+  /* the mistletoe's room: the gap between the button's top and the lowest thing above it in the mistletoe's own column
+     (a meter or toggle of #l-meters, the phrase, the counter), read on mount, on a resize and on a size change, never per
+     frame */
   const ABOVE = ['l-meters', 'phrase', 'counter'];
+  const above = () => {
+    const out = [];
+    for (const id of ABOVE) {
+      const el = doc.getElementById(id);
+      if (!el || el.hidden) continue;
+      if (id === 'l-meters') out.push(...el.children); else out.push(el);
+    }
+    return out;
+  };
   function fit() {
     const img = pieces.get('mistletoe');
     const wrap = doc.getElementById('btn-wrap');
     if (!img || !wrap || stopped) return;
     const b = wrap.getBoundingClientRect();
     if (!(b.width > 0)) return;
+    const scale = wrap.offsetHeight > 0 && b.height > 0 ? b.height / wrap.offsetHeight : 1;   // the cockpit and Big Button scale the wrap
+    const cx = (b.left + b.right) / 2, half = DRESS_MISTLETOE_MAX * 0.7 * scale;
     let floor = 0;
-    for (const id of ABOVE) {
-      const el = doc.getElementById(id);
-      if (!el || el.hidden) continue;
+    for (const el of above()) {
       const r = el.getBoundingClientRect();
-      if (r.height > 0 && r.bottom <= b.top + 1 && r.right > b.left && r.left < b.right) floor = Math.max(floor, r.bottom);
+      if (r.height > 0 && r.bottom <= b.top + 1 && r.right > cx - half && r.left < cx + half) floor = Math.max(floor, r.bottom);
     }
-    const scale = wrap.offsetHeight > 0 ? b.height / wrap.offsetHeight : 1;   // the cockpit and Big Button scale the wrap
-    const h = mistletoeHeight((b.top - floor) / (scale > 0 ? scale : 1));
+    const h = mistletoeHeight((b.top - floor) / scale);
     img.dataset.room = h ? '1' : '0';
     if (h) img.style.setProperty('--tc-dress-h', `${h}px`);
   }
