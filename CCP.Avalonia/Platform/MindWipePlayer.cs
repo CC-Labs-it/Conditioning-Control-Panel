@@ -232,6 +232,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private void PlayOnce(long generation)
         {
+            // WPF MindWipeService.cs:803: endpoint down, stay quiet instead of opening a device.
+            if (CoreAudio.IsOutputSuppressed) return;
             string clip;
             lock (_lock)
             {
@@ -278,6 +280,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _volume = MindWipeSchedule.ClampVolume(volume);
                 generation = _loopGeneration;   // StopLoop above advanced it
             }
+            // WPF MindWipeService.cs:477: endpoint down, no loop device is opened.
+            if (CoreAudio.IsOutputSuppressed) return;
             IVoice? voice = null;
             // A loop that dies (decode error, device gone) is no longer looping: IsLooping says so.
             voice = _play(clip, CurrentGain, true, () =>

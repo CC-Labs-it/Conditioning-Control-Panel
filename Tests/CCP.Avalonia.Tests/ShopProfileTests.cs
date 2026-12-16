@@ -33,7 +33,9 @@ public sealed class ShopProfileTests
         ProfileCustomizeDialog? dialog = null;
         try
         {
-            Assert.Equal(7, ShopCosmeticsRegistry.Items.Count);
+            // Seven sold items and one gift (the 7.4.4 Year One frame), which a picker lists only when owned.
+            Assert.Equal(8, ShopCosmeticsRegistry.Items.Count);
+            Assert.Single(ShopCosmeticsRegistry.Items, i => i.Gift);
             Assert.All(ShopCosmeticsRegistry.Frames, item => Assert.NotNull(ModArt.ShopFrame(item.Id)));
             Assert.All(ShopCosmeticsRegistry.Avatars, item => Assert.NotNull(ModArt.AvatarPreset(item.Id)));
             PrizeOwnership.IsGranted = _ => false;
@@ -48,6 +50,7 @@ public sealed class ShopProfileTests
             dialog.Close();
             PrizeOwnership.IsGranted = _ => true;
             dialog = new ProfileCustomizeDialog(raw, null);
+            Assert.Equal(7, dialog.FindControl<WrapPanel>("FrameHost")!.Children.Count);
             Activate(dialog.FindControl<WrapPanel>("FrameHost")!.Children[1]);
             Activate(dialog.FindControl<WrapPanel>("AvatarHost")!.Children.Last());
             var equippedFrame = dialog.Result.FrameId;

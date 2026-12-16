@@ -243,7 +243,7 @@ namespace ConditioningControlPanel
         /// companion nobody can reach is a broken feature for the length of the hold.</para></summary>
         private static readonly HashSet<string> PossessionNeverNames = new(StringComparer.Ordinal)
         {
-            "TxtLockdownTimer", "TxtLockdownExit", "BtnEmergencyExit", "EERoot",
+            "TxtLockdownTimer", "TxtLockdownExit", "TxtLockdownExitHow", "BtnEmergencyExit", "EERoot",
             "LockdownGate", "TxtPossessionRung", "PossessionPips", "TxtXP",
             "EmiDockChip",
         };

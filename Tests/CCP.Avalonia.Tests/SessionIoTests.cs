@@ -134,7 +134,8 @@ public sealed class SessionIoTests
         return Task.CompletedTask;
     });
 
-    /// <summary>WPF VideoFeatureControl.xaml:329-363 groups replay with the target dials.</summary>
+    /// <summary>WPF VideoFeatureControl.xaml:315-381: replay closes the SectionMiniGame group,
+    /// and the gaze divider and row follow that section in the outer panel.</summary>
     [Fact]
     public Task VideoReplayRowStaysBetweenTargetSizeAndTheGazeDivider() => AvaloniaTestDispatcher.RunAsync(() =>
     {
@@ -148,13 +149,16 @@ public sealed class SessionIoTests
             var replay = Assert.IsType<Grid>(panel.FindControl<CheckBox>("ChkReplayFailedCheck")!.GetVisualParent());
             var gaze = Assert.IsType<Grid>(panel.FindControl<CheckBox>("ChkVideoGazeClick")!.GetVisualParent());
             var rows = Assert.IsType<StackPanel>(size.GetVisualParent());
+            Assert.Same(panel.FindControl<StackPanel>("SectionMiniGame"), rows);
             Assert.Same(rows, replay.GetVisualParent());
-            Assert.Same(rows, gaze.GetVisualParent());
             var replayIndex = rows.Children.IndexOf(replay);
             Assert.Equal(rows.Children.IndexOf(size) + 1, replayIndex);
-            var divider = Assert.IsType<Border>(rows.Children[replayIndex + 1]);
+            Assert.Equal(rows.Children.Count - 1, replayIndex);
+            var outer = Assert.IsType<StackPanel>(rows.GetVisualParent());
+            var i = outer.Children.IndexOf(rows);
+            var divider = Assert.IsType<Border>(outer.Children[i + 1]);
             Assert.Equal(1, divider.Height);
-            Assert.Same(gaze, rows.Children[replayIndex + 2]);
+            Assert.Same(gaze, outer.Children[i + 2]);
         }
         finally { host.Close(); }
         return Task.CompletedTask;

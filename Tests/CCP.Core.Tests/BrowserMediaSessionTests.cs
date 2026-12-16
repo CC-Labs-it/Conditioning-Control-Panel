@@ -102,4 +102,36 @@ public sealed class BrowserMediaSessionTests
         Assert.False(m.TickArmed);
         Assert.Equal(3, teardowns);
     });
+
+    [Fact]
+    public void AvatarLinkTakeoverForcesEndOnHardStopLoadWindowAndHeartbeatWithoutUserCap() => With(true, 0, 20, () =>
+    {
+        var clock = new FakeTimeProvider();
+        var m = new BrowserMediaSession(clock);
+        var teardowns = 0;
+        m.TearDownTakeover = () => teardowns++;
+
+        // 60 s load window without playback -> ForceEnd -> TearDownTakeover.
+        m.ReplaceSession(BrowserMediaSession.MediaOwner.AvatarLink, takeover: true);
+        clock.Advance(TimeSpan.FromSeconds(61));
+        Assert.False(m.HoldsScreen);
+        Assert.Equal(1, teardowns);
+
+        // User-clicked AvatarLink is not cut at VideoMaxDurationSeconds (20 s), but still stops on 20 s silent heartbeat.
+        m.ReplaceSession(BrowserMediaSession.MediaOwner.AvatarLink, takeover: true);
+        m.OnMediaPlaying(100);
+        m.OnMediaProgress(25, 100, 25);
+        Assert.True(m.IsPlaying);
+        Assert.Equal(BrowserMediaSession.MediaOwner.AvatarLink, m.Owner);
+        clock.Advance(TimeSpan.FromSeconds(21));
+        Assert.False(m.HoldsScreen);
+        Assert.Equal(2, teardowns);
+
+        // Clip length (10 s) + 15 s grace hard stop -> ForceEnd -> TearDownTakeover.
+        m.ReplaceSession(BrowserMediaSession.MediaOwner.AvatarLink, takeover: true);
+        m.OnMediaPlaying(10);
+        for (var i = 0; i < 26; i++) { clock.Advance(TimeSpan.FromSeconds(1)); m.OnMediaProgress(i, 10, 1); }
+        Assert.False(m.HoldsScreen);
+        Assert.Equal(3, teardowns);
+    });
 }

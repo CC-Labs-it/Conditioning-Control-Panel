@@ -15,6 +15,11 @@ public partial class App
             try { Quests?.TrackRemoteCommand(); }
             catch (System.Exception ex) { Serilog.Log.Warning(ex, "Remote quest credit failed"); }
         };
+        relay.CommandIssued += (_, e) =>
+        {
+            try { Quests?.TrackRemoteCommandIssued(e.TargetUnifiedId); }
+            catch (System.Exception ex) { Serilog.Log.Warning(ex, "Remote quest credit failed"); }
+        };
         relay.SessionEnded += (_, _) => { if (!CoreEngine.IsRunning) RemoteStopPass.Post(); };
         relay.ControllerConnectedChanged += (_, _) =>
         {

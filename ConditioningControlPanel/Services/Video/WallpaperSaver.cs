@@ -5,22 +5,33 @@ namespace ConditioningControlPanel.Services
 {
     /// <summary>
     /// Studio > Wallpaper > "Save this wallpaper" (ccp-bugs #1542). A Static collage is a temp file the next
-    /// rotation deletes, so this copies the picture on the desktop into Pictures\CCP Wallpapers, where the
-    /// player can keep it or set it in Windows themselves. Copies only: the running wallpaper and the
-    /// restore path never see the saved file.
+    /// rotation deletes, so this copies the picture on the desktop into the assets "wallpapers" folder (the
+    /// one the session wallpaper already reads), where the player can keep it or set it in Windows
+    /// themselves. Copies only: the running wallpaper and the restore path never see the saved file.
+    /// Up to 7.4.x saves went to Pictures\CCP Wallpapers; those stay where they are (nothing moves them).
     /// </summary>
     public static class WallpaperSaver
     {
-        internal const string FolderName = "CCP Wallpapers";
+        /// <summary>The assets subfolder App scaffolds at startup and WallpaperService scans.</summary>
+        internal const string AssetsSubfolder = "wallpapers";
 
-        /// <summary>Pictures\CCP Wallpapers (the Pictures folder follows a moved library; the profile's
-        /// Pictures is the fallback).</summary>
-        public static string DefaultFolder()
+        /// <summary>Where saves went before (ccp-bugs #1542 to 7.4.x); only the fallback now.</summary>
+        internal const string LegacyFolderName = "CCP Wallpapers";
+
+        /// <summary>The wallpapers folder of the effective assets path (follows a custom assets folder).</summary>
+        public static string DefaultFolder() => FolderFor(App.EffectiveAssetsPath);
+
+        /// <summary><paramref name="assetsPath"/>\wallpapers; with no assets path, Pictures\CCP Wallpapers
+        /// (the Pictures folder follows a moved library; the profile's Pictures is the fallback).</summary>
+        internal static string FolderFor(string? assetsPath)
         {
+            if (!string.IsNullOrWhiteSpace(assetsPath))
+                return Path.Combine(assetsPath, AssetsSubfolder);
+
             var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
             if (string.IsNullOrWhiteSpace(pictures))
                 pictures = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Pictures");
-            return Path.Combine(pictures, FolderName);
+            return Path.Combine(pictures, LegacyFolderName);
         }
 
         /// <summary>Copy <paramref name="source"/> into <paramref name="folder"/> (created if missing) under

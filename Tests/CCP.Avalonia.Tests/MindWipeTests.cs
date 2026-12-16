@@ -191,6 +191,23 @@ public sealed class MindWipeTests
     });
 
     [Fact]
+    public void Suppressed_output_plays_no_one_shot_or_loop() => Run((player, voices, clock) =>
+    {
+        var old = CoreAudio.IsOutputSuppressedProvider;
+        CoreAudio.IsOutputSuppressedProvider = () => true;
+        try
+        {
+            player.TriggerOnce();
+            player.Start(180, 0.4);
+            clock.Advance(TimeSpan.FromSeconds(10));
+            player.StartLoop(0.4);
+            Assert.Empty(voices);
+            Assert.False(player.IsLooping);
+        }
+        finally { CoreAudio.IsOutputSuppressedProvider = old; }
+    });
+
+    [Fact]
     public void Volume_changed_during_preparation_is_applied_before_play() => Run((_, voices, clock) =>
     {
         var prepared = new Voice();

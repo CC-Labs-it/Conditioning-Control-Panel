@@ -118,6 +118,14 @@ namespace ConditioningControlPanel.Services
                 return;
             }
 
+            // The URL came from a web page: https to a public host only (AudioSyncUrlRules).
+            if (!Haptics.AudioSyncUrlRules.IsAllowedDownloadUrl(videoUrl, out var refusal))
+            {
+                Log.Warning("AudioSyncService: Refused video URL on {Host}: {Reason}", Logging.UrlLog.Host(videoUrl), refusal);
+                ProcessingCompleted?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
             if (!VideoDownloader.IsLikelyVideoUrl(videoUrl))
             {
                 Log.Debug("AudioSyncService: URL doesn't look like a video: {Host}", Logging.UrlLog.Host(videoUrl));

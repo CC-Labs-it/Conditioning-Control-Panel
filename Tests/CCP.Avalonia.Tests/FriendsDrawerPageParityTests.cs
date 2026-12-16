@@ -1,7 +1,10 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using CCP.Avalonia.Testing;
@@ -24,6 +27,27 @@ public sealed partial class FriendsDrawerTests
         var pageButton = page.GetLogicalDescendants().OfType<Button>().First();
         Assert.True(EscapeClaim.InASurface(popupButton));
         Assert.False(EscapeClaim.InASurface(pageButton));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task PopupTakesEscapeBeforeAChildHandlesIt() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        using var svc = Service().Svc;
+        var popup = new FriendsDrawer(svc);
+        var child = popup.GetLogicalDescendants().OfType<Button>().First();
+        var closed = false;
+        popup.CloseRequested += () => closed = true;
+        child.AddHandler(InputElement.KeyDownEvent, (_, e) => e.Handled = true, RoutingStrategies.Bubble);
+        var now = DateTime.UtcNow;
+        EscapeClaim.Claimed(now);
+        try
+        {
+            child.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Assert.True(closed);
+            Assert.False(EscapeClaim.OnItsWay(now));
+        }
+        finally { EscapeClaim.Taken(); }
         return Task.CompletedTask;
     });
 

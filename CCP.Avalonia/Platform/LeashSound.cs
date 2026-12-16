@@ -28,6 +28,13 @@ internal static class LeashSound
 
     internal static void Denied(DateTime now) => Play(LeashCue.Denied, "chaos/ui_denied.mp3", 0.16f, now);
 
+    // WPF LeashFx.Stamp/Done/CapReached (LeashFx.cs:200,218,230).
+    internal static void Stamp(DateTime now) => Play(LeashCue.Stamp, "chaos/shield_thunk.mp3", 0.2f, now);
+
+    internal static void Done(DateTime now) => Play(LeashCue.Done, "chaos/sin_accept.mp3", 0.18f, now);
+
+    internal static void CapReached(DateTime now) => Play(LeashCue.CapReached, "chaos/sink.mp3", 0.14f, now);
+
     // The close refusal must stop with the caged window and every panic route.
     internal static void RefusedClose(DateTime now)
     {

@@ -20,6 +20,7 @@ using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using Serilog;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Browser;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
@@ -91,8 +92,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _remoteBrowserVideoActive = true;
             RevealBrowserForRemoteVideo(true);
             // WPF :3209: the controller's video takes the media session over.
-            ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.ReplaceSession(
-                ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Remote, takeover: true);
+            ++_browserMediaClaimGeneration;
+            BrowserMediaSession.Shared.ReplaceSession(BrowserMediaSession.MediaOwner.Remote, takeover: true);
             if (NavigateToUrlInBrowser(url, autoPlayFullscreen: true, userInitiated: false)) return null;
             _remoteBrowserVideoActive = false;
             RevealBrowserForRemoteVideo(false);
@@ -126,6 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         private int _browserRequestGeneration;
+        private int _browserMediaClaimGeneration;
         private Action<Uri, bool>? _pendingVideoAutoPlay;
         private WebHost? _pendingVideoHost;
         private WebHost? _cutHost;
@@ -365,11 +367,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             host.SetBrowserZoom(host.BrowserZoomReady || host.BrowserZoom is not null ? 0.5 : 0.75);
             var request = _browserRequestGeneration;
             var takeover = WantsVideoAutoPlay(url, host);
+            // WPF CompanionLinkLauncher.cs:48 / AvatarTubeWindow.Speech.cs:1610: claim the media session
+            // as AvatarLink before navigating and release it if the embedded browser cannot take the link.
+            var media = BrowserMediaSession.Shared;
+            var mediaClaim = ++_browserMediaClaimGeneration;
+            media.ReplaceSession(BrowserMediaSession.MediaOwner.AvatarLink, takeover: true);
             if (takeover) LockCardWindow.BeginWebVideoTakeover();
+            void ReleaseClaim()
+            {
+                if (takeover && request == _browserRequestGeneration) LockCardWindow.EndWebVideo();
+                if (mediaClaim == _browserMediaClaimGeneration && media.Owner == BrowserMediaSession.MediaOwner.AvatarLink)
+                    media.OnMediaStopped("embedded-browser-unavailable");
+            }
             bool? result;
             try { result = await host.NavigateWhenReadyAsync(new Uri(url)); }
-            catch { if (takeover && request == _browserRequestGeneration) LockCardWindow.EndWebVideo(); throw; }
-            if (takeover && result != true && request == _browserRequestGeneration) LockCardWindow.EndWebVideo();
+            catch { ReleaseClaim(); throw; }
+            if (result != true) ReleaseClaim();
             // Armed only once this request was the one that loaded: panic or a newer navigation
             // during the gate wait bumps the generation, and a refused or cancelled wait plays nothing.
             if (result == true && request == _browserRequestGeneration && WantsVideoAutoPlay(url, host))

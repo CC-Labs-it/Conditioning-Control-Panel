@@ -96,6 +96,9 @@ internal static class BarkHead
         if (BrainDrainPlayer.Instance is { } brainDrain)
             Wire<EventHandler>(h => brainDrain.Triggered += h, h => brainDrain.Triggered -= h,
                 (_, _) => e.Raise("BrainDrainTriggered")); // WPF BarkService.cs:749-751
+        var keywords = KeywordTriggerHead.Engine;   // WPF BarkService.cs:757-761
+        Wire<Action<KeywordTrigger>>(h => keywords.TriggerFired += h, h => keywords.TriggerFired -= h,
+            kt => e.Raise("KeywordTriggerFired", c => c.Set("keyword", kt?.Keyword ?? "").Set("kw_effect", kt?.VisualEffect.ToString() ?? "")));
         Wire<Action<string, int, int>>(h => Views.Windows.LockCardWindow.ReactionCompleted += h,
             h => Views.Windows.LockCardWindow.ReactionCompleted -= h,
             (phrase, mistakes, repeats) => _ = LockCardReactionAsync(e, phrase, mistakes, repeats, Random.Shared.Next(2) == 0));
@@ -156,6 +159,7 @@ internal static class BarkHead
     /// <summary>Drops the engine and detaches sources (tests; the seams are the caller's to restore).</summary>
     internal static void Stop()
     {
+        AvatarAwarenessSpeaker.ForegroundTitle = null;
         EmiBarkBridge.DeskFire = null;
         EmiBarkBridge.VideoTitleProbe = null;
         WindowAwarenessService.V2OwnsReactionsProvider = null;
@@ -225,10 +229,11 @@ internal static class BarkHead
     }
 
     /// <summary>WPF App.xaml.cs:3086 and the App.* reads of the moved AwarenessRouting.cs. The observer lane
-    /// attaches the arbiter; until then IsActive is false and nothing here speaks. The speaker's foreground
-    /// title stays unseeded: the observer hands it currentAppId, as WPF App.xaml.cs:3124.</summary>
+    /// attaches the arbiter; until then IsActive is false and nothing here speaks.</summary>
     internal static void SeedAwarenessMouth(BarkEngine e)
     {
+        AvatarAwarenessSpeaker.ForegroundTitle = () => OperatingSystem.IsWindows()
+            ? Win32Windows.ReadAwarenessForeground().Title : X11ActiveWindow.ReadForeground().Title;
         WindowAwarenessService.V2OwnsReactionsProvider = () => AwarenessV2Routing.IsActive;
         AvatarAwarenessSpeaker.RaiseBark = e.RaiseAwarenessBark;
         AvatarAwarenessSpeaker.DeliverLine = (line, doubleBounce) =>

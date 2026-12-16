@@ -37,7 +37,9 @@ public class ShopCosmeticsTests
     [Fact]
     public void Registry_lists_the_seven_counter_items_with_their_grants()
     {
-        var items = Shipped();
+        // the seven the Counter sells; a gift (the Year One frame) is in the registry too and is never sold
+        var items = Shipped().Where(i => !i.Gift).ToList();
+        Assert.Equal(new[] { "profile.frame.year-one" }, Shipped().Where(i => i.Gift).Select(i => i.Id));
         Assert.Equal(ExpectedIds.OrderBy(x => x), items.Select(i => i.Id).OrderBy(x => x));
         Assert.All(items, i => Assert.Equal("cos." + i.Id, i.Grant));
         Assert.Equal(5, items.Count(i => i.IsFrame));

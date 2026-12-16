@@ -275,23 +275,15 @@ internal sealed partial class GameWindow
         music = CoreSettings.Current.BreakoutMusicVolume / 100.0,
     };
 
-    // WPF BackRoomHostService.cs:64-73 ApplyRoomOption(breakout: true) via BackRoomBridge.cs:240-243 (the bridge drops
-    // options once exit begins). Only the three levels: the page's other room options are not wired on this head (#3921).
+    // WPF BackRoomHostService.cs:64-91,440-445 ApplyRoomOption(breakout: true) via BackRoomBridge.cs:240-243 (the bridge
+    // drops options once exit begins). The three levels are the page's own; the rest are the room's shared settings.
     private void HandleBreakoutOption(JObject message)
     {
         if (_closing || _shellExiting) return;
         try
         {
-            var option = BackRoomBridge.ReadRoomOption(message);
-            if (option?.Level is not int level) return;
-            var settings = CoreSettings.Current;
-            switch (option.Key)
-            {
-                case BackRoomBridge.OptionSubVolume: settings.BreakoutSubVolume = level; break;
-                case BackRoomBridge.OptionSfxVolume: settings.BreakoutSfxVolume = level; break;
-                case BackRoomBridge.OptionMusicVolume: settings.BreakoutMusicVolume = level; break;
-                default: return;
-            }
+            if (BackRoomBridge.ReadRoomOption(message) is not { } option) return;
+            BackRoomWire.ApplyRoomOption(CoreSettings.Current, option, breakout: true);
             CoreSettings.Service?.Save();
         }
         catch (Exception ex) { Log.Debug("[Breakout] option dropped: {E}", ex.Message); }

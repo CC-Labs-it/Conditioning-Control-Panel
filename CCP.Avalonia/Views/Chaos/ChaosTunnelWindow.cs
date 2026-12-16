@@ -45,6 +45,11 @@ internal sealed class ChaosTunnelWindow : Window
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Content = Web;
+        // WPF ChaosTunnelService.cs:215-246: own profile, anti-MPO/occlusion switches, no devtools or browser chrome.
+        Web.ConfigureNative = SpiralWebView2Policy.Attach;
+        Web.WindowsBrowserArguments = Views.Games.GameWindow.ChromiumCompositionArguments;
+        Web.WindowsUserDataFolder = Path.Combine(CorePaths.UserData, "browser_data_avalonia_chaos_tunnel");
+        Web.EnvironmentRequested += e => e.EnableDevTools = false;
         var screen = Screens?.Primary ?? Screens?.All?.FirstOrDefault();
         if (screen != null) {
             Position = screen.Bounds.Position;

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Expo room bench</title>
+<!-- Dev page for the owner only: one Expo room, loaded alone and measured. Nothing links here. -->
+<script type="importmap">{"imports":{"three":"../../../vendor/three/three.module.min.js","three/addons/":"../../../vendor/three/addons/"}}</script>
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;height:100%;background:#101a1c;color:#eef2ea;font:15px/1.35 system-ui,-apple-system,sans-serif}
+#stage{position:fixed;inset:0;touch-action:none}
+#stage canvas{width:100%;height:100%;display:block;touch-action:none}
+#panel{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:#101a1cd9;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;z-index:2}
+#panel label{display:flex;gap:4px;align-items:center;font-size:13px}
+select,button{font:inherit;font-size:14px;min-height:36px;border-radius:6px;border:1px solid #5d7a70;background:#1d3330;color:#f4f1df;padding:4px 8px}
+button.go{background:#f0e2b8;color:#17342b;border-color:#f0e2b8;font-weight:600}
+#status{position:fixed;left:12px;bottom:calc(env(safe-area-inset-bottom) + 10px);z-index:2;font:600 13px/1.3 ui-monospace,Menlo,monospace;background:#101a1cc0;padding:4px 8px;border-radius:4px;max-width:calc(100% - 40px)}
+#card{position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 96px);bottom:calc(env(safe-area-inset-bottom) + 44px);overflow:auto;z-index:3;background:#f3eedb;color:#17312f;border-radius:8px;padding:12px 14px;box-shadow:0 4px 24px #0008}
+#card[hidden]{display:none}
+#card h2{margin:0 0 6px;font-size:17px}
+#card .died{background:#b8322a;color:#fff;padding:8px 10px;border-radius:6px;margin:0 0 8px;font-weight:600}
+#card table{border-collapse:collapse;width:100%;font-size:13px}
+#card td{padding:2px 4px;border-bottom:1px solid #d8d0b6;vertical-align:top}
+#card td:first-child{color:#4c5f59;white-space:nowrap}
+#card textarea{width:100%;box-sizing:border-box;height:9em;font:12px/1.3 ui-monospace,Menlo,monospace;margin-top:8px}
+#card .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+#card button{background:#17342b;color:#f4f1df}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="panel">
+  <select id="room" aria-label="Room"></select>
+  <label>Pixel ratio <select id="dpr"><option value="1">1 (game)</option><option value="1.5">1.5</option><option value="native">native</option></select></label>
+  <label>Frames <select id="fps"><option value="30">30/s (game)</option><option value="60">60/s</option></select></label>
+  <label>Post <select id="post"><option value="on">on (game)</option><option value="off">off</option></select></label>
+  <button class="go" id="go">Load and run</button>
+  <button id="show">Results</button>
+</div>
+<div id="status">Pick a room, then Load and run. Reload the page between rooms.</div>
+<section id="card" hidden></section>
+<script type="module" src="expo-bench.js"></script>
+</body>
+</html>

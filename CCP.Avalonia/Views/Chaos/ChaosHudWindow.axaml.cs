@@ -475,6 +475,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         // on the side switch mark themselves handled, so they don't fall through to here.
         private void Strip_Click(object? sender, PointerPressedEventArgs e)
         {
+            if (e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
             _openDwell?.Stop();
             if (!_expanded && !_pinnedOpen) Expand();
         }
@@ -723,6 +724,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private void SideLeft_Click(object? sender, PointerPressedEventArgs e)
         {
+            if (e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
             e.Handled = true;   // don't fall through to Strip_Click (which would expand the panel)
             if (!_onRight) return;
             ApplySide(false);
@@ -731,6 +733,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private void SideRight_Click(object? sender, PointerPressedEventArgs e)
         {
+            if (e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
             e.Handled = true;
             if (_onRight) return;
             ApplySide(true);

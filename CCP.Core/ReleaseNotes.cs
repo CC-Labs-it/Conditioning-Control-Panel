@@ -4,38 +4,53 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
-            "v7.2.3 - Racing Thoughts Classic\n" +
+            "v7.4.5 - The Naughty List\n" +
             "\n" +
-            "NEW IN 7.2.3\n" +
+            "a small hotfix for 7.4.4. the new fix comes first, and everything 7.4.4 and 7.4.3 brought is recapped under it for anyone who skipped them.\n" +
             "\n" +
-            "RACING THOUGHTS CLASSIC IS BACK\n" +
-            "the original 2D race returns beside the 3D one, as its own door on Play and in the launcher. free for everyone, every track open. the 3D Racing Thoughts stays Prime. Classic is also on the website and, soon, on the phone.\n" +
+            "NEW IN 7.4.5\n" +
+            "- opening EMI's present no longer ends in a stuttering noise: the winter sounds had a fast audio line of their own that tripped over itself, and they now play like every other sound in the app.\n" +
             "\n" +
-            "NEW\n" +
-            "- Perk effects: Full, No cards or Off, in Settings > Notifications. Off also turns off the Pink Rush wash and the gold and pink sparkles on flashes and bubbles. XP still pays the same.\n" +
-            "- Circe's Tab: a price and the day limit can go up to 24 hours. anything over an hour shows a warning line.\n" +
-            "- Awareness: a new \"On at launch\" switch. it can now be turned off during a session, and pausing a session pauses it.\n" +
-            "- quests: click a daily or weekly quest to open the page that completes it. Lockdown included.\n" +
-            "- Wallpaper: a Fit choice (Fill, Fit, Stretch, Span, Center), so a vertical or mixed setup can span instead of stretch. your own fit comes back after.\n" +
-            "- Natasha's bubbles: trigger words can come up more often, in Circe's Tab costs.\n" +
-            "- Brain Drain: the audio clip rate goes down to 0, for blur only.\n" +
-            "- \"+Add Trigger\" jumps to the new row and puts the cursor in it.\n" +
-            "- fewer popups: the online media offer, the \"share achievements on Discord?\" question and the tier celebration cards are gone. online media and Discord sharing are still one switch away.\n" +
+            "FROM 7.4.4\n" +
+            "- the app stays smooth when a lot is on screen: bubbles on the classic renderer pop on the first click again, and the frame rate under a busy show went from about 22 to about 72 on our test PC.\n" +
+            "- the winter dressing and the panel's logo and backdrop hold still while a session, the engine or a Lockdown runs, so the show gets the whole machine.\n" +
+            "- a freeze in the app no longer holds up your mouse everywhere else.\n" +
+            "- the Graded Intake no longer says the mic is busy when the wake word was just letting go of it.\n" +
+            "- everything that listens to your voice works straight after install: the speech model comes with the installer now, so there is nothing to download and unpack by hand.\n" +
+            "- floating videos cost less while they move.\n" +
+            "- a running Lockdown now shows how to leave it, and the Dares cards stop saying the panic key ends one early.\n" +
+            "- Terms & Conditioning 1.0.1: the map stopped pointing somewhere you can no longer go.\n" +
+            "\n" +
+            "FROM 7.4.3, IN CASE YOU MISSED IT\n" +
+            "\n" +
+            "EMI is keeping a list this year, and she checks it every day you open the panel. sit still, stare at the snow, pop what she hangs in front of you, and there is a present waiting each day until the year runs out.\n" +
+            "\n" +
+            "TERMS & CONDITIONING\n" +
+            "- the game is 1.0 now, and the notepad on its main menu confesses what changed.\n" +
+            "\n" +
+            "BEING GOOD FOR EMI\n" +
+            "- EMI, in a hat like the logo, wraps a gift every day of the season and leaves it in the title bar with Sparkles inside, one a day while signed in. some days she is more generous than others.\n" +
+            "- a holiday card arrives once, carrying her thank-you for a year of doing as you were told.\n" +
+            "\n" +
+            "SNOW ON EVERYTHING\n" +
+            "- winter runs until 6 January, then packs itself up. snow settles on the buttons and tiles of the panel and launcher while you stare, frost creeps in from the corners and lights hang along the top.\n" +
+            "- a click knocks the snow off and frost wipes away where your pointer goes, so fidgeting shows.\n" +
+            "- a Baubles bubble skin is free for everyone: pick it on the Bubbles page beside Soap.\n" +
+            "- the Winter card in Settings switches the whole look, falling snow, heavier snow and winter sounds. falling snow holds still during a session or with Gentle visuals on.\n" +
+            "\n" +
+            "A RADIO TO KEEP YOU UNDER\n" +
+            "- a radio lives in the title bar all year: the game's lo-fi stations, a Mix of them all and, for now, Winter Holidays with new Christmas songs.\n" +
+            "- it starts on the station that fits your mod until you pick one, then remembers yours. it never starts itself, and pauses for a session and returns after.\n" +
+            "- songs outside the installer download on first play and stay on your PC, and Offline Mode keeps to the ones you have.\n" +
+            "- one mute button covers the radio and every winter sound, the launcher's speaker included.\n" +
             "\n" +
             "FIXES\n" +
-            "- Wallpaper no longer leaves a white desktop when Windows rotates your wallpapers: Dynamic redraws the whole desktop when it stops, and Static and the session wallpaper leave a rotating, Spotlight or per-monitor desktop alone.\n" +
-            "- other apps such as Discord no longer stay turned down after a session.\n" +
-            "- the spiral clears when a session ends.\n" +
-            "- the companion's speech bubble no longer covers the chat box, and the tube no longer covers its own menu.\n" +
-            "- the Prize Counter plays its sounds as soon as it opens.\n" +
-            "- Bubble Count time counts for the \"watch videos\" quests, including a clip you leave early.\n" +
-            "- a strict lock card with panic turned off says that Escape closes it.\n" +
-            "\n" +
-            "HUNTING A STRAY SOUND\n" +
-            "thanks to your reports, most \"random\" sounds now have a name. the giggle while idle was the companion asking you something on its own: with nothing running it now shows the question quietly, unless you let it speak while idle. it also waits while a Deeper session plays. the sounds right at launch are the launcher's own chimes and hover notes (its speaker button mutes them). still hearing something? send an in-app bug report right away, it now names more sources.\n" +
-            "\n" +
-            "ALSO LOGGED FOR THE NEXT REPORT\n" +
-            "- a crash when the in-app browser goes full screen now saves your graphics card and window sizes.\n" +
-            "- corner GIFs log how long they take to load and show.";
+            "- fullscreen web videos show on every content screen you picked again.\n" +
+            "- Wallpaper Save goes to the wallpapers folder in your CCP assets, and Dynamic says why it has nothing to save.\n" +
+            "- the in-app browser takes fullscreen, takeover and audio sync requests from the page itself only, never an ad or frame.\n" +
+            "- toy audio sync listens only to Hypnotube and BambiCloud, over public https, up to 1.5 GB.\n" +
+            "- EMI's desk bubble no longer buzzes under her greeting.\n" +
+            "- the app is about 300 MB smaller, and an update clears about 240 MB of old files earlier installs left behind.\n" +
+            "- the Mod Creator links to the full modding guide.";
     }
 }

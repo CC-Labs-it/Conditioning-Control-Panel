@@ -145,4 +145,49 @@ public sealed class MandatoryVideoFloatingTests
             }
         });
     }
+
+    /// <summary>WPF VideoFeatureControl.xaml:300-319 and .xaml.cs:70-78: while Floating is the pick the
+    /// Mini Game reads as off, its rows grey out and a note shows; the saved setting is never written.</summary>
+    [Fact]
+    public async Task Floating_greys_out_the_mini_game_without_touching_the_setting()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureApp();
+            var s = CoreSettings.Current;
+            var (savedFloating, savedChecks) = (s.MandatoryVideoFloating, s.AttentionChecksEnabled);
+            s.MandatoryVideoFloating = true;
+            s.AttentionChecksEnabled = true;
+            var card = new VideoFeatureControl();
+            var host = new Window { Content = card };
+            host.Show();
+            try
+            {
+                var chk = card.FindControl<CheckBox>("ChkMiniGame")!;
+                var row = card.FindControl<Grid>("RowMiniGame")!;
+                var section = card.FindControl<StackPanel>("SectionMiniGame")!;
+                var note = card.FindControl<TextBlock>("TxtMiniGameFloatNote")!;
+                Assert.False(chk.IsChecked);
+                Assert.False(row.IsEnabled);
+                Assert.False(section.IsEnabled);
+                Assert.True(note.IsVisible);
+                Assert.Equal(Loc.Get("video_minigame_floating_note"), note.Text);
+                Assert.True(s.AttentionChecksEnabled, "the view greys out, the saved setting stays");
+
+                var cmb = card.FindControl<ComboBox>("CmbAppearance")!;
+                cmb.SelectedItem = cmb.Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, false));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(chk.IsChecked);
+                Assert.True(row.IsEnabled);
+                Assert.True(section.IsEnabled);
+                Assert.False(note.IsVisible);
+            }
+            finally
+            {
+                host.Close();
+                (s.MandatoryVideoFloating, s.AttentionChecksEnabled) = (savedFloating, savedChecks);
+            }
+            return Task.CompletedTask;
+        });
+    }
 }

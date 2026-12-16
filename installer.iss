@@ -13,10 +13,12 @@
 ; - Store install path in registry for Velopack updates
 
 #define MyAppName "Conditioning Control Panel"
-#define MyAppVersion "7.2.3"
+#define MyAppVersion "7.4.5"
 #define MyAppPublisher "CodeBambi"
 #define MyAppURL "https://github.com/CC-Labs-it/Conditioning-Control-Panel"
 #define MyAppExeName "ConditioningControlPanel.exe"
+; The app's single-instance mutex: must equal App.xaml.cs MutexName (InstallerMutexTests).
+#define MyAppMutex "ConditioningControlPanel_SingleInstance_Mutex"
 #define MyAppDescription "A professional visual conditioning application with gamification features"
 
 ; Path to the published output (adjust if needed)
@@ -68,6 +70,16 @@ OutputDir=.\installer-output
 OutputBaseFilename=ConditioningControlPanel-{#MyAppVersion}-Setup
 SetupIconFile=ConditioningControlPanel\Resources\app.ico
 
+; Code signing (ccp-bugs #1714). Signing Setup.exe after the compile left the temporary copy
+; Setup unpacks to %TEMP% and the uninstaller unsigned, and Smart App Control blocked the 7.3.7
+; update on that stage. A release cut passes /DSignRelease and defines the "ccpsign" Sign Tool
+; (/Sccpsign=... with $f); ISCC then signs Setup.exe, its temporary self-copies and unins000.exe.
+; Local test builds (build-installer.bat) pass neither and stay unsigned.
+#ifdef SignRelease
+SignTool=ccpsign
+SignedUninstaller=yes
+#endif
+
 ; Compression
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -89,7 +101,7 @@ UninstallDisplayName={#MyAppName}
 ; Inno can detect the running app and cleanly close+restart it when files are in use during
 ; a silent auto-update. Without this, /CLOSEAPPLICATIONS has nothing registered to close and
 ; the in-app updater could race the still-locked exe (#499).
-AppMutex=ConditioningControlPanel_SingleInstance_Mutex
+AppMutex={#MyAppMutex}
 CloseApplications=yes
 RestartApplications=yes
 
@@ -178,6 +190,45 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 ; are user data and are deliberately left alone - phase C re-stamps them from the downloaded
 ; pack instead.
 #include "installer-content-deletions.iss"
+
+; LibVLC 3.0.21 -> 3.0.24 (7.4.1, CVE-2026-8461 bump): 3.0.24 no longer ships these two codec
+; plugins, and Inno never removes a file it did not install this time, so libvlc would keep
+; loading the 3.0.21 copies. Exact names only, in every place a libvlc folder can sit.
+Type: files;      Name: "{app}\libvlc\plugins\codec\libschroedinger_plugin.dll"
+Type: files;      Name: "{app}\libvlc\plugins\codec\libsdl_image_plugin.dll"
+Type: files;      Name: "{app}\libvlc\win-x64\plugins\codec\libschroedinger_plugin.dll"
+Type: files;      Name: "{app}\libvlc\win-x64\plugins\codec\libsdl_image_plugin.dll"
+Type: files;      Name: "{app}\libvlc\win-x86\plugins\codec\libschroedinger_plugin.dll"
+Type: files;      Name: "{app}\libvlc\win-x86\plugins\codec\libsdl_image_plugin.dll"
+
+; LLAMA EXPO LEFTOVER (7.4.3): local installs from before 7.4.0 put the Expo (about 159 MB) under
+; the game tree. No installer since 7.4.0 ships it (csproj excludes fuzz\assets\expo, the cut
+; script refuses it) and nothing reads it there: the desktop game takes the Expo only from the
+; caps.expo base, which TcHostService maps to the download in
+; %LOCALAPPDATA%\ConditioningControlPanel\content\tc-expo\<version>. A whole-folder delete is
+; safe here because players never drop their own files into the game tree.
+Type: filesandordirs; Name: "{app}\Resources\web\fuzz\assets\expo"
+
+; RETIRED 2026-09-26 (help loops, e42caad144 + 48f65175fb): every "?" plays a drawn loop now, and
+; the repo's Resources\tutorial_videos holds only README.md, so no installer since then ships a clip.
+; Installs from before keep these 15 (about 83 MB, _test_loop.mp4 among them) because Inno never
+; removes what it did not install. Exact names only; HelpLoopsTests fails if a help topic names a
+; clip that is not shipped, so none of these is read.
+Type: files;      Name: "{app}\Resources\tutorial_videos\_test_loop.mp4"
+Type: files;      Name: "{app}\Resources\tutorial_videos\bouncingtext.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\bubblecount.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\bubblepop.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\calibration.mp4"
+Type: files;      Name: "{app}\Resources\tutorial_videos\flash_images.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\keyword_triggers.mp4"
+Type: files;      Name: "{app}\Resources\tutorial_videos\lockcard.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\mandatory_video.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\mod_creator.mp4"
+Type: files;      Name: "{app}\Resources\tutorial_videos\pinkfilter.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\sessioneditor.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\spiral.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\subliminals.mov"
+Type: files;      Name: "{app}\Resources\tutorial_videos\timeline_editor.mp4"
 
 ; RETIRED 2026-09-25 (not pack payload, so not in the generated list above): orphaned Bambi
 ; trigger clips from the Resources\sounds ROOT that no code read. Duplicates of Resources\sub_audio.
@@ -623,7 +674,7 @@ begin
   // Check if already running. Use the app's REAL single-instance mutex name
   // (App.xaml.cs MutexName) — the old '{#MyAppName}_Mutex' string never matched, so this
   // guard was dead and never detected a running app (#499).
-  if CheckForMutexes('ConditioningControlPanel_SingleInstance_Mutex') then
+  if CheckForMutexes('{#MyAppMutex}') then
   begin
     if MsgBox('{#MyAppName} is currently running.' + #13#10 + #13#10 +
               'Please close it before continuing installation.' + #13#10 + #13#10 +
@@ -634,8 +685,10 @@ begin
       ShellExec('', 'taskkill', '/IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
       Sleep(2000);
 
-      // Force kill if still running
-      if CheckForMutexes('{#MyAppName}_Mutex') then
+      // Force kill if still running. Same real mutex as above: the old '{#MyAppName}_Mutex'
+      // re-check never matched, so a hidden running app (no window for the plain taskkill
+      // to close) was never force-killed and setup then failed on the locked exe.
+      if CheckForMutexes('{#MyAppMutex}') then
       begin
         ShellExec('', 'taskkill', '/F /IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
         Sleep(1000);

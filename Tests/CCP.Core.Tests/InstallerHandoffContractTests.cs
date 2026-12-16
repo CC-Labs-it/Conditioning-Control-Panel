@@ -51,7 +51,8 @@ public partial class InstallerHandoffContractTests
         Assert.Equal("dialog", Directive(iss, "PrivilegesRequiredOverridesAllowed"));
         Assert.DoesNotMatch(@"(?im)^\s*UninstallFilesDir\s*=", iss);
         Assert.Contains("Path.Combine(exeDir, \"unins000.exe\")", Read("CCP.Core/Services/Update/ReleaseFeed.cs"));
-        var mutex = Directive(iss, "AppMutex");
+        // Main 7c880bf4d2 (installer.iss:21,104,648,662) names the mutex through the MyAppMutex define.
+        var mutex = Expand(iss, Directive(iss, "AppMutex"));
         Assert.Equal("ConditioningControlPanel_SingleInstance_Mutex", mutex);
         foreach (var head in new[] { "ConditioningControlPanel/App.xaml.cs", "CCP.Avalonia/Platform/SingleInstance.cs" })
             Assert.Contains("const string MutexName = \"" + mutex + "\"", Read(head));
@@ -61,7 +62,7 @@ public partial class InstallerHandoffContractTests
             Assert.Contains("DestName: \"{#MyAppExeName}\"", iss);
             var checks = Regex.Matches(iss, @"CheckForMutexes\('([^']+)'\)");
             Assert.Equal(2, checks.Count);
-            foreach (Match check in checks) Assert.Equal(mutex, check.Groups[1].Value);
+            foreach (Match check in checks) Assert.Equal(mutex, Expand(iss, check.Groups[1].Value));
         }
         var exe = Define(iss, "MyAppExeName");
         Assert.Equal("ConditioningControlPanel.exe", exe);
@@ -161,12 +162,12 @@ public partial class InstallerHandoffContractTests
         Assert.Matches(@"if not WizardIsTaskSelected\('fileassoc'\) then\s+CleanupFileAssociations\(\);", ava);
     }
 
-    // WPF csproj:146,945-953 ships LibVLC 3.0.21 under {app}\libvlc; Avalonia
-    // csproj:81,311-315 ships 3.0.24 there. These are the old-only publish paths.
+    // WPF shipped LibVLC 3.0.21 under {app}\libvlc up to 7.4.0 and 3.0.24 since 7.4.1 (main 4c5994c7d7);
+    // Avalonia csproj:81,311-315 ships 3.0.24 there. These are the 3.0.21-only publish paths an upgrade still finds.
     [Fact]
     public void UpgradeRemovesOnlyRetiredWpfLibVlcFiles()
     {
-        Assert.Contains("VideoLAN.LibVLC.Windows\" Version=\"3.0.21\"", Read("ConditioningControlPanel/ConditioningControlPanel.csproj"));
+        Assert.Contains("VideoLAN.LibVLC.Windows\" Version=\"3.0.24\"", Read("ConditioningControlPanel/ConditioningControlPanel.csproj"));
         Assert.Contains("VideoLAN.LibVLC.Windows\" Version=\"3.0.24\"", Read("CCP.Avalonia/CCP.Avalonia.csproj"));
         var installer = Read("installer-avalonia.iss");
         var section = installer.Replace("\r\n", "\n").Split("\n[InstallDelete]\n")[1].Split("\n[Icons]\n")[0];

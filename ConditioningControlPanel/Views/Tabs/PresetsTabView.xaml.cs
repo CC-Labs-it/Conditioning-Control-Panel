@@ -2,6 +2,9 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using ConditioningControlPanel.Controls.Rows;
+using ConditioningControlPanel.Emblems;
 
 namespace ConditioningControlPanel.Views.Tabs
 {
@@ -14,10 +17,65 @@ namespace ConditioningControlPanel.Views.Tabs
             // decoration: the card sheen starts when the tab appears and its clock is dropped the
             // moment it is collapsed again.
             IsVisibleChanged += PresetsTabView_IsVisibleChanged;
+            PaintInks();
+
+            // ccp-bugs #1466: anything that moves the room left for the chip rail refits it.
+            RackColumn.SizeChanged += (_, _) => FitChipRail();
+            PresetsZone.SizeChanged += (_, _) => FitChipRail();
+            TakeawayZone.SizeChanged += (_, _) => FitChipRail();
+            PresetCardsPanel.SizeChanged += (_, _) => FitChipRail();
+        }
+
+        /// <summary>One line of preset chips: a 38 px chip and its 7 px gap.</summary>
+        internal const double ChipLine = 45;
+
+        /// <summary>
+        /// The least the session list keeps: three rows (44 px and a 5 px gap each) and half of a
+        /// fourth peeking, so the list reads as one that scrolls.
+        /// </summary>
+        internal const double SessionListFloor = 3 * 49 + 24;
+
+        /// <summary>
+        /// The tallest the preset chip rail may be: what the rack column has left once the zones'
+        /// own furniture and <see cref="SessionListFloor"/> are paid for, but never under one line.
+        /// </summary>
+        internal static double ChipRailMax(double column, double presetChrome, double sessionChrome, double takeaway) =>
+            Math.Max(ChipLine, column - presetChrome - sessionChrome - takeaway - SessionListFloor);
+
+        /// <summary>
+        /// 7.4.2 (ccp-bugs #1466, a 7.4.1 regression): the chips wrapped onto every line they needed
+        /// and the session list took what was left, one row at three lines of presets. The rail now
+        /// scrolls inside a box capped by <see cref="ChipRailMax"/>; on a tall window nothing changes.
+        /// Furniture is read from DesiredSize, because a squeezed star row reports 0 in ActualHeight.
+        /// </summary>
+        internal void FitChipRail()
+        {
+            double column = RackColumn.ActualHeight;
+            if (column <= 0) return;
+            double max = ChipRailMax(column,
+                PresetsZone.DesiredSize.Height - PresetChipsScroller.DesiredSize.Height,
+                SessionsZone.DesiredSize.Height - SessionRackScroller.DesiredSize.Height,
+                TakeawayZone.DesiredSize.Height);
+            if (Math.Abs(PresetChipsScroller.MaxHeight - max) > 0.5) PresetChipsScroller.MaxHeight = max;
+        }
+
+        /// <summary>
+        /// The two label inks of the 7.4.1 lift, the RowLabel mix (70% TextLight + 30% the zone hue):
+        /// <c>SdPresetInk</c> for preset chip names (Studio pink) and <c>SdSessionInk</c> for session
+        /// row names (SectionHueNotifications blue). Code-built chips and rows reach them through the
+        /// tab's styles by DynamicResource; re-mixed each time the tab is shown, so a mod retheme lands.
+        /// </summary>
+        internal void PaintInks()
+        {
+            uint light = TryFindResource("TextLightBrush") is SolidColorBrush l ? RowHue.ToArgb(l.Color) : EmblemPalette.TextLight;
+            uint Hue(string key) => TryFindResource(key) is Color c ? RowHue.ToArgb(c) : EmblemPalette.Pink;
+            Resources["SdPresetInk"] = RowHue.Frozen(EmblemPalette.LabelTint(light, Hue("SectionHueStudio")));
+            Resources["SdSessionInk"] = RowHue.Frozen(EmblemPalette.LabelTint(light, Hue("SectionHueNotifications")));
         }
 
         private void PresetsTabView_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
+            if (IsVisible) PaintInks();
             if (Window.GetWindow(this) is MainWindow mw)
                 mw.OnPresetsTabVisibilityChanged(IsVisible);
         }
@@ -36,6 +94,11 @@ namespace ConditioningControlPanel.Views.Tabs
         {
             if (Window.GetWindow(this) is MainWindow mw)
                 mw.BtnExportPreset_Click(sender, e);
+        }
+        private void BtnImportPreset_Click(object sender, RoutedEventArgs e)
+        {
+            if (Window.GetWindow(this) is MainWindow mw)
+                mw.BtnImportPreset_Click(sender, e);
         }
         private void BtnSharePreset_Click(object sender, RoutedEventArgs e)
         {

@@ -17,6 +17,76 @@ namespace CCP.Avalonia.Tests;
 public sealed class TubeCompanionLevelTests
 {
     [Fact]
+    public Task RegularCompanionAndPlayerLevelsQueuePhrases() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = CoreSettings.Current;
+        s.AvatarEnabled = true; s.AvatarMuted = false;
+        s.ActiveCompanionId = (int)CompanionId.OGBambiSprite;
+        s.OfflineMode = true; s.OfflineUsername = "test";
+        s.CustomCompanionPhrases.Add(new CustomCompanionPhrase { Id = "level-test", Category = "LevelUp", Text = "Level test" });
+        var progress = new CompanionProgress { CompanionId = CompanionId.OGBambiSprite, Level = 8 };
+        s.CompanionProgressData[(int)CompanionId.OGBambiSprite] = progress;
+        PanicAftermath.EndQuiet();
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            var tube = shell.Tube!;
+            tube.Giggle("Current speech");
+            CompanionCore.AddCompanionXP(CompanionProgress.GetXPForLevel(8), "test");
+            Assert.Equal(1, tube.QueuedSpeechCount);
+            ProgressionBank.AddClaimed(100000);
+            Assert.True(tube.QueuedSpeechCount >= 2);
+            PanicSurfaces.All.Single(x => x.Id == "tube-speech").Stop(shell);
+            Assert.Equal(0, tube.QueuedSpeechCount);
+        }
+        finally { shell.Close(); PanicAftermath.EndQuiet(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task CompanionSwitchGreetingIsDebouncedAndPanicRetiresIt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = CoreSettings.Current;
+        s.AvatarEnabled = true; s.AvatarMuted = false;
+        s.ActiveCompanionId = (int)CompanionId.OGBambiSprite;
+        PanicAftermath.EndQuiet();
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            var tube = shell.Tube!;
+            CompanionCore.SwitchCompanion(CompanionId.CultBunny);
+            CompanionCore.SwitchCompanion(CompanionId.OGBambiSprite);
+            Assert.False(tube.HasBubbleUp);
+            await Task.Delay(900);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tube.HasBubbleUp);
+            while (tube.TypewriterFrame is { } frame) frame();
+            Assert.Contains(CompanionDefinition.GetById(CompanionId.OGBambiSprite).Name, tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+            PanicSurfaces.All.Single(x => x.Id == "tube-speech").Stop(shell);
+            CompanionCore.SwitchCompanion(CompanionId.CultBunny);
+            PanicSurfaces.All.Single(x => x.Id == "tube-speech").Stop(shell);
+            await Task.Delay(3500);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(tube.HasBubbleUp);
+            Task.Run(() => CompanionCore.SwitchCompanion(CompanionId.OGBambiSprite)).GetAwaiter().GetResult();
+            PanicSurfaces.All.Single(x => x.Id == "tube-speech").Stop(shell);
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(3500);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(tube.HasBubbleUp);
+        }
+        finally { shell.Close(); PanicAftermath.EndQuiet(); }
+    });
+
+    [Fact]
     public Task LevelEventRefreshesCaptionAndSpeaksMilestonesAndPanicStopsIt() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var settings = new SettingsService();

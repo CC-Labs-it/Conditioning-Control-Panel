@@ -394,6 +394,38 @@ public sealed class MandatoryVideoOverlayTests
                     Assert.False(v.IsPlaying || o.GracePaused, "override on: panic wins");
                     shell.Close();
 
+                    // A strict clip stays locked on Escape while Lockdown reports the attempt.
+                    var previousLockdown = LockdownService.Current;
+                    var tripwires = s.LockdownTripwiresEnabled;
+                    var disablePanic = s.LockdownDisablePanicKey;
+                    using (var lockdown = new LockdownService())
+                    {
+                        try
+                        {
+                            LockdownService.Current = lockdown;
+                            s.LockdownTripwiresEnabled = true;
+                            s.LockdownDisablePanicKey = true;
+                            var attempts = 0;
+                            string? kind = null;
+                            lockdown.EscapeAttempted += a => { attempts++; kind = a.Kind; };
+                            w = await Open(strict: true);
+                            lockdown.Activate(TimeSpan.FromMinutes(10));
+                            w.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, "");
+                            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                            Assert.True(v.IsPlaying && !o.GracePaused, "Lockdown keeps the strict clip playing");
+                            Assert.Equal(1, attempts);
+                            Assert.Equal(ConditioningControlPanel.Services.Possession.EscapeKinds.SystemKey, kind);
+                            v.Stop();
+                        }
+                        finally
+                        {
+                            lockdown.Deactivate();
+                            LockdownService.Current = previousLockdown;
+                            s.LockdownTripwiresEnabled = tripwires;
+                            s.LockdownDisablePanicKey = disablePanic;
+                        }
+                    }
+
                     // The max-length cap (VideoMaxDurationSeconds = 1) ends the next clip. The cap counts advancing
                     // playback (VideoPlaybackClock, #3822), so the guard samples until it trips (3 s bound).
                     s.VideoMaxDurationSeconds = 1;

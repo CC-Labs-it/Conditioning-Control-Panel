@@ -255,6 +255,32 @@ public sealed class FlashClipPlayerTests
     });
 
     [Fact]
+    public async Task NonFlashClipsShareFiveSlotsAndLeaveTheRestForFlashes()
+    {
+        var old = FlashClipPlayer.Create;
+        var file = Path.GetTempFileName();
+        var players = new List<FlashClipPlayer>();
+        try
+        {
+            FlashClipPlayer.Create = (_, _, _, _) => new Fake();
+            for (var i = 0; i < FlashClipPlayer.MaxSharedPlayers; i++)
+                players.Add(FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out _)!);
+            Assert.Null(FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var sharedAtCap));
+            Assert.True(sharedAtCap);
+            var flash = FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var flashAtCap, flash: true);
+            Assert.False(flashAtCap); Assert.NotNull(flash); players.Add(flash);
+        }
+        finally
+        {
+            foreach (var player in players) player?.Dispose();
+            FlashClipPlayer.Create = old;
+            File.Delete(file);
+            for (var i = 0; i < 200 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10);
+        }
+        Assert.Equal(0, FlashClipPlayer.Budget.Live);
+    }
+
+    [Fact]
     public Task PendingTeardownsRefuseStartsUntilTheyDrain() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var old = FlashClipPlayer.Create;
@@ -267,14 +293,14 @@ public sealed class FlashClipPlayerTests
             FlashClipPlayer.Create = (_, _, _, _) => new Blocked(gate);
             for (var i = 0; i < 8; i++)
             {
-                var player = FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var refused);
+                var player = FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var refused, flash: true);
                 Assert.False(refused); Assert.NotNull(player); players.Add(player);
             }
             foreach (var player in players) player.Dispose();
             Assert.Equal(0, FlashClipPlayer.Budget.Live);
             Assert.Equal(8, FlashClipPlayer.TearingDown);
             Assert.False(FlashClipPlayer.CanStartFlash);
-            extra = FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var atCap);
+            extra = FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var atCap, flash: true);
             Assert.True(atCap); Assert.Null(extra);
         }
         finally

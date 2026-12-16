@@ -51,7 +51,9 @@ public class HeaderChromeRenderTests
         "MouseRightButtonDown", "PreviewMouseRightButtonDown", "RequestNavigate",
     };
 
-    private static Border BuildHeader()
+    /// <summary>The real header bar (also realized by WinterCroupierHatTests); its parent is the loose root grid
+    /// that carries the window's resources.</summary>
+    internal static Border BuildHeader()
     {
         var xaml = Xaml().Replace("\r\n", "\n");
         var head = Regex.Match(xaml, @"<Window\b(.*?)>", RegexOptions.Singleline).Groups[1].Value;

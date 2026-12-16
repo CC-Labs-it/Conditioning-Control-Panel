@@ -13,6 +13,9 @@ namespace CCP.Core.Tests;
 
 public sealed class BrowserAudioSyncTests
 {
+    // The videos come from a loopback http listener, which AudioSyncUrlRules refuses in production.
+    public BrowserAudioSyncTests() => ConditioningControlPanel.Services.Audio.VideoDownloader.TrustLoopbackForTests = true;
+
     [Theory]
     [InlineData("{\"duration\":12.5}", 12.5)]
     [InlineData("{\"duration\":0}", null)]

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using ConditioningControlPanel.Models;
 
@@ -27,4 +28,62 @@ public static class BackRoomWire
         cap = AppSettings.BackRoomMediaSubCap, consented = s?.HasRemoteMediaConsent ?? false,
         ratio = s?.RemoteMediaRatio ?? 30
     };
+
+    // WPF BackRoomHostService.cs:64-91,123-150 ApplyRoomOption: a validated room-option written to the settings.
+    // A standalone Breakout page keeps its own three levels; every other option is the room's shared setting.
+    public static void ApplyRoomOption(AppSettings s, BackRoomBridge.RoomOption option, bool breakout = false)
+    {
+        if (breakout)
+        {
+            switch (option.Key)
+            {
+                case BackRoomBridge.OptionSubVolume when option.Level is { } bsub: s.BreakoutSubVolume = bsub; return;
+                case BackRoomBridge.OptionSfxVolume when option.Level is { } bsfx: s.BreakoutSfxVolume = bsfx; return;
+                case BackRoomBridge.OptionMusicVolume when option.Level is { } bmus: s.BreakoutMusicVolume = bmus; return;
+            }
+        }
+        switch (option.Key)
+        {
+            case BackRoomBridge.OptionTunnel: s.BackRoomTunnel = option.On; break;
+            case BackRoomBridge.OptionMelt: s.BackRoomMelt = option.On; break;
+            case BackRoomBridge.OptionInvertLook: s.BackRoomInvertLook = option.On; break;
+            case BackRoomBridge.OptionWelcomeSeen: s.BackRoomWelcomeSeen = option.On; break;
+            case BackRoomBridge.OptionIntensity when option.Intensity is { } i: s.BackRoomFxIntensity = i; break;
+            case BackRoomBridge.OptionMediaSource when option.Text is { } src: s.BackRoomMediaSource = src; break;
+            case BackRoomBridge.OptionSubVolume when option.Level is { } sub: s.BackRoomSubVolume = sub; break;
+            case BackRoomBridge.OptionSfxVolume when option.Level is { } sfx: s.BackRoomSfxVolume = sfx; break;
+            case BackRoomBridge.OptionMusicVolume when option.Level is { } mus: s.BackRoomMusicVolume = mus; break;
+            case BackRoomBridge.OptionSubAdd when option.Text is { } add: AddNiche(s, add); break;
+            case BackRoomBridge.OptionSubRemove when option.Text is { } drop: RemoveNiche(s, drop); break;
+            case BackRoomBridge.OptionSubToggle when option.Text is { } flip: ToggleNiche(s, flip); break;
+        }
+    }
+
+    // Niche names match case-insensitively; a disabled niche keeps its place, a removed one loses its disabled flag.
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static void AddNiche(AppSettings s, string name)
+    {
+        var subs = new List<string>(s.BackRoomMediaSubs);
+        if (subs.Exists(x => Same(x, name)) || subs.Count >= AppSettings.BackRoomMediaSubCap) return;
+        subs.Add(name);
+        s.BackRoomMediaSubs = subs;
+    }
+
+    private static void RemoveNiche(AppSettings s, string name)
+    {
+        var subs = new List<string>(s.BackRoomMediaSubs);
+        if (subs.RemoveAll(x => Same(x, name)) == 0) return;
+        s.BackRoomMediaSubs = subs;
+        var off = new List<string>(s.BackRoomMediaSubsOff);
+        if (off.RemoveAll(x => Same(x, name)) > 0) s.BackRoomMediaSubsOff = off;
+    }
+
+    private static void ToggleNiche(AppSettings s, string name)
+    {
+        if (!s.BackRoomMediaSubs.Exists(x => Same(x, name))) return;
+        var off = new List<string>(s.BackRoomMediaSubsOff);
+        if (off.RemoveAll(x => Same(x, name)) == 0) off.Add(name);
+        s.BackRoomMediaSubsOff = off;
+    }
 }

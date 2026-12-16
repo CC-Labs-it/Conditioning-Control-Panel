@@ -134,6 +134,7 @@ function start({ app, BrowserWindow, ipcMain, session, net }, io = process) {
     });
     win.on('focus', () => send({ type: 'shell-focus', active: true }));
     win.on('blur', () => { held = false; send({ type: 'shell-focus', active: false }); });
+    send({ type: 'shell-focus', active: win.isFocused() });
     win.on('closed', stop);
     web.once('dom-ready', () => send({ type: 'shell-loaded', displayBackend: backend }));
     try { await win.loadURL(RACE_ORIGIN + url.pathname + url.search); } catch { stop(); }

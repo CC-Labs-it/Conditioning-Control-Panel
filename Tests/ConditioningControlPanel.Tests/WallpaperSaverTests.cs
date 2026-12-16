@@ -6,7 +6,7 @@ using Xunit;
 namespace ConditioningControlPanel.Tests;
 
 /// <summary>
-/// Studio > Wallpaper > "Save this wallpaper" (ccp-bugs #1542): a copy into Pictures\CCP Wallpapers that
+/// Studio > Wallpaper > "Save this wallpaper" (ccp-bugs #1542): a copy into the assets wallpapers folder that
 /// never overwrites an earlier save and leaves the running wallpaper's file alone.
 /// </summary>
 public class WallpaperSaverTests : IDisposable
@@ -27,10 +27,29 @@ public class WallpaperSaverTests : IDisposable
     }
 
     [Fact]
-    public void Default_folder_is_CCP_Wallpapers_under_Pictures()
+    public void Saves_go_to_the_wallpapers_folder_of_the_assets()
     {
-        var folder = WallpaperSaver.DefaultFolder();
-        Assert.Equal("CCP Wallpapers", Path.GetFileName(folder));
+        var assets = Path.Combine(_root, "assets");
+        Assert.Equal(Path.Combine(assets, "wallpapers"), WallpaperSaver.FolderFor(assets));
+    }
+
+    [Fact]
+    public void A_save_into_a_missing_assets_wallpapers_folder_creates_it()
+    {
+        var folder = WallpaperSaver.FolderFor(Path.Combine(_root, "assets"));
+        Assert.False(Directory.Exists(folder));
+
+        var saved = WallpaperSaver.SaveCopy(Source(), folder, new DateTime(2026, 11, 30, 12, 0, 0));
+
+        Assert.True(Directory.Exists(folder));
+        Assert.Equal(folder, Path.GetDirectoryName(saved));
+    }
+
+    [Fact]
+    public void With_no_assets_path_it_falls_back_to_CCP_Wallpapers_under_Pictures()
+    {
+        Assert.Equal("CCP Wallpapers", Path.GetFileName(WallpaperSaver.FolderFor(null)));
+        Assert.Equal("CCP Wallpapers", Path.GetFileName(WallpaperSaver.FolderFor("  ")));
     }
 
     [Fact]

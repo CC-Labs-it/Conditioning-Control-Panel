@@ -1,13 +1,19 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Services;
 using Xunit;
 
@@ -79,6 +85,30 @@ public sealed class X11VideoEscapePartATests
         public void Stop() { }
         public void Dispose() { }
     }
+
+    [Fact]
+    public Task EscapeAfterDrawerFoldsStillStopsVideo() => WithVideo(o =>
+    {
+        using var friends = FriendsDrawerTests.Service().Svc;
+        var drawer = new FriendsDrawer(friends);
+        var child = drawer.GetLogicalDescendants().OfType<Button>().First();
+        var closed = false;
+        drawer.CloseRequested += () => closed = true;
+        child.AddHandler(InputElement.KeyDownEvent, (_, e) => e.Handled = true, RoutingStrategies.Bubble);
+        var now = DateTime.UtcNow;
+        EscapeClaim.SetKeyboardInSurfaceForTest(true);
+        try
+        {
+            Open(o);
+            Assert.True(EscapeClaim.TakenBySurface(true, "Escape", false, now, true));
+            child.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            EscapeClaim.SetKeyboardInSurfaceForTest(!closed);
+            if (!EscapeClaim.TakenBySurface(true, "Escape", false, now.AddSeconds(3), true))
+                o.Scheduler.ForceCleanup();
+            Assert.False(o.Scheduler.IsPlaying);
+        }
+        finally { EscapeClaim.SetKeyboardInSurfaceForTest(false); EscapeClaim.Taken(); }
+    });
 
     [Fact]
     public Task EscapeFromAnotherXClientPausesVideo() => WithVideo(o =>

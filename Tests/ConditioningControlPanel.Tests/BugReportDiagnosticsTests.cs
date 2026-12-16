@@ -467,8 +467,10 @@ public class BugReportDiagnosticsTests
         var oldSettings = CoreSettings.ServiceProvider;
         var oldPackage = CoreMods.ActiveModPackageProvider;
         var oldTail = BugReportService.DiagnosticTailProvider;
+        var oldHeader = BugReportService.ActiveModHeaderProvider;
         try
         {
+            BugReportService.ActiveModHeaderProvider = null;
             CoreReleaseContent.AppVersionProvider = null;
             CoreSettings.ServiceProvider = null;
             CoreMods.ActiveModPackageProvider = null;
@@ -488,6 +490,7 @@ public class BugReportDiagnosticsTests
             CoreSettings.ServiceProvider = oldSettings;
             CoreMods.ActiveModPackageProvider = oldPackage;
             BugReportService.DiagnosticTailProvider = oldTail;
+            BugReportService.ActiveModHeaderProvider = oldHeader;
         }
     }
 
@@ -496,8 +499,11 @@ public class BugReportDiagnosticsTests
     {
         var oldPackage = CoreMods.ActiveModPackageProvider;
         var oldInstalled = CoreMods.InstalledModsProvider;
+        var oldHeader = BugReportService.ActiveModHeaderProvider;
         try
         {
+            // The mod field alone: the WPF head's renderer tail (ActiveModHeaderProvider) is off here.
+            BugReportService.ActiveModHeaderProvider = null;
             // Deliberately make the installed-list answer disagree: the service must inspect the
             // active package's built-in bit, not infer identity from enumeration.
             CoreMods.InstalledModsProvider = () => new Dictionary<string, ModPackage>();
@@ -520,6 +526,7 @@ public class BugReportDiagnosticsTests
         {
             CoreMods.ActiveModPackageProvider = oldPackage;
             CoreMods.InstalledModsProvider = oldInstalled;
+            BugReportService.ActiveModHeaderProvider = oldHeader;
         }
     }
 

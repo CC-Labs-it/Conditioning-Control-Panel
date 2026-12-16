@@ -87,7 +87,7 @@ namespace ConditioningControlPanel.Views.Controls.Studio
             BtnWpSave.IsEnabled = false;
             var folder = Services.WallpaperSaver.DefaultFolder();
             var now = DateTime.Now;
-            // Off the UI thread: Pictures can sit on a slow or synced drive. The collage may rotate away
+            // Off the UI thread: the assets folder can sit on a slow or synced drive. The collage may rotate away
             // mid-copy; that lands as the quiet failure line.
             _ = System.Threading.Tasks.Task.Run(() =>
             {
@@ -471,6 +471,8 @@ namespace ConditioningControlPanel.Views.Controls.Studio
             RowWpInterval.Visibility = (!own && rotate) ? Visibility.Visible : Visibility.Collapsed;
             // Dynamic draws each monitor at its own size, so a fit has nothing to do there.
             RowWpFit.Visibility = _mode != Models.WallpaperMode.Dynamic ? Visibility.Visible : Visibility.Collapsed;
+            // Dynamic is drawn live, so Save stays greyed: say why on screen (ccp-bugs #1775).
+            TxtWpSaveDynamic.Visibility = _mode == Models.WallpaperMode.Dynamic ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>Apply an on/off or mode change. Outside a session nothing runs; the next session start

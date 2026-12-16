@@ -1721,6 +1721,7 @@ namespace ConditioningControlPanel.Views.Deeper
             VideoBrowser.CoreWebView2.NavigationCompleted += OnVideoNavCompleted;
             VideoBrowser.CoreWebView2.ContainsFullScreenElementChanged += OnVideoFullscreenChanged;
             VideoBrowser.CoreWebView2.WebMessageReceived += OnVideoWebMessageReceived;
+            VideoBrowser.CoreWebView2.NewWindowRequested += OnVideoNewWindowRequested;
             return true;
         }
 
@@ -1771,6 +1772,16 @@ namespace ConditioningControlPanel.Views.Deeper
             {
                 App.Logger?.Debug("EnhancementPlayer: web message handler error: {Error}", ex.Message);
             }
+        }
+
+        // A popup (window.open, target=_blank, an ad) would otherwise open a stock WebView2
+        // window that NavigationStarting never sees, outside the player host allowlist.
+        // The player has no use for popups, so every one is swallowed.
+        private static void OnVideoNewWindowRequested(object? sender,
+            Microsoft.Web.WebView2.Core.CoreWebView2NewWindowRequestedEventArgs e)
+        {
+            e.Handled = true;
+            App.Logger?.Debug("EnhancementPlayer: blocked popup to {Host}", Services.Logging.UrlLog.Host(e.Uri));
         }
 
         private static bool IsAllowedPlayerHost(Uri uri)
@@ -2706,6 +2717,7 @@ namespace ConditioningControlPanel.Views.Deeper
                     try { cw.NavigationCompleted -= OnVideoNavCompleted; } catch (Exception ex) { Diag.Swallowed(ex); }
                     try { cw.ContainsFullScreenElementChanged -= OnVideoFullscreenChanged; } catch (Exception ex) { Diag.Swallowed(ex); }
                     try { cw.WebMessageReceived -= OnVideoWebMessageReceived; } catch (Exception ex) { Diag.Swallowed(ex); }
+                    try { cw.NewWindowRequested -= OnVideoNewWindowRequested; } catch (Exception ex) { Diag.Swallowed(ex); }
                 }
             }
             catch (Exception ex) { Diag.Swallowed(ex); }

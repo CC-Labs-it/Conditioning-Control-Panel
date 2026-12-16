@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 
 namespace ConditioningControlPanel.Services;
@@ -11,6 +12,15 @@ namespace ConditioningControlPanel.Services;
 /// to swallow the click — so it must be cheap and touch only thread-safe snapshots (never
 /// WPF dependency properties). Swallowed clicks never reach the app under the cursor;
 /// unswallowed ones pass through untouched, keeping normal desktop right-clicks alive mid-run.
+///
+/// <para>ccp-bugs #1808: a WH_MOUSE_LL hook is called on the message loop of the thread that
+/// installed it. Installed from the UI thread, every mouse event on the whole PC waits on the
+/// UI thread: during a UI stall each one is held for the hook timeout (about 330 ms measured), so
+/// the player "can't click anything" until the stall ends. Built with <c>ownThread: true</c>, the
+/// hook lives on its own background thread with its own message loop, so a UI stall never holds
+/// a click. A cheap watchdog on that thread (one cursor read a second) reinstalls the hook as a
+/// safety net if it ever goes quiet while the pointer moves. Own-thread callbacks run OFF the UI
+/// thread: only owners whose callbacks read thread-safe snapshots may opt in.</para>
 /// </summary>
 public sealed class GlobalMouseHook : IDisposable
 {
@@ -73,13 +83,63 @@ public sealed class GlobalMouseHook : IDisposable
     /// </summary>
     public Action<Point>? MouseMove;
 
-    public GlobalMouseHook()
+    /// <summary>Own-thread mode only: runs ON the hook thread before the hook is installed, so a
+    /// native window made here lives on the hook thread's message loop (the red bubble press
+    /// catcher, which the callback moves under the pointer).</summary>
+    public Action? HookThreadStarted;
+
+    /// <summary>Own-thread mode only: runs ON the hook thread after the hook is removed, just
+    /// before the thread ends.</summary>
+    public Action? HookThreadExiting;
+
+    private readonly bool _ownThread;
+    private HookRun? _run;
+    private long _lastEventTick;
+    private long _lastReinstallTick = long.MinValue / 2;
+    private POINT _watchCursor;
+
+    /// <summary>The watchdog looks this often (own-thread mode).</summary>
+    internal const int WatchdogMs = 1000;
+    /// <summary>The hook heard nothing for this long while the pointer moved: treat it as gone.</summary>
+    internal const int QuietMs = 2000;
+    /// <summary>At most one reinstall this often (a program moving the cursor with SetCursorPos
+    /// never reaches a low-level hook, so it would otherwise read as a dead hook every second).</summary>
+    internal const int ReinstallGapMs = 10000;
+
+    /// <summary>One run of the own-thread hook. Stop flags it; the thread reads the flag after it
+    /// publishes its id, so a Stop that races the thread's start is never lost.</summary>
+    private sealed class HookRun
+    {
+        public uint ThreadId;
+        public bool StopRequested;
+        public readonly ManualResetEventSlim Ready = new(false);
+    }
+
+    public GlobalMouseHook() : this(ownThread: false) { }
+
+    /// <param name="ownThread">True: install the hook on a dedicated background thread (see the
+    /// class remarks, ccp-bugs #1808). False: install on the calling thread, as before.</param>
+    public GlobalMouseHook(bool ownThread)
     {
         _proc = HookCallback;
+        _ownThread = ownThread;
     }
+
+    /// <summary>True while a hook handle is held (tests, logs).</summary>
+    public bool IsInstalled => _hookId != IntPtr.Zero;
+
+    /// <summary>The native id of the own-thread hook thread, 0 when none runs (tests).</summary>
+    internal uint HookThreadId { get { lock (_sync) return _run?.ThreadId ?? 0; } }
+
+    /// <summary>Pure: should the watchdog put the hook back? Only when the pointer moved since its
+    /// last look, the hook heard nothing for <see cref="QuietMs"/>, and the last reinstall was at
+    /// least <see cref="ReinstallGapMs"/> ago.</summary>
+    internal static bool ShouldReinstall(bool pointerMoved, long msSinceLastEvent, long msSinceLastReinstall)
+        => pointerMoved && msSinceLastEvent >= QuietMs && msSinceLastReinstall >= ReinstallGapMs;
 
     public void Start()
     {
+        if (_ownThread) { StartOwnThread(); return; }
         lock (_sync)
         {
             if (_isDisposed || _unhookPending || _hookId != IntPtr.Zero) return;
@@ -92,6 +152,7 @@ public sealed class GlobalMouseHook : IDisposable
 
     public void Stop()
     {
+        if (_ownThread) { StopOwnThread(); return; }
         IntPtr hook;
         lock (_sync)
         {
@@ -103,8 +164,128 @@ public sealed class GlobalMouseHook : IDisposable
         App.Logger?.Debug("Global mouse hook stopped");
     }
 
+    // ---- Own-thread mode (ccp-bugs #1808) ----
+
+    private void StartOwnThread()
+    {
+        HookRun run;
+        lock (_sync)
+        {
+            if (_isDisposed || _unhookPending || _run != null) return;
+            run = new HookRun();
+            _run = run;
+            var thread = new Thread(() => HookThreadMain(run)) { IsBackground = true, Name = "CCP mouse hook" };
+            thread.Start();
+        }
+        // Start used to return with the hook in place; keep that for callers that look right away.
+        run.Ready.Wait(1000);
+    }
+
+    private void StopOwnThread()
+    {
+        HookRun? run;
+        uint tid;
+        lock (_sync)
+        {
+            run = _run;
+            _run = null;
+            if (run == null) return;
+            run.StopRequested = true;
+            tid = run.ThreadId;
+        }
+        // Non-blocking: safe from the hook callback itself and from a stalled UI thread.
+        if (tid != 0) PostThreadMessage(tid, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    private void HookThreadMain(HookRun run)
+    {
+        IntPtr hook = IntPtr.Zero;
+        IntPtr timer = IntPtr.Zero;
+        try
+        {
+            // Make this thread's message queue before its id is published, so a WM_QUIT posted
+            // by Stop always has somewhere to land.
+            PeekMessage(out _, IntPtr.Zero, 0, 0, PM_NOREMOVE);
+            lock (_sync)
+            {
+                run.ThreadId = GetCurrentThreadId();
+                if (run.StopRequested) return;
+            }
+
+            try { HookThreadStarted?.Invoke(); }
+            catch (Exception ex) { App.Logger?.Debug("Mouse hook thread start: {E}", ex.Message); }
+
+            hook = InstallOnThisThread();
+            Volatile.Write(ref _lastEventTick, Environment.TickCount64);
+            GetCursorPos(out _watchCursor);
+            timer = SetTimer(IntPtr.Zero, IntPtr.Zero, (uint)WatchdogMs, IntPtr.Zero);
+            App.Logger?.Debug("Global mouse hook started on its own thread (installed={Ok})", hook != IntPtr.Zero);
+            run.Ready.Set();
+
+            while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
+            {
+                if (msg.message == WM_TIMER && msg.hwnd == IntPtr.Zero && msg.wParam == timer)
+                {
+                    hook = Watchdog(hook);
+                    continue;
+                }
+                TranslateMessage(ref msg);
+                DispatchMessage(ref msg);
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Logger?.Warning("Mouse hook thread: {E}", ex.Message);
+        }
+        finally
+        {
+            run.Ready.Set();
+            if (timer != IntPtr.Zero) KillTimer(IntPtr.Zero, timer);
+            if (hook != IntPtr.Zero)
+            {
+                UnhookWindowsHookEx(hook);
+                Interlocked.CompareExchange(ref _hookId, IntPtr.Zero, hook);
+                App.Logger?.Debug("Global mouse hook stopped (own thread)");
+            }
+            try { HookThreadExiting?.Invoke(); }
+            catch (Exception ex) { App.Logger?.Debug("Mouse hook thread exit: {E}", ex.Message); }
+        }
+    }
+
+    private IntPtr InstallOnThisThread()
+    {
+        using var curProcess = Process.GetCurrentProcess();
+        using var curModule = curProcess.MainModule!;
+        var hook = SetWindowsHookEx(WH_MOUSE_LL, _proc, GetModuleHandle(curModule.ModuleName), 0);
+        if (hook == IntPtr.Zero)
+            App.Logger?.Warning("Global mouse hook failed to install (win32 {Code})", Marshal.GetLastWin32Error());
+        else
+            _hookId = hook;
+        return hook;
+    }
+
+    /// <summary>HOOK THREAD, once a second, a safety net: if the pointer moved and the hook heard
+    /// nothing, reinstall it. One cursor read per look; nothing else runs unless it fires.</summary>
+    private IntPtr Watchdog(IntPtr hook)
+    {
+        if (!GetCursorPos(out var cur)) return hook;
+        bool moved = cur.X != _watchCursor.X || cur.Y != _watchCursor.Y;
+        _watchCursor = cur;
+        long now = Environment.TickCount64;
+        if (!ShouldReinstall(moved, now - Volatile.Read(ref _lastEventTick), now - _lastReinstallTick)) return hook;
+
+        _lastReinstallTick = now;
+        if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);   // false when Windows already took it
+        Interlocked.CompareExchange(ref _hookId, IntPtr.Zero, hook);
+        var fresh = InstallOnThisThread();
+        Volatile.Write(ref _lastEventTick, now);
+        App.Logger?.Information("Mouse hook went quiet while the pointer moved; reinstalled (ok={Ok})", fresh != IntPtr.Zero);
+        return fresh;
+    }
+
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
+        Volatile.Write(ref _lastEventTick, Environment.TickCount64);
         if (nCode >= 0)
         {
             if (wParam == (IntPtr)WM_RBUTTONDOWN || wParam == (IntPtr)WM_LBUTTONDOWN)
@@ -225,6 +406,10 @@ public sealed class GlobalMouseHook : IDisposable
             _unhookFailsafe = null;
         }
 
+        // Own thread: Stop only posts a quit to the hook thread, safe from anywhere and never
+        // waiting on a UI thread that may be the very thing stalled.
+        if (_ownThread) { Stop(); return; }
+
         var disp = Application.Current?.Dispatcher;
         if (disp != null && !disp.HasShutdownStarted)
         {
@@ -264,6 +449,54 @@ public sealed class GlobalMouseHook : IDisposable
 
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     private static extern IntPtr GetModuleHandle(string lpModuleName);
+
+    private const uint WM_QUIT = 0x0012;
+    private const uint WM_TIMER = 0x0113;
+    private const uint PM_NOREMOVE = 0x0000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG
+    {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public POINT pt;
+        public uint lPrivate;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PeekMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TranslateMessage(ref MSG lpMsg);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr DispatchMessage(ref MSG lpMsg);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetTimer(IntPtr hWnd, IntPtr nIDEvent, uint uElapse, IntPtr lpTimerFunc);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool KillTimer(IntPtr hWnd, IntPtr uIDEvent);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
 
     #endregion
 }

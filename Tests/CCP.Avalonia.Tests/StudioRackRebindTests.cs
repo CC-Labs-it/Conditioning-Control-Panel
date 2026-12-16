@@ -20,6 +20,14 @@ public sealed class StudioRackRebindTests
     [InlineData("PanelMindWipe", "MindWipeEnabled", "ChkEnable")]
     [InlineData("PanelSubliminal", "SubliminalEnabled", "ChkEnable")]
     [InlineData("PanelRamp", "IntensityRampEnabled", "ChkEnabled")]
+    // WPF StudioTabView.xaml.cs:1715 rebinds every hosted panel; these re-point themselves on CurrentReplaced.
+    [InlineData("PanelFlash", "FlashEnabled", "ChkEnable")]
+    [InlineData("PanelVideo", "MandatoryVideosEnabled", "ChkEnable")]
+    [InlineData("PanelSpiral", "SpiralEnabled", "ChkEnable")]
+    [InlineData("PanelPinkFilter", "PinkFilterEnabled", "ChkEnable")]
+    [InlineData("PanelBubblePop", "BubblesEnabled", "ChkEnable")]
+    [InlineData("PanelBouncingText", "BouncingTextEnabled", "ChkEnable")]
+    [InlineData("PanelScheduler", "SchedulerEnabled", "ChkEnabled")]
     public Task RestoreRebindsHostedPanel(string panelName, string propertyName, string boxName) =>
         AvaloniaTestDispatcher.RunAsync(() =>
         {
@@ -38,12 +46,15 @@ public sealed class StudioRackRebindTests
                     "PanelLockCard" => "lockcard",
                     "PanelMindWipe" => "mindwipe",
                     "PanelSubliminal" => "subliminal",
-                    _ => "ramp"
+                    "PanelRamp" => "ramp",
+                    "PanelBubblePop" => "bubbles",
+                    _ => panelName["Panel".Length..].ToLowerInvariant()
                 });
                 HeadlessFrame.Publish(host);
                 Dispatcher.UIThread.RunJobs();
                 var panel = rack.FindControl<Control>(panelName)!;
                 if (panel is RampRackPanel ramp) panel = ramp.Inner;
+                if (panel is SchedulerRackPanel scheduler) panel = scheduler.Inner;
                 var box = panel.FindControl<CheckBox>(boxName)!;
                 Assert.False(box.IsChecked);
                 var old = service.Current;
