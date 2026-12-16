@@ -56,6 +56,7 @@ import { GAME_VERSION, NOTES_COPY } from './data/content/changelog.js';   // the
 import { createNotesDesk } from './ui/notes-card.js';
 import { startStaleCheck } from './ui/stale-check.js';
 import { BUILD_TREE } from './data/build-stamp.js';
+import { isChristmas } from './sim/season.js';   // lane X (Christmas): the one season switch
 
 const qs = new URLSearchParams(location.search);
 /* Dev doors (jumps, granted items, cheat wallets, the age-gate skip they carry) open only on a local preview.
@@ -520,6 +521,7 @@ function start(init) {
     const llamaFound = (herd) => { if (herd > 0) { persist(); pen(); } };
     engine.subscribe('golden-llama', () => llamaFound(findLlama(life)));
     mountShopLlama({ doc: document, life, onFind: llamaFound, gentle: ui.gentle });
+    if (isChristmas()) import('./ui/season-antler.js').then((m) => m.mountAntler({ engine })).catch((err) => console.error('antler llama:', err));   // lane X (Christmas): the antler llama, fetched in season only
     mountHomeTip({ doc: document, win: window, storage: fresh ? memoryStorage() : preferenceStorage });   // iPhone Safari, once
     engine.syncQuiet();
     ui.drawPhrase();

@@ -13,10 +13,12 @@ import { HERD_ENDINGS } from '../data/fate.js';
 import { THEME_IDS } from '../data/content/index.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+/* lane X (Christmas, 2026-12-16): stickers that show only once earned, like a retired ending. */
+const SEASONAL = STICKERS.filter((s) => s.season).length;
 const st = (o = {}) => ({ taps: 0, buys: 0, total: 0, clock: 0, picks: {}, owned: {}, tally: {}, ...o });
 
-test('the book: 79 stickers on 9 pages, every old achievement kept, every page and picture real', () => {
-  assert.equal(STICKERS.length, 79);
+test('the book: 80 stickers on 9 pages (79 and the Christmas one), every old achievement kept, every page and picture real', () => {
+  assert.equal(STICKERS.length, 80);
   assert.equal(new Set(STICKERS.map((s) => s.id)).size, STICKERS.length);
   for (const a of ACHIEVEMENTS) {
     const s = STICKER_BY_ID[a.id];
@@ -24,7 +26,7 @@ test('the book: 79 stickers on 9 pages, every old achievement kept, every page a
     assert.equal(s.when, a.when);
     assert.equal(s.hidden, a.hidden);
   }
-  assert.equal(STICKERS.length - ACHIEVEMENTS.length, 46);   // 45, then The Panel (2026-11-21)
+  assert.equal(STICKERS.length - ACHIEVEMENTS.length, 47);   // 45, then The Panel (2026-11-21), then the Christmas one (2026-12-16)
   const pages = new Set(STICKER_PAGES.map((p) => p.id));
   for (const s of STICKERS) {
     assert.ok(pages.has(s.page), `${s.id} page`);
@@ -44,13 +46,13 @@ test('an EMI sticker shows her with her face: never a bare body picture, whose g
 test('retired endings: Drop and One More show only once earned, and Every Ending counts the endings on offer', () => {
   const life = createLife();
   assert.deepEqual(STICKERS.filter((s) => s.legacy).map((s) => s.id).sort(), [...OFF_SHELF].map((id) => `e_${id}`).sort());
-  assert.equal(shown(life).length, STICKERS.length - OFF_SHELF.size);
+  assert.equal(shown(life).length, STICKERS.length - OFF_SHELF.size - SEASONAL);
   const shelf = ENDING_IDS.filter((id) => !OFF_SHELF.has(id) && !HERD_ENDINGS.includes(id));   // The Panel is a bonus, never needed
   assert.equal(STICKER_BY_ID.e_all.when, `shelfEndings:${shelf.length}`);
   for (const id of shelf) life.endings[id] = 1;
   assert.ok(met(STICKER_BY_ID.e_all, st(), life));
   earnSticker(life, 'e_drop', 1);
-  assert.equal(shown(life).length, STICKERS.length - OFF_SHELF.size + 1, 'an old Drop sticker stays in the book');
+  assert.equal(shown(life).length, STICKERS.length - OFF_SHELF.size - SEASONAL + 1, 'an old Drop sticker stays in the book');
 });
 
 test('every ending and every theme has its sticker', () => {
@@ -148,4 +150,29 @@ test('the Living Ad sticker keeps the latest card as numbers, and a pasted save 
   assert.equal(parse(JSON.stringify(bad)).life.adcard, null);
   bad.life.adcard = { f5: 'trance', second: '<b>', seed: 'x', terms: -4 };
   assert.deepEqual(parseCardSnapshot(bad.life.adcard), { f5: 'trance', second: null, seed: 0, total: 0, clock: 0, pics: 0, golden: 0, terms: 0, llamas: 0 });
+});
+
+/* lane X (Christmas, 2026-12-16): one seasonal sticker, three antler llama taps over every run. */
+test('Christmas: the antler sticker is a lifetime one on the Watching page, never an empty slot, and moves no total', () => {
+  const x = STICKER_BY_ID.x_antler;
+  assert.equal(SEASONAL, 1);
+  assert.equal(x.season, 'christmas');
+  assert.equal(x.page, 'watch');
+  assert.equal(x.when, 'life.antler:3');
+  assert.equal(x.scope, 'life', 'never on the run meter');
+  assert.ok(!x.id.startsWith('t_') && !x.id.startsWith('e_'), 'Full Box and Every Ending never count it');
+  const life = createLife();
+  assert.ok(!shown(life).includes(x), 'no empty slot for a player who never earned it');
+  assert.ok(!pageView(life, 'watch').some((v) => v.sticker.id === 'x_antler'));
+  const before = shown(life).length;
+  noteLife(life, 'antler', 2);
+  assert.deepEqual(syncLife(life, 1), [], 'two taps are not enough');
+  noteLife(life, 'antler');
+  assert.deepEqual(syncLife(life, 1), ['x_antler'], 'the third tap earns it');
+  assert.equal(shown(life).length, before + 1, 'once earned it shows for good');
+  assert.equal(pageView(life, 'watch').find((v) => v.sticker.id === 'x_antler').run, 1);
+  assert.deepEqual(dueThisRun(st({ tally: { antler: 9 } }), life, new Set()).map((s) => s.id), dueThisRun(st(), life, new Set()).map((s) => s.id), 'a run tally never earns it');
+  const back = parse(serialize(E.createRun({}), life));
+  assert.equal(back.life.tally.antler, 3, 'the save keeps the count');
+  assert.equal(back.life.stickers.x_antler, 1, 'and the sticker');
 });

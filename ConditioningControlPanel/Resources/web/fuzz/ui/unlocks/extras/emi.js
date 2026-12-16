@@ -7,6 +7,39 @@ import { dragLine } from '../../../data/content/emi-takeover.js';
 import { HOLD_SLOP, railWidth } from '../../dock.js';
 import { FONT, h } from './kit.js';
 import { emiLayoutKey } from '../../cockpit-rules.js';
+import { isChristmas } from '../../../sim/season.js';   // lane X (Christmas): EMI's Santa hat, in season only
+
+/* lane X (Christmas, 2026-12-16): EMI's Santa hat, the pixel hat CCP draws on the same 859 x 869 desk sprite (CCP PR #6259,
+ * CCP.Avalonia/Views/Overlays/WinterHats.cs SantaHat.PixelMap), cell for cell: 29 x 23 cells of 10.1 sprite px with its top
+ * left at (439.15, -3.48). Drawn as one crisp svg over her sprite, so it sways and squashes with her. Worn by default in
+ * season wherever she stands; EMI Hats (emi-unlocks.js em_hat) can swap it. Off season nothing here is built. */
+export const SANTA_PIXELS = Object.freeze([
+  '...............oo............', '...........ooooLLooo.........', '..........oLRLLLLLLLoo.......', '.........oLLRRRRRLLLLLo......',
+  '........oLLLRRRRRRRRRRRo.....', '.......oLLLRRRRRRRRRRRRRo....', '......oLLLLRRRRRRRRRDRRRo....', '......oLLLRRRRRRDDoooDDRRo...',
+  '.....oLLLRRRRRRRRDDoooDDRo...', '.....oLLLRRRRRRRRDDoooDDDo...', '....oLLLRRRRRRRRRDDDoooDDo...', '....oLLLRRRRRRRRRRDDoooDWRo..',
+  '...oLLLLRRRRRRRRRRDDDooWWWo..', '...oLLLRRRRRRRRRRRDDDoWWWWWo.', '.ooWWLLWWRRRRRRRRRDDDDWWWWWWo', 'oWWWWWWWWWRWWRRWWRRDDDoWWWSSo',
+  'oWWWWWWWWWWWWWWWWRRWWDDWSWSo.', '.oWWWWWWWWWWWWWWWWWWWWWWoSo..', '.oWSSWWSSWWWWWWWWWWWWWWWWo...', '.oSooSSooSWSSWWSSWWWWWWWSo...',
+  '..o..oo..oSooSSooWWSSWWSo....', '..........o..oo.oSSooSSo.....', '.................oo..oo......',
+]);
+const SANTA_INK = { o: '#101330', L: '#ff5f73', D: '#a1142f', W: '#ffffff', S: '#c9d8f2', R: '#d92b45' };
+/** Where the hat sits on her sprite, in % of the 859 x 869 picture. */
+export const SANTA_BOX = Object.freeze({ left: 439.15 / 859 * 100, top: -3.48 / 869 * 100, width: 29 * 10.1 / 859 * 100, height: 23 * 10.1 / 869 * 100 });
+/** The hat as an svg: one rect per run of a colour in a row, crisp edges. */
+export function santaSvg() {
+  let rects = '';
+  SANTA_PIXELS.forEach((row, y) => {
+    for (let x = 0; x < row.length;) {
+      let x2 = x;
+      while (x2 < row.length && row[x2] === row[x]) x2++;
+      if (row[x] !== '.') rects += `<rect x="${x}" y="${y}" width="${x2 - x}" height="1" fill="${SANTA_INK[row[x]] || SANTA_INK.R}"/>`;
+      x = x2;
+    }
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 23" shape-rendering="crispEdges" preserveAspectRatio="none">${rects}</svg>`;
+}
+const SANTA_CSS = `.xe-santa{position:absolute;left:${SANTA_BOX.left.toFixed(3)}%;top:${SANTA_BOX.top.toFixed(3)}%;width:${SANTA_BOX.width.toFixed(3)}%;height:${SANTA_BOX.height.toFixed(3)}%;pointer-events:none;image-rendering:pixelated;opacity:0;transition:opacity .45s ease-out;}
+.xe-santa[data-on]{opacity:1;}
+.xe[data-borrowed] .xe-santa{visibility:hidden;}`;
 
 const POSE = { happy: 'body-idle', glee: 'body-pet', annoyed: 'body-smug', rage: 'body-shock', sleep: 'body-sad' };
 const SWAY = ['body-sway1', 'body-sway2', 'body-sway3', 'body-sway4'];
@@ -78,6 +111,17 @@ export function getEmi(ctx) {
   animateEmiFace(ctx, face, el);
   const hat = h('div', `font-size:${Math.round(size * 0.42)}px;`, '', sprite);
   hat.className = 'xe-h';
+  /* lane X (Christmas): the Santa hat, on by default in season; em_hat may take it off for one of its own and back. */
+  let santa = null;
+  if (isChristmas()) {
+    ctx.css(SANTA_CSS);
+    santa = h('img', '', null, sprite);
+    santa.className = 'xe-santa';
+    santa.alt = '';
+    santa.draggable = false;
+    santa.src = `data:image/svg+xml,${encodeURIComponent(santaSvg())}`;
+    santa.toggleAttribute('data-on', true);
+  }
   const controls = h('div', '', null, el);
   controls.className = 'xe-c';
   for (const name of [...Object.values(POSE), ...SWAY, 'body']) frame(name);
@@ -154,6 +198,15 @@ export function getEmi(ctx) {
       finally { petBubble = null; }
     },
     adopt(c) { ctxs = c; },
+    /** lane X (Christmas): the Santa hat on or off (a 450 ms fade, none under Gentle or reduced motion). Answers whether
+     *  there is one: off season there is none and this does nothing. */
+    santa(on) {
+      if (!santa) return false;
+      santa.style.transition = ctxs.gentle || ctxs.reduced ? 'none' : '';
+      santa.toggleAttribute('data-on', !!on);
+      return true;
+    },
+    get hasSanta() { return !!santa; },
     /* Mood for ms, then back to happy. No ms: until the next mood call. */
     mood(m, ms = 0) {
       mood = m;
