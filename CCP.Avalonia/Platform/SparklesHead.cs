@@ -29,7 +29,7 @@ internal static class SparklesHead
         var same = string.Equals(FriendsHead.Identity()?.UnifiedId, account, StringComparison.Ordinal);
         var before = s.SkillPoints;
         if (!V2WalletAdoption.Decide(same, fromBuy: false, sp, before, out var next)) return;
-        s.SkillPoints = next;
+        SparklesLedger.Write(s, next, SparkleSource.Place);
         CoreSettings.Save();
         SparklePointRewards.PublishCredit(before, next, SparklePointSource.Place);
     }
