@@ -43,6 +43,11 @@ public sealed class RaceEngineFetcher(HttpClient http, string userData)
         {
             NoLinks(root);
             Directory.CreateDirectory(root);
+            foreach (var orphan in Directory.GetDirectories(root, ".fetch-*"))
+            {
+                NoLinks(orphan);
+                Directory.Delete(orphan, true);
+            }
             var target = Path.Combine(root, package.DirectoryName);
             NoLinks(target);
             var executable = Path.Combine(target, "electron");

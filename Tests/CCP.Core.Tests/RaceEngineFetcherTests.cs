@@ -93,6 +93,19 @@ public sealed class RaceEngineFetcherTests : IDisposable
         Assert.Empty(Directory.GetDirectories(Root, ".fetch-*"));
     }
     [Fact]
+    public async Task FetchSweepsOrphanedStagingEvenWhenInstalled()
+    {
+        var bytes = Zip();
+        using var http = new HttpClient(new Handler(bytes));
+        var fetcher = new RaceEngineFetcher(http, data);
+        var path = await fetcher.FetchAsync(Pin(bytes));
+        var orphan = Path.Combine(Root, ".fetch-orphan");
+        Directory.CreateDirectory(orphan);
+        File.WriteAllText(Path.Combine(orphan, "partial"), "partial");
+        Assert.Equal(path, await fetcher.FetchAsync(Pin(bytes)));
+        Assert.False(Directory.Exists(orphan));
+    }
+    [Fact]
     public async Task InstalledRequiresExecutableAndMatchingReceipt()
     {
         var bytes = Zip();

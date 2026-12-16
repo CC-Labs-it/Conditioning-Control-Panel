@@ -193,6 +193,18 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
+    public void FirstRace_CloseCancelsFetch() => FirstRace((w, fake) =>
+    {
+        Click(w.RaceDownload);
+        w.Close();
+        var cancelled = fake.Token.IsCancellationRequested;
+        fake.Reply.SetResult(RaceEngineFetchResult.Installed);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(cancelled);
+        Assert.Null(w.PageUrl);
+    });
+
+    [Fact]
     public void FirstRace_SlowerStartsOwnedWebHostAndPanicClosesIt() => FirstRace((w, fake) =>
     {
         Click(w.RaceDownload);
