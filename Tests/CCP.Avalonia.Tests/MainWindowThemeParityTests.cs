@@ -28,6 +28,116 @@ public sealed class MainWindowThemeParityTests
     }
 
     [Fact]
+    public Task CollapsibleCardGlowFollowsAccentOutsideClippedCard() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var card = new Expander { Theme = (ControlTheme)Application.Current!.FindResource("CollapsibleCard")!, Header = "Header", Content = "Content" };
+        var host = new Window { Width = 300, Height = 200, Content = card };
+        host.Resources["PinkColor"] = Colors.Cyan;
+        host.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            var glow = card.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "CardGlow");
+            Assert.False(glow.ClipToBounds);
+            Assert.True(Assert.IsType<Border>(glow.Child).ClipToBounds);
+            Assert.Equal(15, glow.BoxShadow[0].Blur);
+            Assert.Equal(Color.FromArgb(38, 0, 255, 255), glow.BoxShadow[0].Color);
+            host.Resources["PinkColor"] = Colors.Red;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Color.FromArgb(38, 255, 0, 0), glow.BoxShadow[0].Color);
+        }
+        finally { host.Close(); }
+        return Task.CompletedTask;
+    });
+
+    // WPF Resources/Theme/MainWindow.xaml:388-399: BlinkTrainerGradientSlider 16px pink thumb carries
+    // an 8px 0.8 pink glow (BoxShadow via InputFx rather than DropShadowEffect, P82), unclipped.
+    [Fact]
+    public Task BlinkTrainerSliderThumbDrawsPinkGlowAndFollowsAccent() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var view = new BlinkTrainerTabView();
+        var host = new Window { Width = 900, Height = 700, Content = view };
+        host.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            var accent = (Color)host.FindResource("PinkColor")!;
+            foreach (var name in new[] { "SliderBlinkTrainerDurationNew", "SliderBlinkTrainerOpacityNew" })
+            {
+                var slider = view.FindControl<Slider>(name)!;
+                Assert.False(slider.ClipToBounds);
+                Assert.False(Assert.IsType<Grid>(slider.GetVisualChildren().Single()).ClipToBounds);
+                var track = slider.GetVisualDescendants().OfType<Track>().Single();
+                Assert.False(track.ClipToBounds);
+                var thumb = slider.GetVisualDescendants().OfType<Thumb>().Single();
+                Assert.False(thumb.ClipToBounds);
+                var body = Assert.Single(thumb.GetVisualChildren().OfType<Border>());
+                Assert.Null(body.Effect);
+                Assert.False(body.ClipToBounds);
+                Assert.Equal(16, body.Width);
+                Assert.Equal(16, body.Height);
+                Assert.Equal(new CornerRadius(8), body.CornerRadius);
+                Assert.Equal(new Thickness(1.5), body.BorderThickness);
+                Assert.Equal(1, body.BoxShadow.Count);
+                Assert.Equal(8, body.BoxShadow[0].Blur);
+                Assert.Equal(0, body.BoxShadow[0].OffsetX);
+                Assert.Equal(0, body.BoxShadow[0].OffsetY);
+                Assert.Equal(Color.FromArgb(204, accent.R, accent.G, accent.B), body.BoxShadow[0].Color);
+            }
+
+            var modAccent = Color.FromRgb(0x18, 0xB8, 0xE0);
+            host.Resources["PinkColor"] = modAccent;
+            Dispatcher.UIThread.RunJobs();
+            var durationBody = view.FindControl<Slider>("SliderBlinkTrainerDurationNew")!
+                .GetVisualDescendants().OfType<Thumb>().Single().GetVisualChildren().OfType<Border>().Single();
+            Assert.Equal(Color.FromArgb(204, modAccent.R, modAccent.G, modAccent.B), durationBody.BoxShadow[0].Color);
+        }
+        finally { host.Close(); }
+        return Task.CompletedTask;
+    });
+
+    // WPF App.xaml.cs:2091-2111 forces PopupAnimation.None on every ComboBox PART_Popup, so neither
+    // combo theme may animate its popup on open or close.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ComboPopupOpensAndClosesWithoutAnimation(bool compact) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var runs = 0;
+        var priorRunner = global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.RunAnimation;
+        global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.RunAnimation = (_, _, _) => { runs++; return Task.CompletedTask; };
+        var combo = new ComboBox { Width = 200, ItemsSource = new[] { "one", "two" }, SelectedIndex = 0 };
+        if (compact) combo.Theme = (ControlTheme)Application.Current!.FindResource("DarkComboBoxStyle")!;
+        var host = new Window { Width = 400, Height = 300, Content = combo };
+        try
+        {
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var popup = combo.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_Popup");
+            Assert.Equal(global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.Motion.None,
+                global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.GetAnimation(popup));
+
+            combo.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(popup.IsOpen);
+            combo.IsDropDownOpen = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(popup.IsOpen);
+            Assert.Equal(0, runs);
+        }
+        finally
+        {
+            host.Close();
+            Dispatcher.UIThread.RunJobs();
+            global::ConditioningControlPanel.Avalonia.Controls.InputPopupFx.RunAnimation = priorRunner;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task CollapsibleCardChevronUsesExpandAndCollapseTransition() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Setup();
