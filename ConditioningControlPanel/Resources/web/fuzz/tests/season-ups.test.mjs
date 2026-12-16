@@ -13,7 +13,8 @@ import { chipRows, countsClear, LIGHTS, lightsHtml, lightsLayout, mountSeasonUps
 import { LIFE_TALLIES, STICKER_BY_ID } from '../data/content/stickers.js';
 import { met, noteLife, shown, syncLife } from '../sim/stickers.js';
 import { createLife, parse, serialize } from '../sim/save.js';
-import { createRun } from '../sim/economy.js';
+import { createRun, quoteSideLump, sideLump } from '../sim/economy.js';
+import { CONFIG } from '../data/config.js';
 import { buttonShopReady, FACE_STYLES, styleListed } from '../ui/button-shop.js';
 import { FACE_HTML } from '../ui/button-face-art.js';
 import { SHOP_WAVES } from '../ui/wave-ribbon.js';
@@ -79,6 +80,17 @@ test('the lifetime mark keeps ids it does not know', () => {
   assert.deepEqual(seasonMarks({ store: { [SEASON_UPS_KEY]: { own: [1, 2] } } }), []);
   const back = parse(serialize(null, life, {}));
   assert.deepEqual(seasonMarks(back.life).sort(), ['shovel', 'snow_globe_2027']);
+});
+
+test('shovel: a pile pays its whole ask outside the shared side budget, so no other prize shrinks', () => {
+  assert.ok(CONFIG.FULL_PRIZE_SOURCES.includes('shovel'));
+  const s = createRun();
+  s.side.budget = 10; s.side.asked = 1000; s.side.paid = 10;   // a late run whose prizes asked for far more than the budget
+  assert.equal(quoteSideLump(s, 400, 'shovel'), 400, 'one tap asked, one tap paid');
+  const before = { ...s.side };
+  sideLump(s, 400, 'shovel');
+  assert.deepEqual({ ...s.side }, before, 'the shared budget never hears about the shovel');
+  assert.ok(quoteSideLump(s, 400, 'lump') < 400, 'another prize is still held to the budget');
 });
 
 test('shovel: a press pays about one tap per full pile, a hover pays nothing, one press at most three piles', () => {

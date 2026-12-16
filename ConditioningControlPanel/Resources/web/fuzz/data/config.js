@@ -88,8 +88,10 @@ export const CONFIG = Object.freeze({
   /** How much of the budget a prize can claim, per unit it asks for. A choice the player got right should not shrink like a
    * corner hit nobody pressed for. Sources not named here are 1. */
   SIDE_WEIGHT: Object.freeze({ levels: 4, golden: 3 }),
-  /** Sources that pay their ask in full, outside every budget. Empty since the toys got their own budgets (2026-11-10). */
-  FULL_PRIZE_SOURCES: Object.freeze([]),
+  /** Sources that pay their ask in full, outside every budget. The toys left this list when they got their own budgets
+   *  (2026-11-10). The Christmas Snow Shovel is on it (owner 2026-12-16, "about one tap's worth per pile"): its ask is one
+   *  hand tap per pile and three piles a press at most, and inside the shared budget it would shrink every other prize. */
+  FULL_PRIZE_SOURCES: Object.freeze(['shovel']),
   /** Toy budgets (owner 2026-11-10, "active toys pay for attention"): each on-screen game has its own budget, this share of
    *  what taps, walls and per-second pay earned while the game is owned and switched on, sized by the attention it takes.
    *  The shares add up to 1, so a player who plays every toy roughly doubles the base income. A toy nobody plays pays
