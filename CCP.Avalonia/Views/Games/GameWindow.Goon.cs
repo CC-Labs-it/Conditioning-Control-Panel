@@ -1,5 +1,6 @@
 using System;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Transfer;
 using Newtonsoft.Json.Linq;
@@ -52,6 +53,11 @@ internal sealed partial class GameWindow
                     _goonPaint = paint;
                     _goonPaintMove = now;
                 }
+                handled = true;
+                break;
+            case "funnel":
+                // WPF GoonHostService.cs:828-830: recap end card counts and opens plan checkout unless exiting or closing.
+                FunnelPageMessage.Handle(message, !_closing && !_shellExiting);
                 handled = true;
                 break;
         }
