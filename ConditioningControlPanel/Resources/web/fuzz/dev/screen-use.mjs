@@ -37,6 +37,10 @@ const ROUTES = {
   feed: { f1: 'eyes', f2: 'strict', f3: 'scroll', f4: 'sell', f5: 'goon' },
 };
 const ROUTE = ROUTES[env.ROUTE] ? env.ROUTE : 'slides';
+/* lane P (Christmas update, 2026-12-16): F5 picks the theme (the fifth fork); PROBE=1 adds dev/declutter-probe.js and
+   measures the counter's contrast (dev/declutter-contrast.mjs) at every state; QUIZ=1 asks EMI's quiz after LATE */
+if (env.F5) ROUTES[ROUTE].f5 = env.F5;
+const PROBE = env.PROBE === '1', QUIZ = env.QUIZ === '1';
 /* css px per mm of glass, from each phone's screen width in mm (for the thumb zones) */
 const SETS = {
   'wk-390': { engine: 'webkit', W: 390, H: 844, mm: 390 / 64.2, label: 'iPhone 12-14 (WebKit)' },
@@ -46,6 +50,7 @@ const SETS = {
   'cr-430': { engine: 'chromium', W: 430, H: 932, mm: 430 / 71.5, label: 'iPhone Pro Max (Chrome)' },
   'cr-390': { engine: 'chromium', W: 390, H: 844, mm: 390 / 64.2, label: 'iPhone 12-14 (Chrome)' },
   'cr-375': { engine: 'chromium', W: 375, H: 667, mm: 375 / 58.5, label: 'iPhone SE (Chrome)' },
+  'cr-1280': { engine: 'chromium', W: 1280, H: 800, mm: 1280 / 300, label: 'desktop (Chrome)', desktop: true },   // lane P: no phone shell
 };
 const setNames = (env.SETS || 'wk-390,wk-375,cr-360,cr-412,cr-430').split(',').map((s) => s.trim()).filter((s) => SETS[s]);
 const editions = (env.EDITIONS || 'small,full').split(',').map((s) => s.trim()).filter((s) => s === 'small' || s === 'full');
@@ -60,6 +65,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync(OUT, { recursive: true });
 const measureSrc = readFileSync(join(HERE, 'measure-page.js'), 'utf8');
 const suSrc = readFileSync(join(HERE, 'screen-use-page.js'), 'utf8');
+const probeSrc = PROBE ? readFileSync(join(HERE, 'declutter-probe.js'), 'utf8') : '';
+const { counterContrast } = PROBE ? await import('./declutter-contrast.mjs') : {};
 
 /* the picture kit, Playwright side (as dev/tap-hitch.mjs does for WebKit): host.js at document start, CDN urls from disk */
 const shim = await import(pathToFileURL(join(PICS_KIT, 'shim.mjs')).href);
@@ -96,7 +103,7 @@ const MUTE_CHECK = `(() => { const media = [...document.querySelectorAll('audio,
 async function openPage(set, edition, { notice = true } = {}) {
   const S = SETS[set];
   const browser = await browserFor(S.engine);
-  const ctx = await browser.newContext({ viewport: { width: S.W, height: S.H }, screen: { width: S.W, height: S.H }, deviceScaleFactor: DPR, isMobile: S.engine !== 'firefox', hasTouch: true,
+  const ctx = await browser.newContext(S.desktop ? { viewport: { width: S.W, height: S.H }, deviceScaleFactor: Math.min(DPR, 1) } : { viewport: { width: S.W, height: S.H }, screen: { width: S.W, height: S.H }, deviceScaleFactor: DPR, isMobile: S.engine !== 'firefox', hasTouch: true,
     userAgent: S.engine === 'webkit' || /390|375|430/.test(set) ? UA : UA_ANDROID });
   await ctx.addInitScript(MUTE);   // on the context: every page it ever opens is muted
   const page = await ctx.newPage();
@@ -105,6 +112,7 @@ async function openPage(set, edition, { notice = true } = {}) {
   await page.addInitScript(measureSrc);
   await page.addInitScript('window.__seed(7)');
   await page.addInitScript(suSrc);
+  if (PROBE) await page.addInitScript(probeSrc);
   await page.addInitScript(`try { localStorage.setItem('fuzz:home-tip', '1'); ${notice ? '' : "localStorage.setItem('fuzz:phone-notice', '1');"} } catch (e) {}`);
   await page.addInitScript(hostSrc(edition));
   let served = 0;
@@ -119,7 +127,7 @@ async function openPage(set, edition, { notice = true } = {}) {
     if (mm && (mm[1] !== '' || mm[2] !== '')) { const start = mm[1] === '' ? Math.max(0, total - Number(mm[2])) : Math.min(Number(mm[1]), total - 1); const end = mm[1] !== '' && mm[2] !== '' ? Math.min(total - 1, Number(mm[2])) : total - 1; return route.fulfill({ status: 206, headers: { ...head, 'content-range': `bytes ${start}-${end}/${total}` }, body: buf.subarray(start, end + 1) }); }
     return route.fulfill({ status: 200, headers: head, body: buf });
   });
-  await page.goto(`http://127.0.0.1:${PORT}/fuzz/index.html?fresh=1&edition=${edition}&phone-shell=1`);
+  await page.goto(`http://127.0.0.1:${PORT}/fuzz/index.html?fresh=1&edition=${edition}${S.desktop ? '' : '&phone-shell=1'}`);
   for (let i = 0; i < 600; i++) {
     if (await page.evaluate(() => { window.__vt.advance(50); return !!(window.fuzz && window.fuzz.tips); }).catch(() => false)) break;
     await sleep(25);
@@ -180,6 +188,12 @@ async function snap(ctxRec, page, state, note = '') {
   await page.screenshot({ path: join(ctxRec.dir, file), type: 'jpeg', quality: Q });
   const m = await page.evaluate((o) => window.__su.measure(o), { pxPerMm: ctxRec.mm, tag: state });
   m.file = `${ctxRec.key}/${file}`; m.state = state; m.note = note; m.card = await page.evaluate(CARD).catch(() => null);
+  if (PROBE) {
+    m.probe = await page.evaluate(() => window.__dc.probe()).catch((e) => ({ error: String(e.message || e).slice(0, 200) }));
+    m.contrast = await counterContrast(page, m.probe?.counter, DPR).catch((e) => ({ error: String(e.message || e).slice(0, 200) }));
+    const b = m.probe?.badges, q = m.probe?.quiz, c = m.contrast;
+    say(`    probe: badges ${b?.n} (red ${b?.red}) | quiz ${q?.card ? 'on, covers ' + (q.coveredToys.join(',') || 'no toy') : q?.waiting ? 'waiting' : 'none'} | copies ${m.probe?.copies?.n} | contrast p5 ${c?.p5} min ${c?.min} median ${c?.median}`);
+  }
   ctxRec.shots.push(m);
   say(`  ${ctxRec.key} ${state}: use ${m.area.useNow}% empty ${m.area.empty}% ctl ${m.thumb.n} (<44 ${m.thumb.under44}) tiny ${m.text.under12} ${note}`);
 }
@@ -247,6 +261,10 @@ async function survey(set, edition) {
     await run(page, 3, 4); await page.evaluate(CLEAR);
     await run(page, 4, 8);
     await snap(rec, page, 'late-hectic', `the plan's last row (${stop ? stop.stop + ' ' + (stop.id || '') : 'no stop'}), tapping 8 a second`);
+    if (QUIZ) {   // lane P: EMI's quiz asked on the late screen (the way dev/quiz-drive.mjs asks it), then 12 s later
+      const asked = await page.evaluate(() => { const q = window.fuzz.engine.scopes.get('quiz'); if (!q?.ret?.ask) return false; q.ret.close?.(); q.ret.ask('none'); return true; });
+      if (asked) { await run(page, 1.5, 4); await snap(rec, page, 'late-quiz', 'the quiz asked on the late screen, 1.5 s on'); await run(page, 12, 4); await snap(rec, page, 'late-quiz-later', 'the quiz, 13.5 s on'); }
+    }
     if (await touch(page, '#ck-shop') !== 'absent') { await run(page, 1); await snap(rec, page, 'late-shop', 'the Shop button pressed, late'); await touch(page, '#ck-shop'); await page.evaluate(CLEAR); await run(page, 1); }
     /* small: the locked tile opens the door card (the Expo door of the small edition) */
     if (edition === 'small') {
