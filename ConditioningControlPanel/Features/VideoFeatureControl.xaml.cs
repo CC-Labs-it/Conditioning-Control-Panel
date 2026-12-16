@@ -110,6 +110,13 @@ namespace ConditioningControlPanel.Features
                 ChkFloatingTogether.IsChecked = s.MandatoryVideoFloatingTogether;
                 ChkFloatingKeepSound.IsChecked = s.MandatoryVideoFloatingKeepSound;
                 ChkReplayFailedCheck.IsChecked = s.MandatoryVideoReplayAfterFailedCheck;
+                ChkQuietInApp.IsChecked = s.MandatoryVideoQuietInAppAudio;
+                RowQuietMode.Visibility = s.MandatoryVideoQuietInAppAudio ? Visibility.Visible : Visibility.Collapsed;
+                CmbQuietMode.Items.Clear();
+                CmbQuietMode.Items.Add(new ComboBoxItem { Content = Loc.Get("video_quiet_mode_pause"), Tag = Services.Audio.VideoAudioQuiet.ModePause });
+                CmbQuietMode.Items.Add(new ComboBoxItem { Content = Loc.Get("video_quiet_mode_lower"), Tag = Services.Audio.VideoAudioQuiet.ModeLower });
+                CmbQuietMode.SelectedIndex = Services.Audio.VideoAudioQuiet.ModeFor(true, s.MandatoryVideoQuietMode)
+                    == Services.Audio.VideoQuietMode.Lower ? 1 : 0;
                 // The fold opens on its own when a row inside is off its default, so a setting
                 // someone changed is never hidden from them. It never closes itself.
                 if (s.VideoTargetMonitor != App.MonitorTargetFollowGlobal
@@ -244,6 +251,26 @@ namespace ConditioningControlPanel.Features
             App.Settings?.Save();
         }
 
+        /// <summary>Read when the next video starts; a video already playing keeps what it did.</summary>
+        private void ChkQuietInApp_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_isLoading) return;
+            var s = App.Settings?.Current;
+            if (s == null) return;
+            s.MandatoryVideoQuietInAppAudio = ChkQuietInApp.IsChecked == true;
+            RowQuietMode.Visibility = s.MandatoryVideoQuietInAppAudio ? Visibility.Visible : Visibility.Collapsed;
+            App.Settings?.Save();
+        }
+
+        private void CmbQuietMode_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoading || CmbQuietMode.SelectedItem is not ComboBoxItem { Tag: string mode }) return;
+            var s = App.Settings?.Current;
+            if (s == null || s.MandatoryVideoQuietMode == mode) return;
+            s.MandatoryVideoQuietMode = mode;
+            App.Settings?.Save();
+        }
+
         /// <summary>Read at the next attention verdict.</summary>
         private void ChkReplayFailedCheck_Changed(object sender, RoutedEventArgs e)
         {
@@ -284,6 +311,8 @@ namespace ConditioningControlPanel.Features
                 e.PropertyName == nameof(Models.AppSettings.MandatoryVideoFloatingTogether) ||
                 e.PropertyName == nameof(Models.AppSettings.MandatoryVideoFloatingKeepSound) ||
                 e.PropertyName == nameof(Models.AppSettings.MandatoryVideoReplayAfterFailedCheck) ||
+                e.PropertyName == nameof(Models.AppSettings.MandatoryVideoQuietInAppAudio) ||
+                e.PropertyName == nameof(Models.AppSettings.MandatoryVideoQuietMode) ||
                 e.PropertyName == nameof(Models.AppSettings.VideoTargetMonitor))
             {
                 Dispatcher.BeginInvoke(new Action(LoadFromSettings));
