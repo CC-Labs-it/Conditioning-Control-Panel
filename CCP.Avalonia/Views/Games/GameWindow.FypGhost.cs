@@ -158,12 +158,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (!_closing)
                 {
                     var r = _fypRestore;
+                    // WPF FypHostService.cs:963-969: un-minimize first so bounds restore does not land on a minimized window.
+                    if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
                     (WindowDecorations, Topmost, Position, Width, Height) = (r.Deco, r.Top, r.Pos, r.W, r.H);
                     WindowState = r.State;
                 }
             }
             catch (Exception ex) { Log.Debug("[Game] fyp: ghost restore: {E}", ex.Message); }
+            bool mirrored = _fypMirrored;
             _fypMirrored = false;
+            if (mirrored && !_closing)
+            {
+                // WPF FypHostService.cs:978-979: kick render visibility after restoring the parked feed.
+                try { ResyncWebRender(); }
+                catch (Exception ex) { Log.Debug("[Game] fyp: ghost exit render kick: {E}", ex.Message); }
+            }
             _fypGhostExitUtc = FypGhostNow();
             Post(new { type = "clickThrough", on = false });
             Log.Information("[Game] fyp: ghost mode off");
@@ -203,6 +212,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (!_fypGhosted || !_fypMirrored || _closing) return;
             if (WindowState == WindowState.Minimized) { WindowState = WindowState.Normal; Position = _fypPark; }
+            // WPF FypHostService.cs:1037-1038: kick render visibility before refreshing the DWM thumbnail.
+            try { ResyncWebRender(); }
+            catch (Exception ex) { Log.Debug("[Game] fyp: ghost heal render kick: {E}", ex.Message); }
             if (_fypMirror != null) FypGhostMirrorRefresh(_fypMirror);
             Log.Information("[Game] fyp: parked ghost source healed");
         }
@@ -211,14 +223,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// the owner cascade hide, then heal (:721). Never swallows anything otherwise.</summary>
         internal IntPtr FypGhostWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (!_fypGhosted || !_fypMirrored) return IntPtr.Zero;
+            if (!_fypGhosted || !_fypMirrored || _closing) return IntPtr.Zero;
             if (msg == 0x0112 /* WM_SYSCOMMAND */ && ((long)wParam & 0xFFF0) == 0xF020 /* SC_MINIMIZE */) handled = true;
             else if (msg == 0x0018 /* WM_SHOWWINDOW */ && wParam == IntPtr.Zero)
             {
                 if (lParam != IntPtr.Zero) handled = true;
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (!_fypGhosted) return;
+                    if (!_fypGhosted || !_fypMirrored || _closing) return;
                     if (OperatingSystem.IsWindows() && hwnd != IntPtr.Zero && !Win32GhostMirror.IsWindowVisible(hwnd))
                         Win32GhostMirror.ShowNative(hwnd, 8 /* SW_SHOWNA */);
                     HealFypGhostSource();
