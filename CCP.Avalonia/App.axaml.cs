@@ -355,6 +355,8 @@ namespace ConditioningControlPanel.Avalonia
         internal static Services.Descent.DescentService? Descent { get; set; }
         /// <summary>WPF App.DiscordRpc. Null until startup built it (and in headless tests).</summary>
         internal static Services.DiscordRichPresenceService? DiscordRpc { get; set; }
+        /// <summary>WPF App.Lobby (App.xaml.cs:709). Shared across shell billboard and Lobby tab; null in headless tests unless seeded.</summary>
+        internal static Services.Lobby.LobbyPoll? Lobby { get; set; }
 
         /// <summary>The presence switch moved (either surface): the other one repaints from the setting.</summary>
         internal static event Action? RichPresenceChanged;
@@ -1562,6 +1564,8 @@ namespace ConditioningControlPanel.Avalonia
                     Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"), Environment.GetEnvironmentVariable(Platform.FriendsHead.EnvVar));
                 // WPF App.xaml.cs:462 StakeAppHooks.Seed: the stakes' Chaster gate, loss row and wallet (the wire rides the invites door above).
                 Platform.StakeHead.Seed();
+                // WPF App.xaml.cs:2648: one shared Lobby poller for the billboard and Lobby tab (polls only while leased).
+                Lobby = Views.Tabs.AvailableSubjectsTabView.BuildLobby();
                 CoreProgression.TrackBubbleCountResultProvider = correct => Achievements?.TrackBubbleCountResult(correct);
                 CoreProgression.TrackBubbleCountGameStartedProvider = () => Achievements?.TrackBubbleCountGameStarted();
                 CoreProgression.TrackBubbleCountCompletedProvider = () => Quests?.TrackBubbleCountCompleted();
@@ -2170,6 +2174,7 @@ namespace ConditioningControlPanel.Avalonia
             try { Platform.LeashHead.Stop(); } catch { /* WPF App.OnExit:6289-6292, before the friends poll it rides */ }
             try { Platform.ScreenMirrorHead.Shutdown(); } catch { /* WPF App.OnExit:6505 */ }
             try { DiscordRpc?.Dispose(); } catch { /* WPF App.OnExit:6296 */ }
+            try { Lobby?.Dispose(); } catch { /* shared Lobby poller stops on exit */ }
             try { Platform.FriendsLanding.Stop(); } catch { /* WPF FriendsLanding.Stop on the panel's Closed: no card outlives the app */ }
             try { (Platform.FriendsHead.Service as IDisposable)?.Dispose(); } catch { /* WPF App.OnExit: the friends poll stops */ }
             ReleasePrivacyLedger();

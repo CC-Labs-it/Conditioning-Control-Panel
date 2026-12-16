@@ -137,4 +137,23 @@ public sealed class LobbyPollTests {
         var signedOut = new RemoteLobbyApi(http, () => null, () => "https://example.invalid");
         Assert.Empty((await signedOut.FetchAsync()).Seats);
     }
+    [Fact]
+    public void WatchBadgeUsesSlowPaceYieldsToFullWatchAndStopsOnLastLease() {
+        var timer = new Timer(); var calls = 0; long now = 10_000;
+        using var lobby = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => { calls++; return Task.FromResult(new PbpLobbyReply(Array.Empty<PbpOpenSeat>(), Array.Empty<PbpPlayingGame>(), true)); },
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true))) { NowMs = () => now };
+        var badge = lobby.WatchBadge();
+        Assert.True(timer.Running); Assert.Equal(LobbyPollPlan.Badge, timer.Interval); Assert.Equal(1, calls);
+        var full = lobby.Watch();
+        Assert.Equal(LobbyPollPlan.Base, timer.Interval); Assert.Equal(2, calls);
+        full.Dispose();
+        Assert.True(timer.Running); Assert.Equal(LobbyPollPlan.Badge, timer.Interval);
+        badge.Dispose();
+        Assert.False(timer.Running);
+        now += 1_000; // fresher than Badge pace: no round on re-acquiring badge lease
+        using var fresh = lobby.WatchBadge();
+        Assert.True(timer.Running); Assert.Equal(LobbyPollPlan.Badge, timer.Interval); Assert.Equal(2, calls);
+    }
 }

@@ -19,9 +19,13 @@ public sealed class LobbyPoll : IDisposable
     private readonly object _gate = new();
     private Task? _inflight;
     private int _watchers;
+    private int _badgeWatchers;
+    private long _lastRoundMs;
     private bool _disposed;
+    internal Func<long> NowMs { get; set; } = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public LobbySnapshot Snapshot { get; private set; } = LobbySnapshot.Empty;
     public bool LastRoundOk { get; private set; } = true;
+    public bool BadgeOnly => _watchers == 0 && _badgeWatchers > 0;
     public event Action<LobbySnapshot>? Changed;
     public LobbyPoll(IUiTimer timer, Func<bool> signedIn, Func<IReadOnlyList<Friend>> friends,
         Func<Task<PbpLobbyReply>> chess, Func<Task<OpenTablesReply>> goon,
@@ -35,14 +39,25 @@ public sealed class LobbyPoll : IDisposable
     }
     public IDisposable Watch()
     {
-        if (_disposed) return new Lease(null);
+        if (_disposed) return new Lease(null, false);
         if (++_watchers == 1) { _timer.Interval = LobbyPollPlan.Base; _timer.Start(); }
         _ = RefreshAsync();
-        return new Lease(this);
+        return new Lease(this, false);
+    }
+    /// <summary>WPF LobbyService.WatchBadge (LobbyService.cs:114-125): slow pace while the panel
+    /// is on screen; a full Watch lease beside it wins.</summary>
+    public IDisposable WatchBadge()
+    {
+        if (_disposed) return new Lease(null, true);
+        bool start = ++_badgeWatchers == 1 && _watchers == 0;
+        bool round = _watchers == 0 && LobbyPollPlan.BadgeWantsRoundNow(NowMs(), _lastRoundMs);
+        if (start) { _timer.Interval = LobbyPollPlan.Badge; _timer.Start(); }
+        if (round) _ = RefreshAsync();
+        return new Lease(this, true);
     }
     private void OnTick(object? sender, EventArgs e)
     {
-        if (!_disposed && _watchers > 0) _ = RefreshAsync();
+        if (!_disposed && (_watchers > 0 || _badgeWatchers > 0)) _ = RefreshAsync();
     }
     public Task RefreshAsync()
     {
@@ -81,7 +96,7 @@ public sealed class LobbyPoll : IDisposable
                 IReadOnlyList<Friend> friends;
                 try { friends = _friends(); } catch { friends = Array.Empty<Friend>(); }
                 snapshot = LobbyMerge.Build(chess.Result, goon.Result, remote.Result.Item1, friends, true,
-                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), race.Result);
+                    NowMs(), race.Result);
                 if (!_signedIn()) snapshot = LobbySnapshot.Empty;
             }
         }
@@ -94,7 +109,8 @@ public sealed class LobbyPoll : IDisposable
             {
                 if (_disposed) return;
                 Snapshot = result; LastRoundOk = success;
-                _timer.Interval = LobbyPollPlan.Next(_timer.Interval, success);
+                _lastRoundMs = NowMs();
+                _timer.Interval = LobbyPollPlan.Next(_timer.Interval, success, BadgeOnly);
                 try { Changed?.Invoke(result); } catch { /* WPF isolates subscriber failures. */ }
             }
             finally
@@ -106,16 +122,19 @@ public sealed class LobbyPoll : IDisposable
     }
     public void Dispose()
     {
-        _disposed = true; _watchers = 0;
+        _disposed = true; _watchers = 0; _badgeWatchers = 0;
         _timer.Stop(); _timer.Tick -= OnTick;
     }
-    private sealed class Lease(LobbyPoll? owner) : IDisposable
+    private void Unwatch(bool badge)
+    {
+        if (badge) { if (_badgeWatchers > 0) _badgeWatchers--; }
+        else if (_watchers > 0) _watchers--;
+        if (_watchers == 0 && _badgeWatchers == 0) _timer.Stop();
+        else if (!badge && _watchers == 0 && _badgeWatchers > 0) _timer.Interval = LobbyPollPlan.Badge;
+    }
+    private sealed class Lease(LobbyPoll? owner, bool badge) : IDisposable
     {
         private LobbyPoll? _owner = owner;
-        public void Dispose()
-        {
-            var service = Interlocked.Exchange(ref _owner, null);
-            if (service != null && service._watchers > 0 && --service._watchers == 0) service._timer.Stop();
-        }
+        public void Dispose() => Interlocked.Exchange(ref _owner, null)?.Unwatch(badge);
     }
 }
