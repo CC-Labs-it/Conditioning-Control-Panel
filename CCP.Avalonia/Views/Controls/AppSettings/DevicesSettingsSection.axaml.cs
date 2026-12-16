@@ -733,7 +733,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 return;
             }
             AppendWebcamDebugLog(opening);
-            var result = await dialog.ShowDialogSafe<bool?>(owner);
+            WebcamCalibrationWindow.PlaceOnCalibratedScreen(dialog, owner);
+            var result = await dialog.ShowFullscreenDialogSafe<bool?>(owner);
             AppendWebcamDebugLog(closed(result));
             if (startedHere) { await tracker.StopAsync(); RefreshWebcamStartLabel(); }
         }

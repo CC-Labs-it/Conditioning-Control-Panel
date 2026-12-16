@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
 using Serilog;
@@ -44,6 +47,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly Ellipse _dot;
         private readonly TextBlock _txtStatus, _txtHotkeyHint, _txtErrorDetail;
         private readonly Border _errorPanel;
+        private readonly Button _btnErrorClose;
 
         /// <summary>Set by the shell while its global Quick Recal and camera chords are armed.</summary>
         internal static Func<string?> HotkeyHint = () => null;
@@ -57,6 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtHotkeyHint = this.FindControl<TextBlock>("TxtHotkeyHint")!;
             _txtErrorDetail = this.FindControl<TextBlock>("TxtErrorDetail")!;
             _errorPanel = this.FindControl<Border>("ErrorPanel")!;
+            _btnErrorClose = this.FindControl<Button>("BtnErrorClose")!;
 
             // WPF QuickRecalHotkeyHint quotes both webcam chords; hidden while either is not armed here.
             var hint = HotkeyHint();
@@ -65,13 +70,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF openers call App.ApplyCalibrationScreenPlacement: the dot must sit on the calibrated monitor.
             WebcamCalibrationWindow.PlaceOnCalibratedScreen(this);
 
-            this.FindControl<Button>("BtnErrorClose")!.Click += (_, _) => Close(_completedOk);
-            KeyDown += (_, e) => { if (e.Key == Key.Escape) { _cancelled = true; _collecting = false; Close(false); } };
+            _btnErrorClose.Click += (_, _) => Close(_completedOk);
+            AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        }
+
+        private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            _cancelled = true;
+            _collecting = false;
+            Close(false);
         }
 
         protected override async void OnOpened(EventArgs e)
         {
             base.OnOpened(e);
+            WebcamCalibrationWindow.ReconcileMonitorBounds(this, enterFullScreen: true);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (IsVisible && !_cancelled) WebcamCalibrationWindow.ReconcileMonitorBounds(this, enterFullScreen: true);
+            }, DispatcherPriority.Loaded);
+            Activate();
+            Focus();
             Active.Add(this);
             if (!Tracker.IsRunning)
             {
@@ -141,7 +162,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ShowError($"Didn't capture enough gaze samples ({_samples.Count}). Make sure your face is visible and try again.");
                 return;
             }
-            var (dx, dy) = OffsetFor(Bounds.Size, _samples);
+            var (canvasW, canvasH) = WebcamCalibrationWindow.ResolveCanvasSize(this, Bounds.Size, ClientSize);
+            var (dx, dy) = OffsetFor(new Size(canvasW, canvasH), _samples);
             Tracker.SetRuntimeOffset(new RuntimeOffsetData { Dx = dx, Dy = dy, CapturedAt = DateTime.UtcNow }, persist: true);
             Log.Information("WebcamQuickRecalWindow: offset captured dx={Dx:F1} dy={Dy:F1} from {N} samples", dx, dy, _samples.Count);
 
@@ -183,6 +205,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtStatus.IsVisible = false;
             _txtErrorDetail.Text = detail;
             _errorPanel.IsVisible = true;
+            _btnErrorClose.Focus();
         }
     }
 }

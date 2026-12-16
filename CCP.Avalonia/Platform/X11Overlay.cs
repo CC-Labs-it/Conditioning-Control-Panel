@@ -447,6 +447,39 @@ internal static class X11Overlay
         return MoveResizeX11(xid, bounds);
     }
 
+    private static IntPtr _fullscreenAtomDisplay;
+    private static IntPtr _atomWindowType;
+    private static readonly IntPtr[] NormalWindowTypeAtoms = new IntPtr[1];
+
+    /// <summary>Prepares a fullscreen monitor window (e.g. eye-tracking calibration) on real X11 or Windows.
+    /// On X11, clears any WM_TRANSIENT_FOR hint and ensures _NET_WM_WINDOW_TYPE_NORMAL before moving to the
+    /// target monitor so KWin/Mutter honor fullscreen placement over panels instead of centering a modal dialog
+    /// over its owner. Returns true on real X11 and Windows backends, false headless.</summary>
+    internal static bool PrepareFullscreenMonitorWindow(TopLevel window, PixelRect bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return false;
+        if (TryGet(window, OverlayBackend.Win32, out _)) return true;
+        if (!TryGetXid(window, out var xid)) return false;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            if (_fullscreenAtomDisplay != _display)
+            {
+                _atomWindowType = XInternAtom(_display, "_NET_WM_WINDOW_TYPE", false);
+                NormalWindowTypeAtoms[0] = XInternAtom(_display, "_NET_WM_WINDOW_TYPE_NORMAL", false);
+                _fullscreenAtomDisplay = _display;
+            }
+            _xErrored = false;
+            XDeleteProperty(_display, xid, (IntPtr)68 /* XA_WM_TRANSIENT_FOR */);
+            XChangeProperty(_display, xid, _atomWindowType, (IntPtr)4 /* XA_ATOM */, 32, 0 /* PropModeReplace */,
+                NormalWindowTypeAtoms, 1);
+            XMoveResizeWindow(_display, xid, bounds.X, bounds.Y,
+                (uint)Math.Max(1, bounds.Width), (uint)Math.Max(1, bounds.Height));
+            XSync(_display, false);
+            return !_xErrored;
+        }
+    }
+
     private static bool MoveResizeX11(IntPtr xid, PixelRect bounds)
     {
         lock (Gate)

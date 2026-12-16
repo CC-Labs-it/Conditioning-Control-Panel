@@ -127,13 +127,32 @@ internal sealed class GazeDebugCursor : Window
     }
 
     /// <summary>WPF SystemParameters.VirtualScreen*: the bounding box of every monitor, in desktop pixels.</summary>
-    internal static PixelRect VirtualScreen(Window w)
+    internal static PixelRect VirtualScreen(Window w) => VirtualScreen(Features.ScreenList.Enumerate(w));
+
+    internal static PixelRect VirtualScreen(IReadOnlyList<Screen> all)
     {
-        var all = w.Screens.All;
-        if (all.Count == 0) return new PixelRect(0, 0, 640, 400);
+        int count = all.Count;
+        if (count == 0) return new PixelRect(0, 0, 640, 400);
         var span = all[0].Bounds;
-        foreach (var s in all.Skip(1)) span = span.Union(s.Bounds);
+        for (int i = 1; i < count; i++) span = span.Union(all[i].Bounds);
         return span;
+    }
+
+    internal static Screen? ResolveCalibratedScreen(IReadOnlyList<Screen> screens, MonitorBoundsRecord mb)
+    {
+        int count = screens.Count;
+        if (count == 0) return null;
+        bool hasName = !string.IsNullOrEmpty(mb.DeviceName);
+        Screen? byPos = null;
+        Screen? primary = null;
+        for (int i = 0; i < count; i++)
+        {
+            var s = screens[i];
+            if (hasName && WebcamScreens.MatchesName(s, mb.DeviceName)) return s;
+            if (byPos == null && s.Bounds.X == mb.X && s.Bounds.Y == mb.Y) byPos = s;
+            if (primary == null && s.IsPrimary) primary = s;
+        }
+        return byPos ?? primary ?? screens[0];
     }
 
     internal PixelRect SpanPx => _span;
@@ -176,16 +195,19 @@ internal sealed class GazeDebugCursor : Window
     internal void Move(Point p)
     {
         if (Tracker.Calibration?.MonitorBounds is not { } mb || !double.IsFinite(p.X) || !double.IsFinite(p.Y)) return;
-        var screen = Screens.All.FirstOrDefault(s => s.DisplayName == mb.DeviceName)
-            ?? Screens.All.FirstOrDefault(s => s.Bounds.X == mb.X && s.Bounds.Y == mb.Y)
-            ?? Screens.Primary;
+        var all = Features.ScreenList.Enumerate(this);
+        var screen = ResolveCalibratedScreen(all, mb) ?? Screens.Primary;
         if (screen == null) return;
-        var span = VirtualScreen(this);
+        var span = VirtualScreen(all);
         if (span != _span) { Span(span); _drawing.Clear(); }
         var calibrationScale = mb.DpiScale is > 0.25 and < 8 ? mb.DpiScale : 1;
         double physX = p.X * calibrationScale + screen.Bounds.X, physY = p.Y * calibrationScale + screen.Bounds.Y;
         var scale = RenderScaling > 0 ? RenderScaling : 1;
-        _drawing.Move(new Point((physX - Position.X) / scale, (physY - Position.Y) / scale));
+        // Prefer _span's origin (the physical pixel origin we placed the overlay at): on X11 override-redirect
+        // windows with negative virtual-screen origins, Avalonia's cached Position can lag behind XMoveResizeWindow.
+        var originX = _span.Width > 0 ? _span.X : Position.X;
+        var originY = _span.Height > 0 ? _span.Y : Position.Y;
+        _drawing.Move(new Point((physX - originX) / scale, (physY - originY) / scale));
         if (!_clock.IsEnabled) _lastTick = Environment.TickCount64;
         _clock.Start();
     }

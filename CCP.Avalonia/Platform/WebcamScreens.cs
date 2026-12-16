@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Platform;
 using ConditioningControlPanel.Services;
@@ -20,13 +20,35 @@ internal static class WebcamScreens
     internal static string Name(Screen screen) => string.IsNullOrEmpty(screen.DisplayName)
         ? $"{screen.Bounds.X},{screen.Bounds.Y}" : screen.DisplayName;
 
+    /// <summary>Allocation-free equivalent of string.Equals(Name(screen), candidate, OrdinalIgnoreCase)
+    /// for per-sample gaze hot paths.</summary>
+    internal static bool MatchesName(Screen screen, string? candidate)
+    {
+        if (string.IsNullOrEmpty(candidate)) return false;
+        var displayName = screen.DisplayName;
+        if (!string.IsNullOrEmpty(displayName))
+            return string.Equals(displayName, candidate, StringComparison.OrdinalIgnoreCase);
+        var span = candidate.AsSpan();
+        int comma = span.IndexOf(',');
+        return comma > 0 && comma + 1 < span.Length
+            && int.TryParse(span.Slice(0, comma), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int x)
+            && int.TryParse(span.Slice(comma + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int y)
+            && x == screen.Bounds.X && y == screen.Bounds.Y;
+    }
+
     internal static Screen? Resolve(IReadOnlyList<Screen> screens, string? saved)
     {
-        var names = screens.Select(Name).ToArray();
-        var primary = -1;
-        for (int i = 0; i < screens.Count; i++) if (screens[i].IsPrimary) { primary = i; break; }
-        var choice = WebcamMonitorRule.Select(saved, names, primary);
-        return choice.Index >= 0 ? screens[choice.Index] : null;
+        int count = screens.Count;
+        if (count == 0) return null;
+        bool named = !string.IsNullOrEmpty(saved);
+        Screen? primary = null;
+        for (int i = 0; i < count; i++)
+        {
+            var s = screens[i];
+            if (named && MatchesName(s, saved)) return s;
+            if (primary == null && s.IsPrimary) primary = s;
+        }
+        return primary ?? screens[0];
     }
 
     internal static void Place(Window window)

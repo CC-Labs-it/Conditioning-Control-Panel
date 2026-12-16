@@ -282,9 +282,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var scored = _scored;
             scored.Clear();
             RefineCandidates.Clear();
+            // Resolve the calibrated screen clamp once per 30 Hz tick rather than once per target.
+            var calibratedRect = CalibratedScreenRect();
             void Consider(object target, Rect r, bool flash, bool sticky)
             {
-                if (r.Width <= 0 || r.Height <= 0 || !TargetOnCalibratedScreen(r)) return;
+                if (r.Width <= 0 || r.Height <= 0 || (calibratedRect is { } cal && !cal.Contains(r.Center))) return;
                 var d = DistanceFromRectEdge(r.X, r.Y, r.Width, r.Height, p.X, p.Y);
                 var baseScore = flash ? FlashBaseScore(d) : BubbleBaseScore(d);
                 scored.Add((target, new GazeScore(baseScore, r.X, r.Y, r.Width, r.Height)));
@@ -323,19 +325,29 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return best;
         }
 
-        // WPF defensive gaze-read clamp: use the target centre; no calibration means fail open.
-        internal static bool TargetOnCalibratedScreen(Rect r)
+        internal static Rect? CalibratedScreenRect()
         {
-            if (!CoreSettings.Current.RestrictGazeContentToCalibratedScreen || WebcamTracker.Instance.Calibration?.MonitorBounds?.DeviceName is not { } name) return true;
+            if (!CoreSettings.Current.RestrictGazeContentToCalibratedScreen || WebcamTracker.Instance.Calibration?.MonitorBounds is not { DeviceName: { Length: > 0 } name } bounds) return null;
             // WPF GetCalibratedScreen: an unplugged/unknown calibration fails open.
-            foreach (var screen in WebcamScreens.Enumerate())
-                if (string.Equals(WebcamScreens.Name(screen), name, StringComparison.OrdinalIgnoreCase))
+            var screens = WebcamScreens.Enumerate();
+            for (int i = 0; i < screens.Count; i++)
+            {
+                var screen = screens[i];
+                if (WebcamScreens.MatchesName(screen, name))
                 {
-                    var b = screen.Bounds; var k = screen.Scaling;
-                    return new Rect(b.X / k, b.Y / k, b.Width / k, b.Height / k).Contains(r.Center);
+                    var b = screen.Bounds;
+                    // Match GazeToDesktop: use the calibration's DPI scale so XWayland fractional scaling
+                    // (where Screen.Scaling can exceed RenderScaling) does not clip valid targets.
+                    var k = bounds.DpiScale is > 0.25 and < 8.0 ? bounds.DpiScale : (screen.Scaling > 0 ? screen.Scaling : 1.0);
+                    return new Rect(b.X / k, b.Y / k, b.Width / k, b.Height / k);
                 }
-            return true;
+            }
+            return null;
         }
+
+        // WPF defensive gaze-read clamp: use the target centre; no calibration means fail open.
+        internal static bool TargetOnCalibratedScreen(Rect r) =>
+            CalibratedScreenRect() is not { } cal || cal.Contains(r.Center);
 
         private void AdvanceOtherDwell(object target)
         {
