@@ -552,6 +552,61 @@ public sealed class AssetsTabTests
         }
     });
 
+    // WPF MainWindow.Assets.cs:1573,1597,1705,1748,2447: a source switch, Save As, Update and a
+    // launcher preset switch each drop the dealt queues; the launcher switch also moves the combo
+    // and re-plans the transfer cache.
+    [Fact]
+    public Task SourceSwitchAndPresetWritesDropTheDealtQueues() => Run(async (shell, tab, s) =>
+    {
+        var overlay = global::ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
+        var oldVideo = overlay.Scheduler;
+        tab.AskText = (_, _, _) => Task.FromResult<string?>("Mine");
+        var told = 0;
+        tab.Inform = (_, _) => { told++; return Task.CompletedTask; };
+        tab.Confirm = (_, _) => Task.FromResult(true);
+        AssetsTabView.ConsentOverride = (_, _) => Task.FromResult(true);
+        // Deal two clips, play one, then disable both behind the panel's back: only a reload empties the queue.
+        void Dropped()
+        {
+            s.DisabledAssetPaths.Clear();
+            overlay.Scheduler = new MandatoryVideoScheduler(overlay);
+            Assert.NotNull(overlay.Scheduler.PickNext());
+            s.DisabledAssetPaths.Add("videos/v.mp4");
+            s.DisabledAssetPaths.Add("videos/w.mp4");
+        }
+        try
+        {
+            s.MediaSource = "local";
+            tab.RefreshRemoteMediaPicker();
+            Dropped();
+            tab.FindControl<WrapPanel>("RemoteSourceChips")!.Children.OfType<ToggleButton>().Single(c => (string?)c.Tag == "online").IsChecked = true;
+            await Pump(() => s.MediaSource == "online");
+            Assert.Null(overlay.Scheduler.PickNext());
+            s.MediaSource = "local";   // the rest stays offline
+
+            Dropped();
+            tab.BtnSaveAssetPreset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Pump(() => told == 1);
+            Assert.Null(overlay.Scheduler.PickNext());
+
+            Dropped();
+            tab.BtnUpdateAssetPreset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Pump(() => told == 2);
+            Assert.Null(overlay.Scheduler.PickNext());
+
+            var def = s.AssetPresets.Single(p => p.IsDefault);
+            Assert.True(shell.ApplyAssetPresetFromLauncher(def.Id));
+            Assert.Same(def, tab.CmbAssetPresets.SelectedItem);
+            Assert.Equal(def.Id, s.LastSeenAssetPresetId);
+        }
+        finally
+        {
+            overlay.Scheduler = oldVideo;
+            AssetsTabView.ConsentOverride = null;
+            s.MediaSource = "local";
+        }
+    });
+
     [Fact]
     public Task RefreshKeepsTheOpenFolderAndItsThumbnails() => Run(async (shell, tab, s) =>
     {

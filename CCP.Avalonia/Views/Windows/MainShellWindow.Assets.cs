@@ -4,8 +4,8 @@
 //
 // The remote-media picker is PORTED (sync6-media-picker) in CCP.Avalonia/Views/Tabs/AssetsTabView.MediaPicker.cs,
 // with the consent ask awaited before MediaSource is written and ResetAllChannels on every change.
-// InvalidateAssetPoolsAfterSelectionChange has no target yet: no flash/video service on this head
-// consumes online media (open gap, parity row views-tab-assets).
+// A source switch, preset apply, Save As and Update all reload the pools through
+// AssetsTabView.InvalidateAssetPoolsAfterSelectionChange (WPF Assets.cs:1594,1705,1748,2447).
 //
 // PORTED to the tab itself (CCP.Avalonia/Views/Tabs/AssetsTabView.axaml.cs, entered from
 // OnTabShown "assets"): RefreshAssetTree (local images/videos), BuildFolderTree, the folder and
@@ -37,6 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (Named<Tabs.AssetsTabView>("AssetsTab") is not { } tab) return false;
             tab.ApplyAssetPresetAndRepaint(presetId);
+            tab.RefreshAssetPresetsComboBox();   // WPF MainWindow.Assets.cs:1573: the combo agrees when the panel comes up
             return true;
         }
     }
