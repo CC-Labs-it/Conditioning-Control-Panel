@@ -46,13 +46,13 @@ export const stillBuilding = (levels) => [...levels.values()].some((v) => v < SN
 
 /* Hand-drawn caps: white with a soft blue shade, lumps of uneven size. TILE hangs down from a tile's top edge; TOP sits on
    the counter's top edge. Both repeat along the edge; each cap starts its pattern at its own offset. */
-const TILE_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 9' preserveAspectRatio='none'><path fill='%23c4d8ee' d='M0 0H52V4.6C49 6.4 46.6 7.4 43.8 5.9 41.4 4.7 39.8 7.9 36.4 7.6 33.2 7.3 32.6 4.9 29.6 5.6 26.2 6.4 25 8.6 21.4 8.1 18.4 7.7 18 5.2 15 5.5 12 5.8 10.6 8.2 7.4 7.4 4.8 6.8 3.6 4.8 0 5.6Z'/><path fill='%23fbfdff' d='M0 0H52V3.3C49.2 4.9 46.6 5.9 44 4.6 41.6 3.4 40 6.4 36.6 6.1 33.4 5.8 32.8 3.6 29.8 4.2 26.4 4.9 25.2 7 21.6 6.6 18.6 6.2 18.2 3.9 15.2 4.2 12.2 4.5 10.8 6.8 7.6 6 5 5.4 3.8 3.5 0 4.3Z'/></svg>`;
-const TOP_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 9' preserveAspectRatio='none'><path fill='%23c4d8ee' d='M0 9V5.2C3 3.6 5.2 2.4 8.2 3.6 10.8 4.6 12.4 1.6 15.8 2 19 2.4 19.8 4.6 22.8 4 26 3.4 27.4 0.8 31.2 1.4 34.4 1.9 34.6 4.4 37.8 4.1 40.8 3.8 42.2 1.6 45.4 2.4 48 3 49.2 4.8 52 4.2V9Z'/><path fill='%23fbfdff' d='M0 7.6V4.4C3 2.8 5.2 1.6 8.2 2.8 10.8 3.8 12.4 0.8 15.8 1.2 19 1.6 19.8 3.8 22.8 3.2 26 2.6 27.4 0 31.2 0.6 34.4 1.1 34.6 3.6 37.8 3.3 40.8 3 42.2 0.8 45.4 1.6 48 2.2 49.2 4 52 3.4V7.6Z'/></svg>`;
+const TILE_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 156 9' preserveAspectRatio='none'><path fill='%23c4d8ee' d='M0 0H156V4.4C153.83 4.43 147.33 4.2 143 4.6C138.67 5 134.33 6.9 130 6.8C125.67 6.7 121.33 4.23 117 4C112.67 3.77 108.33 4.67 104 5.4C99.67 6.13 95.33 8.47 91 8.4C86.67 8.33 82.33 5.77 78 5C73.67 4.23 69.33 3.57 65 3.8C60.67 4.03 56.33 5.77 52 6.4C47.67 7.03 43.33 7.97 39 7.6C34.67 7.23 30.33 4.5 26 4.2C21.67 3.9 17.33 5.77 13 5.8C8.67 5.83 2.17 4.63 0 4.4Z'/><path fill='%23fbfdff' d='M0 0H156V3C153.83 3.03 147.33 2.8 143 3.2C138.67 3.6 134.33 5.5 130 5.4C125.67 5.3 121.33 2.83 117 2.6C112.67 2.37 108.33 3.27 104 4C99.67 4.73 95.33 7.07 91 7C86.67 6.93 82.33 4.37 78 3.6C73.67 2.83 69.33 2.17 65 2.4C60.67 2.63 56.33 4.37 52 5C47.67 5.63 43.33 6.57 39 6.2C34.67 5.83 30.33 3.1 26 2.8C21.67 2.5 17.33 4.37 13 4.4C8.67 4.43 2.17 3.23 0 3Z'/></svg>`;
+const TOP_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 156 9' preserveAspectRatio='none'><path fill='%23c4d8ee' d='M0 9V6C2.17 5.77 8.67 4.57 13 4.6C17.33 4.63 21.67 6.5 26 6.2C30.33 5.9 34.67 3.17 39 2.8C43.33 2.43 47.67 3.37 52 4C56.33 4.63 60.67 6.37 65 6.6C69.33 6.83 73.67 6.17 78 5.4C82.33 4.63 86.67 2.07 91 2C95.33 1.93 99.67 4.27 104 5C108.33 5.73 112.67 6.63 117 6.4C121.33 6.17 125.67 3.7 130 3.6C134.33 3.5 138.67 5.4 143 5.8C147.33 6.2 153.83 5.97 156 6V9Z'/><path fill='%23fbfdff' d='M0 7.2V6C2.17 5.77 8.67 4.57 13 4.6C17.33 4.63 21.67 6.5 26 6.2C30.33 5.9 34.67 3.17 39 2.8C43.33 2.43 47.67 3.37 52 4C56.33 4.63 60.67 6.37 65 6.6C69.33 6.83 73.67 6.17 78 5.4C82.33 4.63 86.67 2.07 91 2C95.33 1.93 99.67 4.27 104 5C108.33 5.73 112.67 6.63 117 6.4C121.33 6.17 125.67 3.7 130 3.6C134.33 3.5 138.67 5.4 143 5.8C147.33 6.2 153.83 5.97 156 6V7.2Z'/></svg>`;
 const url = (svg) => `url("data:image/svg+xml;charset=utf-8,${svg.replace(/"/g, "'")}")`;
 
 export const SNOW_CSS = `
 /* lane S, Christmas update item 4 (ui/season-snow.js): settled snow, in season only */
-.tc-snow { position: absolute; left: 0; right: 0; top: 0; height: 6px; z-index: 2; pointer-events: none; background: ${url(TILE_SVG)} repeat-x 0 0 / 52px 100%;
+.tc-snow { position: absolute; left: 0; right: 0; top: 0; height: 6px; z-index: 2; pointer-events: none; background: ${url(TILE_SVG)} repeat-x 0 0 / 156px 100%;
   transform-origin: 50% 0; transform: scaleY(0); opacity: 0; transition: transform 1.8s ease-out, opacity 1.8s ease-out; }
 .tc-snow[data-snow="1"] { transform: scaleY(.45); opacity: 1; }
 .tc-snow[data-snow="2"] { transform: scaleY(.65); opacity: 1; }
@@ -88,7 +88,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     cap.setAttribute('aria-hidden', 'true');
     cap.dataset.k = key;
     cap.dataset.snow = String(levels.get(key) || 0);
-    cap.style.backgroundPositionX = `${-Math.floor(rand() * 52)}px`;   // uneven: each cap starts its lumps somewhere else
+    cap.style.backgroundPositionX = `${-Math.floor(rand() * 156)}px`;   // uneven: each cap starts its lumps somewhere else
     host.appendChild(cap);
     return cap;
   }
