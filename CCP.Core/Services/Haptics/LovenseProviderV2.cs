@@ -101,9 +101,12 @@ namespace ConditioningControlPanel.Services.Haptics
         public event EventHandler<HapticToyEvent>? ToyEvent;
         public event EventHandler<string>? Error;
 
-        public LovenseProviderV2()
+        public LovenseProviderV2() : this(null) { }
+
+        /// <summary>Test seam: HTTP goes to <paramref name="testHandler"/> instead of the LAN handler.</summary>
+        internal LovenseProviderV2(HttpMessageHandler? testHandler)
         {
-            var handler = new HttpClientHandler
+            HttpMessageHandler handler = testHandler ?? new HttpClientHandler
             {
                 // LAN-only target, and EXACTLY ONE defect is forgiven: a hostname mismatch, and only
                 // when the address we dialled is loopback, the *.lovense.club alias (which resolves
@@ -135,6 +138,15 @@ namespace ConditioningControlPanel.Services.Haptics
 
             _events = new LovenseToyEventsClient();
             _events.ToyEvent += OnToyEvent;
+        }
+
+        /// <summary>Test seam: connected to <paramref name="baseUrl"/> with the toys of a GetToys answer, with no
+        /// maintenance loop and no Toy Events socket.</summary>
+        internal void SeedConnectedForTests(string baseUrl, string getToysBody)
+        {
+            if (!TryParseToysResponse(getToysBody, out var toys)) throw new ArgumentException("not a toy list", nameof(getToysBody));
+            (_baseUrl, _connected) = (baseUrl, true);
+            ApplyToys(toys, raiseIfChanged: false);
         }
 
         // ==================================================================
@@ -501,10 +513,16 @@ namespace ConditioningControlPanel.Services.Haptics
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                // shutting down / superseded
+                // shutting down / superseded. The toy may have taken the command or not: unknown (row B25).
+                lock (_lock) st.Forget(levels.Keys);
             }
             catch (Exception ex)
             {
+                // A failed or timed-out send may still have reached the toy (a late reply is not a refusal), so
+                // what was attempted is unknown: forgotten, the next command for those verbs, a zero included, is
+                // really sent instead of being dropped as "already there" (review Y1, row B25). Nothing is
+                // resent here: only the next caller's command goes out.
+                lock (_lock) st.Forget(levels.Keys);
                 HandleIoFailure(toy, st, ex);
             }
         }
@@ -1709,6 +1727,13 @@ namespace ConditioningControlPanel.Services.Haptics
             {
                 foreach (var kv in levels)
                     _last[kv.Key] = new LevelEntry(kv.Value, deliveredVerbs.Contains(kv.Key));
+            }
+
+            /// <summary>The toy's level for these verbs is unknown (a send that failed or timed out): they no
+            /// longer dedupe, and they are neither restated nor kept alive until a send delivers them.</summary>
+            public void Forget(IEnumerable<string> verbs)
+            {
+                foreach (var verb in verbs) _last.Remove(verb);
             }
 
             /// <summary>Levels the keep-alive may safely restate (delivered, non-motion).</summary>
