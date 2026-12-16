@@ -91,11 +91,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 CoreSettings.Save();
             };
 
-            _isLoading = true;
-            SldSL_MicSensitivity.Value = Services.Speech.VoiceInputRules.ThresholdToSens(CoreSettings.Current.SpeechLoudnessThreshold);
-            _isLoading = false;
+            SeedMicSensitivity(CoreSettings.Current.SpeechLoudnessThreshold);
 
             ApplyFeatureArt();
+        }
+
+        internal void SeedMicSensitivity(double threshold)
+        {
+            var wasLoading = _isLoading;
+            _isLoading = true;
+            try
+            {
+                double sens = Services.Speech.VoiceInputRules.ThresholdToSens(threshold);
+                SldSL_MicSensitivity.Value = sens;
+                TxtSL_MicSensitivity.Text = $"{(int)Math.Round(sens)}%";
+            }
+            finally { _isLoading = wasLoading; }
         }
 
         protected override void OnAttachedToVisualTree(global::Avalonia.VisualTreeAttachmentEventArgs e)

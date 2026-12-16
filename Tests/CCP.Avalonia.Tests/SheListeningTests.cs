@@ -19,6 +19,43 @@ namespace CCP.Avalonia.Tests;
 public sealed class SheListeningTests
 {
     [Fact]
+    public void RefreshSeedsSensitivityWithoutChangingTheStoredThreshold()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var s = CoreSettings.Current;
+            var saved = s.SpeechLoudnessThreshold;
+            var shell = new MainShellWindow();
+            shell.Show();
+            try
+            {
+                shell.ShowTab("shelistening");
+                Dispatcher.UIThread.RunJobs();
+                var tab = shell.SheListeningPage!;
+                s.SpeechLoudnessThreshold = 0.1;
+                shell.RefreshSheListeningTab();
+                Assert.Equal(0.1, s.SpeechLoudnessThreshold);
+                Assert.Equal("0%", tab.TxtSL_MicSensitivity.Text);
+                tab.TxtSL_MicSensitivity.Text = "stale";
+                shell.RefreshSheListeningTab();
+                Assert.Equal("0%", tab.TxtSL_MicSensitivity.Text);
+                tab.SldSL_MicSensitivity.Value = 50;
+                Assert.Equal(ConditioningControlPanel.Services.Speech.VoiceInputRules.SensToThreshold(50), s.SpeechLoudnessThreshold);
+                Assert.Equal("50%", tab.TxtSL_MicSensitivity.Text);
+            }
+            finally
+            {
+                shell.Close();
+                s.SpeechLoudnessThreshold = saved;
+            }
+        });
+    }
+
+    [Fact]
     public void MasterButtonArmsBehindThePremiumBarAndTheHeroStaysHonest()
     {
         AvaloniaTestDispatcher.Run(() =>
