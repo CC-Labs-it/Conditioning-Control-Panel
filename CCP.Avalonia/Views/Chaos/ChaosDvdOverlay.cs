@@ -61,7 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private static readonly Action<TimeSpan> OnFrameAction = OnFrame;
 
         internal static Window? Window => _window ?? LogoWindows.Values.FirstOrDefault() ?? Pool.FirstOrDefault();
-        internal static IReadOnlyList<Window> Windows => _window != null ? new[] { _window } : LogoWindows.Values.Concat(Pool).ToArray();
+        internal static IReadOnlyList<Window> Windows => (_window != null ? new[] { _window }.Concat(LogoWindows.Values) : LogoWindows.Values).Concat(Pool).ToArray();
         public static bool AnyActive => Flock.AnyActive;
         public static bool AnyToyActive => Flock.AnyToyActive;
 
