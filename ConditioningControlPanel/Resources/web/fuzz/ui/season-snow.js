@@ -207,14 +207,20 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
   /* a picture a power-up pops over the page takes no clicks (styles.css [data-pop-picture]), so the hit test below never
      sees it: its box, read once a walk, covers the edges under it too */
   let pops = [];
-  function covered(el, raw) {
-    const x = raw.left + raw.width / 2, y = raw.top + Math.min(4, raw.height / 2);
+  function coveredAt(el, x, y) {
     if (x < 0 || y < 0 || x > w || y > h) return false;
     for (const p of pops) if (x >= p.left && x <= p.right && y >= p.top && y <= p.bottom && !p.el.contains(el)) return true;
     const hit = doc.elementFromPoint?.(x, y);
     if (!hit || hit === canvas) return false;
     if (el.contains(hit) || hit.contains(el)) return false;
     return !hit.closest?.(BACKGROUND) && hit !== doc.body && hit !== doc.documentElement && hit !== world;
+  }
+  /* three points along the top edge, covered when two are: a small passing float over one point no longer hides a pile */
+  function covered(el, raw) {
+    const y = raw.top + Math.min(4, raw.height / 2);
+    let n = 0;
+    for (const f of [0.25, 0.5, 0.75]) if (coveredAt(el, raw.left + raw.width * f, y) && ++n >= 2) return true;
+    return false;
   }
 
   function walk(now) {
