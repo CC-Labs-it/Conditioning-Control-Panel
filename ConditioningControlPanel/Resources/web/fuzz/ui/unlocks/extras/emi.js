@@ -207,6 +207,9 @@ export function getEmi(ctx) {
       return true;
     },
     get hasSanta() { return !!santa; },
+    /** lane DRESS (Christmas round 2): is the Santa hat on her right now? Her copies in the themed scenes read this
+     *  (themes-b/emi-kit.js copiesWearSanta), so they wear it exactly when she does. Hidden while borrowed, still worn. */
+    get santaOn() { return !!santa?.hasAttribute('data-on'); },
     /* Mood for ms, then back to happy. No ms: until the next mood call. */
     mood(m, ms = 0) {
       mood = m;
