@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
@@ -166,6 +167,66 @@ public sealed class TubeAvatarClickTests
             Assert.True(engine.Progress.IsUnlocked("neon_obsession"));
         }
         finally { tube.Close(); property.SetValue(null, old); dir.Delete(true); }
+        return Task.CompletedTask;
+    });
+
+    private sealed class ZeroRandom : Random { public override int Next(int maxValue) => 0; }
+
+    // The headless tube is off screen, so the line lands in the chat log but not the bubble.
+    private static int ClickAndCountCollapse(AvatarTubeWindow tube, Clock clock, int clicks)
+    {
+        for (var i = 0; i < clicks; i++) { clock.Now += TimeSpan.FromSeconds(1); tube.HandleAvatarClick(); }
+        return tube.ChatHistory.Count(m => m.Text == "BAMBI CUM AND COLLAPSE");
+    }
+
+    // WPF AvatarTubeWindow.ChatInput.cs:59-69, Speech.cs:2635-2665.
+    [Fact]
+    public Task FiftyClicksInAMinuteFireCollapseOnceAndPanicQuietSilencesIt() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var property = typeof(AvApp).GetProperty("Achievements", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = property.GetValue(null);
+        var settings = CoreSettings.Current;
+        var old = (settings.AiChatEnabled, settings.AvatarMuted);
+        var tube = new AvatarTubeWindow(null);
+        try
+        {
+            property.SetValue(null, null);
+            settings.AiChatEnabled = false; settings.AvatarMuted = false;
+            var clock = new Clock(); tube.SpeechClock = clock;
+            ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
+            Assert.Equal(0, ClickAndCountCollapse(tube, clock, 50));
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            Assert.Equal(0, ClickAndCountCollapse(tube, clock, 49));
+            Assert.Equal(1, ClickAndCountCollapse(tube, clock, 1));
+            Assert.Equal(1, ClickAndCountCollapse(tube, clock, 49));
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            tube.Close(); property.SetValue(null, previous);
+            (settings.AiChatEnabled, settings.AvatarMuted) = old;
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF AvatarTubeWindow.ChatInput.cs:81-85, Speech.cs:2611-2630.
+    [Fact]
+    public Task WinningRollPlaysAvatarPop() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var property = typeof(AvApp).GetProperty("Achievements", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = property.GetValue(null);
+        var oldProvider = CoreAudio.PlayOneShotProvider;
+        var tags = new System.Collections.Generic.List<string>();
+        var tube = new AvatarTubeWindow(null);
+        try
+        {
+            property.SetValue(null, null);
+            typeof(AvatarTubeWindow).GetField("_random", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(tube, new ZeroRandom());
+            CoreAudio.PlayOneShotProvider = (_, _, tag, _, _) => tags.Add(tag);
+            tube.HandleAvatarClick();
+            Assert.Contains("avatar-pop", tags);
+        }
+        finally { CoreAudio.PlayOneShotProvider = oldProvider; tube.Close(); property.SetValue(null, previous); }
         return Task.CompletedTask;
     });
 }
