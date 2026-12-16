@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.Versioning;
 using ConditioningControlPanel.Localization;
@@ -19,6 +20,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Tests: the desktop and the Linux applications folder. Null = the OS answer.</summary>
         internal static string? DesktopOverride { get; set; }
         internal static string? ApplicationsOverride { get; set; }
+        /// <summary>Tests: app base directory, exec line, and desktop-trust hook. Null = runtime defaults.</summary>
+        internal static string? BaseDirectoryOverride { get; set; }
+        internal static string? ExecLineOverride { get; set; }
+        internal static Action<string>? TrustDesktopFileOverride { get; set; }
 
         /// <summary>True when the shortcut exists afterwards, including when it was already there;
         /// false (logged, never thrown) on an unknown id or any writer failure.</summary>
@@ -27,8 +32,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try
             {
                 string? title = null;
-                if (!string.IsNullOrWhiteSpace(gameId) &&
-                    !string.Equals(gameId.Trim(), LauncherShortcuts.PanelId, StringComparison.OrdinalIgnoreCase))
+                bool isPanel = string.IsNullOrWhiteSpace(gameId)
+                    || string.Equals(gameId.Trim(), LauncherShortcuts.PanelId, StringComparison.OrdinalIgnoreCase);
+                if (!isPanel)
                 {
                     var card = LauncherCards.Find(gameId);
                     if (card == null) { Log.Warning("[Launcher] no shortcut for unknown game {Id}", gameId); return false; }
@@ -43,9 +49,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     (host.StartsWith("testhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase)))
                     return false;
                 // The icons ship beside the app (csproj launcher-icons), whatever process hosts it.
-                var (exe, dir) = (Environment.ProcessPath ?? "", AppContext.BaseDirectory);
-                var icon = LauncherShortcuts.ResolveIcon(gameId, dir);
-                return OperatingSystem.IsWindows() ? WriteLnk(gameId, title, exe, dir, icon) : WriteDesktopEntry(gameId, title, icon);
+                var exe = Environment.ProcessPath ?? "";
+                var dir = BaseDirectoryOverride ?? AppContext.BaseDirectory;
+                if (OperatingSystem.IsWindows())
+                {
+                    var icon = LauncherShortcuts.ResolveIcon(gameId, dir);
+                    return WriteLnk(gameId, title, exe, dir, icon);
+                }
+                var linuxIcon = ResolveLinuxIcon(gameId, dir);
+                return WriteDesktopEntry(gameId, title, isPanel, dir, linuxIcon);
             }
             catch (Exception ex)
             {
@@ -62,35 +74,206 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static string DesktopFolder() => DesktopOverride ?? Sandbox("Desktop")
             ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
-        private static bool WriteDesktopEntry(string? gameId, string? title, string? icon)
+        /// <summary>Resolves the icon for a Linux desktop entry. Unlike Windows .lnk files, ELF binaries
+        /// carry no embedded icon, so the panel resolves its shipped PNG icon first and falls back to the
+        /// freedesktop app ID so the entry never renders as a blank document icon.</summary>
+        internal static string ResolveLinuxIcon(string? gameId, string baseDir, string? dataHome = null, string? home = null)
         {
-            var (fileName, content) = LauncherShortcuts.DescribeDesktopEntry(gameId, title, XdgAutostart.ExecLine(), icon);
+            bool isPanel = string.IsNullOrWhiteSpace(gameId)
+                || string.Equals(gameId.Trim(), LauncherShortcuts.PanelId, StringComparison.OrdinalIgnoreCase);
+            if (!isPanel && LauncherShortcuts.ResolveIcon(gameId, baseDir) is { } gameIcon)
+                return gameIcon;
+
+            home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            dataHome ??= Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } envData
+                ? envData
+                : (!string.IsNullOrEmpty(home) ? Path.Combine(home, ".local", "share") : "");
+
+            var iconFile = Program.AppId + ".png";
+            var candidates = new List<string>();
+            if (!string.IsNullOrEmpty(baseDir))
+            {
+                candidates.Add(Path.Combine(baseDir, "share", "icons", "hicolor", "256x256", "apps", iconFile));
+                candidates.Add(Path.Combine(baseDir, "share", "icons", "hicolor", "128x128", "apps", iconFile));
+            }
+            if (!string.IsNullOrEmpty(dataHome))
+            {
+                candidates.Add(Path.Combine(dataHome, "icons", "hicolor", "256x256", "apps", iconFile));
+                candidates.Add(Path.Combine(dataHome, "icons", "hicolor", "128x128", "apps", iconFile));
+            }
+            if (!string.IsNullOrEmpty(home))
+                candidates.Add(Path.Combine(home, ".local", "share", "icons", "hicolor", "256x256", "apps", iconFile));
+            candidates.Add(Path.Combine("/usr/local/share/icons/hicolor/256x256/apps", iconFile));
+            candidates.Add(Path.Combine("/usr/share/icons/hicolor/256x256/apps", iconFile));
+
+            foreach (var candidate in candidates)
+            {
+                try { if (File.Exists(candidate)) return Path.GetFullPath(candidate); }
+                catch { }
+            }
+            return Program.AppId;
+        }
+
+        /// <summary>Prefers the installed wrapper script or bundled conditioning-control-panel.sh so the
+        /// shortcut keeps OpenSSL 3 hints, NVIDIA WebKit shm, and glibc arena caps.</summary>
+        internal static string ResolveLinuxExecLine(string baseDir, string? home = null)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(baseDir))
+                {
+                    var normalizedBase = Path.GetFullPath(baseDir).TrimEnd(Path.DirectorySeparatorChar);
+                    var bundledWrapper = Path.Combine(normalizedBase, "conditioning-control-panel.sh");
+                    if (File.Exists(bundledWrapper))
+                    {
+                        home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                        if (!string.IsNullOrEmpty(home))
+                        {
+                            var userOpt = Path.GetFullPath(Path.Combine(home, ".local", "opt", "conditioning-control-panel")).TrimEnd(Path.DirectorySeparatorChar);
+                            var userLauncher = Path.Combine(home, ".local", "bin", "conditioning-control-panel");
+                            if (string.Equals(normalizedBase, userOpt, StringComparison.Ordinal) && File.Exists(userLauncher))
+                                return XdgAutostart.Quote(userLauncher);
+                        }
+                        if (string.Equals(normalizedBase, "/opt/conditioning-control-panel", StringComparison.Ordinal))
+                        {
+                            if (File.Exists("/usr/local/bin/conditioning-control-panel"))
+                                return XdgAutostart.Quote("/usr/local/bin/conditioning-control-panel");
+                            if (File.Exists("/usr/bin/conditioning-control-panel"))
+                                return XdgAutostart.Quote("/usr/bin/conditioning-control-panel");
+                        }
+                        return XdgAutostart.Quote(bundledWrapper);
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Debug(ex, "[Launcher] wrapper exec resolution failed; falling back to ProcessPath"); }
+            return XdgAutostart.ExecLine();
+        }
+
+        private static bool WriteDesktopEntry(string? gameId, string? title, bool isPanel, string baseDir, string icon)
+        {
+            var execLine = ExecLineOverride ?? ResolveLinuxExecLine(baseDir);
+            var (fileName, content) = LauncherShortcuts.DescribeDesktopEntry(gameId, title, execLine, icon);
             var apps = ApplicationsOverride ?? Sandbox("applications") ?? Path.Combine(
                 Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } data ? data
                     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share"), "applications");
-            var folders = new List<string> { apps };
-            // A session with no desktop folder (a tiling window manager) still gets the menu entry.
             var desktop = DesktopFolder();
-            if (!string.IsNullOrEmpty(desktop) && Directory.Exists(desktop)) folders.Add(desktop);
 
             bool any = false;
-            foreach (var folder in folders)
+            try
+            {
+                Directory.CreateDirectory(apps);
+                var appPath = Path.Combine(apps, fileName);
+                if (isPanel)
+                {
+                    RemoveDuplicatePanelEntries(apps, fileName);
+                    // Preserve an already-installed canonical menu entry that has an Icon= line so clicking
+                    // "Add a desktop shortcut" on the panel card does not overwrite or duplicate the menu entry.
+                    if (HasHealthyCanonicalPanelEntry(appPath))
+                    {
+                        any = true;
+                    }
+                    else
+                    {
+                        WriteDesktopFile(appPath, content, trustForDesktop: false);
+                        any = true;
+                    }
+                }
+                else
+                {
+                    WriteDesktopFile(appPath, content, trustForDesktop: false);
+                    any = true;
+                }
+            }
+            catch (Exception ex) { Log.Warning(ex, "[Launcher] desktop entry in {Folder} failed", apps); }
+
+            // A session with no desktop folder (a tiling window manager) still gets the menu entry above.
+            if (!string.IsNullOrEmpty(desktop) && Directory.Exists(desktop))
             {
                 try
                 {
-                    Directory.CreateDirectory(folder);
-                    var path = Path.Combine(folder, fileName);
-                    // Rewritten, not skipped, as WPF: an old entry picks up a new icon or exe path.
-                    File.WriteAllText(path, content);
-                    // A desktop entry on the desktop must be executable or the shell will not launch it.
-                    if (!OperatingSystem.IsWindows())
-                        File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.UserExecute);
-                    Log.Information("[Launcher] desktop entry written: {Path}", path);
+                    var desktopPath = Path.Combine(desktop, fileName);
+                    WriteDesktopFile(desktopPath, content, trustForDesktop: true);
+                    if (isPanel) RemoveDuplicatePanelEntries(desktop, fileName);
                     any = true;
                 }
-                catch (Exception ex) { Log.Warning(ex, "[Launcher] desktop entry in {Folder} failed", folder); }
+                catch (Exception ex) { Log.Warning(ex, "[Launcher] desktop entry in {Folder} failed", desktop); }
             }
             return any;
+        }
+
+        private static bool HasHealthyCanonicalPanelEntry(string path)
+        {
+            if (!File.Exists(path)) return false;
+            try
+            {
+                var text = File.ReadAllText(path);
+                return LauncherShortcuts.IsCcpPanelDesktopEntryContent(text)
+                    && text.Contains("\nIcon=", StringComparison.Ordinal);
+            }
+            catch { return false; }
+        }
+
+        private static void WriteDesktopFile(string path, string content, bool trustForDesktop)
+        {
+            // Rewritten, not skipped, as WPF: an old entry picks up a new icon or exe path.
+            File.WriteAllText(path, content);
+            // A desktop entry on the desktop must be executable or the shell will not launch it.
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.UserExecute);
+            if (trustForDesktop)
+                (TrustDesktopFileOverride ?? TryTrustDesktopFile)(path);
+            Log.Information("[Launcher] desktop entry written: {Path}", path);
+        }
+
+        /// <summary>Removes stale duplicate CCP panel .desktop entries (such as legacy cclabs-panel.desktop)
+        /// in <paramref name="folder"/> while leaving unrelated files and game shortcuts untouched.</summary>
+        private static void RemoveDuplicatePanelEntries(string folder, string canonicalFileName)
+        {
+            try
+            {
+                foreach (var path in Directory.EnumerateFiles(folder, "*.desktop", SearchOption.TopDirectoryOnly))
+                {
+                    var name = Path.GetFileName(path);
+                    if (string.Equals(name, canonicalFileName, StringComparison.Ordinal)) continue;
+                    try
+                    {
+                        var text = File.ReadAllText(path);
+                        if (!LauncherShortcuts.IsCcpPanelDesktopEntryContent(text)) continue;
+                        File.Delete(path);
+                        Log.Information("[Launcher] removed duplicate desktop entry: {Path}", path);
+                    }
+                    catch (Exception ex) { Log.Debug(ex, "[Launcher] could not inspect or remove {Path}", path); }
+                }
+            }
+            catch (Exception ex) { Log.Debug(ex, "[Launcher] duplicate desktop entry scan failed in {Folder}", folder); }
+        }
+
+        /// <summary>GNOME desktop-icons extensions require metadata::trusted=true in addition to +x;
+        /// best-effort only when a D-Bus session is present so headless runs never hang.</summary>
+        private static void TryTrustDesktopFile(string path)
+        {
+            if (OperatingSystem.IsWindows() || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS")))
+                return;
+            try
+            {
+                var psi = new ProcessStartInfo("gio")
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                };
+                psi.ArgumentList.Add("set");
+                psi.ArgumentList.Add(path);
+                psi.ArgumentList.Add("metadata::trusted");
+                psi.ArgumentList.Add("true");
+                using var proc = Process.Start(psi);
+                if (proc != null && !proc.WaitForExit(2000))
+                {
+                    try { proc.Kill(); } catch { }
+                }
+            }
+            catch (Exception ex) { Log.Debug(ex, "[Launcher] gio metadata::trusted skipped for {Path}", path); }
         }
 
         [SupportedOSPlatform("windows")]

@@ -111,6 +111,52 @@ refresh_desktop() {
   command -v gtk-update-icon-cache >/dev/null && T gtk-update-icon-cache -q -t "$SHARE/icons/hicolor" 2>/dev/null || true
 }
 
+sed_escape() {
+  local v=$1
+  v=${v//\\/\\\\}
+  v=${v//&/\\&}
+  v=${v//|/\\|}
+  printf '%s' "$v"
+}
+
+is_ccp_panel_desktop() {
+  [ -f "$1" ] || return 1
+  awk '
+    { sub(/\r$/, "") }
+    /^\[/ { in_entry = ($0 == "[Desktop Entry]"); if (in_entry) saw = 1; next }
+    !in_entry { next }
+    /^Name[[:space:]]*=/ {
+      v = $0; sub(/^Name[[:space:]]*=[[:space:]]*/, "", v); sub(/[[:space:]]+$/, "", v)
+      if (tolower(v) == "conditioning control panel") name_ok = 1
+    }
+    /^Exec[[:space:]]*=/ {
+      v = tolower($0); sub(/^exec[[:space:]]*=[[:space:]]*/, "", v)
+      if ((index(v, "conditioning-control-panel") > 0 || index(v, "ccp.avalonia") > 0) &&
+          v !~ /(^|[[:space:]])--(game|play|edit)([[:space:]=]|$)/) exec_ok = 1
+    }
+    END { exit !(saw && name_ok && exec_ok) }
+  ' "$1" 2>/dev/null
+}
+
+desktop_dir() {
+  [ "$mode" = user ] || return 1
+  local d=
+  if command -v xdg-user-dir >/dev/null; then
+    d=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+  fi
+  if [ -z "$d" ] || [ "$d" = "$HOME" ]; then
+    d="$HOME/Desktop"
+  fi
+  [ -d "$d" ] || return 1
+  printf '%s\n' "$d"
+}
+
+trust_desktop_file() {
+  if command -v gio >/dev/null && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    gio set "$1" metadata::trusted true 2>/dev/null || true
+  fi
+}
+
 app_running() { pgrep -f "^$APP/CCP.Avalonia" >/dev/null 2>&1; }
 
 # ---------- uninstall ----------
@@ -120,6 +166,15 @@ if [ $uninstall = 1 ]; then
   [ -e "$APP" ] || [ -e "$LAUNCHER" ] || warn "nothing installed at $APP"
   T rm -rf "$APP" "$APP.new" "$APP.old"
   T rm -f "$LAUNCHER" "$SHARE/applications/$APP_ID.desktop" "$SHARE/applications/$APP_ID.Player.desktop" "$SHARE/applications/$APP_ID.Editor.desktop" "$SHARE/metainfo/$APP_ID.metainfo.xml"
+  if is_ccp_panel_desktop "$SHARE/applications/cclabs-panel.desktop"; then
+    T rm -f "$SHARE/applications/cclabs-panel.desktop"
+  fi
+  if desk=$(desktop_dir); then
+    for f in "$desk"/*.desktop; do
+      [ -e "$f" ] || continue
+      if is_ccp_panel_desktop "$f"; then rm -f "$f"; fi
+    done
+  fi
   T find "$SHARE/icons/hicolor" -path "*/apps/$APP_ID.*" -delete 2>/dev/null || true
   refresh_desktop
   ok "app, launcher and menu entry removed"
@@ -343,6 +398,41 @@ sed 's/\r$//' "$APP/share/metainfo/$APP_ID.metainfo.xml" | T tee "$SHARE/metainf
 for icon in "$APP"/share/icons/hicolor/*/apps/$APP_ID.png; do
   rel=${icon#"$APP/share/"}; T mkdir -p "$SHARE/$(dirname "$rel")"; T cp "$icon" "$SHARE/$rel"
 done
+# Remove any legacy duplicate panel menu entry left by older "Add a desktop shortcut" clicks.
+if is_ccp_panel_desktop "$SHARE/applications/cclabs-panel.desktop"; then
+  T rm -f "$SHARE/applications/cclabs-panel.desktop"
+fi
+# If the user already has one or more CCP panel shortcuts on their Desktop, consolidate them into
+# one canonical $APP_ID.desktop with an absolute PNG icon path, +x, and GNOME trust metadata.
+if desk=$(desktop_dir); then
+  found_desk=()
+  panel_arg=
+  for f in "$desk"/*.desktop; do
+    [ -e "$f" ] || continue
+    if is_ccp_panel_desktop "$f"; then
+      found_desk+=("$f")
+      if grep -qiE '^Exec[[:space:]]*=.*(^|[[:space:]])--panel([[:space:]]|$)' "$f"; then
+        panel_arg=' --panel'
+      fi
+    fi
+  done
+  if [ "${#found_desk[@]}" -gt 0 ]; then
+    desk_icon=$APP_ID
+    [ -f "$SHARE/icons/hicolor/256x256/apps/$APP_ID.png" ] && desk_icon="$SHARE/icons/hicolor/256x256/apps/$APP_ID.png"
+    desk_icon_esc=$(sed_escape "$desk_icon")
+    desk_target="$desk/$APP_ID.desktop"
+    sed -e 's/\r$//' \
+        -e "s|^Exec=.*|Exec=\"$exec_path\"$panel_arg|" \
+        -e "s|^Icon=.*|Icon=$desk_icon_esc|" \
+        "$APP/share/applications/$APP_ID.desktop" > "$desk_target"
+    chmod 755 "$desk_target"
+    trust_desktop_file "$desk_target"
+    for f in "${found_desk[@]}"; do
+      [ "$f" = "$desk_target" ] || rm -f "$f"
+    done
+    ok "desktop shortcut refreshed ($desk_target)"
+  fi
+fi
 refresh_desktop
 ok "menu entry and icons"
 
@@ -445,7 +535,7 @@ fi
 # ---------- done ----------
 say ""
 say "${G}${B}Conditioning Control Panel $ver is installed.${N}"
-say "  Start it from your app menu, or run: $LAUNCHER"
+say "  Start it from your app menu, or run: $LAUNCHER (add --panel to skip the launcher hub)"
 case ":$PATH:" in *":$BIN:"*) ;; *) say "  ($BIN is not on your PATH; the menu entry works anyway.)" ;; esac
 say "  Update: run this installer again.  Remove: add --uninstall."
 [ -x "$HOME/ConditioningControlPanel/CCP.Avalonia" ] && [ "$APP" != "$HOME/ConditioningControlPanel" ] && \

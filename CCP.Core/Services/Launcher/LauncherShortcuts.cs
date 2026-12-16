@@ -17,6 +17,11 @@ public static class LauncherShortcuts
     /// <summary>The id the panel answers to (WPF <c>LauncherCatalogue.PanelId</c>).</summary>
     public const string PanelId = "panel";
 
+    /// <summary>Canonical Linux desktop application ID shared with packaging/linux and WM_CLASS.</summary>
+    public const string LinuxAppId = "io.github.CodeBambi.ConditioningControlPanel";
+    public const string LinuxPanelDesktopFileName = LinuxAppId + ".desktop";
+    public const string LegacyLinuxPanelDesktopFileName = "cclabs-panel.desktop";
+
     public const string PanelFileName = "Conditioning Control Panel.lnk";
     private const string GamePrefix = "CC Labs - ";
 
@@ -66,23 +71,82 @@ public static class LauncherShortcuts
         return File.Exists(path) ? path : null;
     }
 
-    /// <summary>The Linux twin of <see cref="Describe"/>: a freedesktop desktop entry. The file name is the
-    /// stable id (<c>cclabs-backroom.desktop</c>), Name is the name the .lnk would have, and Exec
-    /// is the head's quoted command plus the same arguments the .lnk carries.</summary>
+    /// <summary>The Linux twin of <see cref="Describe"/>: a freedesktop desktop entry. The panel uses
+    /// the canonical app ID (<see cref="LinuxPanelDesktopFileName"/>) so it never duplicates the
+    /// installer's menu or desktop entry, and always carries an <c>Icon=</c> (falling back to
+    /// <see cref="LinuxAppId"/> because ELF binaries carry no embedded icon). Game tiles keep
+    /// <c>cclabs-&lt;id&gt;.desktop</c>.</summary>
     public static (string FileName, string Content) DescribeDesktopEntry(string? gameId, string? title,
         string execLine, string? iconPath)
     {
+        bool isPanel = IsPanel(gameId);
         var (lnk, arguments) = Describe(gameId, title);
-        var (id, name) = (IsPanel(gameId) ? PanelId : gameId!.Trim(), Path.GetFileNameWithoutExtension(lnk));
+        var (id, name) = (isPanel ? PanelId : gameId!.Trim(), Path.GetFileNameWithoutExtension(lnk));
         var fileId = new string(id.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').ToArray());
         if (fileId.Length == 0) fileId = PanelId;
 
+        var effectiveIcon = !string.IsNullOrEmpty(iconPath) ? iconPath : (isPanel ? LinuxAppId : null);
         var sb = new StringBuilder("[Desktop Entry]\nType=Application\n");
         sb.Append("Name=").Append(OneLine(name)).Append('\n');
         sb.Append("Exec=").Append(execLine).Append(' ').Append(arguments).Append('\n');
-        if (!string.IsNullOrEmpty(iconPath)) sb.Append("Icon=").Append(OneLine(iconPath)).Append('\n');
-        sb.Append("Terminal=false\nCategories=Game;\n");
-        return ("cclabs-" + fileId.ToLowerInvariant() + ".desktop", sb.ToString());
+        if (!string.IsNullOrEmpty(effectiveIcon)) sb.Append("Icon=").Append(OneLine(effectiveIcon)).Append('\n');
+        sb.Append("Terminal=false\n");
+        sb.Append("Categories=").Append(isPanel ? "Utility;" : "Game;").Append('\n');
+        sb.Append("StartupWMClass=").Append(LinuxAppId).Append('\n');
+        var fileName = isPanel ? LinuxPanelDesktopFileName : "cclabs-" + fileId.ToLowerInvariant() + ".desktop";
+        return (fileName, sb.ToString());
+    }
+
+    /// <summary>True when <paramref name="content"/> is a Conditioning Control Panel desktop entry
+    /// for the main app or panel (never a game tile, Open With handler, or unrelated desktop file).</summary>
+    public static bool IsCcpPanelDesktopEntryContent(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return false;
+        bool inDesktopEntry = false, sawHeader = false, nameMatches = false, execMatches = false;
+        foreach (var rawLine in content.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            if (line.StartsWith('[') && line.EndsWith(']'))
+            {
+                inDesktopEntry = string.Equals(line, "[Desktop Entry]", StringComparison.Ordinal);
+                if (inDesktopEntry) sawHeader = true;
+                continue;
+            }
+            if (!inDesktopEntry) continue;
+            var eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            var key = line.Substring(0, eq).Trim();
+            var value = line.Substring(eq + 1).Trim();
+            if (string.Equals(key, "Name", StringComparison.Ordinal))
+            {
+                nameMatches = string.Equals(value, "Conditioning Control Panel", StringComparison.OrdinalIgnoreCase);
+            }
+            else if (string.Equals(key, "Exec", StringComparison.Ordinal))
+            {
+                bool refsCcp = value.Contains("conditioning-control-panel", StringComparison.OrdinalIgnoreCase)
+                    || value.Contains("CCP.Avalonia", StringComparison.OrdinalIgnoreCase);
+                bool isSpecialHandler = ContainsFlag(value, "--game")
+                    || ContainsFlag(value, "--play")
+                    || ContainsFlag(value, "--edit");
+                execMatches = refsCcp && !isSpecialHandler;
+            }
+        }
+        return sawHeader && nameMatches && execMatches;
+    }
+
+    private static bool ContainsFlag(string exec, string flag)
+    {
+        int idx = 0;
+        while ((idx = exec.IndexOf(flag, idx, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            bool startOk = idx == 0 || char.IsWhiteSpace(exec[idx - 1]);
+            int after = idx + flag.Length;
+            bool endOk = after == exec.Length || char.IsWhiteSpace(exec[after]) || exec[after] == '=';
+            if (startOk && endOk) return true;
+            idx = after;
+        }
+        return false;
     }
 
     private static string OneLine(string s) => s.Replace("\r", " ").Replace("\n", " ");
