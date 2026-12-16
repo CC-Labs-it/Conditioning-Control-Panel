@@ -43,7 +43,12 @@ public partial class MainShellWindow
     {
         if (paths.Length == 0) return;
         EnsureDeeperLibrary();
-        if (_deeperLibrary is not { } library) return;
+        if (_deeperLibrary is not { } library)
+        {
+            // WPF MainWindow.DeeperTab.cs:767-775.
+            App.Notifications.Show(Loc.Get("deeper_import_library_not_ready"), Helpers.NotificationType.Warning);
+            return;
+        }
         var result = EnhancementImportBatch.Run(library, paths);
         if (result.LastImportedPath != null && Path.GetDirectoryName(paths[0]) is { Length: > 0 } source)
         {
