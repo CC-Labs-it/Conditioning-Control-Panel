@@ -210,11 +210,17 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>Launch: a journal left behind means a session or a ramp never stopped cleanly.
         /// Put the user's own values back, newest journal first, and delete them. True when
-        /// anything was healed. With <paramref name="saveNow"/>, healed values are saved at once before the
-        /// journals are deleted, and the journals are kept when that save fails (review HB3), so a crash before
-        /// the debounced save cannot lose them.</summary>
+        /// anything was healed. With <paramref name="saveNow"/>, healed values are saved before the journals are
+        /// deleted (review HB3), and a journal never outlives this launch (row C11): a kept one was laid over every
+        /// cloud backup and applied again at the next launch (<see cref="Remote.RemoteHoldings.SaveThenDelete"/>).</summary>
         public static bool HealOnLaunch(string dir, AppSettings? current, Func<bool>? saveNow = null)
+            => HealOnLaunch(dir, current, saveNow, out _);
+
+        /// <summary><see cref="HealOnLaunch(string, AppSettings?, Func{bool}?)"/>; <paramref name="deleted"/>
+        /// completes once the journals are gone (at once unless the first save failed).</summary>
+        internal static bool HealOnLaunch(string dir, AppSettings? current, Func<bool>? saveNow, out System.Threading.Tasks.Task deleted)
         {
+            deleted = System.Threading.Tasks.Task.CompletedTask;
             if (current == null) return false;
             var found = new List<(string Name, JObject Json, long At)>();
             foreach (var name in new[] { FileName, RampFileName })
@@ -249,10 +255,9 @@ namespace ConditioningControlPanel.Services
             }
             if (saveNow != null)
             {
-                if (healed > 0 && !Remote.RemoteHoldings.SavedNow(saveNow))
-                    Log.Warning("[Session] The healed settings did not reach disk; the journals are kept for the next launch");
-                else
-                    foreach (var j in found) ClearFile(dir, j.Name);
+                void ClearFound() { foreach (var j in found) ClearFile(dir, j.Name); }
+                if (healed > 0) deleted = Remote.RemoteHoldings.SaveThenDelete(saveNow, ClearFound, "the session journal");
+                else ClearFound();
             }
             return healed > 0;
         }

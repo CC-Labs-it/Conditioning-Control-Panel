@@ -1411,7 +1411,8 @@ namespace ConditioningControlPanel.Avalonia
                 // it handed the user's settings back gets them back now, before anything reads them.
                 try
                 {
-                    // Saved at once before the journals go; kept for the next launch when that save fails (HB3).
+                    // Saved at once before the journals go (HB3); a failed save is tried twice more off this thread, then
+                    // the journals go anyway, so none outlives this launch (C11).
                     SessionSettingsJournal.HealOnLaunch(CorePaths.UserData, Settings.Current, () => Settings.TrySaveImmediate());
                 }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Session settings heal failed (non-fatal)"); }

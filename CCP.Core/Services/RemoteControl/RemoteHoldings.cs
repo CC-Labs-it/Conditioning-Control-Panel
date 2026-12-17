@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using ConditioningControlPanel.Models;
 using Newtonsoft.Json;
 
@@ -181,14 +182,19 @@ namespace ConditioningControlPanel.Services.Remote
 
         /// <summary>Launch, after Lockdown's own recovery: a file left behind means the app died with a
         /// controller's values in the settings. Hands every field back by the same rule. Returns how many
-        /// fields it wrote. With <paramref name="saveNow"/>, healed values are saved at once and the file is
-        /// kept when that save fails (review HB3), so a crash before the debounced save cannot lose them;
-        /// otherwise the file is deleted either way.</summary>
+        /// fields it wrote. With <paramref name="saveNow"/>, healed values are saved before the file goes
+        /// (review HB3), and the file never outlives this launch (row C11): <see cref="SaveThenDelete"/>.</summary>
         public static int HealOnLaunch(string dir, AppSettings? current, Func<bool>? saveNow = null)
+            => HealOnLaunch(dir, current, saveNow, out _);
+
+        /// <summary><see cref="HealOnLaunch(string, AppSettings?, Func{bool}?)"/>; <paramref name="deleted"/>
+        /// completes once the file is gone (at once unless the first save failed).</summary>
+        internal static int HealOnLaunch(string dir, AppSettings? current, Func<bool>? saveNow, out Task deleted)
         {
+            deleted = Task.CompletedTask;
             var path = Path.Combine(dir, FileName);
             if (current == null || !File.Exists(path)) return 0;
-            var keep = false;
+            var later = false;
             try
             {
                 RemoteHoldings? h = null;
@@ -213,10 +219,10 @@ namespace ConditioningControlPanel.Services.Remote
                     }
                 }
                 Serilog.Log.Information("[RemoteControl] The last remote session did not end cleanly; handed back {Count} of the wearer's settings", n);
-                if (n > 0 && saveNow != null && !SavedNow(saveNow))
+                if (n > 0 && saveNow != null)
                 {
-                    keep = true;
-                    Serilog.Log.Warning("[RemoteControl] The handed-back settings did not reach disk; {File} is kept for the next launch", FileName);
+                    later = true;
+                    deleted = SaveThenDelete(saveNow, () => Clear(dir), FileName);
                 }
                 return n;
             }
@@ -225,7 +231,7 @@ namespace ConditioningControlPanel.Services.Remote
                 Serilog.Log.Warning(ex, "[RemoteControl] {File} could not be applied; left as is", FileName);
                 return 0;
             }
-            finally { if (!keep) Clear(dir); }
+            finally { if (!later) Clear(dir); }
         }
 
         /// <summary>Runs an immediate settings save; a throw counts as a failed save.</summary>
@@ -233,6 +239,34 @@ namespace ConditioningControlPanel.Services.Remote
         {
             try { return saveNow(); }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Immediate settings save failed"); return false; }
+        }
+
+        /// <summary>How long a launch heal waits between its save tries (row C11). Tests shorten it.</summary>
+        internal static TimeSpan HealRetryGap = TimeSpan.FromMilliseconds(250);
+
+        /// <summary>
+        /// Row C11: a launch heal's record never outlives the launch that healed it. The healed values are saved at
+        /// once; when that save fails, two more tries follow <see cref="HealRetryGap"/> apart on the thread pool (the
+        /// Avalonia launch heals run on the UI thread inside the async start-up, so nothing waits there), and then
+        /// <paramref name="delete"/> runs whatever happened, with a Warning when no try reached disk. A kept record
+        /// was laid over every cloud backup and applied again at the next launch over values chosen since. The
+        /// healed values stay in memory for the ordinary save. The task completes once <paramref name="delete"/> ran.
+        /// </summary>
+        internal static Task SaveThenDelete(Func<bool> saveNow, Action delete, string record)
+        {
+            if (SavedNow(saveNow)) { delete(); return Task.CompletedTask; }
+            return Task.Run(async () =>
+            {
+                var saved = false;
+                for (var attempt = 0; attempt < 2 && !saved; attempt++)
+                {
+                    await Task.Delay(HealRetryGap).ConfigureAwait(false);
+                    saved = SavedNow(saveNow);
+                }
+                delete();
+                if (!saved)
+                    Serilog.Log.Warning("Launch heal: the healed settings did not reach disk after three tries; {Record} is deleted anyway", record);
+            });
         }
     }
 }
