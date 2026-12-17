@@ -515,7 +515,8 @@ internal sealed class KeywordAudioRuntime
         }
         try
         {
-            foreach (Match match in Regex.Matches(textBuilder.ToString(), trigger.Keyword, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100)))
+            // Row B236: case folded the same way on every regional format, as KeywordTextInput.Match.
+            foreach (Match match in Regex.Matches(textBuilder.ToString(), trigger.Keyword, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)))
             {
                 if (match.Length == 0) continue;
                 System.Drawing.Rectangle? bounds = null;
