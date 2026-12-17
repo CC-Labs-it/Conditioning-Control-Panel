@@ -272,6 +272,12 @@ namespace ConditioningControlPanel.Services
             {
                 var uid = _unifiedId();
                 if (string.IsNullOrEmpty(uid)) return;
+                // Fetched before a panic, a leave, the session's end or the exit: never runs after it, however late
+                // the request or its dispatch lands. Noted BEFORE the request goes out (row C39: read after it
+                // returned, a panic or an exit during the request let what it fetched run behind them) and so
+                // before the controller state is applied, so a leave in this same poll makes these commands stale
+                // too (review M1, row B22).
+                var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration, Volatile.Read(ref _sessionGeneration));
                 using var resp = await PostAsync("/v2/remote/poll", new { unified_id = uid }).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
@@ -291,10 +297,6 @@ namespace ConditioningControlPanel.Services
                 var result = JObject.Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
                 _consecutiveFailures = 0;
                 _pollBackedOff = false;
-                // Fetched before a panic or a leave: never runs after it, however late its dispatch lands. Noted
-                // BEFORE the controller state is applied, so a leave in this same poll makes these commands stale
-                // (review M1, row B22).
-                var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration, Volatile.Read(ref _sessionGeneration));
                 var changed = ApplyControllerState(result["controller_connected"]?.Value<bool>() ?? false,
                                                    result["controller_idle"]?.Value<bool>() ?? false,
                                                    Remote.RemoteControllerName.Sanitize(result["controller_name"]?.Type == JTokenType.String ? result["controller_name"]!.ToString() : null));

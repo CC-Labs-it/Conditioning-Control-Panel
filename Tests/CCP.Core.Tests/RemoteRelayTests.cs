@@ -1471,6 +1471,34 @@ public sealed class RemoteRelayTests
         }
     });
 
+    // Row C39: the poll notes the leave, panic and session generations BEFORE its request goes out, so a panic or
+    // the exit while the request is in flight makes what it fetched stale. A panic still lets a stop through (row
+    // C1); after the exit nothing runs, stops included (row C14).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_poll_in_flight_across_a_panic_or_the_exit_runs_nothing_it_fetched_but_a_panics_stop(bool exit) => WithSteppedHaptics((clock, sent) =>
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        r.StartAsync("full").Wait();
+        Poll(f, "{\"controller_connected\":true}"); r.PollOnceAsync().Wait();
+
+        var held = "{\"controller_connected\":true,\"commands\":[{\"id\":\"1\",\"action\":\"start_flash\"},"
+            + "{\"id\":\"2\",\"action\":\"haptic_stop\"}]}";
+        f.Answer = path =>
+        {
+            if (path != "/v2/remote/poll") return Json(HttpStatusCode.OK, "{}");
+            if (exit) r.ReleaseHoldingsForExit(); else RemoteCommands.StopHaptics();   // lands while the request is out
+            return Json(HttpStatusCode.OK, held);
+        };
+        r.PollOnceAsync().Wait();
+
+        Assert.DoesNotContain("start_flash", _ran);
+        if (exit) Assert.Empty(_ran);
+        else Assert.Equal(new[] { "haptic_stop" }, _ran);
+    });
+
     // Row C1: the stop-class list holds only verbs that stop, lower, release or restore.
     [Fact]
     public void Only_stopping_verbs_are_stop_class()
