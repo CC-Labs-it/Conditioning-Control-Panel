@@ -253,8 +253,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 var json = await _fetchText(RadioCatalog.ManifestUrl).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(json)) return;
-                if (RadioCatalog.ParseManifest(json).Tracks.Count == 0 && !json.Contains("\"winter\"")
-                    && RadioCatalog.ParseTcChristmas(json) == TcChristmas.Unset) return;
+                if (RadioCatalog.ParseManifest(json).Tracks.Count == 0 && !json.Contains("\"winter\"")) return;
                 try { Directory.CreateDirectory(RadioDir); File.WriteAllText(ManifestCachePath, json); }
                 catch (Exception ex) { Log.Debug("Radio: manifest cache write: {E}", ex.Message); }
                 _postUi(() => { ApplyManifest(json); if (Current == null) PickStartTrack(); });

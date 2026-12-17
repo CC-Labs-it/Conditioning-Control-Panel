@@ -438,14 +438,16 @@ public sealed class RadioServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_manifest_with_only_the_tc_block_is_kept_and_cached()
+    public async Task A_manifest_with_only_the_tc_block_is_dropped_like_any_file_without_tracks_or_winter()
     {
+        // The T&C block rides the full manifest. A file that carries nothing else is an upload slip: keeping it would
+        // write it over the cached good copy and lose the radio's remote tracks and the winter block at the next start.
         var svc = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false },
             fetchText: _ => Task.FromResult<string?>("{\"tc\":{\"christmas\":\"off\"}}"));
         svc.EnsureStarted();
         await svc.WaitForPendingWorkAsync();
-        Assert.Equal(TcChristmas.Off, svc.TcChristmas);
-        Assert.Contains("\"christmas\":\"off\"", File.ReadAllText(Path.Combine(_userData, "radio", "radio.json")));
+        Assert.Equal(TcChristmas.Unset, svc.TcChristmas);
+        Assert.False(File.Exists(Path.Combine(_userData, "radio", "radio.json")));
         Assert.Null(svc.Winter);
     }
 
@@ -483,7 +485,8 @@ public sealed class RadioServiceTests : IDisposable
     {
         var now = new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc);
         var asked = 0;
-        var answer = "{\"tc\":{\"christmas\":\"on\"}}";
+        const string winter = "\"winter\":{\"on\":true,\"from\":\"2026-12-15\",\"to\":\"2027-01-06\"},";
+        var answer = "{" + winter + "\"tc\":{\"christmas\":\"on\"}}";
         var svc = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false },
             fetchText: url => { asked++; Assert.Equal(RadioCatalog.ManifestUrl, url); return Task.FromResult<string?>(answer); },
             utcNow: () => now);
@@ -501,7 +504,7 @@ public sealed class RadioServiceTests : IDisposable
         await svc.WaitForPendingWorkAsync();
         Assert.Equal(1, asked);
 
-        answer = "{\"tc\":{\"christmas\":\"off\"}}";
+        answer = "{" + winter + "\"tc\":{\"christmas\":\"off\"}}";
         now = now.AddMinutes(1);
         svc.RefreshManifestIfStale();
         await svc.WaitForPendingWorkAsync();
