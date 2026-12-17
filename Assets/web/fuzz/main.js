@@ -693,6 +693,7 @@ function start(init) {
       },
     });
     menuNow = menu;
+    if (isChristmas()) import('./ui/season-menu.js').then((m) => m.dressMenu({ menu, doc: document, win: window, gentle: ui.gentle })).catch((err) => console.error('menu dress:', err));   // lane TC-MENU (Christmas): falling snow and the logo's canes and mistletoe, in season only
     /* A returning player's "What changed" card (ui/notes-card.js), once: after the entrance, with nothing over the menu.
        It waits through a visit and gives up when the menu leaves for a run, so it never shows during one. */
     notes.welcomeWhen({

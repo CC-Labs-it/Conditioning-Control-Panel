@@ -189,6 +189,8 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
   const spiral = mk('canvas', 'mm-spiral', bg);
   const sheet = mk('div', 'mm-sheet', root);
   const img = mk('img', 'mm-logo', sheet); img.src = logo; img.alt = BRAND.game; img.width = 904; img.height = 240;
+  /* What moves as the logo: the picture itself, or in season the box wear() put it in (ui/season-menu.js). */
+  let logoBox = img, wornLayer = null, layerStop = null;
   /* The small edition's tag beside the title (in flow under it, never over the logo). Full: nothing is built. */
   const tag = edTag ? mk('span', 'mm-edtag', sheet) : null;
   if (tag) tag.textContent = edTag;
@@ -278,7 +280,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     /* A phone keeps its stickers tucked behind the rows on purpose; only the notepad's corner is kept clear there. */
     const narrow = win.innerWidth <= 620;
     if (!sideEls.length || (narrow && !note)) { for (const d of sideEls) d.hidden = false; return; }
-    const boxes = (narrow ? [note] : [img, tag, list, note]).filter(Boolean).map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left - 34, r: r.right + 34, t: r.top - 8, b: r.bottom + 8 }));
+    const boxes = (narrow ? [note] : [logoBox, tag, list, note]).filter(Boolean).map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left - 34, r: r.right + 34, t: r.top - 8, b: r.bottom + 8 }));
     for (const d of sideEls) {
       d.hidden = false;
       const r = d.getBoundingClientRect();
@@ -338,7 +340,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     const my = ++token;
     busy = true;
     clearFx();
-    let last = an(img, [{ transform: 'scale(0) rotate(-16deg)', opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 430, easing: THUD, fill: 'backwards' });
+    let last = an(logoBox, [{ transform: 'scale(0) rotate(-16deg)', opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 430, easing: THUD, fill: 'backwards' });
     later(140, () => sound('land'));
     if (tag) an(tag, [{ transform: 'scale(1.7) rotate(-9deg)', opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 260, delay: 300, easing: THUD, fill: 'backwards' });
     if (note) an(note, [{ transform: 'translate(-40px,30px) scale(1.6) rotate(-18deg)', opacity: 0 }, { transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1 }], { duration: 280, delay: 420, easing: THUD, fill: 'backwards' });
@@ -382,7 +384,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     busy = true;
     el.classList.add('down'); win.setTimeout(() => el.classList.remove('down'), 120);
     sound('burst'); burst(el);
-    an(img, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.4) rotate(12deg)', opacity: 0 }], { duration: 260, delay: 120, easing: 'ease-in', fill: 'forwards' });
+    an(logoBox, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.4) rotate(12deg)', opacity: 0 }], { duration: 260, delay: 120, easing: 'ease-in', fill: 'forwards' });
     if (tag) an(tag, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.5) rotate(-10deg)', opacity: 0 }], { duration: 220, delay: 100, easing: 'ease-in', fill: 'forwards' });
     if (note) an(note, [{ transform: 'translate(0,0) rotate(0deg)', opacity: 1 }, { transform: 'translate(-180px,60px) rotate(-40deg)', opacity: 0 }], { duration: 300, delay: 40, easing: 'cubic-bezier(.5,0,.9,.5)', fill: 'forwards' });
     els.forEach((r, i) => {
@@ -497,12 +499,35 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     flash,
     leave,
     /** Out of the way for a visit: hidden, the game's controls back (the Expo uses Wake Up and the pause card). */
-    hide() { if (!open) return; ++token; clearFx(); grounded(); away = true; busy = false; root.hidden = true; doc.body.classList.remove('mm-on'); },
+    hide() { if (!open) return; ++token; clearFx(); grounded(); if (layerStop) { layerStop(); layerStop = null; } away = true; busy = false; root.hidden = true; doc.body.classList.remove('mm-on'); },
     /** Back after the visit: the rows asked again and the entrance replayed, the keyboard's place kept. */
     show() {
       if (!open) return;
       away = false; root.hidden = false; doc.body.classList.add('mm-on');
+      if (wornLayer && !layerStop) layerStop = wornLayer() || null;
       draw(); enter(); els[sel]?.focus({ preventScroll: true });
+    },
+    /**
+     * In season only (ui/season-menu.js, which main.js loads behind sim/season.js isChristmas): dressing that rides the
+     * menu. box: an element the logo goes into; from then on the box is what moves as the logo (the entrance in flight
+     * moves over to it, same frames, same moment), so what the box carries pops, wiggles and leaves with the logo.
+     * layer: () => stop, started now and on every return from a visit, stopped when the menu hides and when it is gone.
+     * Answers whether the menu took it. Off season nothing calls it and the menu is as it always was.
+     */
+    wear({ box = null, layer = null } = {}) {
+      if (!open) return false;
+      if (box && logoBox === img) {
+        sheet.insertBefore(box, img);
+        box.appendChild(img);
+        for (const a of anims.filter((x) => x.effect?.target === img)) {
+          const b = box.animate?.(a.effect.getKeyframes(), a.effect.getTiming());
+          if (b) { b.currentTime = a.currentTime; anims.push(b); }
+          a.cancel();
+        }
+        logoBox = box;
+      }
+      if (layer && !wornLayer) { wornLayer = layer; if (!away) layerStop = layer() || null; }
+      return true;
     },
     focus() { els[sel]?.focus({ preventScroll: true }); },
     /** The notepad's dot again (the notes were read, or the website found a newer build). */
@@ -521,7 +546,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
       doc.removeEventListener('keydown', onKey);
       doc.removeEventListener('pointermove', onMove, true);
       const a = root.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: calm() ? 160 : 200, easing: 'ease-in', fill: 'forwards' });
-      const gone = () => { clearFx(); root.remove(); };
+      const gone = () => { clearFx(); if (layerStop) { layerStop(); layerStop = null; } root.remove(); };
       return (a?.finished || Promise.resolve()).then(gone, gone);
     },
   };

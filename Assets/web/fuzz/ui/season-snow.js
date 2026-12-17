@@ -489,3 +489,108 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
   try { if (tuneHost(win.location?.hostname)) win.__tcSnow = api; } catch { /* no address */ }
   return api;
 }
+
+/* ---- the main menu's snow (lane TC-MENU, owner 2026-12-17: Christmas on the opening menu) ----
+ * The same falling snow, falling only: no caps, no edges, no knocking, no pay, no input listeners. ui/season-menu.js mounts
+ * it in the menu's own layer, over the paper and the spiral and under the stickers, the logo and the rows, with its own id
+ * so it never meets the run's #tc-snow. The flakes carry a cool rim (season-snow-paint.js buildAtlas ink), or white snow
+ * would vanish into the menu's cream paper. One 30 fps frame clock, stopped while the page is hidden. Calm (gentle visuals,
+ * reduced motion): nothing falls, as in the run's calm stepping, and the canvas is faded out (1 s); it looks again every
+ * CALM_EVERY s, so switching Gentle off in Options brings the snow back. */
+export const MENU_SNOW_ID = 'tc-menu-snow';
+/** The menu draws the same snow MENU_SNOW_SCALE times larger (the scene runs on a page that much smaller, drawn at that much
+ *  more pixels a px, so it stays sharp), and denser by MENU_BANDS, or the fine powder is lost on the pale paper. The
+ *  FALL_CEILING still holds on the smaller page. */
+export const MENU_SNOW_SCALE = 2;
+export const MENU_BANDS = Object.freeze({ dust: 2.5, plane: 2.5, close: 1 });
+const MENU_CSS = `
+/* lane TC-MENU (ui/season-snow.js mountMenuSnow): the main menu's falling snow, in season only */
+#${MENU_SNOW_ID} { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 1; transition: opacity 1s ease-in-out; }
+#${MENU_SNOW_ID}.tc-snow-off { opacity: 0; }
+`;
+
+/** One step of the menu's snow: falling, no caps (so no landing, no edges), no pointer. Pure over the scene. */
+export const stepMenuSnow = (scene, now, dt, w, h) => Sc.step(scene, now, dt, w, h, { falling: true, calm: false, capsA: 0, ptr: null });
+
+/** Starts the menu's snow inside `host` (before `before`, at `z`). Answers { stop, scene, running, canvas }, or null without a
+ *  document or host, or when the menu's snow is already up. */
+export function mountMenuSnow({ doc = globalThis.document, win = doc?.defaultView, host = doc?.body, before = null, z = 1, gentle = () => false, rand = Math.random } = {}) {
+  if (!doc?.body || !host || doc.getElementById(MENU_SNOW_ID)) return null;
+  const style = doc.createElement('style');
+  style.id = `${MENU_SNOW_ID}-css`;
+  style.textContent = MENU_CSS;
+  doc.head.appendChild(style);
+  const canvas = doc.createElement('canvas');
+  canvas.id = MENU_SNOW_ID;
+  canvas.className = 'tc-snow-off';   // fades in (1 s) once the first frame is drawn
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.zIndex = String(z);
+  host.insertBefore(canvas, before && before.parentNode === host ? before : null);
+  const g = canvas.getContext('2d');
+  const atlas = buildAtlas(doc, 1201, { ink: true });
+  const scene = Sc.createScene({ rand: seeded(Math.floor(rand() * 2 ** 31) + 1), now: 0, bands: MENU_BANDS, caps: Sc.JUICE_CAPS_PHONE });
+  const reducedQ = win.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const calm = () => !!(gentle() || reducedQ?.matches);
+  const clock = () => win.performance.now() / 1000;
+  let stopped = false, raf = 0, last = 0, wait = 0, w = 0, h = 0, dpr = 1;
+
+  function size() {
+    const v = viewSize(), d = canvasDpr(2);
+    if (v.w === w && v.h === h && d === dpr) return;
+    w = v.w; h = v.h; dpr = d;
+    canvas.width = Math.max(1, Math.round(w * dpr)); canvas.height = Math.max(1, Math.round(h * dpr));
+    canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
+  }
+  /* calm or hidden: nothing in flight, the canvas fades out; calm looks again later, a hidden page waits for its event */
+  function rest() {
+    Sc.still(scene);
+    canvas.classList.add('tc-snow-off');
+    if (!doc.hidden && !wait && !stopped) wait = win.setTimeout(() => { wait = 0; resume(); }, CALM_EVERY * 1000);
+  }
+  function resume() {
+    if (stopped || raf) return;
+    if (doc.hidden || calm()) { rest(); return; }
+    last = 0;
+    raf = win.requestAnimationFrame(frame);
+  }
+  function frame(tms) {
+    raf = 0;
+    if (stopped) return;
+    if (doc.hidden || calm()) { rest(); return; }
+    raf = win.requestAnimationFrame(frame);
+    if (!frameDue(tms, last)) return;
+    const dt = last ? Math.min(0.1, (tms - last) / 1000) : 1 / SNOW_FPS;
+    last = tms;
+    const now = clock();
+    size();
+    const k = MENU_SNOW_SCALE;
+    stepMenuSnow(scene, now, dt, w / k, h / k);
+    paintFrame(g, doc, atlas, scene, { dpr: dpr * k, capsA: 0, calm: false, now, w: w / k, h: h / k, blur: false });
+    canvas.classList.remove('tc-snow-off');
+  }
+  const onVis = () => {
+    if (!doc.hidden) { resume(); return; }
+    if (raf) win.cancelAnimationFrame(raf);
+    raf = 0;
+  };
+  doc.addEventListener('visibilitychange', onVis);
+  size();
+  resume();
+
+  return {
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      if (raf) win.cancelAnimationFrame(raf);
+      raf = 0;
+      if (wait) win.clearTimeout(wait);
+      wait = 0;
+      doc.removeEventListener('visibilitychange', onVis);
+      canvas.remove();
+      style.remove();
+    },
+    scene,
+    canvas,
+    get running() { return !!raf; },
+  };
+}

@@ -82,8 +82,11 @@ function drawMaster(g, row, r) {
   }
 }
 
-/** The atlas: ROWS sprites x 4 levels, built once per page. */
-export function buildAtlas(doc, seed = 1201) {
+/** The ink rim of the menu's snow (lane TC-MENU): white snow on the main menu's cream paper reads only with a cool rim. */
+export const INK_RIM = 'rgba(52,58,104,.62)';
+/** The atlas: ROWS sprites x 4 levels, built once per page. ink: the same sprites with a soft cool rim baked in (the main
+ *  menu's pale paper, as the phone Shop sheet's caps take an ink line); the run's snow never asks for it. */
+export function buildAtlas(doc, seed = 1201, { ink = false } = {}) {
   const atlas = makeCanvas(doc, 128, ROW_H * ROWS), g = atlas.getContext('2d');
   const master = makeCanvas(doc, 64, 64), mg = master.getContext('2d');
   let s = seed;
@@ -92,8 +95,12 @@ export function buildAtlas(doc, seed = 1201) {
   for (let row = 0; row < ROWS; row++) {
     mg.clearRect(0, 0, 64, 64);
     drawMaster(mg, row, r);
-    for (let l = 0; l < 4; l++) g.drawImage(master, 0, 0, 64, 64, LEVEL_X[l], row * ROW_H + 1, LEVELS[l], LEVELS[l]);
+    for (let l = 0; l < 4; l++) {
+      if (ink) { g.shadowColor = INK_RIM; g.shadowBlur = LEVELS[l] / 10; }
+      g.drawImage(master, 0, 0, 64, 64, LEVEL_X[l], row * ROW_H + 1, LEVELS[l], LEVELS[l]);
+    }
   }
+  if (ink) { g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; }
   return atlas;
 }
 
