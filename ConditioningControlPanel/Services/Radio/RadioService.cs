@@ -22,10 +22,12 @@ namespace ConditioningControlPanel.Services.Radio
     /// never LibVLC, process-wide); <see cref="WinterAudio.Muted"/> silences it; it pauses while a session runs and resumes
     /// after; panic stops it; it never starts by itself unless <c>RadioAutoStart</c>. Every member runs on the UI thread.
     /// </summary>
-    public sealed class RadioService
+    public sealed class RadioService : ConditioningControlPanel.Services.Audio.IVideoQuietTarget
     {
         private static RadioService? _instance;
         public static RadioService Instance => _instance ??= new RadioService();
+        /// <summary>The radio if anything has opened it yet; null otherwise (never creates it).</summary>
+        public static RadioService? IfCreated => _instance;
 
         private static readonly HttpClient Http = CreateHttp();
 
@@ -38,6 +40,11 @@ namespace ConditioningControlPanel.Services.Radio
         private int _generation;
         private bool _stopping;
         private bool _pausedForSession;
+        /// <summary>The radio was playing (or loading) when a mandatory video paused it; the video's end resumes it.</summary>
+        private bool _pausedForVideo;
+        private RadioTrack? _resumeTrackAfterVideo;
+        /// <summary>1 normally, 0.2 while a mandatory video holds it lowered.</summary>
+        private float _videoGain = 1f;
         private bool _started;
 
         public IReadOnlyList<RadioTrack> All => _all;
@@ -183,6 +190,7 @@ namespace ConditioningControlPanel.Services.Radio
         {
             EnsureStarted();
             _pausedForSession = false;
+            _pausedForVideo = false;
             if (_output != null && _output.PlaybackState == PlaybackState.Paused)
             {
                 try { _output.Play(); } catch (Exception ex) { App.Logger?.Debug("Radio: resume: {E}", ex.Message); }
@@ -197,6 +205,7 @@ namespace ConditioningControlPanel.Services.Radio
         public void Pause()
         {
             _pausedForSession = false;
+            _pausedForVideo = false;
             PauseCore();
         }
 
@@ -219,6 +228,7 @@ namespace ConditioningControlPanel.Services.Radio
         {
             EnsureStarted();
             _pausedForSession = false;
+            _pausedForVideo = false;
             var gen = ++_generation;
             DisposeOutput();
             Current = track;
@@ -261,6 +271,7 @@ namespace ConditioningControlPanel.Services.Radio
         {
             _generation++;
             _pausedForSession = false;
+            _pausedForVideo = false;
             IsLoading = false;
             DisposeOutput();
             Changed?.Invoke();
@@ -294,6 +305,52 @@ namespace ConditioningControlPanel.Services.Radio
                     try { _output.Play(); } catch (Exception ex) { App.Logger?.Debug("Radio: resume after session: {E}", ex.Message); }
                     Changed?.Invoke();
                 }
+            }
+        }
+
+        // ---------------------------------------------------------------- mandatory video (VideoAudioQuiet)
+
+        /// <summary>A mandatory video starts: pause the radio if it plays, or drop it to 20 percent. Any thread.</summary>
+        public void QuietForVideo(ConditioningControlPanel.Services.Audio.VideoQuietMode mode)
+        {
+            if (Application.Current?.Dispatcher is { } d && !d.CheckAccess()) { d.BeginInvoke(new Action(() => QuietForVideo(mode))); return; }
+            if (mode == ConditioningControlPanel.Services.Audio.VideoQuietMode.Lower)
+            {
+                _videoGain = ConditioningControlPanel.Services.Audio.VideoAudioQuiet.LowerGain;
+                ApplyGain();
+                return;
+            }
+            if (mode != ConditioningControlPanel.Services.Audio.VideoQuietMode.Pause) return;
+            var loadingTrack = IsLoading ? Current : null;
+            if (IsPlaying || IsLoading)
+            {
+                PauseCore();
+                _pausedForVideo = true;
+                _resumeTrackAfterVideo = loadingTrack;
+            }
+        }
+
+        /// <summary>The video ended, was skipped or closed: put back what <see cref="QuietForVideo"/> changed, nothing
+        /// more. A radio the player paused, stopped or changed during the video is left as the player left it.</summary>
+        public void RestoreAfterVideo(bool resume)
+        {
+            if (Application.Current?.Dispatcher is { } d && !d.CheckAccess()) { d.BeginInvoke(new Action(() => RestoreAfterVideo(resume))); return; }
+            _videoGain = 1f;
+            ApplyGain();
+            if (!_pausedForVideo) return;
+            _pausedForVideo = false;
+            var track = _resumeTrackAfterVideo;
+            _resumeTrackAfterVideo = null;
+            if (!resume) { Changed?.Invoke(); return; }
+            if (App.IsSessionRunning) { _pausedForSession = true; return; }   // the session's own pause takes over
+            if (_output?.PlaybackState == PlaybackState.Paused)
+            {
+                try { _output.Play(); } catch (Exception ex) { App.Logger?.Debug("Radio: resume after video: {E}", ex.Message); }
+                Changed?.Invoke();
+            }
+            else if (_output == null && track != null && ReferenceEquals(track, Current))
+            {
+                Play(track);   // it was still fetching when the video paused it
             }
         }
 
@@ -356,7 +413,7 @@ namespace ConditioningControlPanel.Services.Radio
                 if (_gain == null) return;
                 var vol = App.Settings?.Current?.RadioVolume ?? 0.55;
                 // Perceived level: a squared curve so the lower half of the slider is usable.
-                _gain.Volume = WinterAudio.Muted ? 0f : (float)(vol * vol);
+                _gain.Volume = WinterAudio.Muted ? 0f : (float)(vol * vol) * _videoGain;
             }
             catch (Exception ex) { App.Logger?.Debug("Radio: gain: {E}", ex.Message); }
         }

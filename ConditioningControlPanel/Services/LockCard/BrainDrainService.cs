@@ -11,7 +11,7 @@ using Serilog;
 
 namespace ConditioningControlPanel.Services
 {
-    public class BrainDrainService : IDisposable
+    public class BrainDrainService : IDisposable, Audio.IVideoQuietTarget
     {
         private readonly Random _random = new();
         private readonly DispatcherTimer _timer;
@@ -37,6 +37,12 @@ namespace ConditioningControlPanel.Services
         /// block a stop and a stop can never block the UI thread.
         /// </summary>
         private readonly object _audioLock = new();
+        /// <summary>A mandatory video holds brain drain paused: no new clip starts (VideoAudioQuiet).</summary>
+        private volatile bool _heldForVideo;
+        /// <summary>The clip the video paused, resumed when it ends (only if it is still the current clip).</summary>
+        private WaveOutEvent? _pausedForVideo;
+        /// <summary>1 normally, 0.2 while a mandatory video holds brain drain lowered.</summary>
+        private static float _videoGain = 1f;
 
         public bool IsRunning => _isRunning;
         public int AudioFileCount => _audioFiles?.Length ?? 0;
@@ -280,6 +286,7 @@ namespace ConditioningControlPanel.Services
         private void Timer_Tick(object? sender, EventArgs e)
         {
             if (!_isRunning) return;
+            if (_heldForVideo) return;   // a mandatory video holds it paused
             if (_audioFiles == null || _audioFiles.Length == 0) return;
 
             var probability = _intensity / 100.0 / (60.0 / _timer.Interval.TotalSeconds);
@@ -380,7 +387,7 @@ namespace ConditioningControlPanel.Services
                     // affinity, and deferring it to the dispatcher meant a wedged UI thread (the
                     // panic case) could never stop an in-flight pair, while a shutdown dropped it
                     // still playing and undisposed.
-                    if (_isRunning && generation == _playGeneration)
+                    if (_isRunning && generation == _playGeneration && !_heldForVideo)
                     {
                         try
                         {
@@ -419,7 +426,7 @@ namespace ConditioningControlPanel.Services
             try
             {
                 var s = App.Settings.Current;
-                return EffectiveVolume(s.MasterVolume, s.BrainDrainVolume);
+                return EffectiveVolume(s.MasterVolume, s.BrainDrainVolume) * _videoGain;
             }
             catch { return 1f; }
         }
@@ -483,10 +490,52 @@ namespace ConditioningControlPanel.Services
                 if (reader != null)
                 {
                     var own = App.Settings?.Current?.BrainDrainVolume ?? 100;
-                    reader.Volume = EffectiveVolume(volume, own);
+                    reader.Volume = EffectiveVolume(volume, own) * _videoGain;
                 }
             }
             catch { }
+        }
+
+        /// <summary>A mandatory video starts: pause the clip that plays and start no new one, or drop clips to 20
+        /// percent. Any thread (NAudio has no thread affinity).</summary>
+        public void QuietForVideo(Audio.VideoQuietMode mode)
+        {
+            if (mode == Audio.VideoQuietMode.Lower)
+            {
+                _videoGain = Audio.VideoAudioQuiet.LowerGain;
+                RefreshVolume();
+                return;
+            }
+            if (mode != Audio.VideoQuietMode.Pause) return;
+            lock (_audioLock)
+            {
+                _heldForVideo = true;
+                var w = _waveOut;
+                if (w != null && w.PlaybackState == PlaybackState.Playing)
+                {
+                    try { w.Pause(); _pausedForVideo = w; }
+                    catch (Exception ex) { App.Logger?.Debug("BrainDrain: pause for video: {E}", ex.Message); }
+                }
+            }
+        }
+
+        /// <summary>The video ended, was skipped or closed: back to the level and the clip it had. A clip that was
+        /// stopped meanwhile (panic, engine stop) stays stopped.</summary>
+        public void RestoreAfterVideo(bool resume)
+        {
+            _videoGain = 1f;
+            RefreshVolume();
+            lock (_audioLock)
+            {
+                _heldForVideo = false;
+                var w = _pausedForVideo;
+                _pausedForVideo = null;
+                if (resume && w != null && ReferenceEquals(w, _waveOut) && _isRunning && w.PlaybackState == PlaybackState.Paused)
+                {
+                    try { w.Play(); }
+                    catch (Exception ex) { App.Logger?.Debug("BrainDrain: resume after video: {E}", ex.Message); }
+                }
+            }
         }
 
         public void Dispose()

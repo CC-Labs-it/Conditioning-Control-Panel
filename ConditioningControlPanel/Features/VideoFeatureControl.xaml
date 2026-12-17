@@ -271,6 +271,31 @@
                                        Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4"
                                        Visibility="Collapsed"/>
 
+                            <!-- The app's own background audio (brain drain, radio, layered audio) during a video
+                                 (Services/Audio/VideoAudioQuiet). Other programs stay with the Audio page's ducking. -->
+                            <Grid Style="{StaticResource OptionRow}" Background="Transparent" ToolTip="{loc:Str tooltip_video_quiet_inapp}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_quiet_inapp}" Emblem="Loud"
+                                               IsOn="{Binding IsChecked, ElementName=ChkQuietInApp}"/>
+                                <CheckBox Grid.Column="1" x:Name="ChkQuietInApp" Style="{StaticResource ToggleStyle}"
+                                          VerticalAlignment="Center"
+                                          Checked="ChkQuietInApp_Changed" Unchecked="ChkQuietInApp_Changed"/>
+                            </Grid>
+                            <Grid x:Name="RowQuietMode" Style="{StaticResource OptionRow}" Background="Transparent" ToolTip="{loc:Str tooltip_video_quiet_inapp}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_quiet_mode}" Emblem="Loud" Margin="14,0,0,0"/>
+                                <ComboBox Grid.Column="1" x:Name="CmbQuietMode" feat:OptionSection.Setting="MandatoryVideoQuietMode"
+                                          Width="180" VerticalAlignment="Center"
+                                          Style="{DynamicResource RowComboBoxStyle}"
+                                          SelectionChanged="CmbQuietMode_Changed"/>
+                            </Grid>
+
                             <!-- Power-user rows, folded (house rule: progressive disclosure). -->
                             <feat:MoreFold x:Name="FoldMore">
                                 <StackPanel>

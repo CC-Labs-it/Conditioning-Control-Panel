@@ -20,7 +20,7 @@ namespace ConditioningControlPanel.Services.Audio
     /// <see cref="VolumeSampleProvider"/> sits on the mixer output for the overall level and
     /// for cooperative ducking (<see cref="ApplyDuck"/> / <see cref="ReleaseDuck"/>).
     /// </summary>
-    public class LayeredAudioService : IDisposable
+    public class LayeredAudioService : IDisposable, IVideoQuietTarget
     {
         // Uniform mixer format — MixingSampleProvider requires every input to share this.
         private static readonly WaveFormat MixFormat = WaveFormat.CreateIeeeFloatWaveFormat(44100, 2);
@@ -41,6 +41,9 @@ namespace ConditioningControlPanel.Services.Audio
 
         // Cooperative duck factor (1 = full volume, <1 while other audio ducks us).
         private float _duckFactor = 1f;
+        /// <summary>Kept apart from <see cref="_duckFactor"/>: the duck is released by its own watchdog and by
+        /// ForceUnduck, which must not lift a mandatory video's hold early (VideoAudioQuiet).</summary>
+        private float _videoFactor = 1f;
 
         /// <summary>True while the layered player is actively mixing tracks.</summary>
         public bool IsPlaying { get { lock (_lock) return _isPlaying; } }
@@ -189,6 +192,26 @@ namespace ConditioningControlPanel.Services.Audio
             }
         }
 
+        /// <summary>A mandatory video starts: the looping bed goes silent (pause) or plays at 20 percent (lower).
+        /// It keeps running underneath, so it comes back exactly where the loop is when the video ends.</summary>
+        public void QuietForVideo(VideoQuietMode mode)
+        {
+            lock (_lock)
+            {
+                _videoFactor = VideoAudioQuiet.GainFor(mode);
+                SetMasterVolumeLive();
+            }
+        }
+
+        public void RestoreAfterVideo(bool resume)
+        {
+            lock (_lock)
+            {
+                _videoFactor = 1f;
+                SetMasterVolumeLive();
+            }
+        }
+
         /// <summary>Release a cooperative duck (restore master gain).</summary>
         public void ReleaseDuck()
         {
@@ -203,7 +226,7 @@ namespace ConditioningControlPanel.Services.Audio
         {
             var layers = Math.Clamp(settings.AudioLayersMasterVolume / 100f, 0f, 1f);
             var appMaster = Math.Clamp(settings.MasterVolume / 100f, 0f, 1f);
-            return Math.Clamp(layers * appMaster * _duckFactor, 0f, 1f);
+            return Math.Clamp(layers * appMaster * _duckFactor * _videoFactor, 0f, 1f);
         }
 
         /// <summary>Normalise any source to the mixer's channel count + sample rate.</summary>

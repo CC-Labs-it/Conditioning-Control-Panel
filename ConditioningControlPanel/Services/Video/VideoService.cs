@@ -341,6 +341,14 @@ namespace ConditioningControlPanel.Services
         // so the duck can never leak the ref count and pin other apps at the ducked level (#526).
         // volatile: the duck watchdog reads it from its timer thread (HoldsAudioDuck, #1762).
         private volatile bool _didDuck;
+        /// <summary>This video took the in-app quiet hold (brain drain, radio, layered audio); released beside the duck.</summary>
+        private volatile bool _didQuiet;
+
+        /// <summary>"Quiet other audio during mandatory videos": the app's own background audio, never other programs.</summary>
+        internal static readonly Audio.VideoAudioQuiet InAppQuiet = new(() => new Audio.IVideoQuietTarget?[]
+        {
+            App.BrainDrain, Radio.RadioService.IfCreated, App.LayeredAudio,
+        }.OfType<Audio.IVideoQuietTarget>());
         private string? _retryPath;
         private DateTime _startTime;
         private double _duration;
@@ -2792,6 +2800,10 @@ namespace ConditioningControlPanel.Services
             CancelPendingRetry();
             ClearGraceState();   // defensive: CloseAll also does it, but it early-returns if already cleaning (#735)
             CloseFloatingInstances("force cleanup");
+            // Panic / stuck / session switch: levels come back, but paused radio or brain drain stays paused (a
+            // restore must never undo a panic). Released before CloseAll so its resuming release finds nothing held.
+            _didQuiet = false;
+            try { InAppQuiet.End(resume: false); } catch (Exception ex) { App.Logger?.Debug("ForceCleanup: in-app audio restore failed - {Error}", ex.Message); }
             CloseAll(synchronous, reason: synchronous ? "app exit" : "force cleanup (panic / stuck / session switch)");
             App.Audio?.ForceUnduck();
             _penalties = 0;
@@ -3285,6 +3297,16 @@ namespace ConditioningControlPanel.Services
                 // Duck() only queues now — the sweep's own "DUCK: duck applied after Nms" line
                 // (AudioService) is what says how long the WASAPI walk actually took.
                 VideoDiag.Log("VIDEO", $"prologue: Duck requested +{prologueSw.ElapsedMilliseconds}ms");
+            }
+
+            // Quiet the app's own background audio (brain drain, the radio, the layered bed), which the duck above
+            // cannot reach because it skips our own process. One hold per video, released in CloseAll like the duck.
+            var quietMode = Audio.VideoAudioQuiet.ModeFor(
+                App.Settings.Current.MandatoryVideoQuietInAppAudio, App.Settings.Current.MandatoryVideoQuietMode);
+            if (!_didQuiet && InAppQuiet.Begin(quietMode))
+            {
+                _didQuiet = true;
+                VideoDiag.Log("VIDEO", $"prologue: in-app audio quiet ({quietMode}) +{prologueSw.ElapsedMilliseconds}ms");
             }
 
             // Delay video start by 1.3 seconds to allow avatar to announce
@@ -8251,6 +8273,12 @@ namespace ConditioningControlPanel.Services
                     _didDuck = false;
                     try { App.Audio?.Unduck(); }
                     catch (Exception ex) { App.Logger?.Debug("CloseAll: Unduck failed - {Error}", ex.Message); }
+                }
+                if (_didQuiet)
+                {
+                    _didQuiet = false;
+                    try { InAppQuiet.End(); }
+                    catch (Exception ex) { App.Logger?.Debug("CloseAll: in-app audio restore failed - {Error}", ex.Message); }
                 }
 
                 lock (_cleanupLock)

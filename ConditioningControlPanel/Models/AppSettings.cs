@@ -2817,6 +2817,24 @@ namespace ConditioningControlPanel.Models
             set { _mandatoryVideoReplayAfterFailedCheck = value; OnPropertyChanged(); }
         }
 
+        private bool _mandatoryVideoQuietInAppAudio = true;
+        /// <summary>"Quiet other audio during mandatory videos" (members' ask, 16 Dec 2026), default ON: brain drain,
+        /// the radio and the layered audio bed pause or drop to 20 percent while a mandatory video plays and come back
+        /// as they were when it ends (Services/Audio/VideoAudioQuiet). Other programs are not touched.</summary>
+        public bool MandatoryVideoQuietInAppAudio
+        {
+            get => _mandatoryVideoQuietInAppAudio;
+            set { _mandatoryVideoQuietInAppAudio = value; OnPropertyChanged(); }
+        }
+
+        private string _mandatoryVideoQuietMode = Services.Audio.VideoAudioQuiet.ModePause;
+        /// <summary>"pause" (default) or "lower" (20 percent). See <see cref="MandatoryVideoQuietInAppAudio"/>.</summary>
+        public string MandatoryVideoQuietMode
+        {
+            get => _mandatoryVideoQuietMode;
+            set { _mandatoryVideoQuietMode = value ?? Services.Audio.VideoAudioQuiet.ModePause; OnPropertyChanged(); }
+        }
+
         private Services.Super.CreepSpeed _superCreepSpeed = Services.Super.CreepSpeed.Normal;
         /// <summary>Super Creep: how fast the pink fog climbs to its cap (Slow 15, Normal 10, Fast 5 minutes).</summary>
         public Services.Super.CreepSpeed SuperCreepSpeed
