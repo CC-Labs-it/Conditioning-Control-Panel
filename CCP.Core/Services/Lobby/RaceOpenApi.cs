@@ -38,7 +38,7 @@ public sealed class RaceOpenApi
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(8);
     public const int MaxRows = 30;
 
-    private static readonly HttpClient SharedHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient SharedHttp = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
     private static readonly JsonSerializerSettings ReadSettings = new() { DateParseHandling = DateParseHandling.None };
 
     private readonly HttpClient _http;

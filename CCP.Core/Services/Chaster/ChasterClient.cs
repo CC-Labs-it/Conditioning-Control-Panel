@@ -120,7 +120,7 @@ public sealed class ChasterClient : IDisposable
 
     public ChasterClient(HttpMessageHandler? handler = null, string? userAgent = null)
     {
-        _http = handler == null ? new HttpClient() : new HttpClient(handler);
+        _http = handler == null ? new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport()) : new HttpClient(handler);
         _http.Timeout = TimeSpan.FromSeconds(20);
         if (!string.IsNullOrEmpty(userAgent)) _http.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
     }

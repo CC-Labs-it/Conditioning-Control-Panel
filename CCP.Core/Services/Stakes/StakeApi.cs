@@ -37,7 +37,7 @@ public sealed class StakeApi : IStakeApi
     /// <summary>The only ops this client sends.</summary>
     public static bool IsOp(string? op) => op is "limits" or "offer" or "state";
 
-    private static readonly HttpClient SharedHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient SharedHttp = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
 
     private readonly HttpClient _http;
     private readonly Func<(string UnifiedId, string Token)?> _identity;

@@ -116,7 +116,7 @@ namespace ConditioningControlPanel.Services
     /// </summary>
     public sealed class ServerClockHandler : DelegatingHandler
     {
-        public ServerClockHandler() : base(new HttpClientHandler()) { }
+        public ServerClockHandler() : base(new global::ConditioningControlPanel.Services.AccountTransport()) { }
 
         /// <summary>Wraps a given handler (a test's fake proxy) instead of a real network one.</summary>
         public ServerClockHandler(HttpMessageHandler inner) : base(inner) { }

@@ -22,7 +22,7 @@ public sealed class RemoteClaimResult
 /// <summary>WPF AvailableSubjectsService.TryClaimAsync: the caller authenticates separately from the subject.</summary>
 public sealed class RemoteDirectoryClaimClient
 {
-    private static readonly HttpClient Shared = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient Shared = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromSeconds(15) };
     private readonly HttpClient _http;
     private readonly Func<(string UnifiedId, string Token)?> _identity;
     private readonly string _baseUrl;

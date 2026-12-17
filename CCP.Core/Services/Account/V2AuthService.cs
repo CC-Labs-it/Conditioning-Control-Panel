@@ -24,7 +24,7 @@ namespace ConditioningControlPanel.Services
     {
         // One shared client per process, as before; configured on first use rather than at type
         // init so the head has seeded CoreReleaseContent.AppVersion by then.
-        private static readonly Lazy<HttpClient> Shared = new(() => Configure(new HttpClient()));
+        private static readonly Lazy<HttpClient> Shared = new(() => Configure(new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport())));
         private readonly HttpClient _http;
         private readonly Func<AppSettings?> _settings;
         private const string SERVER_URL = "https://codebambi-proxy.vercel.app";

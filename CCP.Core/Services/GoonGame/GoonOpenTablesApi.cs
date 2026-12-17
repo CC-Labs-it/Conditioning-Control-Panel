@@ -70,7 +70,7 @@ public sealed class GoonOpenTablesApi
     /// <summary>The page lists at most this many; the desktop never draws more either.</summary>
     public const int MaxTables = 20;
 
-    private static readonly HttpClient SharedHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient SharedHttp = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
     private static readonly JsonSerializerSettings ReadSettings = new() { DateParseHandling = DateParseHandling.None };
 
     private readonly HttpClient _http;

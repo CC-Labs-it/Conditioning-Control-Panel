@@ -14,7 +14,7 @@ namespace ConditioningControlPanel.Services.Startup.PostCodes
     public static class PostCodeApi
     {
         public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(8);
-        private static readonly HttpClient Http = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        private static readonly HttpClient Http = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         public static async Task<PostCodeLive?> LiveAsync(CancellationToken ct = default)
         {
             var id = Identity();

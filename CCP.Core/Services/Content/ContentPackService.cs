@@ -65,7 +65,7 @@ namespace ConditioningControlPanel.Services.Packs
 
         private static HttpClient NewHttp()
         {
-            var h = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+            var h = new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromMinutes(30) };
             try
             {
                 h.DefaultRequestHeaders.Add("X-Client-Version", CoreReleaseContent.AppVersion);

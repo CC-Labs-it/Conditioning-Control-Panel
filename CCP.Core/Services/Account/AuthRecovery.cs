@@ -59,7 +59,7 @@ namespace ConditioningControlPanel.Services
 
         private static HttpClient Http =>
             HandlerForTest != null ? new HttpClient(HandlerForTest, disposeHandler: false)
-            : _http ??= V2AuthService.Configure(new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
+            : _http ??= V2AuthService.Configure(new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromSeconds(15) });
 
         /// <summary>True only when the session was genuinely recovered. Anything but a 401 is false.</summary>
         public static async Task<bool> HandleUnauthorizedAsync(HttpResponseMessage response)

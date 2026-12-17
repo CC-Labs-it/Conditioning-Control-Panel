@@ -65,7 +65,7 @@ internal static class ArcademyPresenceService
     private const int MaxSnapshotChars = 4_000_000;
 
     /// <summary>Settable so tests can answer without the network.</summary>
-    internal static HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    internal static HttpClient Http = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromSeconds(20) };
 
     static ArcademyPresenceService()
     {

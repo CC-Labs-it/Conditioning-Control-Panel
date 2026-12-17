@@ -85,7 +85,7 @@ namespace ConditioningControlPanel.Services
                 Environment.GetEnvironmentVariable("CCP_CATALOGUE_BASE_URL"),
                 !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR")));
             _http = handler != null ? BuildHttpClient(new HttpClient(handler), appVersion)
-                : _shared ??= BuildHttpClient(new HttpClient(), appVersion);
+                : _shared ??= BuildHttpClient(new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport()), appVersion);
         }
 
         private static HttpClient BuildHttpClient(HttpClient http, string appVersion)

@@ -21,7 +21,7 @@ public sealed class SparklesClaimService
     public static readonly TimeSpan MinRetryWait = TimeSpan.FromMilliseconds(500);
     public static readonly TimeSpan MaxRetryWait = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan DefaultRetryWait = TimeSpan.FromMilliseconds(1500);
-    private static readonly HttpClient SharedHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient SharedHttp = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
     private readonly HttpClient _http;
     private readonly Func<(string UnifiedId, string Token)?> _identity;
     private readonly string _baseUrl;

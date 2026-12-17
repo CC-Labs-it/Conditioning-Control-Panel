@@ -65,7 +65,7 @@ internal static class ArcademySyncService
     /// an error body from a route we call on a schedule must not fatten the log file.</summary>
     private const int MaxLoggedBody = 200;
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private static readonly HttpClient Http = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromSeconds(20) };
 
     /// <summary>Contract D (409 merged) for both Arcademy mirrors (this and the wallet). The
     /// recovery swaps the head's account, so the head seeds it with

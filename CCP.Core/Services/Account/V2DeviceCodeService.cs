@@ -18,7 +18,7 @@ namespace ConditioningControlPanel.Services
     public class V2DeviceCodeService
     {
         // One shared client per process, configured as V2AuthService's (version headers, 30 s).
-        private static readonly Lazy<HttpClient> Shared = new(() => V2AuthService.Configure(new HttpClient()));
+        private static readonly Lazy<HttpClient> Shared = new(() => V2AuthService.Configure(new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport())));
         private readonly HttpClient _http;
         private const string SERVER_URL = "https://codebambi-proxy.vercel.app";
 

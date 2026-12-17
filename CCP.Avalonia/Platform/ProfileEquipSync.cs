@@ -24,7 +24,7 @@ public static class ProfileEquipSync
     public const string Family = "profile";
     public const string Path = "/v2/equip";
 
-    internal static HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    internal static HttpClient Http = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromSeconds(10) };
     private static string? _pulledFor;
     private static CancellationTokenSource _pending = new();
     internal static Action<Action>? PostForTests;

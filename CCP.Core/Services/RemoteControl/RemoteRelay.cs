@@ -138,7 +138,7 @@ namespace ConditioningControlPanel.Services
             _baseUrl = handler != null ? RealBaseUrl : ResolveBaseUrl(
                 Environment.GetEnvironmentVariable("CCP_REMOTE_BASE_URL"),
                 !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR")));
-            _http = handler != null ? new HttpClient(handler) : new HttpClient();
+            _http = handler != null ? new HttpClient(handler) : new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport());
             _http.Timeout = TimeSpan.FromSeconds(15);
             _http.DefaultRequestHeaders.Add("X-Client-Version", appVersion);
             _http.DefaultRequestHeaders.UserAgent.ParseAdd($"ConditioningControlPanel/{appVersion}");

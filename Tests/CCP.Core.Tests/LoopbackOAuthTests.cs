@@ -371,7 +371,8 @@ public sealed class LoopbackOAuthTests
     [Fact]
     public async Task SignIn_ForgedState_IsRefused()
     {
-        var (_, err, _) = await Flow("discord", "code=C3&state=FORGED");
-        Assert.IsType<SecurityException>(err);
+        var (callback, err, _) = await Flow("discord", "code=C3&state=FORGED");
+        Assert.Null(callback);
+        Assert.IsType<TimeoutException>(err);
     }
 }
