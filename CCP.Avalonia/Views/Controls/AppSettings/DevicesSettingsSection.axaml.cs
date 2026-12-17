@@ -923,8 +923,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         /// WPF BtnPanicKey_Click (MainWindow.UiUpdates.cs:2256-2265) + the capture branch of
         /// OnGlobalKeyPressed (MainWindow.xaml.cs:929-945): no dialog, the button reads "Press any
         /// key..." and the NEXT key, any key, in any app, becomes the panic key (<see cref="StartKeyCapture"/>).
-        /// As WPF the new key is written to the settings but not saved here: it reaches the file with the
-        /// next settings save or at exit. Capture stays set a beat after the key so the listener's own
+        /// Save immediately. Capture stays set a beat after the key so the listener's own
         /// panic route for that same press (queued on the UI thread in either order) is not also a panic.
         /// </summary>
         private void BtnPanicKey_Click(object? sender, RoutedEventArgs e)
@@ -944,6 +943,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Log.Information("Panic key changed to: {Key}", name);
                 DispatcherTimer.RunOnce(() => { if (!_capturingPanicKey) MainShellWindow.CapturingPanicKey = false; }, Platform.KeyCapture.CopyWindow);
                 if (top is MainShellWindow shell) shell.RefreshQuickRecalHotkeyAfterRebind();
+                CoreSettings.Save();
             }, () =>
             {
                 _cancelPanicCapture = null;
@@ -970,7 +970,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             IDisposable? watch = null;
             Action<string>? taken = null;   // assigned below: End and OnCancel refer to each other through it
             taken = name => { if (End(keepCopy: true)) bind(name); };
-            void OnKey(object? s, KeyEventArgs k) { if (Platform.KeyCapture.Offer(k.Key.ToString(), Platform.KeyCapture.Route.Window)) k.Handled = true; }
+            void OnKey(object? s, KeyEventArgs k)
+            {
+                var name = k.Key.ToString();
+                if (OperatingSystem.IsWindows() && ConditioningControlPanel.Input.VirtualKeys.Of(name) == 0) return;
+                if (Platform.KeyCapture.Offer(name, Platform.KeyCapture.Route.Window)) k.Handled = true;
+            }
             void OnCancel(object? s, EventArgs a)
             {
                 if (!End(keepCopy: false)) return;

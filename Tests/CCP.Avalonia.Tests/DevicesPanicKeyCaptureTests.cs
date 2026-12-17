@@ -43,6 +43,14 @@ public sealed class DevicesPanicKeyCaptureTests
             var waitingLabel = Assert.IsType<TextBlock>(button.Content);
             Assert.NotSame(idleLabel, waitingLabel);
 
+            if (System.OperatingSystem.IsWindows())
+            {
+                var unmapped = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.ImeProcessed };
+                button.RaiseEvent(unmapped);
+                Assert.Equal(("F8", "F10"), (settings.PanicKey, settings.PauseKey));
+                Assert.Same(waitingLabel, button.Content);
+            }
+
             lockdown.Activate(TimeSpan.FromMinutes(30));
             var keyDown = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
             button.RaiseEvent(keyDown);

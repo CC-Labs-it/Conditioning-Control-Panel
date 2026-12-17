@@ -24,6 +24,16 @@ namespace CCP.Avalonia.Tests;
 public sealed class ToyLastStopTests
 {
     [Fact]
+    public void Volume_restore_starts_while_the_toy_stop_is_still_waiting()
+    {
+        using var release = new ManualResetEventSlim();
+        using var restored = new ManualResetEventSlim();
+        var pending = ToyLastStop.Begin(() => release.Wait(), () => restored.Set());
+        try { Assert.True(restored.Wait(TimeSpan.FromSeconds(5))); }
+        finally { release.Set(); Assert.True(pending.Finish(10000)); }
+    }
+
+    [Fact]
     public void A_stop_that_hangs_returns_within_the_limit()
     {
         using var never = new ManualResetEventSlim(false);

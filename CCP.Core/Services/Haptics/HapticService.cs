@@ -419,6 +419,14 @@ namespace ConditioningControlPanel.Services
             }
         }
 
+        // A suspend flush is temporary. ShutdownStopBlocking would disable the mixer permanently.
+        public void FlushForSuspend()
+        {
+            var budget = TimeSpan.FromMilliseconds(1500);
+            try { Task.Run(() => _mixer.FlushStopAsync(budget)).Wait(budget); }
+            catch (Exception ex) { Log.Debug(ex, "Haptic suspend flush failed"); }
+        }
+
         /// <summary>Everything off NOW, bypassing throttles and unchanged-send suppression.</summary>
         public void PanicStop()
         {

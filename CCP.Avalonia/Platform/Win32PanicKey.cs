@@ -31,7 +31,7 @@ internal static class Win32PanicKey
         WM_SYSKEYUP = 0x0105, WM_TIMER = 0x0113, WM_QUIT = 0x0012, VK_CONTROL = 0x11;
 
     /// <summary>How often the listener thread re-registers the hook.</summary>
-    internal static readonly TimeSpan ReinstallEvery = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan ReinstallEvery = TimeSpan.FromSeconds(5);
 
     private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 

@@ -30,13 +30,22 @@ namespace ConditioningControlPanel.Input
                 foreach (var n in names) ByName[n] = vk;
                 if (ByCode.TryAdd(vk, names[0])) Canonical.Add(names[0]);
             }
+            Add(0x03, "Cancel");
             Add(0x08, "Back", "Backspace");
             Add(0x09, "Tab");
-            Add(0x0C, "Clear", "OemClear");
+            Add(0x0C, "Clear");
             Add(0x0D, "Return", "Enter");
             Add(0x13, "Pause");
             Add(0x14, "Capital", "CapsLock");
+            Add(0x15, "KanaMode", "HangulMode");
+            Add(0x17, "JunjaMode");
+            Add(0x18, "FinalMode");
+            Add(0x19, "HanjaMode", "KanjiMode");
             Add(0x1B, "Escape", "Esc");
+            Add(0x1C, "ImeConvert");
+            Add(0x1D, "ImeNonConvert");
+            Add(0x1E, "ImeAccept");
+            Add(0x1F, "ImeModeChange");
             Add(0x20, "Space");
             Add(0x21, "PageUp", "Prior");
             Add(0x22, "PageDown", "Next");
@@ -100,12 +109,29 @@ namespace ConditioningControlPanel.Input
             Add(0xBE, "OemPeriod");
             Add(0xBF, "OemQuestion", "Oem2");
             Add(0xC0, "OemTilde", "Oem3");
+            Add(0xC1, "AbntC1");
+            Add(0xC2, "AbntC2");
             Add(0xDB, "OemOpenBrackets", "Oem4");
             Add(0xDC, "OemPipe", "Oem5");
             Add(0xDD, "OemCloseBrackets", "Oem6");
             Add(0xDE, "OemQuotes", "Oem7");
             Add(0xDF, "Oem8");
             Add(0xE2, "OemBackslash", "Oem102");
+            Add(0xF0, "OemAttn", "DbeAlphanumeric");
+            Add(0xF1, "OemFinish", "DbeKatakana");
+            Add(0xF2, "OemCopy", "DbeHiragana");
+            Add(0xF3, "OemAuto", "DbeSbcsChar");
+            Add(0xF4, "OemEnlw", "DbeDbcsChar");
+            Add(0xF5, "OemBackTab", "DbeRoman");
+            Add(0xF6, "Attn", "DbeNoRoman");
+            Add(0xF7, "CrSel", "DbeEnterWordRegisterMode");
+            Add(0xF8, "ExSel", "DbeEnterImeConfigureMode");
+            Add(0xF9, "EraseEof", "DbeFlushString");
+            Add(0xFA, "Play", "DbeCodeInput");
+            Add(0xFB, "Zoom", "DbeNoCodeInput");
+            Add(0xFC, "NoName", "DbeDetermineString");
+            Add(0xFD, "Pa1", "DbeEnterDialogConversionMode");
+            Add(0xFE, "OemClear");
         }
 
         /// <summary>The virtual-key code for a stored key name; 0 when blank or unknown (the key cannot fire).</summary>

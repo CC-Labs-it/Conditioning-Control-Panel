@@ -15,6 +15,25 @@ namespace CCP.Avalonia.Tests;
 [Collection("Win32PanicKey")]
 public sealed class Win32PanicKeyTests
 {
+    [Fact]
+    public void AllWindowsBindingsHaveAVirtualKey()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(5), Win32PanicKey.ReinstallEvery);
+        Assert.Equal(0x0C, VirtualKeys.Of("Clear"));
+        Assert.Equal(0xFE, VirtualKeys.Of("OemClear"));
+        foreach (var name in Enum.GetNames<global::Avalonia.Input.Key>())
+        {
+            // Synthetic events and Avalonia's extra remote-control keys lack Windows virtual keys.
+            if (name is "None" or "System" or "ImeProcessed" or "DeadCharProcessed" or "LineFeed"
+                or "FnLeftArrow" or "FnRightArrow" or "FnUpArrow" or "FnDownArrow"
+                or "MediaHome" or "MediaChannelList" or "MediaChannelRaise" or "MediaChannelLower"
+                or "MediaRecord" or "MediaRed" or "MediaGreen" or "MediaYellow" or "MediaBlue"
+                or "MediaMenu" or "MediaMore" or "MediaOption" or "MediaInfo" or "MediaSearch"
+                or "MediaSubtitle" or "MediaTvGuide" or "MediaPreviousChannel") continue;
+            Assert.True(VirtualKeys.Of(name) != 0, name);
+        }
+    }
+
     private static readonly DateTime T0 = new(2026, 10, 8, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]

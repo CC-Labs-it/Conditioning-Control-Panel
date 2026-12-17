@@ -11,6 +11,30 @@ namespace CCP.Avalonia.Tests;
 public class UiHangWatchdogTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "ccp-hang-" + Guid.NewGuid().ToString("N"));
+    [Fact]
+    public void SuspendedTimeIsExcludedButAwakeSilenceSurvivesResume()
+    {
+        long wall = 0, asleep = 0;
+        var dog = new UiHangWatchdog(_dir, () => wall - asleep);
+        dog.EndStartup();
+        dog.Beat();
+        wall += 8000;
+        wall += 3_600_000;
+        asleep += 3_600_000;
+        Assert.Equal(8000L, dog.SilenceMs);
+        Assert.False(UiHangWatchdog.IsHung(dog.SilenceMs, dog.Started));
+        wall += 7000;
+        Assert.Equal(15000L, dog.SilenceMs);
+        Assert.True(UiHangWatchdog.IsHung(dog.SilenceMs, dog.Started));
+        wall += 12000;
+        wall += 12000;
+        Assert.Equal(39000L, dog.SilenceMs);
+        dog.Beat();
+        Assert.Equal(0L, dog.SilenceMs);
+        var first = WatchdogClock.AwakeMs();
+        Assert.True(WatchdogClock.AwakeMs() >= first);
+    }
+
     private string Sentinel => Path.Combine(_dir, "ui_hang.pending");
 
     // The stack capture is its own test class (UiThreadStackCaptureTests); here a stub keeps each report instant.

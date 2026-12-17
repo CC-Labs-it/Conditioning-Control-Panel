@@ -1379,13 +1379,11 @@ namespace ConditioningControlPanel.Avalonia
                 desktop.ShutdownRequested += (_, e) =>
                 {
                     Platform.TcLegacySaveReader.Interrupt();
-                    // WPF App.OnSessionEnding: a logoff or OS shutdown (Avalonia raises this request for both) puts the
-                    // real wallpaper back before anything else, so a "Run with CCP" collage never stays behind as the
-                    // desktop. An ordinary quit gets here too, which only moves the exit's own restore earlier.
+                    // Stop the toys before a wallpaper restore can block logoff for three seconds.
+                    if (!_shutdownAfterGazeReady) StopHapticsBeforeGazeWait();
                     try { Platform.WallpaperHead.Service?.StopAndFlush(TimeSpan.FromSeconds(3)); }
                     catch (Exception ex) { Serilog.Log.Debug(ex, "wallpaper restore on session end"); }
                     if (_shutdownAfterGazeReady) return;
-                    StopHapticsBeforeGazeWait();
                     // WPF MainWindow.WindowChrome.cs:297-301: close dirty editors before Avalonia walks OwnedWindows.
                     try { Views.Deeper.DeeperEditorWindow.ForceCloseAll(); } catch { }
                     var cleanup = Views.Lab.GazeMinigame.GazeMinigameWindow.PrepareForShutdownAsync();

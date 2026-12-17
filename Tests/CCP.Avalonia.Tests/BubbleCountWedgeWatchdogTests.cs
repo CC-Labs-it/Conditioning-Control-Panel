@@ -121,7 +121,7 @@ public sealed class BubbleCountWedgeWatchdogTests
     }
 
     [Fact]
-    public void CleanupWaitsForTheWedgeStopBeforeDisposal()
+    public async Task CleanupWaitsForTheWedgeStopBeforeDisposal()
     {
         using var entered = new ManualResetEventSlim();
         using var unblock = new ManualResetEventSlim();
@@ -138,9 +138,11 @@ public sealed class BubbleCountWedgeWatchdogTests
         {
             Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
             var teardownStop = BubbleCountWindow.QueueNativeStop(owner, () => Interlocked.Increment(ref stopped));
-            Assert.False(BubbleCountWindow.StopNative(() => teardownStop.GetAwaiter().GetResult(),
-                () => Interlocked.Increment(ref disposed), () => { }, new object(), 20,
-                post: action => action(), settled: () => settled.Set()));
+            var pending = BubbleCountWindow.StopNative(() => teardownStop.GetAwaiter().GetResult(),
+                () => Interlocked.Increment(ref disposed), () => { }, new object(), 500,
+                post: action => action(), settled: () => settled.Set());
+            Assert.False(pending.IsCompleted); // the window thread was released before the stop budget expired
+            Assert.False(await pending);
             Assert.Equal(0, disposed);
             Assert.Equal(1, stopped);
         }

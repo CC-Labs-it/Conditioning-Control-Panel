@@ -59,26 +59,32 @@ public sealed class PanicKeyTests
                 finally { global::ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.DevicesSettingsSection.CapturingPauseKey = false; }
                 Assert.True(CoreFlash.IsRunning);
 
+                long elapsed = 0;
+                shell.PanicRouteClock = () => elapsed;
                 // Press 1 stops everything and the app stays up; press 2 three seconds later is a new
                 // first press, not an exit.
                 shell.HandlePanicKeyPress(t0);
                 Assert.False(CoreFlash.IsRunning || CoreEngine.IsRunning);
                 Assert.True(s.FlashEnabled && s.BouncingTextEnabled);   // panic never unticks saved flags
                 Arm();
-                shell.HandlePanicKeyPress(t0.AddSeconds(3));
+                elapsed = 3000;
+                shell.HandlePanicKeyPress(t0.AddHours(-1)); // wall clock went back
                 Assert.False(CoreFlash.IsRunning);
                 Assert.False(closed);
 
                 // A press spent dismissing a lock card does not count: the next press is a first press.
                 LockCardWindow.ShowOnAllMonitors("good girl", 1, strictMode: true);
                 Assert.True(LockCardWindow.IsAnyOpen());
+                elapsed = 10000;
                 shell.HandlePanicKeyPress(t0.AddSeconds(10));
                 Assert.False(LockCardWindow.IsAnyOpen());
+                elapsed = 10500;
                 shell.HandlePanicKeyPress(t0.AddSeconds(10.5));
                 Assert.False(closed);
 
                 // A second counted press inside 2 s exits.
-                shell.HandlePanicKeyPress(t0.AddSeconds(11));
+                elapsed = 11000;
+                shell.HandlePanicKeyPress(t0.AddHours(1)); // wall clock jumped forward
                 Assert.True(closed);
             }
             finally

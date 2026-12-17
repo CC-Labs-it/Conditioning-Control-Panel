@@ -58,6 +58,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Only non-null in card layout.</summary>
         private ScaleTransform? _cardArtScale;
 
+        private static readonly System.Collections.Generic.List<AnnouncementPopup> OpenWindows = new();
+
+        internal static void CloseForPanic()
+        {
+            foreach (var popup in OpenWindows.ToArray())
+                try { popup.Close(); } // never record dismissal on a panic
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Closing announcement during panic failed"); }
+        }
+
         /// <summary>Render constructor: the card layout, which is the strict superset - art rail,
         /// its gradient and seam, the horizontal button row and both templated pill buttons. The
         /// stacked server layout is the same window with column 0 collapsed.</summary>
@@ -124,6 +133,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             string? dismissText = null)
         {
             AvaloniaXamlLoader.Load(this);
+            Opened += (_, _) => OpenWindows.Add(this);
+            Closed += (_, _) => OpenWindows.Remove(this);
 
             _txtTitle = this.FindControl<TextBlock>("TxtTitle")!;
             _txtMessage = this.FindControl<TextBlock>("TxtMessage")!;

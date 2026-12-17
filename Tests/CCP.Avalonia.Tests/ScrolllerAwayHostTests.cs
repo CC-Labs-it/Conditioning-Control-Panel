@@ -16,6 +16,14 @@ public sealed class ScrolllerAwayHostTests : IDisposable
 {
     public void Dispose() => ScrolllerAwayHost.Tracker.Reset();
 
+    [Fact]
+    public void SuspendFlushStillRunsAfterAStopError()
+    {
+        var order = "";
+        ScrolllerAwayHost.StopForSuspend(() => { order += "s"; throw new InvalidOperationException(); }, () => order += "f");
+        Assert.Equal("sf", order);
+    }
+
     private static void Display(int state)
     {
         // POWERBROADCAST_SETTING { GUID PowerSetting; DWORD DataLength; DWORD Data; }

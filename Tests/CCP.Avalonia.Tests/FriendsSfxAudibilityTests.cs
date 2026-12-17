@@ -6,6 +6,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.EmiDesk;
+using ConditioningControlPanel.Services.Safety;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -23,6 +24,7 @@ public sealed class FriendsSfxAudibilityTests
         var (audio, art, suppressed, video, gate, volume) = (CoreAudio.PlayOneShotProvider,
             CoreModArt.AudioOverridePathProvider, CoreAudio.IsOutputSuppressedProvider,
             CoreEngine.Video, FriendsLanding.SfxGate, CoreSettings.Current.MasterVolume);
+        var oldQuiet = PanicAftermath.SnapshotForTest();
         var engine = EmiLineEngine.Instance;
         var heldBy = typeof(EmiLineEngine).GetField("_heldBy", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var holdUntil = typeof(EmiLineEngine).GetField("_holdUntilUtc", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -42,6 +44,7 @@ public sealed class FriendsSfxAudibilityTests
         }
         try
         {
+            PanicAftermath.EndQuiet();
             CoreAudio.PlayOneShotProvider = (_, _, tag, _, _) => played.Add(tag);
             CoreModArt.AudioOverridePathProvider = _ => path;
             CoreAudio.IsOutputSuppressedProvider = () => silent && condition == "suppressed";
@@ -64,9 +67,16 @@ public sealed class FriendsSfxAudibilityTests
                 Assert.Equal(tag, Assert.Single(played));
                 played.Clear();
             }
+            FriendsLanding.SfxGate = new();
+            PanicAftermath.ArmQuiet();
+            FriendsLanding.Sfx("chaos/dling.mp3", 0.18f, "friends-knock", incoming: true);
+            Assert.Empty(played);
+            FriendsSfx.Click();
+            Assert.Equal("friends-click", Assert.Single(played));
         }
         finally
         {
+            PanicAftermath.RestoreForTest(oldQuiet);
             (CoreAudio.PlayOneShotProvider, CoreModArt.AudioOverridePathProvider,
                 CoreAudio.IsOutputSuppressedProvider, CoreEngine.Video, FriendsLanding.SfxGate,
                 CoreSettings.Current.MasterVolume) = (audio, art, suppressed, video, gate, volume);

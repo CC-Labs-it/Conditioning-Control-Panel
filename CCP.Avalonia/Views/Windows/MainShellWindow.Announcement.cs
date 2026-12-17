@@ -29,9 +29,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (_announcementArmed || AnnouncementClient == null) return;
                 _announcementArmed = true;
+                var generation = Platform.StartupLadder.PresentationGeneration;
                 // WPF MainWindow.Marquee.cs:712: one startup check after 7 s. Own its lifetime.
                 _announcementTimer = Platform.StartupLadder.Time.CreateTimer(state =>
-                    Dispatcher.UIThread.Post(() => { if (_announcementTimer != null) _ = CheckServerAnnouncementAsync(); }), null,
+                    Dispatcher.UIThread.Post(() => { if (_announcementTimer != null) _ = CheckServerAnnouncementAsync(generation); }), null,
                     TimeSpan.FromSeconds(7), Timeout.InfiniteTimeSpan);
             };
             Closed += (_, _) =>
@@ -43,7 +44,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>One check: fetch, skip the dismissed id, route through the startup ladder.</summary>
-        internal async Task CheckServerAnnouncementAsync()
+        internal Task CheckServerAnnouncementAsync() => CheckServerAnnouncementAsync(Platform.StartupLadder.PresentationGeneration);
+
+        private async Task CheckServerAnnouncementAsync(int generation)
         {
             try
             {
@@ -64,7 +67,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var promo = PromoCardRules.TryRead(a.Promo, ServerClock.UtcNow, a.ExpiresAt);
                 if (a.Promo is { ValueKind: System.Text.Json.JsonValueKind.Object } && promo == null)
                     Log.Information("Announcement {Id}: promo dropped (failed a limit), old popup", id);
-                Platform.StartupLadder.PresentOrInbox(new Services.Startup.InboxItem
+                var item = new Services.Startup.InboxItem
                 {
                     Key = "announcement:" + id,
                     Glyph = "📣",
@@ -83,7 +86,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         CoreSettings.Save();
                         RecordAnnouncementDismissal(id);
                     },
-                });
+                };
+                if (generation == Platform.StartupLadder.PresentationGeneration) Platform.StartupLadder.PresentOrInbox(item);
+                else Platform.StartupLadder.Inbox.File(item);
             }
             catch (Exception ex) { Log.Debug("Failed to check server announcement: {Error}", ex.Message); }
         }

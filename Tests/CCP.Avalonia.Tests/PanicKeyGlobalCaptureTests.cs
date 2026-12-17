@@ -110,7 +110,7 @@ public sealed class PanicKeyGlobalCaptureTests
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     [Fact]
-    public void TheHookTakesTheNextKeyInAnyAppAndSavesAsWpf() => AvaloniaTestDispatcher.Run(() =>
+    public void TheHookTakesTheNextKeyInAnyAppAndSavesBothBindings() => AvaloniaTestDispatcher.Run(() =>
     {
         using var rig = new Rig(globalListener: true);
         var section = new DevicesSettingsSection();
@@ -127,7 +127,7 @@ public sealed class PanicKeyGlobalCaptureTests
 
             rig.HookPress("F9");
             Assert.Equal("F9", s.PanicKey);
-            Assert.False(rig.Service.HasPendingSave);             // WPF :932-934: written, saved with the next save
+            Assert.True(rig.Service.HasPendingSave);              // Save panic immediately, as we do for pause.
             Assert.Equal("F9", Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.IconLabel>(panic.Content).Label.Text);
             // CapturingPanicKey holds for one 300 ms beat so this press is never also a panic; that is pinned on the
             // shell below (TheCapturedPressIsNeverAPanic...), not by reading the wall-clock beat here.

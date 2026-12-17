@@ -34,7 +34,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static bool CapturingPanicKey { get; set; }
 
         private int _panicPressCount;
-        private DateTime _lastPanicTime = DateTime.MinValue;
+        private long _lastPanicMs;
 
         /// <summary>App calls this once on the desktop path (never in tests or renders, so only the
         /// real app ever talks to the portal). False when no global listener is up.</summary>
@@ -142,6 +142,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void HandlePanicKeyPressRungs(DateTime now, bool fromStopButton)
         {
+            long pressedMs = PanicRouteClock();
             var s = CoreSettings.Current;
             // WPF MainWindow.xaml.cs:914: a Pause-key capture takes the press before the panic branch, so the
             // Escape that unbinds Pause (the default panic key) is never also a panic. Lockdown comes first there
@@ -166,7 +167,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // A Stop button click is never a game's Escape (WPF MainWindow.xaml.cs:1548,1597-1607).
             // WPF MainWindow.xaml.cs:1675-1677: the topmost promo card goes on every rung, a game's pause included.
             // CancelDeferred first: a card held behind the promo card goes to the Inbox, even when a game keeps this press.
-            try { Platform.StartupLadder.CancelDeferred(); PromoCardWindow.CloseForPanic(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: promo card close failed"); }
+            try { Platform.StartupLadder.CancelDeferred(); AnnouncementPopup.CloseForPanic(); PromoCardWindow.CloseForPanic(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: promo card close failed"); }
             if (TryGamePauseOnEscape(now, fromPanicKey: !fromStopButton)) return;
             // Every press, before the lock-card stop or the capture abort reads as silence.
             try { IntakeHostWindow.StopMicsForPanic(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: stopping the mics failed"); }
@@ -291,10 +292,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             NoteLocalPanicPause();   // WPF RunPanicStopTail :1898; remote/voice panic never marks.
             if (wasRunning) ShowFromTray();   // WPF: Show + Activate the main window after a running stop
 
-            if ((now - _lastPanicTime).TotalMilliseconds > 2000) _panicPressCount = 0;
+            if (pressedMs - _lastPanicMs > 2000) _panicPressCount = 0;
             // A game surface (intake host or a Chaos descent) owned the screen: the press ends it, no exit rung.
             // Row B216: a press whose hand-off threw is no exit rung either.
-            if (PanicPolicy.AdvancesExitLadder(rung) && !gameOwnedTheScreen && !probeThrew) { _panicPressCount++; _lastPanicTime = now; }
+            if (PanicPolicy.AdvancesExitLadder(rung) && !gameOwnedTheScreen && !probeThrew) { _panicPressCount++; _lastPanicMs = pressedMs; }
             if (_panicPressCount >= 2)
             {
                 Serilog.Log.Information("Double panic! Exiting application...");
@@ -453,10 +454,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (hooked != null) hooked.PropertyChanged -= Changed;
                 hooked = CoreSettings.Current;
                 hooked.PropertyChanged += Changed;
+                WarnUnmapped();
                 Sync();
+            }
+            void WarnUnmapped()
+            {
+                if (OperatingSystem.IsWindows() && hooked is { PanicKeyEnabled: true }
+                    && ConditioningControlPanel.Input.VirtualKeys.Of(hooked.PanicKey) == 0)
+                    Serilog.Log.Warning("No Windows global key maps to the enabled panic binding {Key}", hooked.PanicKey);
             }
             void Changed(object? sender, PropertyChangedEventArgs e)
             {
+                if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(AppSettings.PanicKey) or nameof(AppSettings.PanicKeyEnabled))
+                    WarnUnmapped();
                 if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(AppSettings.PanicKeyEnabled))
                     Sync();
             }
