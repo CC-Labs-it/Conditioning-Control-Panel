@@ -101,6 +101,26 @@ public sealed class HapticDrainTests
         }
     }
 
+    // Row C5: a per-toy Test drives the provider around the mixer, so the mixer's exit stop alone cannot end it;
+    // the exit stop cancels it as the panic stop does, and the test's own finally zeroes the toy.
+    [Fact]
+    public async Task The_exit_stop_ends_a_per_toy_test_that_is_playing()
+    {
+        var (haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            var test = haptics.TestDeviceAsync("rec:Toy", durationMs: 8000);
+            await provider.WaitForAsync(() => provider.Last > 0, "the per-toy test never drove the toy");
+
+            haptics.ShutdownStop();
+            Assert.Same(test, await Task.WhenAny(test, Task.Delay(2000)));   // ended, not played out its 8 s
+            await provider.WaitForAsync(() => provider.Last == 0, "the per-toy test left the toy running");
+            provider.ResetPeak();
+            await Task.Delay(400);
+            Assert.Equal(0, provider.Peak);
+        }
+    }
+
     private static async Task<(HapticService, RecordingProvider)> ConnectAsync()
     {
         var settings = new HapticSettings { Enabled = true };

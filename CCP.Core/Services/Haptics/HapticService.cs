@@ -1177,6 +1177,8 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public void ShutdownStop()
         {
+            // Row C5: a per-toy Test drives the provider around the mixer; end it first, as PanicStop does.
+            try { System.Threading.Interlocked.Exchange(ref _aroundMixerCts, new CancellationTokenSource()).Cancel(); } catch { }
             try { _mixer.ShutdownStopBlocking(); } catch { }
         }
 
