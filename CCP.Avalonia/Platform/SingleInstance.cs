@@ -76,17 +76,22 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// Row C100: each field is nulled right after its dispose and the marker goes in a finally, so a second call (the
         /// one from Dispose) after a first that threw does nothing and cannot throw out of Main.
         /// Row C108: the three steps are nested, so a proof step that throws is still followed by the cancel and then the
-        /// marker, in that order; the marker is taken out of its field in one exchange, so it is released only once.</summary>
+        /// marker, in that order; the marker is taken out of its field in one exchange, so it is released only once.
+        /// Row C120: the proof is taken out of its field the same way and disposed in a finally, so on every path its
+        /// handle is closed and its field empty before the cancel runs, and a later call never touches it again. A real
+        /// lock's release on Windows throws only the "not this thread's" kind (swallowed) or the disposed kind (its handle
+        /// already closed), so the finally is a guard for a release that throws anything else, as it may on Unix.</summary>
         public void StepDown()
         {
             if (_unownedMarker == null) return;
             try
             {
-                if (_unownedProfile != null)
+                var proof = Interlocked.Exchange(ref _unownedProfile, null);
+                if (proof != null)
                 {
-                    try { _unownedProfile.ReleaseMutex(); } catch (ApplicationException) { }
-                    _unownedProfile.Dispose();
-                    _unownedProfile = null;
+                    try { proof.ReleaseMutex(); }
+                    catch (ApplicationException) { }
+                    finally { proof.Dispose(); }
                 }
             }
             finally

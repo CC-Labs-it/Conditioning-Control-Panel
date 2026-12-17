@@ -1160,7 +1160,9 @@ namespace CCP.Avalonia.Tests
         /// mutex put in the proof's private field by reflection, the reach the C97 and C100 tests use, no new seam) still
         /// cancels the listener while the marker is held, and then lets the marker go. The real proof is kept aside and
         /// released on the copy's own thread. No process is closed or killed: every seam is a stand-in, every name carries
-        /// this test's suffix.</summary>
+        /// this test's suffix. Row C120: the cancel also reads the proof's field, which must be empty by then. The stand-in's
+        /// handle is closed before the step-down begins, so this does not prove the dispose in the step-down's finally:
+        /// no release of a lock with an open handle throws an unswallowed kind on Windows, so that part has no test here.</summary>
         [Fact]
         public void AProofReleaseThatThrowsStillCancelsAndThenLetsTheMarkerGo()
         {
@@ -1192,8 +1194,13 @@ namespace CCP.Avalonia.Tests
                 Assert.True(proofField != null, "the test binds the private field name _unownedProfile of SingleInstance; it was renamed");
                 var cts = typeof(SingleInstance).GetField("_cts", Private)?.GetValue(unowned.Instance) as CancellationTokenSource;
                 Assert.True(cts != null, "the test binds the private field name _cts of SingleInstance; it was renamed");
-                int markerHeldAtCancel = -1;                             // -1: the cancel never ran
-                probe = cts!.Token.Register(() => Volatile.Write(ref markerHeldAtCancel, MarkerHeld() ? 1 : 0));
+                int markerHeldAtCancel = -1, proofGoneAtCancel = -1;     // -1: the cancel never ran
+                var copy = unowned.Instance;
+                probe = cts!.Token.Register(() =>
+                {
+                    Volatile.Write(ref markerHeldAtCancel, MarkerHeld() ? 1 : 0);
+                    Volatile.Write(ref proofGoneAtCancel, proofField!.GetValue(copy) == null ? 1 : 0);
+                });
                 Exception? thrown = null;
                 unowned.Run(instance =>
                 {
@@ -1212,6 +1219,7 @@ namespace CCP.Avalonia.Tests
                 });
                 Assert.IsType<ObjectDisposedException>(thrown);          // the proof step did throw, unswallowed
                 Assert.Equal(1, Volatile.Read(ref markerHeldAtCancel)); // the cancel still ran, with the marker still held
+                Assert.Equal(1, Volatile.Read(ref proofGoneAtCancel));  // row C120: the proof had left its field by then
                 Assert.False(MarkerHeld());                              // and then the marker was let go
             }
             finally
