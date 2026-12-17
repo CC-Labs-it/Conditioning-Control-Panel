@@ -547,8 +547,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var progress = new UpdateProgressDialog { Topmost = true };
             // WPF :5071-5085 hides the main window and the avatar tube while it downloads; the
             // progress dialog stays up and owns the confirm (ShowDialog needs a visible owner).
-            var hidden = ((Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows
-                ?? Array.Empty<Window>()).Where(w => w.IsVisible).ToList();
+            var hidden = OpenWindows().Where(w => w.IsVisible).ToList();
             void Restore() { foreach (var w in hidden) try { w.Show(); } catch { } }
             // Row C82: a Lockdown that starts during the download shows the hidden windows back at once; the install
             // itself stays held by row B254 below.
@@ -585,6 +584,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
             finally { if (lockdown != null) lockdown.LockdownActivated -= LockdownStarted; }
         }
+
+        /// <summary>Row C88, a test seam no product code assigns: the open windows the download hides, the app's own
+        /// list of windows.</summary>
+        internal static Func<System.Collections.Generic.IReadOnlyList<Window>> OpenWindows = () =>
+            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows ?? Array.Empty<Window>();
 
         /// <summary>Per-read stall window and retry backoff; tests shrink both.</summary>
         internal static TimeSpan StallTimeout = ReleaseFeed.DownloadStallTimeout;
