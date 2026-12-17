@@ -234,6 +234,7 @@ namespace ConditioningControlPanel.Services
                     {
                         (SessionCode, ConnectPin, Tier, IsActive) = (code, pin, tier, true);
                         // The wearer's own values, handed back at every end (owner 2026-10-22, RemoteWearer).
+                        _missingToyReported = false;
                         Remote.RemoteWearer.Take();
                         Remote.RemoteScreenFeed.Open();   // WPF AttachScreenFeeds
                         (_consecutiveFailures, PollInterval, _lastStatusPush, _statusBackoffUntil) = (0, PollIntervalSeconds, DateTime.MinValue, DateTime.MinValue);
@@ -557,6 +558,7 @@ namespace ConditioningControlPanel.Services
         }
 
         private int _leaveGeneration;
+        private bool _missingToyReported;
 
         private void RunCommand(string action, JObject? parameters, (int Leave, int Panic, int Session) gen)
         {
@@ -587,10 +589,14 @@ namespace ConditioningControlPanel.Services
                 }, TimeSpan.FromSeconds(10));
                 reason = done ? refused : "timed out";
             }
+            bool missingToy = reason == "no_device" && action is "trigger_haptic" or "haptic_pattern" or "haptic_level";
+            if (!missingToy && action is "trigger_haptic" or "haptic_pattern" or "haptic_level") _missingToyReported = false;
             if (reason != null)
             {
                 // WPF ReportCommandRefused: say so on the status push, never a silent "ok".
                 (_lastStatus, _lastReason) = ("fail", reason);
+                if (missingToy && _missingToyReported) return;
+                _missingToyReported = missingToy;
                 Log.Warning("[RemoteControl] {Action} not delivered: {Reason}", action, reason);
                 // WPF RemoteControlService.cs:1235-1244: send the refusal over the emote channel too.
                 // Do not start a notification for a command overtaken by a panic or controller leave.

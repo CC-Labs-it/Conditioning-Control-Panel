@@ -25,7 +25,14 @@ namespace ConditioningControlPanel.Services.Remote
         private ITimer? _timer;
 
         /// <summary>Test seam: where pulses go. Default: the connected toy's mixer, if haptics are on.</summary>
-        internal Func<IReadOnlyList<HapticPulseStep>, HapticSequence?> Sink = steps =>
+        internal bool HasOutput => _sink != null || (CoreSettings.Current.Haptics is { Enabled: true } && CoreHaptics.Service?.IsConnected == true);
+        private Func<IReadOnlyList<HapticPulseStep>, HapticSequence?>? _sink;
+        internal Func<IReadOnlyList<HapticPulseStep>, HapticSequence?> Sink
+        {
+            get => _sink ?? DefaultSink;
+            set => _sink = value;
+        }
+        private static HapticSequence? DefaultSink(IReadOnlyList<HapticPulseStep> steps) =>
             CoreSettings.Current.Haptics is { Enabled: true } && CoreHaptics.Service is { IsConnected: true } h
                 ? h.Mixer.Play(steps) : null;
 

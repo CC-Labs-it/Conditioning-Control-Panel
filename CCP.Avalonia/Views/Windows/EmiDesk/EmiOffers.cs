@@ -41,7 +41,7 @@ internal static class EmiOffers
         if (LibraryIsEmpty()) (desk ?? EmiDeskService.Instance).EmptyLibraryMoment("noMediaYet");
     }
 
-    private static readonly string[] VideoExts = { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".wmv", ".m4v" };
+    internal static readonly string[] VideoExts = { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".wmv", ".m4v" };
     private static readonly Random Rng = new();
     private static MandatoryVideoScheduler? _ownedVideo;
     // Tests swap them and restore them in finally.
@@ -49,25 +49,14 @@ internal static class EmiOffers
     internal static Func<bool> BookHasContent = () => AvaloniaEmiBookCards.All.Count > 0;
     internal static Action<string> OpenExternalUrl = static url => Platform.ExternalOpener.Open(url);
 
-    // shortcut: WPF caches this walk for a minute; uncached here, cache it if a big library shows in profiles.
-    internal static List<string> Videos()
+    internal static List<string> Videos(int limit = 4000)
     {
-        try
-        {
-            var root = CorePaths.EffectiveAssets;
-            var dir = Path.Combine(root, "videos");
-            // Row B75: a video the member unticked in the Assets tab never reaches the Desk.
-            return Directory.Exists(dir)
-                ? AssetFolderExclusion.Enabled(Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
-                    .Where(f => VideoExts.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
-                    .ToList(), root, CoreSettings.Current).Take(4000).ToList()
-                : new();
-        }
-        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] video scan failed"); return new(); }
+        var root = CorePaths.EffectiveAssets;
+        return EmiDeskMedia.Scan(root, "videos", VideoExts, AssetFolderExclusion.EnabledPredicate(root, CoreSettings.Current), limit);
     }
 
-    internal static bool HasVideos() => Videos().Count > 0;
-    internal static bool HasImages() => EmiGifRain.Images().Count > 0;
+    internal static bool HasVideos() => Videos(1).Count > 0;
+    internal static bool HasImages() => EmiGifRain.Images(1).Count > 0;
 
     // WPF EmiOffers.cs:683-697: up to n distinct random local images.
     internal static List<string> RandomImages(int n)

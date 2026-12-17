@@ -13,6 +13,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var enabled = CoreSettings.Current.RunOnStartup;
             if (SessionAutostart.IsRegistered() != enabled)
                 SessionAutostart.SetStartupState(enabled);
+            else if (enabled) SessionAutostart.RepairMissingTarget();
             var shell = sessions is null ? new MainShellWindow() : new MainShellWindow(sessions);
             shell._launchSettingsApplied = true;
             return shell;

@@ -75,7 +75,7 @@ public sealed class PhraseImportAudioPathTests
             }.ToString());
 
             var s = new AppSettings();
-            new PhraseBackupService().Import(s, file);
+            Assert.Equal(500, new PhraseBackupService().Import(s, file));
 
             Assert.Equal(500, s.CustomCompanionPhrases.Count);
             Assert.All(s.CustomCompanionPhrases.Where(p => p.Id == "bad"), p => Assert.Null(p.AudioFileName));

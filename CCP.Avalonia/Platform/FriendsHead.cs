@@ -20,6 +20,7 @@ internal static class FriendsHead
 
     /// <summary>WPF App.Friends. Null until startup built it.</summary>
     internal static IFriendsService? Service { get; set; }
+    internal static string? PictureBase { get; private set; }
 
     /// <summary>WPF App.FriendsFeed: the "What happened" lines, built with the service at startup.</summary>
     internal static FriendsFeed? Feed { get; set; }
@@ -48,7 +49,8 @@ internal static class FriendsHead
 
     internal static FriendsService? Create(string? userDataDir, string? overrideUrl, HttpClient? http = null)
     {
-        if (BaseUrl(userDataDir, overrideUrl) is not { } url) return null;
+        PictureBase = BaseUrl(userDataDir, overrideUrl);
+        if (PictureBase is not { } url) return null;
         return new FriendsService(new FriendsApi(http, Identity, url, MergedAccountRecovery.TryHandle), () => Identity()?.UnifiedId, AnyWindowActive);
     }
 

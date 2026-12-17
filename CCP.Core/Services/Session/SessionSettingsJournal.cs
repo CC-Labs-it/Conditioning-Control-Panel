@@ -132,6 +132,17 @@ namespace ConditioningControlPanel.Services
         public static void WriteRamp(string dir, string json) => WriteFile(dir, RampFileName, json);
         public static void ClearRamp(string dir) => ClearFile(dir, RampFileName);
 
+        public static void FinishRestore(string dir, bool ramp = false)
+        {
+            var name = ramp ? RampFileName : FileName;
+            if (CoreSettings.Service is not { } settings) { ClearFile(dir, name); return; }
+            var path = Path.Combine(dir, name);
+            if (!File.Exists(path)) return;
+            KeptRecord.RemoveAfterSave(path, settings, settings.IssuedSaveSequence);
+            if (!settings.TrySaveImmediate())
+                Log.Warning("[Session] Restored settings have not reached disk, keeping {Journal}", name);
+        }
+
         private static void WriteFile(string dir, string name, string json)
         {
             var path = Path.Combine(dir, name);

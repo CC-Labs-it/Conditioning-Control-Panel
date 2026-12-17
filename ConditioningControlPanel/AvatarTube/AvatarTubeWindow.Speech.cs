@@ -2314,17 +2314,18 @@ namespace ConditioningControlPanel
             var settings = App.Settings?.Current;
             if (settings == null) return null;
 
-            if (settings.PhraseAudioOverrides.TryGetValue(phraseId, out var overrideFile))
+            if (settings.PhraseAudioOverrides.TryGetValue(phraseId, out var rawOverride)
+                && Models.CompanionPhrase.BareFileName(rawOverride) is { } overrideFile)
             {
                 var path = System.IO.Path.Combine(Services.CompanionPhraseService.CompanionAudioFolder, overrideFile);
                 if (System.IO.File.Exists(path)) return overrideFile;
             }
 
             var custom = settings.CustomCompanionPhrases?.FirstOrDefault(c => c.Id == phraseId);
-            if (custom?.AudioFileName != null)
+            if (Models.CompanionPhrase.BareFileName(custom?.AudioFileName) is { } name)
             {
-                var path = System.IO.Path.Combine(Services.CompanionPhraseService.CompanionAudioFolder, custom.AudioFileName);
-                if (System.IO.File.Exists(path)) return custom.AudioFileName;
+                var path = System.IO.Path.Combine(Services.CompanionPhraseService.CompanionAudioFolder, name);
+                if (System.IO.File.Exists(path)) return name;
             }
 
             return null;

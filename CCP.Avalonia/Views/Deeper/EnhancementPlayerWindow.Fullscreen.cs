@@ -14,7 +14,23 @@ public partial class EnhancementPlayerWindow {
     // page script cannot take the screen Topmost or clone the displays without a user gesture.
     internal const string BrowserFullscreenOffMessage = "ccp_fullscreen_off", BrowserExitFullscreenMessage = "ccp_exit_fullscreen";
     // WPF player:1530-1702, 2782-2999. Capture relays beat page shortcuts; editable inputs keep their keys.
-    internal const string BrowserFullscreenScript = @"(function() {
+    // Bound once per WebHost, before navigation. Never evaluate this script in a loaded document.
+    internal string VideoKeyPrefix { get; } = Guid.NewGuid().ToString("N") + ":";
+    internal const string BrowserFullscreenScript = @"(function(secret) {
+    'use strict';
+    if(window!==window.top)return;
+    // Capture the engine itself. Avalonia's WebKit invokeCSharpAction wrapper looks up
+    // window.webkit.messageHandlers.<name>.postMessage again on each call.
+    var carrier=window.chrome&&window.chrome.webview;
+    if(!carrier&&window.webkit&&window.webkit.messageHandlers){
+        var source=typeof window.invokeCSharpAction==='function'?Function.prototype.toString.call(window.invokeCSharpAction):'';
+        var handler=/messageHandlers\.([a-zA-Z0-9_$]+)\.postMessage/.exec(source);
+        carrier=window.webkit.messageHandlers[handler?handler[1]:'invokeCSharpAction'];
+    }
+    var send=carrier&&carrier.postMessage&&carrier.postMessage.bind(carrier);
+    function relay(m){if(send)send(secret+m);}
+    var readKey=Function.call.bind(Object.getOwnPropertyDescriptor(KeyboardEvent.prototype,'key').get);
+    var readCode=Function.call.bind(Object.getOwnPropertyDescriptor(KeyboardEvent.prototype,'code').get);
     if(window.__ccpFsBound)return; window.__ccpFsBound=true;
     function post(m){var w=window.chrome&&window.chrome.webview;if(w&&w.postMessage)w.postMessage(m);else if(window.invokeCSharpAction)window.invokeCSharpAction(m);}
     function fs(){return document.fullscreenElement||document.webkitFullscreenElement;}
@@ -25,17 +41,17 @@ public partial class EnhancementPlayerWindow {
     function dbl(e){if(any()){e.preventDefault();e.stopImmediatePropagation();exit(5);post('ccp_exit_fullscreen');}else if(enter()){e.preventDefault();e.stopImmediatePropagation();}}
     document.addEventListener('dblclick',dbl,true);document.addEventListener('dblclick',dbl,false);window.addEventListener('dblclick',dbl,true);
     function bind(){document.querySelectorAll('video').forEach(function(v){if(v._ccpBound)return;v._ccpBound=true;v.addEventListener('dblclick',dbl,true);v.addEventListener('dblclick',dbl,false);});}
-    bind();setInterval(function(){if(any())bind();},1000);
+    document.addEventListener('DOMContentLoaded',bind,{once:true});setInterval(function(){if(any())bind();},1000);
     var last=!!fs();function change(){var f=!!fs();if(f!==last){last=f;if(!f)post('ccp_fullscreen_off');}if(!f&&window._ccpForcedFs)post('ccp_exit_fullscreen');}
     document.addEventListener('fullscreenchange',change);document.addEventListener('webkitfullscreenchange',change);
-    function key(e){return e.code==='Space'||e.key===' '?'Space':({ArrowLeft:'Left',ArrowRight:'Right',ArrowUp:'Up',ArrowDown:'Down',Escape:'Escape',F11:'F11',m:'M',M:'M',f:'F',F:'F'})[e.key];}
-    window.addEventListener('keydown',function(e){var k=key(e);if(e.target&&(e.target.isContentEditable||/^(INPUT|TEXTAREA)$/.test(e.target.tagName))){if((k==='Escape'||k==='F11')&&any())post('ccp_exit_fullscreen');return;}if(!k)return;
+    function key(e){return readCode(e)==='Space'||readKey(e)===' '?'Space':({__proto__:null,ArrowLeft:'Left',ArrowRight:'Right',ArrowUp:'Up',ArrowDown:'Down',Escape:'Escape',F11:'F11',m:'M',M:'M',f:'F',F:'F'})[readKey(e)];}
+    window.addEventListener('keydown',function(e){if(!e.isTrusted)return;var k=key(e);if(e.target&&(e.target.isContentEditable||/^(INPUT|TEXTAREA)$/.test(e.target.tagName))){if((k==='Escape'||k==='F11')&&any())post('ccp_exit_fullscreen');return;}if(!k)return;
         if(k==='F'&&!e.repeat&&!any()&&(enter()||page())){e.preventDefault();return;}
-        post('ccp_key:'+k+':'+(e.shiftKey?1:0)+':'+(e.repeat?1:0));if(k!=='Escape'&&document.querySelector('video')){e.preventDefault();e.stopImmediatePropagation();}},true);
-    window.addEventListener('keyup',function(e){if(key(e)==='Escape')post('ccp_keyup:Escape');},true);
+        if(!send)return;relay('ccp_key:'+k+':'+(e.shiftKey?1:0)+':'+(e.repeat?1:0));if(k!=='Escape'&&document.querySelector('video')){e.preventDefault();e.stopImmediatePropagation();}},true);
+    window.addEventListener('keyup',function(e){if(e.isTrusted&&key(e)==='Escape')relay('ccp_keyup:Escape');},true);
     window.addEventListener('wheel',function(e){if(!e.ctrlKey)return;e.preventDefault();if(e.deltaY<0)post('ccp_zoom_in');else if(e.deltaY>0)post('ccp_zoom_out');},{capture:true,passive:false});
     window.addEventListener('mousemove',function(){if(window._ccpForcedFs)post('ccp_pointer');},true);
-})();";
+})('__CCP_KEY_PREFIX__');";
     private static readonly HashSet<EnhancementPlayerWindow> FullscreenPlayers = new();
     private Window? _videoFullscreenWindow;
     private DisplayMirror? _videoMirror;
@@ -45,20 +61,21 @@ public partial class EnhancementPlayerWindow {
     internal Window? VideoFullscreenWindow => _videoFullscreenWindow;
     private void OnVideoNavigationCompleted(Uri uri) {
         if (_videoClosing) return;
-        _ = _videoBrowser.InvokeScriptAsync(BrowserFullscreenScript);
         if (_videoFullscreenWindow != null) { _ = _videoBrowser.InvokeScriptAsync("window._ccpForcedFs = true;"); ArmCursor(); }
     }
     private void OnVideoWebMessage(string message) {
         if (_videoClosing) return;
         message = message.Trim().Trim('"');
-        if (message.StartsWith("ccp_key:", StringComparison.Ordinal)) {
+        bool trustedKey = message.StartsWith(VideoKeyPrefix, StringComparison.Ordinal);
+        if (trustedKey) message = message[VideoKeyPrefix.Length..];
+        if (trustedKey && message.StartsWith("ccp_key:", StringComparison.Ordinal)) {
             var p = message.Split(':');
             // A relayed F may leave fullscreen, never enter it: the page's F enters through requestFullscreen, on its
             // largest video or, with none (WPF xaml.cs:1663, 2903-2908 then takes the forced fullscreen), on the page
             // itself, so the engine's native signal still carries the user's gesture into EnterVideoFullscreen.
             if (p.Length == 4 && Enum.TryParse<Key>(p[1], out var key) && (key != Key.F || _videoFullscreenWindow != null)) PlayerKey(key, p[2] == "1", p[3] == "1");
         }
-        if (message == "ccp_keyup:Escape") EscapeUp();
+        if (trustedKey && message == "ccp_keyup:Escape") EscapeUp();
         if (message == "ccp_pointer") ArmCursor();
         switch (message) {
             case "ccp_zoom_in": AdjustVideoZoom(0.10); break;

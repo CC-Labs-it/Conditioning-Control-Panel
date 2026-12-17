@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -88,7 +90,11 @@ public partial class EmiDeskWindow
         if (_glassWatch != null) return;
         _glassActivity = DateTime.UtcNow;
         _glassWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _glassWatch.Tick += (_, _) => PollGlass(DateTime.UtcNow);
+        _glassWatch.Tick += (_, _) =>
+        {
+            var now = DateTime.UtcNow;
+            if (now - _glassActivity >= _glassIdle) TryFlipGlassNow(now);
+        };
         _glassWatch.Start();
     }
 
@@ -115,7 +121,72 @@ public partial class EmiDeskWindow
     // WPF EmiDeskWindow.Glass.cs:229-230, 237-250, 256-290.
     internal bool GlassRestedFor(int ms, DateTime? now = null) => ((now ?? DateTime.UtcNow) - _glassActivity).TotalMilliseconds >= ms;
     internal bool TryFlipGlassNow(DateTime? now = null)
-    { try { return !_glassLive && GlassMayFlip() && BeginGlassFlip(now ?? DateTime.UtcNow); } catch (Exception ex) { Serilog.Log.Debug(ex, "[EmiDesk] glass beat failed"); return false; } }
+    {
+        if (_preparingGlass || _glassLive || !GlassMayFlip()) return false;
+        _glassActivity = now ?? DateTime.UtcNow;
+        _ = PrepareGlassAsync(_glassActivity);
+        return true;
+    }
+
+    private bool _preparingGlass;
+    private EmiDeskMedia? _mediaCache, _preparedMedia;
+    private List<Bitmap>? _preparedImages;
+    private string? _preparedVideo;
+
+    private async Task PrepareGlassAsync(DateTime activity)
+    {
+        _preparingGlass = true;
+        List<Bitmap>? decoded = null;
+        try
+        {
+            var media = _mediaCache is { Current: true } cached ? cached : (_mediaCache = new EmiDeskMedia());
+            bool Ready() => _glassActivity == activity && media.Current && !_glassLive && GlassMayFlip();
+            var has = await media.Available();
+            if (!Ready()) return;
+            var pool = new List<string>(GlassChannels.Length);
+            foreach (var id in GlassChannels)
+                if (id == "video" ? has.Videos : id == "burst" ? has.Images : GlassFeasible(id)) pool.Add(id);
+            while (true)
+            {
+                var pick = ChooseGlassChannel(pool);
+                string? video = null;
+                if (pick is "rain" or "burst")
+                {
+                    var paths = await media.Images();
+                    if (!Ready()) return;
+                    decoded = await Task.Run(() => DecodeGlassImages(paths, pick == "rain" ? 40 : 96));
+                    if (!Ready()) return;
+                    if (pick == "rain")
+                    {
+                        if (TryShowRainChannel(decoded)) { _glassActivity = DateTime.UtcNow; _glassIdle = NextGlassIdle(); return; }
+                        foreach (var image in decoded) image.Dispose();
+                        decoded = null;
+                        pool.Remove("rain");
+                        continue;
+                    }
+                }
+                else if (pick == "video")
+                {
+                    var paths = await media.Videos();
+                    if (!Ready()) return;
+                    if (paths.Count > 0) video = paths[GlassRng.Next(paths.Count)];
+                }
+                if (!OpenGlassFlip(pick, DateTime.UtcNow)) return;
+                _preparedMedia = media;
+                _preparedImages = decoded;
+                decoded = null;
+                _preparedVideo = video;
+                return;
+            }
+        }
+        catch (Exception ex) { Serilog.Log.Debug(ex, "[EmiDesk] glass beat failed"); }
+        finally
+        {
+            if (decoded != null) foreach (var image in decoded) image.Dispose();
+            _preparingGlass = false;
+            if (!_glassLive && !_rainGlass && _glassActivity == activity) _glassActivity = DateTime.UtcNow;
+        }
+    }
     private bool GlassMayFlip()
     {
         try
@@ -127,7 +198,11 @@ public partial class EmiDeskWindow
         }
         catch (Exception ex) { Serilog.Log.Debug(ex, "[EmiDesk] glass gate probe failed"); return false; }
     }
-    internal void PollGlass(DateTime now) { if (!_glassLive && GlassMayFlip() && now - _glassActivity >= _glassIdle) BeginGlassFlip(now); }
+    // Deterministic clock driver for headless tests. The live watch and fidgets use PrepareGlassAsync.
+    internal void PollGlass(DateTime now)
+    {
+        if (!_glassLive && GlassMayFlip() && now - _glassActivity >= _glassIdle && !BeginGlassFlip(now)) _glassActivity = now;
+    }
 
     private bool BeginGlassFlip(DateTime now)
     {
@@ -147,6 +222,11 @@ public partial class EmiDeskWindow
             pick = ChooseGlassChannel(pool);
         }
 
+        return OpenGlassFlip(pick, now);
+    }
+
+    private bool OpenGlassFlip(string pick, DateTime now)
+    {
         if (!OpenGlassLayer(pick, now)) return false;
         _glassLanded = false;
         PaintGlassGlitch();
@@ -307,7 +387,9 @@ public partial class EmiDeskWindow
             _glassSpiral.Tick(0);
             return;
         }
-        if (_glassChannel == "video" && VideoPainter.TryBuild(_glassLayer.Width, _glassLayer.Height) is { } video)
+        if (_glassChannel == "video" && (_preparedMedia == null
+            ? VideoPainter.TryBuild(_glassLayer.Width, _glassLayer.Height)
+            : VideoPainter.FromPath(_glassLayer.Width, _glassLayer.Height, _preparedMedia.Current ? _preparedVideo : null)) is { } video)
         {
             _glassLayer.Children.Clear();
             _glassVideo = video;
@@ -315,9 +397,13 @@ public partial class EmiDeskWindow
             _glassVideo.Tick(0);
             return;
         }
-        if (_glassChannel == "burst" && BurstPainter.TryBuild(_glassLayer.Width, _glassLayer.Height) is { } burst)
+        if (_glassChannel == "burst" && (_preparedMedia == null
+            ? BurstPainter.TryBuild(_glassLayer.Width, _glassLayer.Height)
+            : _preparedMedia.Current && _preparedImages != null
+                ? BurstPainter.FromDecoded(_glassLayer.Width, _glassLayer.Height, _preparedImages) : null) is { } burst)
         {
             _glassLayer.Children.Clear();
+            _preparedImages = null;
             _glassBurst = burst;
             _glassBurst.Attach(_glassLayer);
             _glassBurst.Tick(0);
@@ -439,6 +525,10 @@ public partial class EmiDeskWindow
             CloseRainGlass(declined, silent);
             if (!_glassLive) return;
         }
+        if (_preparedImages != null) foreach (var image in _preparedImages) image.Dispose();
+        _preparedMedia = null;
+        _preparedVideo = null;
+        _preparedImages = null;
         bool wasLive = _glassLive;
         string? id = _glassChannel;
         _glassLive = _glassLanded = false;

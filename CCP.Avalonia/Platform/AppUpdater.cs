@@ -662,7 +662,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             File.WriteAllText(helper, ReleaseFeed.BuildUpdateHelperScript(installerPath, installPath, Environment.ProcessId,
                 appExe, logPath, ReleaseFeed.AttemptResultFilePath(UserData), elevate), new UTF8Encoding(false));
 
-            var start = new ProcessStartInfo("cmd.exe", $"/c \"{helper}\"") { WindowStyle = ProcessWindowStyle.Hidden };
+            var start = new ProcessStartInfo(WindowsPrograms.Cmd, $"/d /c \"{helper}\"") { WindowStyle = ProcessWindowStyle.Hidden };
             if (elevate) { start.UseShellExecute = true; start.Verb = "runas"; }
             else { start.UseShellExecute = false; start.CreateNoWindow = true; }
 

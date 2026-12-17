@@ -1355,13 +1355,21 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return list;
         }
 
+        private static string? _missingDevice;
+        private static string? DeviceResult(string? id, string? missing = null)
+        {
+            if (System.Threading.Interlocked.Exchange(ref _missingDevice, missing) != missing && missing != null)
+                Log.Information("Saved audio output unavailable. Keeping the current or default output");
+            return id;
+        }
+
         /// <summary>WPF's ApplyPreferredDevice rule: the saved device, only when the live player
         /// lists it (a stale id routes audio to nowhere), and not again when already there.</summary>
         internal static string? PreferredDevice(string? saved, string? current, IEnumerable<string> available)
         {
-            if (string.IsNullOrEmpty(saved) || saved == current) return null;
+            if (string.IsNullOrEmpty(saved) || saved == current) return DeviceResult(null);
             var live = available.ToArray();
-            if (live.Contains(saved)) return saved;
+            if (live.Contains(saved)) return DeviceResult(saved);
             // WPF AudioService.cs:216-269 validates the live output. This head uses DirectSound
             // for per-player gain: its device GUID is the suffix of the saved WASAPI endpoint ID.
             if (saved.StartsWith("{0.0.0.", StringComparison.Ordinal)
@@ -1369,9 +1377,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 && Guid.TryParse(saved.AsSpan(start), out var endpoint))
             {
                 var id = live.FirstOrDefault(d => Guid.TryParse(d, out var guid) && guid == endpoint);
-                return id == current ? null : id;
+                if (id != null) return DeviceResult(id == current ? null : id);
             }
-            return null;
+            return DeviceResult(null, saved);
         }
 
         // Pulse accepts a module-specific device before playback, unlike its live device list.

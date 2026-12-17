@@ -267,12 +267,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Row B157: every step on its own, so one that throws never skips the steps after it (the playlist, the
             // layered audio, the unduck, the cards). A step that threw marks the stop incomplete and the Start button
             // is repainted after the last step, so it keeps offering Stop.
+            var trace = Platform.StopTrace.Begin("engine stop");
             var failed = false;
             void Step(string name, Action step)
             {
                 try { step(); }
                 // Row C56: marked at once, so every later step and the stopped event's subscribers see it.
                 catch (Exception ex) { failed = true; CoreEngine.MarkStopIncomplete(); Serilog.Log.Warning(ex, "[Shell] engine stop: the {Step} step failed", name); }
+                finally { trace.Mark(name); }
             }
             try
             {
@@ -335,6 +337,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             finally
             {
+                trace.Finish();
                 if (failed)
                 {
                     CoreEngine.MarkStopIncomplete();

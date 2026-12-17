@@ -14,6 +14,21 @@ namespace CCP.Core.Tests;
 // Text-level cross-head contract, not a substitute for a real Windows upgrade (part B).
 public partial class InstallerHandoffContractTests
 {
+    [Fact]
+    public void UpgradeChecksSpaceAndClosesOnlyTheInstalledHelper()
+    {
+        var script = Read("installer-avalonia.iss");
+        Assert.Equal("auto", Directive(script, "DisableDirPage"));
+        Assert.Contains("function PrepareToInstall", script);
+        Assert.Contains("FreeMB < 3072", script);
+        Assert.Contains(@"CompareText(ImagePath, ExpandConstant('{app}\CCP.Ocr.Windows.exe'))", script);
+        Assert.Contains(@"CompareText(Target, PreviewDir + '\{#SourceExeName}')", script);
+        Assert.DoesNotContain("'taskkill'", script);
+        Assert.DoesNotContain("Filename: \"taskkill\"", script);
+        Assert.Contains(@"{sys}\taskkill.exe", script);
+        Assert.Contains("RenameFile(PreviewData, BackupPath)", script);
+    }
+
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

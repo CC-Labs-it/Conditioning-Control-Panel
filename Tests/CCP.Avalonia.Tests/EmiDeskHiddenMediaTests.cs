@@ -16,7 +16,7 @@ namespace CCP.Avalonia.Tests;
 public sealed class EmiDeskHiddenMediaTests
 {
     [Fact]
-    public void An_unticked_file_never_reaches_the_desks_pools()
+    public async System.Threading.Tasks.Task An_unticked_file_never_reaches_the_desks_pools()
     {
         var root = Directory.CreateTempSubdirectory("ccp-emidesk-hidden-").FullName;
         var previous = CorePaths.EffectiveAssetsProvider;
@@ -47,6 +47,20 @@ public sealed class EmiDeskHiddenMediaTests
             Assert.Empty(EmiGifRain.Images());
             Assert.False(EmiOffers.HasVideos());
             Assert.Null(EmiOffers.RandomVideo());
+            var cache = new EmiDeskMedia();
+            Assert.True(cache.Current);
+            Assert.Equal((false, false), await cache.Available());
+            Assert.Same(cache.Available(), cache.Available());
+            Assert.Empty(await cache.Images());
+            Assert.Empty(await cache.Videos());
+            s.DisabledAssetPaths.Remove("images/shown.png");
+            Assert.False(cache.Current);
+            var fresh = new EmiDeskMedia();
+            Assert.Equal((true, false), await fresh.Available());
+            Assert.Equal("shown.png", Path.GetFileName(Assert.Single(await fresh.Images())));
+            Assert.Same(fresh.Images(), fresh.Images());
+            s.DisabledAssetFolders.Add("videos");
+            Assert.False(fresh.Current);
         }
         finally
         {
@@ -77,10 +91,17 @@ public sealed class EmiDeskHiddenMediaTests
                     .Any(line.Contains)) continue;
             walks++;
             if (allowed.Contains(Path.GetFileName(file) + ": " + line)) continue;
+            if (Path.GetFileName(file) == "EmiDeskMedia.cs")
+            {
+                var source = File.ReadAllText(file);
+                Assert.Contains("AssetFolderExclusion.EnabledPredicate", source);
+                Assert.Contains(".Where(enabled).Take(limit)", source);
+                continue;
+            }
             Assert.True(line.Contains("AssetFolderExclusion.Enabled", StringComparison.Ordinal),
                 $"{Path.GetFileName(file)} walks a folder without the hidden-media filter: {line}");
         }
-        Assert.True(walks >= 3);
+        Assert.True(walks >= 2);
     }
 
     private static string RepoRoot([CallerFilePath] string here = "") =>

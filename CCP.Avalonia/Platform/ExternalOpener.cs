@@ -85,12 +85,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 catch (Exception ex) { Log.Debug("Fallback browser launcher {File} failed: {Error}", file, ex.Message); return false; }
             }
 
-            if (Try("explorer.exe", null, target)) return true;
+            if (Try(WindowsPrograms.Explorer, null, target)) return true;
             // cmd expands percent variables even in quotes. Skip this strategy for shell-sensitive
             // URLs; explorer and rundll32 still receive the original URL as a single argument.
             if (target.IndexOfAny(new[] { '%', '!', '^', '"', '\\', '\r', '\n' }) < 0
-                && Try("cmd.exe", $"/c start \"\" \"{target}\"")) return true;
-            return Try("rundll32.exe", null, "url.dll,FileProtocolHandler", target);
+                && Try(WindowsPrograms.Cmd, $"/d /c start \"\" \"{target}\"")) return true;
+            return Try(WindowsPrograms.Rundll, null, WindowsPrograms.UrlHandler, target);
         }
 
         /// <summary>Test seam for the select-the-file half of <see cref="Reveal"/>: gets a full path to an existing
@@ -128,7 +128,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (OperatingSystem.IsWindows())
             {
                 // A pre-built command line, so Arguments rather than ArgumentList (see RevealArguments).
-                psi.FileName = "explorer.exe";
+                psi.FileName = WindowsPrograms.Explorer;
                 psi.Arguments = ConditioningControlPanel.Helpers.RevealArguments.ExplorerSelect(full);
                 if (psi.Arguments == null) return false;
                 using var _ = Process.Start(psi);

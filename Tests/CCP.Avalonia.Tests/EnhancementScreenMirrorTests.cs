@@ -132,7 +132,11 @@ public sealed class EnhancementScreenMirrorTests {
         host.OnNativeFullscreenEntered();
         var window = Fullscreen(player);
         host.OnNavigationCompleted(new Uri("http://127.0.0.1:9/video"));
-        Assert.Contains(scripts, js => js.Contains("fullscreenchange") && js.Contains("dblclick") && js.Contains("F11")); Assert.Contains("window._ccpForcedFs = true;", scripts);
+        Assert.Contains("fullscreenchange", host.AllFramesDocumentStartScript);
+        Assert.Contains("dblclick", host.AllFramesDocumentStartScript);
+        Assert.Contains("F11", host.AllFramesDocumentStartScript);
+        Assert.Contains("if(!e.isTrusted)return", host.AllFramesDocumentStartScript);
+        Assert.DoesNotContain(scripts, js => js.Contains(player.VideoKeyPrefix)); Assert.Contains("window._ccpForcedFs = true;", scripts);
         Assert.Same(window, Fullscreen(player)); Assert.Same(host, window!.Content); Assert.True(mirror.IsMirroring); Assert.Equal(new[] { true }, topo.Calls); });
     [Fact]
     public Task HostDropsTopmostWhileAnotherWindowHasFocus() => Run(true, (player, host, topo, mirror) => {
@@ -193,24 +197,28 @@ public sealed class EnhancementScreenMirrorTests {
         typeof(EnhancementPlayerWindow).GetField("_videoNavigated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(player, true);
         typeof(EnhancementPlayerWindow).GetField("_durationSec", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(player, 100d);
         var oldVolume = CoreSettings.Current.DeeperPlayerVolume; player.FindControl<Slider>("SliderVolume")!.Value = 50;
-        foreach (var key in new[] { "Space", "Left", "Right", "Up", "Down", "M", "F" }) host.OnWebMessage("ccp_key:" + key + ":1:0");
+        var beforeForgery = scripts.Count;
+        host.OnWebMessage("ccp_key:Right:0:0");
+        host.OnWebMessage("forged:ccp_key:Right:0:0");
+        Assert.Equal(beforeForgery, scripts.Count);
+        foreach (var key in new[] { "Space", "Left", "Right", "Up", "Down", "M", "F" }) host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:" + key + ":1:0");
         Assert.Null(Fullscreen(player)); Assert.Empty(topo.Calls); // a page-relayed F never enters
         player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F }); player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.F });
         Assert.NotNull(Fullscreen(player)); Assert.Contains(scripts, x => x.Contains("l.play()")); Assert.Contains(scripts, x => x.Contains("(-30)")); Assert.Contains(scripts, x => x.Contains("(30)"));
         // WPF player:2811-2889: video keys move the slider, and the slider drives the page volume.
         Assert.Contains(scripts, x => x.Contains("l.volume=0.55;")); Assert.Contains(scripts, x => x.Contains("l.volume=0.5;")); Assert.Contains(scripts, x => x.Contains("l.volume=0;"));
         Assert.Equal(0, player.FindControl<Slider>("SliderVolume")!.Value); Assert.Equal(50, CoreSettings.Current.DeeperPlayerVolume);
-        host.OnWebMessage("ccp_key:Right:0:0"); Assert.Contains(scripts, x => x.Contains("(5)"));
+        host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Right:0:0"); Assert.Contains(scripts, x => x.Contains("(5)"));
         var nativeCount = scripts.Count; player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space }); Assert.Equal(nativeCount + 1, scripts.Count); Assert.Contains(scripts, x => x.Contains("l.pause()"));
         typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(player, null); player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space }); Assert.Equal(nativeCount + 2, scripts.Count);
-        var count = scripts.Count; host.OnWebMessage("ccp_key:M:0:1"); Assert.Equal(count, scripts.Count);
-        host.OnWebMessage("ccp_key:Escape:0:0"); Assert.Null(Fullscreen(player)); now += TimeSpan.FromSeconds(2); host.OnWebMessage("ccp_key:Escape:0:1");
+        var count = scripts.Count; host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:M:0:1"); Assert.Equal(count, scripts.Count);
+        host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:0"); Assert.Null(Fullscreen(player)); now += TimeSpan.FromSeconds(2); host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:1");
         player.TickPlayerInput(); Assert.DoesNotContain(scripts, x => x.Contains("l.pause(); l.currentTime=0"));
         now += TimeSpan.FromSeconds(1); player.TickPlayerInput(); Assert.Contains(scripts, x => x.Contains("l.pause(); l.currentTime=0"));
         Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("deeper_player_status_escape_stopped"), player.FindControl<TextBlock>("TxtStatus")!.Text);
-        scripts.Clear(); host.OnWebMessage("ccp_key:Escape:0:0"); host.OnWebMessage("ccp_keyup:Escape"); now += TimeSpan.FromSeconds(2); host.OnWebMessage("ccp_key:Escape:0:1"); now += TimeSpan.FromSeconds(1); player.TickPlayerInput(); Assert.Empty(scripts);
-        CoreSettings.Current.StrictLockEnabled = true; host.OnWebMessage("ccp_key:Escape:0:0"); now += TimeSpan.FromSeconds(3); host.OnWebMessage("ccp_key:Escape:0:1"); player.TickPlayerInput(); Assert.Empty(scripts);
-        CoreSettings.Current.StrictLockEnabled = false; host.OnWebMessage("ccp_key:Escape:0:0"); now += TimeSpan.FromSeconds(3); player.TickPlayerInput(); Assert.Empty(scripts); // lost key-up silence cancels
+        scripts.Clear(); host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:0"); host.OnWebMessage(player.VideoKeyPrefix + "ccp_keyup:Escape"); now += TimeSpan.FromSeconds(2); host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:1"); now += TimeSpan.FromSeconds(1); player.TickPlayerInput(); Assert.Empty(scripts);
+        CoreSettings.Current.StrictLockEnabled = true; host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:0"); now += TimeSpan.FromSeconds(3); host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:1"); player.TickPlayerInput(); Assert.Empty(scripts);
+        CoreSettings.Current.StrictLockEnabled = false; host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:0"); now += TimeSpan.FromSeconds(3); player.TickPlayerInput(); Assert.Empty(scripts); // lost key-up silence cancels
         typeof(EnhancementPlayerWindow).GetField("_isVideoMode", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(player, false);
         var volume = player.FindControl<Slider>("SliderVolume")!; volume.Value = 50; player.PlayerKey(Key.Up); Assert.Equal(55, volume.Value); player.PlayerKey(Key.Down); Assert.Equal(50, volume.Value);
         player.PlayerKey(Key.M); Assert.Equal(0, volume.Value); player.PlayerKey(Key.M); Assert.Equal(50, volume.Value);
@@ -252,7 +260,7 @@ public sealed class EnhancementScreenMirrorTests {
         Assert.Contains("k==='F'&&!e.repeat&&!any()&&(enter()||page())", EnhancementPlayerWindow.BrowserFullscreenScript);
         Assert.Contains("function page(){var d=document.documentElement;", EnhancementPlayerWindow.BrowserFullscreenScript);
         host.OnNativeFullscreenEntered(); Assert.NotNull(Fullscreen(player)); Assert.True(mirror.IsMirroring);
-        host.OnWebMessage("ccp_key:F:0:0"); Assert.Null(Fullscreen(player)); Assert.False(mirror.IsMirroring); });
+        host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:F:0:0"); Assert.Null(Fullscreen(player)); Assert.False(mirror.IsMirroring); });
     [Fact]
     public Task ReassertRaisesOnlyTheEffectWindowsWpfSweeps() => Run(false, (player, host, topo, mirror) => {
         var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
@@ -314,10 +322,10 @@ public sealed class EnhancementScreenMirrorTests {
     public Task HoldHintShowsProgressAndHidesOnEveryCancellation() => Run(false, (player, host, topo, mirror) => {
         var now = DateTimeOffset.UtcNow; player.InputNow = () => now; CoreSettings.Current.StrictLockEnabled = false; typeof(EnhancementPlayerWindow).GetField("_videoNavigated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(player, true);
         var hint = player.FindControl<StackPanel>("HoldEscHint")!; var progress = player.FindControl<ProgressBar>("HoldEscProgress")!; Assert.NotNull(hint); Assert.NotNull(progress); Assert.False(hint.IsVisible);
-        host.OnWebMessage("ccp_key:Escape:0:0"); Assert.True(hint.IsVisible); Assert.Equal(0, progress.Value); Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("deeper_player_hold_esc_hint"), hint.Children.OfType<TextBlock>().Single().Text);
-        now += TimeSpan.FromSeconds(1.5); host.OnWebMessage("ccp_key:Escape:0:1"); player.TickPlayerInput(); Assert.Equal(0.5, progress.Value); host.OnWebMessage("ccp_keyup:Escape"); Assert.False(hint.IsVisible);
-        host.OnWebMessage("ccp_key:Escape:0:0"); now += TimeSpan.FromSeconds(3); player.TickPlayerInput(); Assert.False(hint.IsVisible);
-        host.OnWebMessage("ccp_key:Escape:0:0"); CoreSettings.Current.StrictLockEnabled = true; player.TickPlayerInput(); Assert.False(hint.IsVisible); host.OnWebMessage("ccp_key:Escape:0:0"); Assert.False(hint.IsVisible); CoreSettings.Current.StrictLockEnabled = false;
-        host.OnWebMessage("ccp_key:Escape:0:0"); now += TimeSpan.FromSeconds(1.5); host.OnWebMessage("ccp_key:Escape:0:1"); player.TickPlayerInput(); now += TimeSpan.FromSeconds(1.5); host.OnWebMessage("ccp_key:Escape:0:1"); player.TickPlayerInput(); Assert.False(hint.IsVisible);
-        host.OnWebMessage("ccp_key:Escape:0:0"); Assert.True(hint.IsVisible); player.Close(); Assert.False(hint.IsVisible); });
+        host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:0"); Assert.True(hint.IsVisible); Assert.Equal(0, progress.Value); Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("deeper_player_hold_esc_hint"), hint.Children.OfType<TextBlock>().Single().Text);
+        now += TimeSpan.FromSeconds(1.5); host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:1"); player.TickPlayerInput(); Assert.Equal(0.5, progress.Value); host.OnWebMessage(player.VideoKeyPrefix + "ccp_keyup:Escape"); Assert.False(hint.IsVisible);
+        host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:0"); now += TimeSpan.FromSeconds(3); player.TickPlayerInput(); Assert.False(hint.IsVisible);
+        host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:0"); CoreSettings.Current.StrictLockEnabled = true; player.TickPlayerInput(); Assert.False(hint.IsVisible); host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:0"); Assert.False(hint.IsVisible); CoreSettings.Current.StrictLockEnabled = false;
+        host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:0"); now += TimeSpan.FromSeconds(1.5); host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:1"); player.TickPlayerInput(); now += TimeSpan.FromSeconds(1.5); host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:1"); player.TickPlayerInput(); Assert.False(hint.IsVisible);
+        host.OnWebMessage(player.VideoKeyPrefix + "ccp_key:Escape:0:0"); Assert.True(hint.IsVisible); player.Close(); Assert.False(hint.IsVisible); });
 }

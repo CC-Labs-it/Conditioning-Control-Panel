@@ -316,6 +316,11 @@ namespace ConditioningControlPanel.Services
                 case "haptic_level":
                     var plan = action == "haptic_level" ? Remote.RemoteHapticPlan.FromLevel(p, out var why) : Remote.RemoteHapticPlan.FromPattern(p, out why);
                     if (plan == null) return why ?? "bad params";
+                    if (!RemoteHaptics.HasOutput)
+                    {
+                        RemoteHaptics.Stop();
+                        return "no_device";
+                    }
                     RemoteHaptics.Play(plan);
                     return null;
                 case "haptic_stop": RemoteHaptics.Stop(); return null;

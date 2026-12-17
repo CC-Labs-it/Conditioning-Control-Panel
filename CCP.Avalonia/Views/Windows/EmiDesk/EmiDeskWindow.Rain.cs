@@ -62,19 +62,15 @@ public partial class EmiDeskWindow
         }
     }
 
-    internal bool TryShowRainChannel()
+    internal bool TryShowRainChannel(List<Bitmap>? prepared = null)
     {
         if (!IsVisible || PresentationActive || InputLocked || Transiting || ChainLive || RingOpen ||
             !CoreSettings.Current.EmiDeskGlass || EmiLineEngine.BedtimeSet || EmiLineEngine.Instance.HoldActive ||
             CoreEngine.Video?.IsPlaying == true || _rainGlass || _glassLive || AskLive) return false;
         try
         {
-            var files = EmiGifRain.Images().OrderBy(_ => _rainRandom.Next()).Take(4);
-            foreach (var file in files)
-            {
-                try { using var stream = File.OpenRead(file); _rainBitmaps.Add(Bitmap.DecodeToWidth(stream, 40)); }
-                catch (Exception ex) { Log.Debug(ex, "[EmiDesk] rain thumbnail failed"); }
-            }
+            _rainBitmaps.AddRange(prepared ?? DecodeGlassImages(EmiGifRain.Images(), 40));
+            prepared?.Clear();
             if (_rainBitmaps.Count == 0) return false;
             var width = _glassCanvas.Width;
             var height = _glassCanvas.Height;
@@ -108,6 +104,17 @@ public partial class EmiDeskWindow
             return true;
         }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] rain channel failed"); CloseRainGlass(silent: true); return false; }
+    }
+
+    private static List<Bitmap> DecodeGlassImages(List<string> paths, int width)
+    {
+        var images = new List<Bitmap>(4);
+        foreach (var file in paths.OrderBy(_ => Random.Shared.Next()).Take(4))
+        {
+            try { using var stream = File.OpenRead(file); images.Add(Bitmap.DecodeToWidth(stream, width)); }
+            catch (Exception ex) { Log.Debug(ex, "[EmiDesk] glass thumbnail failed"); }
+        }
+        return images;
     }
 
     private void PaintRainGlitch()

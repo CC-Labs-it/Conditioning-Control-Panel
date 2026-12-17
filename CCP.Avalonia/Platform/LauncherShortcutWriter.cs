@@ -98,6 +98,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static bool WriteLnk(string? gameId, string? title, string exe, string dir, string? icon)
         {
             var (fileName, arguments) = LauncherShortcuts.Describe(gameId, title);
+            if (PreviewProfile.IsActive && fileName == LauncherShortcuts.PanelFileName)
+                fileName = "Conditioning Control Panel Preview.lnk";
             var desktop = DesktopFolder();
             if (string.IsNullOrEmpty(desktop)) { Log.Warning("[Launcher] no desktop folder"); return false; }
             var path = Path.Combine(desktop, fileName);

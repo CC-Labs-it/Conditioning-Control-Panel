@@ -21,6 +21,9 @@ public partial class EmiDeskWindow
         // The tap plays THIS file (WPF EmiChannels.cs:236-243).
         internal string Path { get; }
 
+        internal static VideoPainter? FromPath(double w, double h, string? path) =>
+            path == null ? null : new VideoPainter(w, h, path);
+
         internal static VideoPainter? TryBuild(double w, double h) =>
             EmiOffers.RandomVideo() is { } path ? new VideoPainter(w, h, path) : null;
 

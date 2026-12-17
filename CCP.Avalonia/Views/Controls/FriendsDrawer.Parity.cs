@@ -74,12 +74,15 @@ public sealed partial class FriendsDrawer
         {
             var full = url.StartsWith('/') ? ProviderSubscription.ProxyBaseUrl + url : url;
             if (!full.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return;
-            if (!PhotoCache.TryGetValue(full, out var img))
+            var viewer = Platform.FriendsHead.Identity()?.UnifiedId;
+            var cacheKey = viewer + "|" + url;
+            if (!PhotoCache.TryGetValue(cacheKey, out var img))
             {
-                var bytes = await KnockCard.FetchPicture(full);   // the friends picture seam (no network in tests)
+                var bytes = await KnockCard.LoadPicture(url);
+                if (viewer != Platform.FriendsHead.Identity()?.UnifiedId) return;   // the friends picture seam (no network in tests)
                 using var ms = new MemoryStream(bytes);
                 img = Bitmap.DecodeToWidth(ms, 96);
-                PhotoCache[full] = img;
+                PhotoCache[cacheKey] = img;
             }
             disc.Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill };
             disc.Child = null;

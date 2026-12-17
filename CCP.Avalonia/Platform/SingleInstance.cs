@@ -27,7 +27,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Row C89: the same takeover for the copy that runs without the instance mutex; it looks only for the
         /// tagged profile marker, so it can never end the copy that holds the mutex. Tests swap it.</summary>
         internal static Func<int> KillUnowned = () => KillStaleInstances(UnownedTag);
-        static readonly TimeSpan LegacyTakeoverWait = TimeSpan.FromSeconds(8);   // WPF App.xaml.cs:2099
+        internal static TimeSpan LegacyTakeoverWait = TimeSpan.FromSeconds(8);   // WPF App.xaml.cs:2099
         internal static TimeSpan StaleTakeoverWait = TimeSpan.FromSeconds(3);    // WPF App.xaml.cs:2151; tests shorten it
 
         /// <summary>Row C89: the name tag of the copy that runs without the instance mutex, on its marker mutex and on
@@ -191,7 +191,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 }
                 try { owned = mutex.WaitOne(acked == null ? LegacyTakeoverWait : StaleTakeoverWait); }
                 catch (AbandonedMutexException) { owned = true; }
-                if (!owned && acked == null) { mutex.Dispose(); return null; }
+                if (!owned && acked == null)
+                {
+                    mutex.Dispose();
+                    Serilog.Log.Warning("[LIFECYCLE] Instance name held without a reply. Other copies: {Copies}", OtherCopies());
+                    return null;
+                }
                 // C79: a hung copy that cannot be ended (another install folder, an elevated copy) let every later
                 // relaunch run as one more copy without the mutex. One unowned run per profile holds this marker.
                 // Row C89: a launch beside it hands its request to that copy and exits only when the copy acknowledged;
@@ -292,6 +297,23 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             if (string.IsNullOrWhiteSpace(path)) return null;
             try { return Path.GetFullPath(path.Trim()); } catch { return path.Trim(); }
+        }
+
+        internal static string OtherCopies()
+        {
+            var paths = new System.Collections.Generic.List<string>();
+            try
+            {
+                using var me = Process.GetCurrentProcess();
+                foreach (var other in Process.GetProcessesByName(me.ProcessName))
+                {
+                    using (other)
+                        if (other.Id != me.Id && ImagePath(other) is { } path)
+                            paths.Add($"{other.Id}: {path}");
+                }
+            }
+            catch { }
+            return paths.Count == 0 ? "held by a copy that does not answer" : string.Join(", ", paths);
         }
 
         // Linux answers from the kernel (/proc/<pid>/exe), like WPF's QueryFullProcessImageName; MainModule second.

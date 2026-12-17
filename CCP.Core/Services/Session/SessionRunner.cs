@@ -751,7 +751,7 @@ namespace ConditioningControlPanel.Services
             if (!settingsRestored || !poolsRestored) return false;
             _snapshot = null;
             _custody = null;
-            if (JournalDir is { } dir) RunStep("stop:journal", () => SessionSettingsJournal.Clear(dir));
+            if (JournalDir is { } dir) RunStep("stop:journal", () => SessionSettingsJournal.FinishRestore(dir));
             return true;
         }
 
@@ -764,7 +764,12 @@ namespace ConditioningControlPanel.Services
             if (!IsRunning || session == null) return;
             Diagnostics.CoreHangContext.Leave("session:" + (session.Name ?? "?"));   // WPF SessionEngine.cs:337
             IsRunning = IsPaused = false;
-            void Step(string name, Action step) => RunStep("stop:" + name, step);
+            var trace = Diagnostics.CoreStopTrace.Begin("session end");
+            void Step(string name, Action step)
+            {
+                RunStep("stop:" + name, step);
+                trace.Mark(name);
+            }
             Step("release-pools", () => _custody?.Release());
             _stopwatch.Stop();
             _timer?.Dispose();
@@ -829,7 +834,9 @@ namespace ConditioningControlPanel.Services
                 {
                     try { ((Action<Session, bool>)handler)(session, completed); }
                     catch (Exception ex) { Log.Warning(ex, "SessionRunner.Stopped handler failed"); }
+                    trace.Mark(Diagnostics.CoreStopTrace.HandlerName(handler));
                 }
+            trace.Finish();
         }
     }
 }

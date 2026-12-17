@@ -32,7 +32,7 @@ public partial class MainShellWindow
         _rampTimer = null;
         Ramp.Stop(CoreSettings.Current);
         if (was) RefreshRampAudio(); // WPF StartStop.cs:654 only refreshes captured values
-        SessionSettingsJournal.ClearRamp(CorePaths.UserData);
+        if (was) SessionSettingsJournal.FinishRestore(CorePaths.UserData, ramp: true);
     }
 
     private static void RefreshRampAudio()

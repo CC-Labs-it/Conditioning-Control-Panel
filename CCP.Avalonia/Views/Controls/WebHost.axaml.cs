@@ -387,6 +387,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// Windows keeps WebView2's own per-frame channel, so the gate is off there.
         /// </summary>
         internal bool TrustTopFrameOnly { get; set; }
+        // The Deeper player posts keys through its document-start native carrier, before
+        // the navigation-completed wrapper exists. Only the authenticated key forms pass.
+        internal string? TrustedKeyPrefix { get; set; }
         internal string? TopFrameToken { get; private set; }
         // No native view means no frames to gate; headless tests that exercise the gate opt in here.
         internal bool TopFrameGateWithoutEngine { get; set; }
@@ -417,6 +420,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                         && m.ValueKind == System.Text.Json.JsonValueKind.String ? m.GetString() : null;
             }
             catch (System.Text.Json.JsonException) { }
+            if (TrustedKeyPrefix is { Length: > 0 } prefix && text.StartsWith(prefix, StringComparison.Ordinal)
+                && (text.StartsWith(prefix + "ccp_key:", StringComparison.Ordinal) || text == prefix + "ccp_keyup:Escape"))
+                return text;
             return ConditioningControlPanel.Services.Browser.BrowserFrameRules.IsAllowedFromFrame(text) ? body : null;
         }
 

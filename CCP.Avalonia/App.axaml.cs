@@ -2601,7 +2601,11 @@ namespace ConditioningControlPanel.Avalonia
 
         private static volatile string _exitStep = "start";
         /// <summary>ccp-bugs #1704: what the exit is doing now, for the backstop's log line.</summary>
-        internal static void ExitStep(string step) => _exitStep = step;
+        internal static void ExitStep(string step)
+        {
+            _exitStep = step;
+            try { Serilog.Log.Information("Exit: {Step}", step); } catch { }
+        }
 
         /// <summary>Covers the bounded waits below (about 10 s worst case) with margin.</summary>
         internal const int ExitBackstopMs = 15000;

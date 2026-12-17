@@ -430,8 +430,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             var psi = OperatingSystem.IsWindows()
                 ? new ProcessStartInfo
                 {
-                    FileName = "cmd.exe",
-                    Arguments = $"/c timeout /t {delaySeconds} /nobreak >nul & start \"\" \"{exe}\"",
+                    FileName = WindowsPrograms.Cmd,
+                    Arguments = $"/d /c \"\"{WindowsPrograms.Timeout}\" /t {delaySeconds} /nobreak >nul & start \"\" \"{exe}\"\"",
                 }
                 : new ProcessStartInfo
                 {

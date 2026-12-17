@@ -474,6 +474,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 try
                 {
+                    Serilog.Log.Debug("Deeper duration probe: {File}", System.IO.Path.GetFileName(path));
                     var vlc = Platform.LibVlcAudio.Shared;
                     if (vlc == null) return (double?)null;
                     using var media = new LibVLCSharp.Shared.Media(vlc, path, LibVLCSharp.Shared.FromType.FromPath);

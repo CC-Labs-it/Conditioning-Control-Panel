@@ -292,9 +292,9 @@ public sealed class DeeperPlayerWebcamTests
             Assert.Null(EnhancementHostService.WebcamProvider);
             await FailedStartReportsError();
             Assert.Null(EnhancementHostService.WebcamProvider);
-            await CloseDuringStartRespectsOrigin(false);
+            await CloseDuringStartReleasesEitherOwnedCamera(false);
             Assert.Null(EnhancementHostService.WebcamProvider);
-            await CloseDuringStartRespectsOrigin(true);
+            await CloseDuringStartReleasesEitherOwnedCamera(true);
             Assert.Null(EnhancementHostService.WebcamProvider);
             await BannerIsOfferedOnlyOnceAndButtonRequiresWebcam();
             Assert.Null(EnhancementHostService.WebcamProvider);
@@ -373,7 +373,7 @@ public sealed class DeeperPlayerWebcamTests
             banner.IsVisible = false;
             player.PlayerKey(Key.Space); // pause
             typeof(EnhancementPlayerWindow).GetMethod("UpdateHostUi", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object?[] { WebcamEnhancement(), null });
-            typeof(EnhancementPlayerWindow).GetMethod("OnVideoWebMessage", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object?[] { "ccp_key:Space:0:0" });
+            typeof(EnhancementPlayerWindow).GetMethod("OnVideoWebMessage", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object?[] { player.VideoKeyPrefix + "ccp_key:Space:0:0" });
             Assert.True(banner.IsVisible);
             typeof(EnhancementPlayerWindow).GetMethod("UpdateHostUi", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object?[] { new Enhancement(), null });
             Tick(player);

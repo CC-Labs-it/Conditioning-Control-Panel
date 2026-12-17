@@ -279,7 +279,7 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 
 [UninstallRun]
 ; Ensure app is closed before uninstall
-Filename: "taskkill"; Parameters: "/F /IM {#MyAppExeName}"; Flags: runhidden; RunOnceId: "KillApp"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM {#MyAppExeName}"; Flags: runhidden; RunOnceId: "KillApp"
 
 [UninstallDelete]
 ; WebView2's default profile beside the exe. The app points it at
@@ -292,6 +292,60 @@ Type: filesandordirs; Name: "{app}\logs"
 
 [Code]
 #include "installer-avalonia-code-1.iss"
+// Only orphaned helpers belonging to this installation may be stopped.
+procedure CloseOcrHelper();
+var
+  Locator, Services, Helpers, Helper: Variant;
+  I: Integer;
+  ImagePath: String;
+begin
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Services := Locator.ConnectServer('.', 'root\CIMV2');
+    Helpers := Services.ExecQuery('SELECT * FROM Win32_Process WHERE Name = ''CCP.Ocr.Windows.exe'' AND ExecutablePath IS NOT NULL');
+    for I := Helpers.Count - 1 downto 0 do
+    begin
+      Helper := Helpers.ItemIndex(I);
+      ImagePath := Helper.ExecutablePath;
+      if CompareText(ImagePath, ExpandConstant('{app}\CCP.Ocr.Windows.exe')) = 0 then
+        Helper.Terminate(0);
+    end;
+  except
+    Log('Could not check the OCR helper: ' + GetExceptionMessage);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  FreeMB, TotalMB: Cardinal;
+begin
+  Result := '';
+  if not GetSpaceOnDisk(AddBackslash(ExtractFileDrive(ExpandConstant('{app}'))), True, FreeMB, TotalMB) then
+    Result := 'Setup could not verify free space on the installation drive.'
+  else if FreeMB < 3072 then
+    Result := 'Free at least 3 GB on the installation drive and try again.'
+  else
+    CloseOcrHelper();
+end;
+
+procedure RemovePreviewStartup(LinkName, PreviewDir: String);
+var
+  Shell, Link: Variant;
+  LinkPath, Target: String;
+begin
+  LinkPath := ExpandConstant('{userstartup}\') + LinkName;
+  if not FileExists(LinkPath) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(LinkPath);
+    Target := Link.TargetPath;
+    if CompareText(Target, PreviewDir + '\{#SourceExeName}') = 0 then
+      DeleteFile(LinkPath);
+  except
+    Log('Could not check Preview startup shortcut: ' + GetExceptionMessage);
+  end;
+end;
+
 // The admin test builds installed a second app beside this one, "Conditioning Control Panel Preview"
 // (installer-preview.iss, AppId {976F1EAC-...}), with a profile copy of its own in
 // %LOCALAPPDATA%\ConditioningControlPanelPreview. This Setup replaces the normal app, so it removes the Preview app
@@ -310,12 +364,14 @@ begin
   if (Uninstaller <> '') and FileExists(Uninstaller) then
   begin
     // Only the Preview runs under this exe name: the normal app is installed as {#MyAppExeName}.
-    ShellExec('', 'taskkill', '/F /IM {#SourceExeName}', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+    ShellExec('', ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#SourceExeName}', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
     Sleep(1000);
+    PreviewDir := ExtractFileDir(Uninstaller);
+    RemovePreviewStartup('ConditioningControlPanel.lnk', PreviewDir);
+    RemovePreviewStartup('ConditioningControlPanelPreview.lnk', PreviewDir);
     Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
     Log('Preview install removed, uninstaller exit ' + IntToStr(ErrorCode));
     // The marker beside the exe was written after the install, so the uninstaller leaves it and its folder behind.
-    PreviewDir := ExtractFileDir(Uninstaller);
     if FileExists(PreviewDir + '\ccp-preview.ini') then
     begin
       DeleteFile(PreviewDir + '\ccp-preview.ini');

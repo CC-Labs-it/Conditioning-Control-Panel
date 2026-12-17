@@ -373,7 +373,9 @@ public sealed class LoginDeviceCodeTests
             var open = dialog.OpenBrowserAsync(url, "sign in with Patreon");
             await Until(() => dialog.OwnedWindows.OfType<MessageDialog>().Any());
             var box = dialog.OwnedWindows.OfType<MessageDialog>().Single();
-            Assert.Equal(new[] { "explorer.exe", "cmd.exe", "rundll32.exe" }, attempts);
+            Assert.Equal(new[] { "explorer.exe", "cmd.exe", "rundll32.exe" },
+                attempts.Select(path => path.Split('\\').Last()));
+            Assert.All(attempts, path => Assert.Contains(@"\", path));
             Assert.Equal(Loc.Get("title_open_link_in_browser"), box.FindControl<TextBlock>("TxtTitle")!.Text);
             Assert.Equal(Loc.GetF("msg_browser_no_default_for", "sign in with Patreon") + Loc.GetF("msg_browser_link_copied", url),
                 box.FindControl<TextBlock>("TxtMessage")!.Text);

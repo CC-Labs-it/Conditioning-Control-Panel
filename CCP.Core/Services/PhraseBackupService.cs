@@ -148,9 +148,14 @@ namespace ConditioningControlPanel.Services
             };
 
             JsonConvert.PopulateObject(filtered.ToString(), settings, populateSettings);
-            if (filtered["CustomCompanionPhrases"] != null) CapCompanionPhrases(settings.CustomCompanionPhrases);
+            int kept = 0;
+            if (filtered.Remove("CustomCompanionPhrases"))
+            {
+                CapCompanionPhrases(settings.CustomCompanionPhrases);
+                kept = settings.CustomCompanionPhrases?.Count ?? 0;
+            }
             Log.Information("Imported phrases from {Path}", filePath);
-            return CountEntries(filtered);
+            return CountEntries(filtered) + kept;
         }
 
         /// <summary>The caps a mod's companion phrases get (<c>ModService.SanitizeManifest</c>): 500 phrases.</summary>
