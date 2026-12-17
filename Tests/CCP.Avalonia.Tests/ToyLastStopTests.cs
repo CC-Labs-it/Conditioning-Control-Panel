@@ -147,6 +147,39 @@ public sealed class ToyLastStopTests
         finally { ToyLastStop.Stop = prev; }
     }
 
+    /// <summary>Row B212: the factory reset's exit sends the toys one bounded last stop on the exit thread before
+    /// the exit, and one on the backstop thread before it ends the process. Stand-in exit and kill; the five-second
+    /// waits are failure guards, not timings.</summary>
+    [Fact]
+    public void The_factory_reset_exit_stops_the_toys_before_it_exits_and_before_its_backstop_kills()
+    {
+        var prev = ToyLastStop.Stop;
+        var stops = 0;
+        int atExit = -1, atKill = -1;
+        using var exited = new ManualResetEventSlim(false);
+        using var killed = new ManualResetEventSlim(false);
+        ToyLastStop.Stop = () => Interlocked.Increment(ref stops);
+        try
+        {
+            ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.DataSettingsSection.ExitAfterReset(
+                exit: _ => { Volatile.Write(ref atExit, Volatile.Read(ref stops)); exited.Set(); },
+                terminate: _ => { Volatile.Write(ref atKill, Volatile.Read(ref stops)); killed.Set(); },
+                graceMs: 0);
+            Assert.True(exited.Wait(TimeSpan.FromSeconds(5)), "the exit never ran");
+            Assert.True(killed.Wait(TimeSpan.FromSeconds(5)), "the backstop never ran");
+            Assert.True(Volatile.Read(ref atExit) >= 1, "the exit ran before any toy stop");
+            Assert.True(Volatile.Read(ref atKill) >= 1, "the backstop ended the process before any toy stop");
+            Assert.Equal(2, Volatile.Read(ref stops));   // one on each thread
+        }
+        finally { ToyLastStop.Stop = prev; }
+
+        var reset = Read("CCP.Avalonia/Views/Controls/AppSettings/DataSettingsSection.axaml.cs");
+        var perform = reset.Substring(reset.IndexOf("private bool PerformFactoryReset(out string failure)", StringComparison.Ordinal));
+        perform = perform.Substring(0, perform.IndexOf("return true;   // back to the UI pump", StringComparison.Ordinal));
+        Assert.Contains("ExitAfterReset();", perform);
+        Assert.DoesNotContain("UiThreadExit.Begin(", perform);
+    }
+
     private static string Read(string file) =>
         File.ReadAllText(Path.Combine(RepoRoot(), file)).ReplaceLineEndings("\n");
 
