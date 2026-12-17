@@ -367,8 +367,17 @@ namespace ConditioningControlPanel.Services
             // "error"). Until the stop knows whether the player stopped, a Brain Drain the controller held off is not
             // restarted (the forced stop's own value).
             var playerStopped = true;
+            // Row C119: whether the counted toy stop below ran (it moves the panic counter); when a throw skipped it, the
+            // finally moves the counter once instead. The first error of a guarded step is kept and rethrown after the stops.
+            var counted = false;
+            Exception? first = null;
             try
             {
+                // Row C119: the remote toy stops first, whatever stands before it, on both branches. This stop does NOT move
+                // the panic counter: the counted stop of the forced branch keeps its place below, so a poll that noted the
+                // counter while the calls before it run is still refused (moved first, its toy command would run after this
+                // stop). Row C114: the unforced branch's guarded toy stop, moved here from below the audio teardown.
+                try { RemoteHaptics.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] remote haptic stop failed"); }
                 var remoteSession = !controllerLeft && IsSessionRemoteStarted?.Invoke() == true;
                 if (Wallpaper is { } wallpaper) _ = wallpaper.DeactivateAsync();
                 if (force && AutonomyPanicStop is { } panicStop)
@@ -382,7 +391,12 @@ namespace ConditioningControlPanel.Services
                 }
                 else if (force) ResetAutonomy();
                 else try { CancelAutonomyPulses?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] autonomy pulse cancel failed"); }
-                if (force) Commands.AiCommandService.CancelAll();   // a remote panic cancels pending AI follow-ups too
+                // A remote panic cancels pending AI follow-ups too. Row C119: in its own guard (a cancel callback's error leaves
+                // CancelAll), so the stops below still run; the error is kept and rethrown after them, so a controller's panic
+                // still answers "fail".
+                if (force)
+                    try { Commands.AiCommandService.CancelAll(); }
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] AI follow-up cancel failed"); first ??= ex; }
                 // A controller's panic is a way out like the key: Circe's Tab opens its safety hold (PanicChasterHold).
                 if (force) Safety.PanicChasterHold.Open("remote panic");
                 // WPF RemoteControlService.StopAllRemoteEffects: the controller's panic arms the post-panic quiet too
@@ -391,9 +405,8 @@ namespace ConditioningControlPanel.Services
                 // WPF :969 App.KillAllAudio on every path but a controller leaving (StopRemoteTriggeredEffects never calls it).
                 if (!controllerLeft)
                     try { KillAllAudio?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] audio teardown failed"); }
-                // Row C114: the unforced toy stop has the forced one's guard, so a throw there never skips the stops below.
-                if (force) StopHaptics();
-                else try { RemoteHaptics.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] remote haptic stop failed"); }
+                // The counted toy stop (it moves the panic counter), in its place; the unforced toy stop ran first (row C119).
+                if (force) { StopHaptics(); counted = true; }
                 try { CoreHaptics.Service?.PanicStop(); } catch { }
                 CoreAudio.ForceUnduck();
                 // WPF StopAllRemoteEffects (:1001, :1164): the controller's browser video stops too; a no-op unless one plays.
@@ -410,10 +423,19 @@ namespace ConditioningControlPanel.Services
                 }
                 else
                 {
-                    CoreFlash.Stop(); CoreSubliminal.Stop(); CoreBubbles.Stop(); CoreBouncingText.Stop();
-                    CoreEngine.Video?.Stop(); CoreEngine.BubbleCount?.Stop(); LockCardScheduler.Instance.Stop(); CoreMindWipe.Stop();
+                    // Row C119: each effect stop in its own guard, so one that throws never skips the rest; the first error is
+                    // kept and rethrown after the stops, as before it travelled on to the caller.
+                    void Effect(string name, Action stop)
+                    {
+                        try { stop(); }
+                        catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] {Effect} stop failed", name); first ??= ex; }
+                    }
+                    Effect("flash", CoreFlash.Stop); Effect("subliminal", CoreSubliminal.Stop);
+                    Effect("bubbles", CoreBubbles.Stop); Effect("bouncing text", CoreBouncingText.Stop);
+                    Effect("video", () => CoreEngine.Video?.Stop()); Effect("bubble count", () => CoreEngine.BubbleCount?.Stop());
+                    Effect("lock cards", () => LockCardScheduler.Instance.Stop()); Effect("mind wipe", CoreMindWipe.Stop);
                     // WPF BubbleCountWindow.ForceCloseAll (RemoteControlService.cs:1021, :1180): an open game closes too.
-                    CoreEngine.BubbleCount?.ForceCleanup();
+                    Effect("bubble count cleanup", () => CoreEngine.BubbleCount?.ForceCleanup());
                     // WPF StopRemoteTriggeredEffects stops Brain Drain even if the session keeps its engine.
                     try { CoreEngine.StopBrainDrain?.Invoke(); }
                     catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Brain Drain stop failed"); }
@@ -422,6 +444,7 @@ namespace ConditioningControlPanel.Services
                 // completion cannot start a still-queued video right after "stop everything" (#462).
                 InteractionQueueCoordinator.Shared.ForceReset();
                 CoreLockCard.CloseAll();   // WPF LockCardWindow.ForceCloseAll (:1020, :1179), a card still posted included
+                if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
             }
             catch (Exception ex)
             {
@@ -437,6 +460,9 @@ namespace ConditioningControlPanel.Services
                 // comes back on except while a running Lockdown holds it off; its own end restores it.
                 // Restore the saved setting without restarting a player stopped for controller leave.
                 // Row B213: the safety release runs even when the hand-back throws.
+                // Row C119: a throw skipped the counted toy stop, so the panic counter moves here, once, before the hand-back
+                // (never earlier than the counted stop would have moved it, and never on top of it).
+                if (force && !counted) Interlocked.Increment(ref _panicGeneration);
                 HandBackAndRelease(playerStopped || controllerLeft);
             }
         }

@@ -606,6 +606,168 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C119: the panic counters a forced stop moves (the relay's panic generation and the post-panic count), read before
+    // a test and put back after it, so a later test starts from the same numbers. Reflection: neither has a setter.
+    private static (int Generation, long Panics) ReadPanicCounters() =>
+        (RemoteCommands.PanicGeneration, ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount);
+
+    private static void RestorePanicCounters((int Generation, long Panics) saved)
+    {
+        const System.Reflection.BindingFlags Static = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        typeof(RemoteCommands).GetField("_panicGeneration", Static)!.SetValue(null, saved.Generation);
+        typeof(ConditioningControlPanel.Services.Safety.PanicAftermath).GetField("_panics", Static)!.SetValue(null, saved.Panics);
+    }
+
+    // Row C119: the forced stop's AI follow-up cancel has its own guard. A pending AI command whose cancel callback throws
+    // (put in the table the panic's cancel walks, the only way to make that cancel throw) no longer ends the stop there:
+    // the playing toy stops, the session, engine, overlay and card stops run, the panic counter moves once, and the error
+    // still travels on, so the controller's panic answers "fail". At 49cb008699 that throw ended the stop before the toy.
+    [Theory]
+    [InlineData(false)]   // the wearer's Stop with the panic key on
+    [InlineData(true)]    // the controller's trigger_panic
+    public async Task Forced_stop_whose_AI_cancel_throws_still_stops_the_toy_and_every_stop_after_it(bool controllerPanic)
+    {
+        var (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSync, oldStopSession, oldChaster, oldHaptics) = (CoreSettings.ServiceProvider,
+            LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider, CoreDispatch.PostProvider,
+            LockdownService.PanicKeyUiSync, RemoteCommands.StopSession,
+            ConditioningControlPanel.Services.Safety.PanicChasterHold.Service, RemoteCommands.RemoteHaptics);
+        var (oldSession, oldStopped, oldClose) = (RemoteCommands.IsSessionRemoteStarted, CoreEngine.StoppedHook, CoreLockCard.CloseAllHandler);
+        var counters = ReadPanicCounters();
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        LockdownService.Current = null;
+        var s = settings.Current;
+        int sessionStops = 0, engineStops = 0, cardCloses = 0;
+        var posted = new List<Action>();
+        RemoteCommands.RefreshOverlays = () => { };
+        RemoteCommands.StopSession = () => sessionStops++;
+        RemoteCommands.IsSessionRemoteStarted = null;
+        CoreEngine.StoppedHook = () => engineStops++;
+        CoreLockCard.CloseAllHandler = () => cardCloses++;
+        ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => null;
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, new PopQuizSchedulerTests.FakeClock())
+        { Sink = _ => null };
+        var pending = (System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource>)typeof(ConditioningControlPanel.Services.Commands.AiCommandService)
+            .GetField("TokenCancellationSources", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var probe = new CancellationTokenSource();
+        probe.Token.Register(() => throw new InvalidOperationException("stand-in AI cancel"));
+        try
+        {
+            (s.PanicKeyEnabled, s.StrictLockEnabled) = (true, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            var generation = RemoteCommands.PanicGeneration;
+            var overlayStops = RemoteCommands.OverlayStopGeneration;
+            pending["#c119-probe"] = probe;
+            CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
+            CoreDispatch.PostProvider = a => { posted.Add(a); a(); };
+            if (controllerPanic)
+            {
+                Poll(f, Cmd("2", "trigger_panic"));
+                await r.PollOnceAsync();
+                var status = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["last_executed"]!;
+                Assert.Equal("fail", (string?)status["status"]);
+                Assert.Equal("error", (string?)status["reason"]);
+            }
+            else
+            {
+                Assert.True(await r.SendSignalAsync("stop"));
+                Assert.Empty(posted);
+            }
+            Assert.False(pending.ContainsKey("#c119-probe"));   // the cancel reached the probe, so its callback threw
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.Equal(1, sessionStops);
+            Assert.Equal(1, engineStops);
+            Assert.True(RemoteCommands.OverlayStopGeneration > overlayStops);
+            Assert.True(cardCloses >= 1);
+            Assert.Equal(generation + 1, RemoteCommands.PanicGeneration);
+        }
+        finally
+        {
+            pending.TryRemove("#c119-probe", out _);
+            RemoteCommands.RemoteHaptics.Stop();
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            RemoteCommands.ReleaseOverlayStop();
+            RestorePanicCounters(counters);
+            (CoreSettings.ServiceProvider, LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider,
+                CoreDispatch.PostProvider, LockdownService.PanicKeyUiSync, RemoteCommands.StopSession,
+                ConditioningControlPanel.Services.Safety.PanicChasterHold.Service, RemoteCommands.RemoteHaptics)
+                = (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSync, oldStopSession, oldChaster, oldHaptics);
+            (RemoteCommands.IsSessionRemoteStarted, CoreEngine.StoppedHook, CoreLockCard.CloseAllHandler) = (oldSession, oldStopped, oldClose);
+        }
+    }
+
+    // Row C119: a throw before the counted toy stop of the forced branch (here the session read, the first call after the
+    // new toy stop) no longer leaves the toy playing: the toy stops anyway, and the panic counter moves exactly once, in the
+    // finally, where at 49cb008699 it never moved. Both routes; the error still travels on as before.
+    [Theory]
+    [InlineData(false)]   // the wearer's Stop with the panic key on
+    [InlineData(true)]    // the controller's trigger_panic
+    public async Task Forced_stop_that_throws_before_its_counted_toy_stop_still_stops_the_toy_and_moves_the_counter_once(bool controllerPanic)
+    {
+        var (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSession, oldStopSession, oldChaster, oldHaptics) = (CoreSettings.ServiceProvider,
+            LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider, CoreDispatch.PostProvider,
+            RemoteCommands.IsSessionRemoteStarted, RemoteCommands.StopSession,
+            ConditioningControlPanel.Services.Safety.PanicChasterHold.Service, RemoteCommands.RemoteHaptics);
+        var counters = ReadPanicCounters();
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        LockdownService.Current = null;
+        var s = settings.Current;
+        int sessionReads = 0;
+        RemoteCommands.RefreshOverlays = () => { };
+        RemoteCommands.StopSession = () => { };
+        ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => null;
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, new PopQuizSchedulerTests.FakeClock())
+        { Sink = _ => null };
+        try
+        {
+            (s.PanicKeyEnabled, s.StrictLockEnabled) = (true, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            var generation = RemoteCommands.PanicGeneration;
+            RemoteCommands.IsSessionRemoteStarted = () =>
+            {
+                if (sessionReads++ == 0) throw new InvalidOperationException("stand-in session read");
+                return false;
+            };
+            CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
+            CoreDispatch.PostProvider = a => a();
+            if (controllerPanic)
+            {
+                Poll(f, Cmd("2", "trigger_panic"));
+                await r.PollOnceAsync();
+                var status = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["last_executed"]!;
+                Assert.Equal("fail", (string?)status["status"]);
+            }
+            else Assert.True(await r.SendSignalAsync("stop"));
+            Assert.Equal(1, sessionReads);   // the forced stop ran once and threw at the session read
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.Equal(generation + 1, RemoteCommands.PanicGeneration);
+        }
+        finally
+        {
+            RemoteCommands.RemoteHaptics.Stop();
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            RemoteCommands.ReleaseOverlayStop();
+            RestorePanicCounters(counters);
+            (CoreSettings.ServiceProvider, LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider,
+                CoreDispatch.PostProvider, RemoteCommands.IsSessionRemoteStarted, RemoteCommands.StopSession,
+                ConditioningControlPanel.Services.Safety.PanicChasterHold.Service, RemoteCommands.RemoteHaptics)
+                = (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSession, oldStopSession, oldChaster, oldHaptics);
+        }
+    }
+
     // WPF RemoteControlService.V2.cs:87 ApplyEasy: a showing spiral and a controller-set pink halve, the remote
     // haptic replays at half, a later ask is eased, the floor is 0.25; session end hands the wearer's own back.
     [Fact]
