@@ -294,12 +294,12 @@ Type: filesandordirs; Name: "{app}\logs"
 #include "installer-avalonia-code-1.iss"
 // The admin test builds installed a second app beside this one, "Conditioning Control Panel Preview"
 // (installer-preview.iss, AppId {976F1EAC-...}), with a profile copy of its own in
-// %LOCALAPPDATA%\ConditioningControlPanelPreview. This Setup replaces the normal app, so it takes the Preview and
-// its profile copy away without asking (owner, 2026-12-14): one CCP after the upgrade. The normal profile
+// %LOCALAPPDATA%\ConditioningControlPanelPreview. This Setup replaces the normal app, so it removes the Preview app
+// and keeps its profile as a local backup. The normal profile
 // (%LOCALAPPDATA%\ConditioningControlPanel) is never named here.
 procedure RemovePreviewInstall();
 var
-  UninstallKey, Uninstaller, PreviewDir, PreviewData: String;
+  UninstallKey, Uninstaller, PreviewDir, PreviewData, BackupBase, BackupPath: String;
   ErrorCode, Tries: Integer;
 begin
   UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{976F1EAC-905E-4FC6-8739-178C80F75054}_is1';
@@ -329,12 +329,22 @@ begin
       Log('Preview folder removed: ' + IntToStr(Ord(not DirExists(PreviewDir))));
     end;
   end;
-  // The Preview's own uninstaller keeps its data when it runs silently, so the copy goes here.
+  // Keep local-only outfits. Never delete or overwrite a profile if the rename fails.
   PreviewData := ExpandConstant('{localappdata}\ConditioningControlPanelPreview');
   if DirExists(PreviewData) then
   begin
-    DelTree(PreviewData, True, True, True);
-    Log('Preview profile copy removed: ' + PreviewData);
+    BackupBase := PreviewData + '.' + GetDateTimeString('yyyymmdd-hhnnss', '-', '-') + '.bak';
+    BackupPath := BackupBase;
+    Tries := 0;
+    while DirExists(BackupPath) or FileExists(BackupPath) do
+    begin
+      Tries := Tries + 1;
+      BackupPath := BackupBase + '.' + IntToStr(Tries);
+    end;
+    if RenameFile(PreviewData, BackupPath) then
+      Log('Preview profile preserved in ' + BackupPath)
+    else
+      Log('Preview profile could not be renamed. Left in place: ' + PreviewData);
   end;
 end;
 
