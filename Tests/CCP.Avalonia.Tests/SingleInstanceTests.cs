@@ -254,8 +254,10 @@ namespace CCP.Avalonia.Tests
         [Fact]
         public void TheInstalledNameIsTheAppAndNothingElseIs()
         {
-            Assert.True(SingleInstance.IsAppExecutable(@"C:\Users\u\AppData\Local\Programs\Conditioning Control Panel\ConditioningControlPanel.exe"));
+            // A Windows path is a path only on Windows: Linux does not split at a backslash, so the whole text is the name there.
+            Assert.Equal(OperatingSystem.IsWindows(), SingleInstance.IsAppExecutable(@"C:\Users\u\AppData\Local\Programs\Conditioning Control Panel\ConditioningControlPanel.exe"));
             Assert.True(SingleInstance.IsAppExecutable("/opt/ccp/ConditioningControlPanel"));
+            Assert.True(SingleInstance.IsAppExecutable("/opt/ccp/ConditioningControlPanel.exe"));
             Assert.Equal(OperatingSystem.IsWindows(), SingleInstance.IsAppExecutable(@"C:\ccp\CONDITIONINGCONTROLPANEL.EXE"));
             Assert.False(SingleInstance.IsAppExecutable(@"C:\Program Files\dotnet\dotnet.exe"));
             Assert.False(SingleInstance.IsAppExecutable(@"C:\x\testhost.exe"));
