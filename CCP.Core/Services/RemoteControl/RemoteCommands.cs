@@ -391,7 +391,9 @@ namespace ConditioningControlPanel.Services
                 // WPF :969 App.KillAllAudio on every path but a controller leaving (StopRemoteTriggeredEffects never calls it).
                 if (!controllerLeft)
                     try { KillAllAudio?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] audio teardown failed"); }
-                if (force) StopHaptics(); else RemoteHaptics.Stop();
+                // Row C114: the unforced toy stop has the forced one's guard, so a throw there never skips the stops below.
+                if (force) StopHaptics();
+                else try { RemoteHaptics.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] remote haptic stop failed"); }
                 try { CoreHaptics.Service?.PanicStop(); } catch { }
                 CoreAudio.ForceUnduck();
                 // WPF StopAllRemoteEffects (:1001, :1164): the controller's browser video stops too; a no-op unless one plays.

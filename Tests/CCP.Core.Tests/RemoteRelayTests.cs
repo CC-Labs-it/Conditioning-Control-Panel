@@ -886,6 +886,53 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C114: a session end with no run of the member's own takes the unforced stop; a throw from its toy stop no longer
+    // skips the rest of that stop: the controller's browser video stops and the open cards close, and the toy is stopped.
+    [Fact]
+    public async Task Session_end_without_a_local_run_goes_on_with_its_stop_when_the_toy_stop_throws()
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+            CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, RemoteCommands.IsSessionRemoteStarted,
+            RemoteCommands.StopBrowserVideo, CoreLockCard.CloseAllHandler);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        (CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, RemoteCommands.IsSessionRemoteStarted) = (null, null, null);
+        int videoStops = 0, cardCloses = 0;
+        RemoteCommands.StopBrowserVideo = () => videoStops++;
+        CoreLockCard.CloseAllHandler = () => cardCloses++;
+        var clock = new ThrowOnceOnStopClock();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, clock)
+        { Sink = _ => null };
+        try
+        {
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            Assert.False(CoreEngine.IsRunning);
+            Assert.False(RemoteCommands.LeavesLocalRun(false));
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+
+            clock.Armed = true;
+            await r.StopAsync();
+            Assert.Equal(1, clock.Throws);
+            Assert.False(r.IsActive);
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.Equal(1, videoStops);
+            Assert.Equal(1, cardCloses);
+        }
+        finally
+        {
+            RemoteCommands.ReleaseOverlayStop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+                CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, RemoteCommands.IsSessionRemoteStarted,
+                RemoteCommands.StopBrowserVideo, CoreLockCard.CloseAllHandler) = old;
+        }
+    }
+
     // Row C96: a controller leaving stops the remote toy first; a throw from that stop no longer skips the release of the
     // member's Strict Lock and panic key in the same pass (no dispatcher here, so nothing runs the leave a second time).
     [Fact]
