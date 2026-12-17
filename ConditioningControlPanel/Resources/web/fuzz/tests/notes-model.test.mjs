@@ -11,8 +11,14 @@ const LIST = [
   { v: '1.0', date: '2026-12-01', lines: ['a1', 'a2'] },
 ];
 
-test('one number: the game is 1.0.1 and the list is newest first with the current version on top', () => {
-  assert.equal(GAME_VERSION, '1.0.1');
+test('one number: the game is 1.0.2 and the list is newest first with the current version on top', () => {
+  assert.equal(GAME_VERSION, '1.0.2');
+  /* the web stage replaces the date placeholder exactly once: only the newest entry may carry it */
+  assert.deepEqual(CHANGELOG.filter((e) => !/^\d{4}-\d{2}-\d{2}$/.test(e.date)).map((e) => e.v), [GAME_VERSION]);
+  /* 1.0.2, the Christmas update: four lines, all for everyone (the small edition has the Looks, the Button Shop and the quiz) */
+  assert.deepEqual(CHANGELOG[0].lines.map((l) => noteLine(l).ed), ['all', 'all', 'all', 'all']);
+  assert.equal(CHANGELOG[1].v, '1.0.1');
+  assert.equal(CHANGELOG[1].lines.length, 13, 'the 1.0.1 lines are untouched');
   assert.equal(CHANGELOG[0].v, GAME_VERSION);
   for (let i = 1; i < CHANGELOG.length; i++) assert.ok(cmpVersion(CHANGELOG[i - 1].v, CHANGELOG[i].v) > 0, 'newest first');
   for (const e of CHANGELOG) {
@@ -89,7 +95,8 @@ test('unread: entries newer than the last read one; none read means everything f
   assert.deepEqual(unread(undefined, LIST).map((e) => e.v), ['1.2', '1.1', '1.0']);
   assert.deepEqual(unread('nonsense', LIST).map((e) => e.v), ['1.2', '1.1', '1.0'], 'an odd marker reads as none');
   assert.deepEqual(unread(null, [{ v: '0.1.3', lines: ['x'] }, ...LIST]).length, 3, 'nothing before 1.0 counts as unread');
-  assert.deepEqual(unread(null, CHANGELOG).map((e) => e.v), [GAME_VERSION], 'a save from before the notepad has the 1.0 notes to read');
+  assert.deepEqual(unread(null, CHANGELOG).map((e) => e.v), CHANGELOG.map((e) => e.v), 'a save from before the notepad has every entry to read');
+  assert.deepEqual(unread('1.0.1', CHANGELOG).map((e) => e.v), [GAME_VERSION], 'a 1.0.1 player has the newest entry to read');
   assert.deepEqual(unread(GAME_VERSION, CHANGELOG), []);
   assert.deepEqual(unread(null, null), []);
 });

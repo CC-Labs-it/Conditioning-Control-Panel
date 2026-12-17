@@ -981,3 +981,58 @@ export function createAutoGate({ gapMs = AUTO_GAP_MS, holdMaxMs = AUTO_HOLD_MAX_
   };
   return api;
 }
+
+/* ---- Christmas update, lane P (2026-12-16, handoff-1216/tc-christmas/BRIEF.md item 6, decluttering; owner: maintain and
+ * polish, never take away a choice the player has). Three of the four fixes are rules here; the fourth (the counter's
+ * card) is CSS beside the Score Heat. All of it is permanent and phone cockpit only, the counter's card aside. ---- */
+
+/** The quiz waits for a free spot: a quiz that opens by itself never stands over a toy on the glass. It takes its spot
+ *  (the player's saved one, else the default) when that covers no toy; else the nearest spot that covers none; else it
+ *  waits in the pile and asks again every QUIZ_ROOM_RETRY_MS. After QUIZ_ROOM_CAP_MS of waiting it opens anyway, where it
+ *  covers the least toy (its give-up clock runs from when it was asked, 30 s or more, so a capped quiz still has most of
+ *  its time on screen and pays the same). Asked from its chip it opens at once, where it always did. */
+export const QUIZ_ROOM_CAP_MS = 10000;
+export const QUIZ_ROOM_RETRY_MS = 1000;
+/** The things on the glass the quiz keeps clear of: toys (alive, skill, timed) and the podcast player; never a picture,
+ *  an ad, a card or a tag (a resting timed toy is a 40 px coin). Pure. */
+export const quizAvoids = ({ kind = '', role = '', state = '' } = {}) => state !== 'tag' && state !== 'docked' && (kind === 'alive' || kind === 'skill' || kind === 'timed' || role === 'podcast');
+/** want: the quiz's box where it would stand { x, y, w, h }; toys: the boxes it keeps clear of; view { W, top, bottom,
+ *  btn }: the band it may stand in and the main button; waited: ms it has waited so far. Answers { x, y, clear } (clear:
+ *  it covers no toy) or { wait: true }. Pure. */
+export function quizRoom(want, toys = [], view = {}, { waited = 0, cap = QUIZ_ROOM_CAP_MS } = {}) {
+  if (!want || !(want.w > 0) || !(want.h > 0)) return { x: want?.x ?? 0, y: want?.y ?? 0, clear: true };
+  const covers = (b) => toys.some((t) => overlapsBox(b, t));
+  if (!covers(want)) return { x: want.x, y: want.y, clear: true };
+  const top = Number.isFinite(view.top) ? view.top : 0, bottom = Number.isFinite(view.bottom) ? view.bottom : Infinity;
+  const spot = freeSpot(want, toys, { W: view.W, top, bottom, avoid: view.btn ? [view.btn] : [] });
+  if (spot && spot.overlap === 0) return { x: spot.x, y: spot.y, clear: true };
+  if (waited < cap) return { wait: true };
+  return spot ? { x: spot.x, y: spot.y, clear: false } : { x: want.x, y: want.y, clear: false };
+}
+
+/** One badge lit at a time: of every red badge the phone screen would show, only the most useful one stays red and the
+ *  others turn into a quiet mark in their own place (nothing is hidden, nothing stops working). Most useful first:
+ *  something to collect now (a prize in the dispenser, plays in the slots), a free spin or a prize (the wheel, the toy box,
+ *  a Mystery Box), any other toy with a play ready, then something new (in the Shop, a thing just bought, a folded
+ *  button such as the Sticker Book), and last the count of cards waiting behind the one shown. */
+export const BADGE_ORDER = Object.freeze(['dispenser', 'mini_slots', 'wheel', 'toy_box', 'boxes', 'toy', 'shop', 'new', 'fold', 'pile']);
+/** A badge's place in BADGE_ORDER: a toy that is not named there ranks as 'toy'. Pure. */
+export function badgeRank(key) {
+  const i = BADGE_ORDER.indexOf(key);
+  return i >= 0 ? i : BADGE_ORDER.indexOf('toy');
+}
+/** cands: [{ id, key }] in a steady order (on screen now, its badge shown); prev: the id lit last time. Answers the id to
+ *  light, or null with none. The best rank wins, the first of it on a tie; the one already lit keeps it while nothing
+ *  ranks above it, so the light never hops between equals. Pure. */
+export function litBadge(cands = [], prev = null) {
+  let best = null;
+  for (const c of cands) if (c && (!best || badgeRank(c.key) < badgeRank(best.key))) best = c;
+  if (!best) return null;
+  const kept = prev != null && cands.find((c) => c && c.id === prev && badgeRank(c.key) === badgeRank(best.key));
+  return kept ? kept.id : best.id;
+}
+
+/** The floating copies of the main button sit back: on the phone cockpit they draw at this opacity (they already draw
+ *  under the button and at PHONE_COPY_SIZE), so the real button is the one solid thing in its face. They still bounce,
+ *  press and pay as before. */
+export const COPY_BACK_OPACITY = 0.5;

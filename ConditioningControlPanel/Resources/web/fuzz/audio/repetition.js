@@ -6,10 +6,15 @@
 export const TAP_VOICES = 4;
 export const TAP_GAP_MS = 40;
 export const TAP_STEAL_MS = 15;
+/* The Sleigh Bell (sim/season.js BELL) rings on every hand press, 0.6 s long: it follows the click's rule with its own
+ * voices, so a fast player hears every note and the oldest note steps aside. */
+export const BELL_VOICES = 5;
+export const BELL_GAP_MS = 45;
 export function cuePolicy(url) {
   const file = String(url).split('/').at(-1).toLowerCase();
   if (/^pop\d*\.mp3$/.test(file)) return { group: 'bubble-pop', gap: 300, scale: .7 };
   if (/^ui_click\./.test(file)) return { group: file, gap: TAP_GAP_MS, scale: .75, voices: TAP_VOICES, steal: true };
+  if (/^sleigh_bell\./.test(file)) return { group: file, gap: BELL_GAP_MS, scale: 1, voices: BELL_VOICES, steal: true };
   if (/^(tally_tick|count_tick)\./.test(file)) return { group: file, gap: 100, scale: .75 };
   if (/^wood_\d+\.wav$/.test(file)) return { group: 'pluck', gap: 85, scale: 1 };
   return { group: file, gap: 180, scale: 1 };

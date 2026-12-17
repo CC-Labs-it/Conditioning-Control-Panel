@@ -17,13 +17,14 @@ export const SKIN_ITEMS = Object.freeze({
 export const SKIN_NAMES = Object.freeze({
   round:'Round', bubble:'CCP Bubble', big:'Big', tiny:'Tiny',
   'human-check':'Human Check', 'bi-lips':'Bambi Cloud', 'dr-hex':'Drone Firmware', 'tr-pendulum':'Fortune 8-Ball',
-  worn:'Still Watching', padlock:'Keyholder Support', censorbar:'Redacted', 'si-parcel':'Order Tracking', emi:'EMI',
+  worn:'Still Watching', padlock:'Keyholder Support', censorbar:'Redacted', 'si-parcel':'Order Tracking', emi:'EMI', bauble:'Bauble',
 });
 export function wardrobeSkins(run, showcase) {
   const active = id => run.owned[id] && liveOn(run.off,id);
   const skins = new Set(Object.entries(SKIN_ITEMS).filter(([id]) => active(id)).map(([,skin]) => skin));
   skins.add('human-check');
   skins.add('emi');
+  if (run.store?.bubble?.faces?.bauble === true) skins.add('bauble');   // lane UPGRADES (Christmas): worn only once bought this run
   if (showcase) for (const skin of Object.keys(FACE_HTML)) skins.add(skin);
   const taste = run.store.taste2?.theme;
   if (active('taste2') && Object.hasOwn(THEME_TASTES,taste) && THEME_TASTES[taste].skin) skins.add(THEME_TASTES[taste].skin);

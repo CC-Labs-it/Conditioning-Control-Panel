@@ -8,6 +8,7 @@ import side from './basics/side.js';
 import side2 from './basics/side2.js';
 import { btnCenter, fresh, rings } from './basics/fx.js';
 import { createTapPhrase } from './basics/tap-feel.js';
+import { seasonBellOn } from '../../sim/season.js';
 
 import { bindBounce, FACE_CSS } from '../bouncing-art.js';
 import { createJelly, jellyShape, JELLY_PRESS, PRESS_KICK, WALL_KICK } from './basics/jelly.js';
@@ -295,7 +296,7 @@ export default {
         const cue = phrase.tap(ctx.state.clock, auto);
         if (!cue) return;
         ctx.audio.play('assets/audio/sfx/ui_click.mp3', { bus: 'sfx', gain: cue.gain });
-        if (cue.note != null) pluck(cue.note, .16);
+        if (cue.note != null && !seasonBellOn(ctx.state)) pluck(cue.note, .16);   // the Sleigh Bell plays the notes while it is on
       });
       ctx.on('buy', () => {
         phrase.reset();

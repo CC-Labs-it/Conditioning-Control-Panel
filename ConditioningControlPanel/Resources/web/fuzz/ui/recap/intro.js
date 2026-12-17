@@ -206,6 +206,7 @@ export function createIntro({ doc, root, scroller, fx, sfx, stars, poster, onSet
       qa('.rr-side > .rr-tool, .rr-restart > *', el).forEach((x, i) => { if (shown(x)) popIn(x, 700 + i * 110, { from: 'translateY(14px) scale(.6)', dur: 320, sound: i < 4 ? ['chip', .16, 1 + i * .08] : null }); });
       const tag = q('.rr-freetag', el);
       if (shown(tag)) popIn(tag, 1200, { from: 'rotate(-70deg) scale(0)', dur: 420, sound: ['pop', .14] });
+      fadeIn(q('.rr-ask', el), 1250, 420);   // the optional question (ui/recap/ask.js) comes in last and quiet, no sound
       return 1350;
     },
     poster(el) {

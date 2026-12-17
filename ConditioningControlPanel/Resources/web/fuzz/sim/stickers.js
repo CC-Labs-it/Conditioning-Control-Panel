@@ -101,7 +101,7 @@ export function stickerAsleep(s, ed = null) {
 
 /** What the book shows: every sticker, except a retired one the player never earned. In small a sticker it cannot give
  *  is never shown as missing; one the save already holds still shows as earned (sleep never hides a record). */
-export const shown = (life, ed = null) => STICKERS.filter((s) => (!s.legacy && !stickerAsleep(s, ed)) || life?.stickers?.[s.id]);
+export const shown = (life, ed = null) => STICKERS.filter((s) => (!s.legacy && !s.season && !stickerAsleep(s, ed)) || life?.stickers?.[s.id]);   // lane X: a seasonal sticker (s.season) shows only once earned, like a retired one
 
 /** Book view for one page: [{sticker, run}] with run = 0 for not earned. */
 export function pageView(life, pageId, ed = null) {

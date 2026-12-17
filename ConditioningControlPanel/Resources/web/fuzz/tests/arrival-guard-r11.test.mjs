@@ -62,7 +62,7 @@ test('wired on the phone cockpit: the pile guards what it opens, cards that arri
   const app = src('../ui/app.js'), pile = src('../ui/pile.js'), g = src('../ui/arrival-guard.js');
   assert.match(app, /if \(cockpit \|\| !shell\) ui\.arrivalGuard = createArrivalGuard\(\{ doc, win \}\);/);
   assert.match(app, /arrive: \(el, src\) => \{ if \(arrivalGuarded\(src\)\) ui\.arrivalGuard\?\.guard\(el, \{ hold: holdFor\(src\) \}\); \}/);
-  assert.match(pile, /if \(opened\) \{ stats\.opened\+\+; place\(opened\); try \{ arrive\?\.\(opened\.el, opened\.src\); \}/);
+  assert.match(pile, /if \(opened\) \{ stats\.opened\+\+; try \{ arrive\?\.\(opened\.el, opened\.src\); \}/);   // lane P (Christmas update): the place call moved up, before the guard (the quiz room)
   assert.match(g, /for \(const n of m\.addedNodes\) if \(n\.nodeType === 1\) guard\(n, \{ onlyInBurst: true \}\);/);
   assert.match(g, /doc\.addEventListener\('pointerdown', onDown, true\);/, 'it reads the presses, never changes them');
 });
