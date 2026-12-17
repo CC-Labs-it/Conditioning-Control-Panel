@@ -401,6 +401,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static async Task OfferAsync(Window owner, UpdateInfo info)
         {
             if (_busy) return;
+            // Row B254: the update is a door out of a Lockdown (its installer hides every window and exits past the
+            // exit's Lockdown refusal), so under a Lockdown no offer opens; nothing is marked offered or skipped, and
+            // the pill and the next start offer it again once the Lockdown is over.
+            if (MainShellWindow.LockdownActive) { Log.Information("Update offer held: a Lockdown is running"); return; }
             _offered = true;
             _busy = _offering = true;
             try
@@ -556,6 +560,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var go = await MessageDialog.AskYesNoAsync(progress, Loc.Get("title_ready_to_update"), Loc.Get("msg_ready_to_update"), MessageIcon.Question);
                 progress.Close();
                 if (!go) { Restore(); return; }
+                // Row B254: a Lockdown started while the installer downloaded keeps the installer from running.
+                if (MainShellWindow.LockdownActive) { Log.Information("Update install held: a Lockdown is running"); Restore(); return; }
                 if (!RunInstallerSilentlyAndExit(installer, info.Version))
                 {
                     Restore();

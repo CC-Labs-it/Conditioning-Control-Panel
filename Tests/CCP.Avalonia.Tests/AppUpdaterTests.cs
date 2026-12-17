@@ -327,6 +327,83 @@ public sealed class AppUpdaterTests
         finally { opened?.Close(); owner.Close(); }
     });
 
+    // Row B254: under a Lockdown the update offer never opens, neither the queued startup offer nor the pill's manual
+    // check, and nothing is marked offered or skipped, so it comes back once the Lockdown is over.
+    [Fact]
+    public async Task UnderALockdownNoUpdateOfferOpens()
+    {
+        var (installed, offered, latest, beta, check) = (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest, AppUpdater.BetaInstall, AppUpdater.ManualCheck);
+        var (offline, motion, accepted, version, lockdown) = (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel,
+            CoreSettings.Current.HasAcceptedAgeVerification, CoreReleaseContent.AppVersionProvider, LockdownService.Current);
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            StartupLadder.ResetForTests();
+            AppUpdater.Installed = () => true;
+            AppUpdater.BetaInstall = () => true;
+            AppUpdater._offered = false;
+            AppUpdater.Latest = null;
+            AppUpdater.Handler = new FakeFeed();
+            Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
+            CoreSettings.Current.OfflineMode = false;
+            CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
+            CoreSettings.Current.HasAcceptedAgeVerification = true;
+            CoreReleaseContent.AppVersionProvider = () => "6.11.3";
+            ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+            var s = CoreSettings.Current;
+            var oldLock = (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys);
+            s.LockdownDoseKeeperEnabled = s.LockdownPossessionEnabled = false;
+            s.LockdownForceStrictLock = s.LockdownDisablePanicKey = s.LockdownBlockSystemKeys = false;
+            var ld = LockdownService.Current = new LockdownService();
+            var shell = new MainShellWindow();
+            try
+            {
+                StartupLadder.ModalWindowReady = () => shell.LadderReady;
+                shell.Show();
+                ld.Activate(TimeSpan.FromMinutes(30));
+                var startup = AppUpdater.StartupAsync(shell);
+                Assert.Same(startup, await Task.WhenAny(startup, Task.Delay(5000)));
+                var latestInfo = AppUpdater.Latest;
+                Assert.True(latestInfo?.IsNewer);
+                for (var i = 0; i < 100 && AppUpdater.OpenDialog is null
+                         && StartupLadder.World(StartupLadder.Time.GetUtcNow().UtcDateTime).LadderBusy; i++)
+                {
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
+                    await Task.Delay(20);
+                }
+                Assert.Null(AppUpdater.OpenDialog);                              // the startup offer opened nothing
+                Assert.False(AppUpdater._offered);
+                Assert.Null(ReleaseFeed.GetSkippedUpdateVersion(CorePaths.UserData));
+
+                AppUpdater.ManualCheck = _ => Task.FromResult<ConditioningControlPanel.Models.UpdateInfo?>(latestInfo);
+                var manual = AppUpdater.ManualCheckAsync(shell);                 // what the pill and Settings run
+                Assert.Same(manual, await Task.WhenAny(manual, Task.Delay(5000)));
+                Assert.Null(AppUpdater.OpenDialog);
+                Assert.False(AppUpdater._offered);
+                Assert.Null(ReleaseFeed.GetSkippedUpdateVersion(CorePaths.UserData));
+            }
+            finally
+            {
+                AppUpdater.OpenDialog?.Close();
+                if (ld.IsActive) ld.Deactivate();
+                shell.Close();
+                StartupLadder.ResetForTests();
+                AppUpdater.Handler = null;
+                ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", null);
+                (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest, AppUpdater.BetaInstall, AppUpdater.ManualCheck) = (installed, offered, latest, beta, check);
+                (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel, CoreSettings.Current.HasAcceptedAgeVerification) = (offline, motion, accepted);
+                (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys) = oldLock;
+                CoreReleaseContent.AppVersionProvider = version;
+                LockdownService.Current = lockdown;
+            }
+        });
+    }
+
     // WPF App.xaml.cs:5627 + StartupPresenter.cs:402-409: a panel started in the tray is loaded, so the update offer
     // still comes up; with no window on screen it opens ownerless, on its own taskbar entry.
     [Fact]
