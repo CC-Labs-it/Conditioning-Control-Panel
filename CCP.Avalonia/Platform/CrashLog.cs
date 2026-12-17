@@ -41,12 +41,27 @@ internal sealed class CrashLog
         RenderPassRecovery.Install();   // GAPS row 11: knows every compositor a render throw can leave stuck
         // WPF App.xaml.cs:2618-2631: a terminating fault closes the session file with its footer.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-        {
-            Current?.DomainFault(e, LogPipeline.WriteSessionFooter);
-            // Row B29: the process is ending and no exit handler will run, so the toys get one bounded last stop.
-            if (e.IsTerminating) ToyLastStop.Run();
-        };
+            OnDomainFault(e, ev => Current?.DomainFault(ev, LogPipeline.WriteSessionFooter));
         TaskScheduler.UnobservedTaskException += Current.TaskFault;
+    }
+
+    /// <summary>Row B29: a terminating fault runs no exit handler, so the toys get one bounded last stop. Row C45:
+    /// the stop STARTS first on its own thread, the report and the session footer are written while it runs, then
+    /// the handler waits for what is left of the stop's 500 ms. Never the whole stop before the report: a native
+    /// fault inside a provider's stop would end the process with nothing written.</summary>
+    internal static void OnDomainFault(UnhandledExceptionEventArgs e, Action<UnhandledExceptionEventArgs> report)
+    {
+        var toys = e.IsTerminating ? ToyLastStop.Begin() : null;
+        try { report(e); }
+        finally { toys?.Finish(); }
+    }
+
+    /// <summary>Row C45: the render-failure exit's backstop. One bounded last stop for the toys, then the
+    /// fail-fast, which runs no exit handler.</summary>
+    internal static void Backstop(Action failFast)
+    {
+        ToyLastStop.Run();
+        failFast();
     }
 
     // The tray subscribes later; put this handler after it whenever a tray is created.
@@ -108,7 +123,7 @@ internal sealed class CrashLog
         try { LogPipeline.WriteSessionFooter(); } catch { }
         try { Serilog.Log.CloseAndFlush(); } catch { }
         Environment.Exit(1);
-    }, () => Environment.FailFast("Unrecoverable render failure"), 5000);
+    }, () => Backstop(() => Environment.FailFast("Unrecoverable render failure")), 5000);
 
     // Never block the dispatcher: an exit handler can be waiting for it. The backstop
     // runs independently of both log flushing and ProcessExit, on every platform.

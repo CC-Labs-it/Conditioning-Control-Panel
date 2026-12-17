@@ -23,8 +23,47 @@ internal static class ToyLastStop
         try { RemoteCommands.StopHaptics(); } catch { }
     }
 
+    /// <summary>The stop <see cref="Run"/> and <see cref="Begin()"/> make. Tests swap it.</summary>
+    internal static Action Stop { get; set; } = StopToys;
+
     /// <summary>The one last stop, bounded by <see cref="LimitMs"/>. Never throws.</summary>
-    internal static void Run() => TryStop(StopToys, LimitMs);
+    internal static void Run() => TryStop(Stop, LimitMs);
+
+    /// <summary>Row C45: STARTS the one last stop on its own background thread and returns at once, so the caller
+    /// can write its crash report while the toys stop; <see cref="Pending.Finish"/> then waits for what is left of
+    /// <see cref="LimitMs"/>. A native fault inside a provider's stop can then no longer cost the report. Never
+    /// throws.</summary>
+    internal static Pending Begin() => Begin(Stop);
+
+    internal static Pending Begin(Action stop)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var thread = new Thread(() => { try { stop(); } catch { } })
+            { IsBackground = true, Name = "CCP toy last stop" };
+            thread.Start();
+            return new Pending(thread, clock);
+        }
+        catch { return new Pending(null, clock); }
+    }
+
+    /// <summary>A last stop that <see cref="Begin()"/> started.</summary>
+    internal sealed class Pending
+    {
+        private readonly Thread? _thread;
+        private readonly System.Diagnostics.Stopwatch _clock;
+
+        internal Pending(Thread? thread, System.Diagnostics.Stopwatch clock) { _thread = thread; _clock = clock; }
+
+        /// <summary>Waits for what is left of <paramref name="limitMs"/> since the stop started. True when the stop
+        /// finished in time. Never throws.</summary>
+        internal bool Finish(int limitMs = LimitMs)
+        {
+            try { return _thread != null && _thread.Join((int)Math.Max(0, limitMs - _clock.ElapsedMilliseconds)); }
+            catch { return false; }
+        }
+    }
 
     /// <summary>Runs <paramref name="stop"/> on a background thread and waits at most <paramref name="limitMs"/>.
     /// True when it finished in time. Never throws, whatever the stop does.</summary>

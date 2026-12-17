@@ -85,8 +85,11 @@ public sealed class ToyLastStopTests
         var crash = Read("CCP.Avalonia/Platform/CrashLog.cs");
         var handler = crash.IndexOf("AppDomain.CurrentDomain.UnhandledException +=", StringComparison.Ordinal);
         Assert.True(handler >= 0, "the domain fault handler is gone");
-        var body = crash.Substring(handler, crash.IndexOf("};", handler, StringComparison.Ordinal) - handler);
-        Assert.Contains("if (e.IsTerminating) ToyLastStop.Run();", body);
+        var body = crash.Substring(handler, crash.IndexOf(";", handler, StringComparison.Ordinal) + 1 - handler);
+        // Row C45: the handler goes through OnDomainFault (the stop starts before the report, see the test below),
+        // and the render-failure exit's backstop goes through Backstop (a last stop before its fail-fast).
+        Assert.Contains("OnDomainFault(e, ev => Current?.DomainFault(ev, LogPipeline.WriteSessionFooter));", body);
+        Assert.Contains("() => Backstop(() => Environment.FailFast(\"Unrecoverable render failure\")), 5000);", crash);
 
         var deadMan = Read("CCP.Avalonia/Platform/LockCardDeadManSwitch.cs");
         var kill = deadMan.IndexOf("private static void Kill(string message)", StringComparison.Ordinal);
@@ -96,6 +99,52 @@ public sealed class ToyLastStopTests
         Assert.True(stop >= 0, "the dead-man kill no longer stops the toys");
         Assert.True(stop < killBody.IndexOf("Environment.FailFast(message);", StringComparison.Ordinal), "the toys must stop before the process ends");
         Assert.Contains("internal static Action<string> ProcessKill { get; set; } = Kill;", deadMan);
+    }
+
+    /// <summary>Row C45: on a terminating fault the toys' last stop STARTS before the crash report is written and
+    /// runs while the report is still being written. The report here blocks on a gate the test opens only after it
+    /// has seen the stop start; the five-second waits are failure guards, not timings.</summary>
+    [Fact]
+    public void A_terminating_fault_starts_the_toy_stop_while_the_report_is_still_written()
+    {
+        var prev = ToyLastStop.Stop;
+        using var started = new ManualResetEventSlim(false);
+        using var reportGate = new ManualResetEventSlim(false);
+        var reportReturned = 0;
+        ToyLastStop.Stop = () => started.Set();
+        try
+        {
+            var fault = new Thread(() => CrashLog.OnDomainFault(new UnhandledExceptionEventArgs(new InvalidOperationException("crash"), true),
+                _ => { reportGate.Wait(); Interlocked.Exchange(ref reportReturned, 1); }))
+            { IsBackground = true };
+            fault.Start();
+
+            Assert.True(started.Wait(TimeSpan.FromSeconds(5)), "the toy stop did not start while the report was blocked");
+            Assert.Equal(0, Volatile.Read(ref reportReturned));   // the report is still blocked on its gate
+            reportGate.Set();
+            Assert.True(fault.Join(TimeSpan.FromSeconds(5)));
+            Assert.Equal(1, Volatile.Read(ref reportReturned));
+        }
+        finally
+        {
+            reportGate.Set();
+            ToyLastStop.Stop = prev;
+        }
+    }
+
+    /// <summary>Row C45: the render-failure exit's backstop sends the toys one last stop before its fail-fast.</summary>
+    [Fact]
+    public void The_render_failure_backstop_stops_the_toys_before_it_fails_fast()
+    {
+        var prev = ToyLastStop.Stop;
+        var order = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        ToyLastStop.Stop = () => order.Enqueue("toys");
+        try
+        {
+            CrashLog.Backstop(() => order.Enqueue("fail-fast"));
+            Assert.Equal(new[] { "toys", "fail-fast" }, order);
+        }
+        finally { ToyLastStop.Stop = prev; }
     }
 
     private static string Read(string file) =>
