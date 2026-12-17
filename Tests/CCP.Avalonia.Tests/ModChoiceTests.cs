@@ -224,6 +224,39 @@ public sealed class ModChoiceTests
         await Task.CompletedTask;
     }, withLockdown: true);
 
+    // Row C75: a pack that arrives while the Arcademy is open waits (row B260 a), and was tried again only at a
+    // Lockdown's, a session's, a remote session's or the engine's end. Now closing the Arcademy applies it.
+    [Fact]
+    public Task APackHeldOnlyByAnOpenArcademyAppliesWhenItCloses() => Run(async (shell, svc, server) =>
+    {
+        shell.ActivateChosenMod(BuiltInMods.DronificationId, MainShellWindow.ModChoiceTrigger.Immediate);
+        Dispatcher.UIThread.RunJobs();
+        var game = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow(
+            new ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Game("arcademy", "tab_fyp", "arcademy/index.html"));
+        try
+        {
+            game.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsArcademyOpen());
+            PendingModChoice.Record(BuiltInMods.CCPDefaultId, AvApp.Mods!.ActiveModId);
+            MainShellWindow.ApplyPendingModChoice(MainShellWindow.ModChoiceTrigger.PackArrived);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(BuiltInMods.DronificationId, AvApp.Mods.ActiveModId);   // held while the Arcademy is open
+            Assert.Equal(BuiltInMods.CCPDefaultId, PendingModChoice.Pending);
+
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(BuiltInMods.CCPDefaultId, AvApp.Mods.ActiveModId);
+            Assert.Null(PendingModChoice.Pending);
+        }
+        finally
+        {
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        await Task.CompletedTask;
+    });
+
     [Fact]
     public Task HeaderComboSwitchesTheModSavesAndRethemes() => Run(async (shell, svc, server) =>
     {

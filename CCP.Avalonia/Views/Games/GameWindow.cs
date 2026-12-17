@@ -905,6 +905,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             bool removed;
             lock (Open) removed = Open.Remove(w);
             if (removed) RaiseOpenStateChanged();
+            // Row C75: a mod pack that arrived while the Descent or the Arcademy was open waits for that window (B260 a);
+            // it is tried again as the window goes, and held again if something else still holds it.
+            if (removed && (w.IsDtrh || w.Spec.Id.Equals("arcademy", StringComparison.OrdinalIgnoreCase)))
+                try { Windows.MainShellWindow.RetryHeldPackArrivedChoice(); }
+                catch (Exception ex) { Log.Warning(ex, "[Game] held mod switch retry failed"); }
         }
 
         internal static bool IsAnyOpen() { lock (Open) return Open.Count > 0; }
