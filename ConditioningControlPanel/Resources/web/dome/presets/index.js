@@ -72,7 +72,8 @@ export async function installPresets({ dome, switches, search = (typeof location
   let input = null;
   const offs = [];
   const cardWants = new Set();
-  const counts = { picks: 0, emits: 0, hostMessages: 0, wordsChanges: 0, steps: 0 };
+  const counts = { picks: 0, emits: 0, hostMessages: 0, wordsChanges: 0, steps: 0, ownWordsReads: 0 };
+  let wordsGen = 0;   // lane OWNLATE: bumped by every refreshOwnWords, so an older answer is not used
 
   function resolve() {
     input = resolveInput({ host, search, stored: readStored(storage), picked, wordsMode, ownWords });
@@ -165,6 +166,25 @@ export async function installPresets({ dome, switches, search = (typeof location
       if (switches && typeof switches.set === 'function') { switches.set('words', v); return true; }
       wordsMode = v; counts.wordsChanges++; resolve(); if (started) emit({ first: false, pick: false, by: 'words' });
       return true;
+    },
+    /**
+     * Lane OWNLATE: read the player's own words again (core/webhost.js wordsUrl: the CCP app's bridge while it is on,
+     * none on the website without it), as when the bridge comes on or goes after the start. The words row offers my
+     * words by the new count, and a pick of my words takes effect (or falls back to the preset's words); every lane
+     * hears a change as the 'preset' event (by: 'words'). Resolves { own } (the phrase count only), or { superseded }.
+     */
+    async refreshOwnWords() {
+      const g = ++wordsGen;
+      const next = await fetchOwnWords(fetchFn);
+      if (g !== wordsGen) return { superseded: true };
+      const was = ownWords ? ownWords.join('\n') : '';
+      ownWords = next; ownAsked = true;
+      if ((next ? next.join('\n') : '') !== was) {
+        counts.ownWordsReads++;
+        resolve();
+        if (started) emit({ first: false, pick: false, by: 'words' });
+      }
+      return { own: ownWords ? ownWords.length : 0 };
     },
     /** The card (dome/presets/card.js) registers here; the menu's Niche row asks through openCard(). */
     onCardWanted(fn) { cardWants.add(fn); return () => cardWants.delete(fn); },

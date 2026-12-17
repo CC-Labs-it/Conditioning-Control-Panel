@@ -69,6 +69,7 @@ import { installHush } from './hush.js';
 import { createPauseClock, createPointerKeeper } from './still.js';
 import { createKeeper } from './keeper.js';
 import { mountDoors } from './doors.js';
+import { createDoorPictures } from './doorPics.js';
 import { yLineFor } from './yline.js';
 import { mountDrift } from './drift.js';
 import { mountCutMode } from './cutMode.js';
@@ -81,6 +82,7 @@ import { createMine } from '../core/mine.js';
 import { createMenuShots } from './menuShots.js';
 import { createBridge, pairFromSearch, searchWithoutPair, okFromSearch, BRIDGE } from '../core/bridge.js';
 import { installBridgeDoor } from './bridgeDoor.js';
+import { followOwn } from './ownLate.js';
 import { createLinkFlow, PAIR } from './link.js';
 import { mountLinkPanel } from './linkPanel.js';
 
@@ -185,6 +187,7 @@ async function main() {
 
   // ---- the room, once: the niche preset, the media, the shell and the dealer ----
   let presets = null;
+  const wordsOnAtStart = bridge.on;   // lane OWNLATE: whether the words below are read through the CCP app's bridge
   try { presets = await installPresets({ dome, switches }); } catch (e) { dbg.error = 'presets: ' + (e && e.message); }
   dome.on('preset', (p) => {
     if (!p || !p.palette) return;
@@ -283,26 +286,12 @@ async function main() {
   const flat = createFlatPointer({ THREE, canvas: renderer.domElement, camera: () => b.activeCamera(), xr, panels: () => [...doors.panels(), ...linkCard.panels()] });
   dome.on('preset', () => doors.refresh());
 
-  // the doors' pictures: four real stills from the pool, credited while a screen shows a Scrolller one; lane MINE: from
-  // what the player's pictures pick lets through (Scrolller, the player's own, or both), dealt again on a pick
-  const doorRemote = [false, false, false, false];
-  const doorPictures = function pictures() {
-    const stills = media.items.filter((it) => it.kind === 'still');
-    if (!stills.length) return;
-    const imgs = [null, null, null, null];
-    doorRemote.fill(false);
-    const at = Math.floor(Math.random() * stills.length);
-    for (let i = 0; i < 4; i++) {
-      const it = stills[(at + i * 7) % stills.length];
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.decoding = 'async';
-      img.onload = () => { imgs[i] = img; doorRemote[i] = !!it.remote; doors.setPictures(imgs); credit(); };
-      img.src = it.url;
-    }
-  };
-  doorPictures();
-  dome.on('pictures', () => { try { doorPictures(); } catch (e) { /* the doors keep their pictures */ } });
+  // the doors' pictures: four from the pool, credited while a screen shows a Scrolller one; lane MINE: from what the
+  // player's pictures pick lets through (Scrolller, the player's own, or both), dealt again on a pick; lane GIFDOORS:
+  // GIFs that play and stills, each on its door's own quad, a screen's two never the same while another exists
+  const doorPics = createDoorPictures({ media, doors, onChange: () => credit() });
+  doorPics.deal();
+  dome.on('pictures', () => { try { doorPics.deal(); } catch (e) { /* the doors keep their pictures */ } });
 
   if (helpMod && typeof helpMod.mountHelp === 'function') {
     try {
@@ -313,6 +302,19 @@ async function main() {
     catch (e) { help = null; dbg.helped = 'threw: ' + String(e && e.message || e).slice(0, 80); console.error('[house] help failed to mount', e); }
   }
   if (presets) presets.start();
+  // ---- lane OWNLATE: the player's own pictures and words when the CCP app's bridge comes on after the load ----
+  // (./ownLate.js) On the website the bridge mostly turns on at the Enter press or after the trust step, after the
+  // manifest and the words were read: each change to on asks the PC once, each drop takes the PC's pictures away.
+  let ownLate = null;
+  if (domeHost().base === 'site') {
+    ownLate = followOwn({ bridge, media, presets, wordsOnAtStart,
+      onPictures: () => {
+        // a dome that had no picture at the load (no Scrolller consent on the site) is dealt now
+        if (!dealer && shell.tiles && media.items.length) { dfeed.append(media.items); wire(shell.tiles); }
+      },
+      onOffer: () => { if (help && typeof help.refreshOptions === 'function') help.refreshOptions(); } });
+    ownLate.check();
+  }
   let away = null;
   try { away = installAwayLine({ THREE, kit, xr, dome }); } catch (e) { away = null; }
 
@@ -330,7 +332,7 @@ async function main() {
   }
   function lobby(on) { b.setHold(on ? LOBBY.hold : 0, false, LOBBY.key); }
   function credit() {
-    const want = (screen === 'doors' || screen === 'watch') && doors.pictures > 0 && doorRemote.some(Boolean);
+    const want = (screen === 'doors' || screen === 'watch') && doors.pictures > 0 && doorPics.remote;
     if (want) sourceCredit.hold('house:doors'); else sourceCredit.drop('house:doors');
   }
   function setScreen(s) {
@@ -515,6 +517,7 @@ async function main() {
       if (dealer) dealer.frame(dt * speed, depthNorm(dome.depth));
       shell.frame(dt * speed);
     }
+    doorPics.frame(dt, speed);
     doors.frame(dt);
     linkCard.frame(dt);
     if (house.where === 'doors') moments.doors(run, { screen, filled: fill.allTiles != null });
@@ -540,7 +543,7 @@ async function main() {
   window.addEventListener('pagehide', () => {
     try { dfeed.flush(); } catch (e) { /* ignore */ }
     remote.stop();
-    for (const h of [modes.drift, modes.cut, doors, linkCard, linkFlow, away, help, listen, sent, bridgeDoor]) { try { if (h && h.dispose) h.dispose(); } catch (e) { /* ignore */ } }
+    for (const h of [modes.drift, modes.cut, doorPics, doors, linkCard, linkFlow, away, help, listen, sent, bridgeDoor, ownLate]) { try { if (h && h.dispose) h.dispose(); } catch (e) { /* ignore */ } }
     flat.dispose();
     audio.dispose();
     hum.dispose();
@@ -574,7 +577,7 @@ async function main() {
       return {
         presenting: !!xr.presenting, where: house.where, screen, awake, paused: house.paused, holders: holding.holders(), options: house.options,
         session: house.session, difficulty: house.difficulty, swaps: dbg.swaps, mounts: { ...dbg.mounts }, refused: dbg.refused || 0,
-        doors: doors.state(), menuShots: menuShots.stats(), moments: moments.stats(), hush: hush.stats(), hum: hum.stats(), still: still.stats(), pointers: pointers.stats(), keeper: keeper.stats(), help: dbg.helped, error: dbg.error,
+        doors: doors.state(), doorPics: doorPics.stats(), menuShots: menuShots.stats(), moments: moments.stats(), hush: hush.stats(), hum: hum.stats(), still: still.stats(), pointers: pointers.stats(), keeper: keeper.stats(), help: dbg.helped, error: dbg.error,
         preset: dome.preset ? dome.preset.id : null, needCard: presets ? presets.needCard : null,
         drift: modes.drift ? modes.drift.stats() : null, cut: modes.cut ? modes.cut.stats() : null,
         gpu: { textures: mem.textures | 0, geometries: mem.geometries | 0 }, video: media.stats ? { live: media.video ? media.video.live : null, max: media.maxDecoders } : null,
@@ -583,7 +586,7 @@ async function main() {
         tiles: shell.tiles ? shell.tiles.tiles.length : 0, dealt: dealer && dealer.counts ? dealer.counts.dealt : 0,
         seen: ['c1', 'c2', 'c3', 'c4'].filter((id) => house.seen(id)),
         remote: remote.stats(), listen: listen.stats(), sent: sent ? sent.state() : null,
-        host: domeHost().mode, bridge: bridge.stats(), bridgeDoor: bridgeDoor.state(),
+        host: domeHost().mode, bridge: bridge.stats(), bridgeDoor: bridgeDoor.state(), ownLate: ownLate ? ownLate.stats() : null,
         link: { band: doors.link, flow: linkFlow.stats(), card: linkCard.state() },
         tear: { ...tear, log: flog.stats() },
         // lane MINE: the pictures and words picks, counts only (never a phrase, a file name or an address)
