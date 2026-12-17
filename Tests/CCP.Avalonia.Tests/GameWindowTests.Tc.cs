@@ -105,6 +105,51 @@ public sealed partial class GameWindowTests
         Assert.Equal(edition, w.TcEdition);
     });
 
+    [Theory]
+    [InlineData("small", global::Avalonia.Controls.WindowState.Normal)]
+    [InlineData("full", global::Avalonia.Controls.WindowState.Maximized)]
+    public void Tc_FullscreenEchoAndReloadKeepTheActualWindowState(string edition, global::Avalonia.Controls.WindowState before)
+        => RunTc(edition, (_, w, sent) =>
+    {
+        w.WindowState = before;
+        w.HandleMessage("""{"type":"ready"}""");
+        Assert.False((bool)sent.Last()["caps"]!["window"]!["fullscreen"]!);
+        Assert.True((bool)sent.Last()["caps"]!["window"]!["f11"]!);
+        const string enter = """{"type":"set-setting","key":"window.fullscreen","value":true,"ask":true}""";
+        Assert.False(TcFrameGate.Check(JObject.Parse(enter)).Accepted); // legacy picture-only hosts
+        var pictures = CoreSettings.Current.TcPictures;
+        sent.Clear();
+        w.HandleMessage("""{"type":"set-setting","key":"window.fullscreen","value":"true"}""");
+        w.HandleMessage("""{"type":"set-setting","key":"window.other","value":true}""");
+        Assert.Empty(sent);
+        Assert.Equal(before, w.WindowState);
+        void Echo(bool on)
+        {
+            var frame = sent.Last();
+            Assert.Equal("setting", (string?)frame["type"]);
+            Assert.Equal("window.fullscreen", (string?)frame["key"]);
+            Assert.Equal(on, (bool)frame["value"]!);
+        }
+        w.HandleMessage(enter);
+        Echo(true);
+        Assert.Equal(global::Avalonia.Controls.WindowState.FullScreen, w.WindowState);
+        sent.Clear();
+        w.HandleMessage(enter); // idempotent press
+        Echo(true);
+        w.HandleMessage("""{"type":"ready"}""");
+        Assert.True((bool)sent.Last()["caps"]!["window"]!["fullscreen"]!);
+        w.HandleMessage("""{"type":"set-setting","key":"window.fullscreen","value":false}""");
+        Echo(false);
+        Assert.Equal(before, w.WindowState);
+        Assert.Equal(pictures, CoreSettings.Current.TcPictures);
+        Assert.DoesNotContain(sent, f => (string?)f["key"] == TcMediaRules.SettingKey);
+        w.WindowState = global::Avalonia.Controls.WindowState.FullScreen;
+        Echo(true);
+        w.WindowState = before;
+        Echo(false);
+        Assert.True(w.KeptEscapeReady);
+    });
+
     [Fact]
     public void Tc_OfflineModeSendsNoRemoteMediaBase() => RunTc("full", (_, w, sent) =>
     {

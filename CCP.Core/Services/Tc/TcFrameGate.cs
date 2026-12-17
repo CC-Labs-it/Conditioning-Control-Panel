@@ -28,6 +28,7 @@ internal sealed record TcPageFrame(string Type)
     public int Ms { get; init; }
     /// <summary><c>fuzz-ended</c>: run length in whole MINUTES (never milliseconds).</summary>
     public int Minutes { get; init; }
+    public string? SettingKey { get; init; }
     public bool Value { get; init; }
     /// <summary><c>set-setting</c>: the page says this came from the player's own press (<c>ask:true</c>).</summary>
     public bool Ask { get; init; }
@@ -96,7 +97,10 @@ internal static class TcFrameGate
     public const int MaxHapticMs = 3000;
     public const int MaxLogChars = 500;
 
-    public static TcGateResult Check(JToken? token)
+    public const string FullscreenKey = "window.fullscreen";
+
+    // Older hosts route every accepted setting to the picture consent handler.
+    public static TcGateResult Check(JToken? token, bool allowFullscreen = false)
     {
         if (token is not JObject o) return TcGateResult.No(RefuseShape);
         var type = Str(o, "type");
@@ -149,10 +153,15 @@ internal static class TcFrameGate
             }
             case "set-setting":
             {
-                if (Str(o, "key") != "media.remoteConsent" || o["value"] is not JValue { Type: JTokenType.Boolean } val)
+                var key = Str(o, "key");
+                if (o["value"] is not JValue { Type: JTokenType.Boolean } val)
                     return TcGateResult.No(RefuseField);
+                if (allowFullscreen && key == FullscreenKey)
+                    return TcGateResult.Ok(new TcPageFrame(type) { SettingKey = key, Value = (bool)val! });
+                if (key != TcMediaRules.SettingKey) return TcGateResult.No(RefuseField);
                 return TcGateResult.Ok(new TcPageFrame(type)
                 {
+                    SettingKey = key,
                     Value = (bool)val!,
                     Ask = o["ask"] is JValue { Type: JTokenType.Boolean } a && (bool)a!,
                 });

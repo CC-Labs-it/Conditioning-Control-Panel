@@ -129,6 +129,28 @@ function fakeDoc() {
   return { defaultView: {}, getElementById: (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); } };
 }
 
+test('F11 toggles the CCP checkbox once and follows host replies without handling Escape', () => {
+  const doc = fakeDoc(), full = doc.getElementById('fullscreen'), row = doc.getElementById('fullscreen-row');
+  const sent = [], keys = {};
+  let change, reply;
+  row.append = text => { row.textContent += text; };
+  full.setAttribute = () => {};
+  full.addEventListener = (name, fn) => { if (name === 'change') change = fn; };
+  full.click = () => { full.checked = !full.checked; change(); };
+  doc.defaultView.addEventListener = (name, fn) => { keys[name] = fn; };
+  mountOptions({ doc, hosted: true, caps: { window: { fullscreen: false, f11: true } },
+    send: (type, f) => sent.push({ type, ...f }), on: (type, fn) => { if (type === 'setting') reply = fn; } });
+  assert.equal(row.hidden, false);
+  assert.match(row.textContent, /F11/);
+  keys.keydown({ key: 'Escape' });
+  keys.keydown({ key: 'F11', ctrlKey: true });
+  keys.keydown({ key: 'F11', preventDefault() {} });
+  keys.keydown({ key: 'F11', repeat: true, preventDefault() {} });
+  assert.deepEqual(sent, [{ type: 'set-setting', key: 'window.fullscreen', value: true }]);
+  reply({ key: 'window.fullscreen', value: false });
+  assert.equal(full.checked, false);
+});
+
 function mountLibrary(caps) {
   const sent = [], handlers = new Map();
   const pictures = createPictures({ pageOrigin: 'https://ccp.game' });

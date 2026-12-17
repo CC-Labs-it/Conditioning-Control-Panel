@@ -64,6 +64,7 @@ function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, 
     removeMenu() { this.menuRemoved = true; }
     setPosition(x, y) { this.positions.push([x, y]); }
     setFullScreen(on) { this.fullscreen = on; }
+    isFullScreen() { return !!this.fullscreen; }
     show() { this.shown = true; }
     focus() { this.focused = true; }
     isFocused() { return initialFocus; }
@@ -75,6 +76,28 @@ function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, 
   return { app, ipcMain, stdin, stdout, ses, windows, output: () => output.trim().split('\n').filter(Boolean).map(JSON.parse),
     input: m => stdin.write(JSON.stringify(m) + '\n') };
 }
+
+test('T&C reports the visible shell state on ready, after a request and on external changes', async () => {
+  const f = fixture();
+  f.input({ type: 'launch', url: url.replace('/glassroad/', '/fuzz/') });
+  await turn();
+  const w = f.windows[0], e = { sender: w.webContents, senderFrame: w.webContents.mainFrame };
+  const last = () => w.sent.at(-1)[1];
+  f.input({ type: 'init', caps: {} });
+  await turn();
+  f.ipcMain.emit('ccp:bridge-ready', e);
+  assert.deepEqual(last().caps.window, { fullscreen: false, f11: true });
+  f.input({ type: 'shell-fullscreen', on: true });
+  await turn();
+  assert.deepEqual(last(), { type: 'setting', key: 'window.fullscreen', value: true });
+  f.input({ type: 'init', caps: {} });
+  await turn();
+  assert.equal(last().caps.window.fullscreen, true);
+  w.setFullScreen(false);
+  w.emit('leave-full-screen');
+  assert.deepEqual(last(), { type: 'setting', key: 'window.fullscreen', value: false });
+  f.stdin.end();
+});
 
 test('unfocused start reports focus before the first Escape', async () => {
   const f = fixture({ initialFocus: false });

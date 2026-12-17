@@ -131,6 +131,7 @@ row; the unframed page uses the browser's own full screen instead.
 - **Full screen.** `caps.window.fullscreen` is the window's state at start. The row sends `set-setting` with key
   `window.fullscreen`; the host changes the window and answers `setting` with the same key and the state the window
   really has. A host whose window changes by another way (a key, a menu) sends the same `setting`.
+  With `caps.window.f11: true`, the page also toggles this row on a plain F11 press. Escape keeps its pause action.
 - **The folder.** A browser forgets the player's own files on reload. A host with `caps.ownMedia.folder` keeps a
   folder instead: it opens its own folder window on `own-media-pick`, remembers the pick, and serves the files from the
   page's own origin. `own-media` carries `path` (shown to the player as it is) and up to 3000 `rows`:

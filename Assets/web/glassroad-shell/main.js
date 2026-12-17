@@ -188,6 +188,17 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
     if (win && !win.isDestroyed()) win.destroy();
     app.quit();
   };
+  // T&C runs in this window while its Avalonia session stays hidden.
+  const tcWindow = () => launchPage?.pathname === '/fuzz/index.html' && win && !win.isDestroyed();
+  const reportTcFullscreen = () => {
+    if (tcWindow() && bridgeReady) win.webContents.send('ccp:host-message',
+      { type: 'setting', key: 'window.fullscreen', value: win.isFullScreen() });
+  };
+  function deliver(message) {
+    if (tcWindow() && message.type === 'init' && message.caps)
+      message.caps.window = { fullscreen: win.isFullScreen(), f11: true };
+    win.webContents.send('ccp:host-message', message);
+  }
   const fromPage = e => win && !win.isDestroyed() && e.sender === win.webContents &&
     e.senderFrame === win.webContents.mainFrame;
   // The page cannot impersonate the shell's safety and window control frames.
@@ -197,7 +208,7 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
   ipcMain.on('ccp:bridge-ready', e => {
     if (!fromPage(e) || bridgeReady) return;
     bridgeReady = true;
-    try { for (const message of pending) win.webContents.send('ccp:host-message', message); }
+    try { for (const message of pending) deliver(message); }
     catch { stop(); }
     pending = [];
   });
@@ -287,6 +298,10 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
         if (!input.isAutoRepeat && !held) { held = true; sequence++; send({ type: 'shell-escape', sequence, displayBackend: backend }); }
       } else if (input.type === 'keyUp' && held) { held = false; send({ type: 'shell-escape-up' }); }
     });
+    if (tcWindow()) {
+      win.on('enter-full-screen', reportTcFullscreen);
+      win.on('leave-full-screen', reportTcFullscreen);
+    }
     win.on('focus', () => send({ type: 'shell-focus', active: true }));
     win.on('blur', () => { held = false; send({ type: 'shell-focus', active: false }); });
     send({ type: 'shell-focus', active: win.isFocused() });
@@ -313,13 +328,16 @@ function start({ app, BrowserWindow, ipcMain, session, net, screen }, io = proce
     }
     else if (message.type === 'shell-close') stop();
     else if (message.type === 'shell-fullscreen') {
-      if (win && !win.isDestroyed()) win.setFullScreen(message.on === true);
+      if (win && !win.isDestroyed()) {
+        win.setFullScreen(message.on === true);
+        reportTcFullscreen();
+      }
     }
     else if (message.type === 'shell-reload') {
       if (win && !win.isDestroyed()) { bridgeReady = false; win.loadURL(RACE_ORIGIN + launchPage.pathname + launchPage.search).catch(stop); }
     }
     else if (typeof message.type === 'string') {
-      if (bridgeReady && win && !win.isDestroyed()) win.webContents.send('ccp:host-message', message);
+      if (bridgeReady && win && !win.isDestroyed()) deliver(message);
       else if (pending.length < 256) pending.push(message);
       else stop();
     }
