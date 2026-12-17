@@ -81,6 +81,24 @@ public sealed class HapticsCoreTests
         }
     }
 
+    [Fact]
+    public async Task IntifaceThatAcceptsButNeverAnswersTimesOutWithoutDelayingStop()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        using var provider = new ConditioningControlPanel.Services.Haptics.ButtplugProviderV2
+        {
+            ConnectionTimeout = TimeSpan.FromSeconds(2)
+        };
+        provider.SetUrl($"ws://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}");
+        var connect = provider.ConnectAsync(default);
+        using var silent = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await provider.StopAllAsync().WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.False(await connect.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(provider.IsConnected);
+        Assert.Empty(provider.Devices);
+    }
+
     /// <summary>Intiface not running: connect reports false, never throws, stays disconnected.
     /// The Buttplug provider dials CoreSettings.Current.Haptics.ButtplugUrl (else Intiface's real
     /// 12345), not the service's own settings, so the dead address goes there - and a loopback

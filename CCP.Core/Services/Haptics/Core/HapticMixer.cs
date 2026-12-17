@@ -73,6 +73,23 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// <summary>Output loop cadence when anything is live. 10 Hz — the self-imposed rate
         /// limit for the Lovense LAN API, which documents none.</summary>
         public const int DefaultTickMs = 100;
+
+        // Separate from triggered effects and never displace another priority when the mixer is full.
+        internal const int CompanionPriority = int.MinValue;
+
+        internal double FinishLevel(double raw, double trim)
+        {
+            var scaled = raw * MasterIntensity;
+            if (!(scaled > 0)) return 0;
+            return Math.Min(Math.Max(scaled, MinPerceptibleIntensity), MasterCap) * Math.Clamp(trim, 0, 1);
+        }
+
+        // If even one native step exceeds the ceiling, the only safe output is zero.
+        internal static int QuantizeLevel(double level, int steps, double ceiling)
+        {
+            if (!(level > 0) || !(ceiling > 0)) return 0;
+            return (int)Math.Min(Math.Round(Math.Min(1, level) * steps), Math.Floor(Math.Min(1, ceiling) * steps + 1e-9));
+        }
         /// <summary>Idle cadence: nothing is playing, so we only need to notice new work.</summary>
         public const int IdleTickMs = 250;
         /// <summary>Time for the continuous floor to climb from silence to full. Safety, not taste:
@@ -360,7 +377,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                         var values = p.EnvelopeAt(instants);
                         if (values == null) continue;   // silent at every instant in this window
                         (pulseSamples ??= new List<PulseSample>(_active.Count))
-                            .Add(new PulseSample(values, p.Priority, p.Target));
+                            .Add(new PulseSample(values, p.Priority, p.Target, p.Intensity));
                     }
                 }
 
@@ -512,7 +529,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             // overlapping envelopes a level neither one asked for. Every sample carries its value at
             // the same shared grid of instants, so summing per instant and taking the max across
             // them is the sum's own peak.
-            double transient = 0;
+            double transient = 0, companion = 0, companionCeiling = 0;
             if (pulses != null && pulses.Count > 0)
             {
                 var instants = pulses[0].Values.Length;   // one grid for the whole tick
@@ -527,7 +544,12 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                         {
                             if (s.Priority != priority) continue;
                             if (!RoleMatches(s.Target, device.Role)) continue;
-                            groupSum += s.Values[k] * temperament.TransientScale;
+                            if (priority == CompanionPriority)
+                            {
+                                companion = Math.Max(companion, s.Values[k] * temperament.TransientScale);
+                                companionCeiling = Math.Max(companionCeiling, s.Peak);
+                            }
+                            else groupSum += s.Values[k] * temperament.TransientScale;
                         }
                         if (groupSum > groupPeak) groupPeak = groupSum;
                     }
@@ -544,13 +566,13 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 // The perceptible floor is applied BEFORE the cap: the cap is a SAFETY ceiling and
                 // must be inviolable (a 0.05 MasterCap used to emit 0.06). #516 asked for a faint
                 // buzz to survive quantization, not for the ceiling to leak.
-                var v = rawLevel * MasterIntensity;
-                if (rawLevel > 0) v = Math.Max(v, MinPerceptibleIntensity);
-                v = Math.Min(v, MasterCap);
-                return Math.Clamp(v * Math.Clamp(device.IntensityTrim, 0, 1), 0, 1);
+                return FinishLevel(rawLevel, device.IntensityTrim);
             }
 
             var value2 = Finish(raw);
+            var trim = Math.Clamp(device.IntensityTrim, 0, 1);
+            var ceiling = MasterCap * trim;
+            var companionLevel = Finish(companion);
 
             // Band-split: the ramped floor is redistributed across the motors by the ratio the
             // layer asked for, so soft-ramp / cap / trim / master all still apply exactly once.
@@ -600,7 +622,9 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 }
 
                 var steps = Math.Max(1, a.Steps);
-                var q = (int)Math.Round(level * steps);
+                var q = QuantizeLevel(level, steps, ceiling);
+                if (companionLevel > 0)
+                    q = Math.Max(q, QuantizeLevel(companionLevel, steps, Math.Min(ceiling, companionCeiling * trim)));
                 if (q != 0) allZero = false;
                 if (previous[i] != q) changed = true;
                 next[i] = q;
@@ -1451,14 +1475,15 @@ namespace ConditioningControlPanel.Services.Haptics.Core
 
         private readonly struct PulseSample
         {
-            public PulseSample(double[] values, int priority, ToyRole target)
+            public PulseSample(double[] values, int priority, ToyRole target, double peak)
             {
-                Values = values; Priority = priority; Target = target;
+                Values = values; Priority = priority; Target = target; Peak = peak;
             }
             /// <summary>Envelope level at each instant of the tick's shared grid — same length and
             /// same order for every sample in a tick, which is what lets a priority group be summed
             /// instant by instant instead of peak by peak.</summary>
             public double[] Values { get; }
+            public double Peak { get; }
             public int Priority { get; }
             public ToyRole Target { get; }
         }

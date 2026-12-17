@@ -435,6 +435,31 @@ namespace ConditioningControlPanel.Services
         /// PANIC STOP both land in <see cref="PanicStop"/>).</summary>
         private int _panicCount;
 
+        private readonly object _companionGate = new();
+        private HapticSequence? _companionSequence;
+
+        // A new companion command replaces its predecessor, even across replies. Never cancel other effects.
+        internal async Task PlayCompanionAsync(double intensity, int durationMs, CancellationToken token)
+        {
+            HapticSequence sequence;
+            lock (_companionGate)
+            {
+                if (token.IsCancellationRequested || _disposed) return;
+                _companionSequence?.Cancel();
+                _companionSequence = null;
+                if (durationMs <= 0 || !(intensity > 0)) return;
+                var steps = HapticPatterns.Render(VibrationMode.Pulse, intensity, durationMs, HapticMixer.CompanionPriority);
+                sequence = _companionSequence = _mixer.Play(steps);
+            }
+            using var registration = token.Register(sequence.Cancel);
+            try { await sequence.Completion.ConfigureAwait(false); }
+            finally
+            {
+                lock (_companionGate)
+                    if (ReferenceEquals(_companionSequence, sequence)) _companionSequence = null;
+            }
+        }
+
         /// <summary>Play a rendered pattern with an explicit priority (the DtRH director's tiers).</summary>
         public async Task PlayPatternAsync(double intensity, int durationMs, VibrationMode mode,
                                            int priority, ToyRole target = ToyRole.All,
@@ -673,10 +698,6 @@ namespace ConditioningControlPanel.Services
                                               durationMs, priority: 5);
             var total = Math.Max(durationMs, HapticPatterns.TotalMs(steps));
 
-            var trim = Math.Clamp(device.IntensityTrim, 0, 1);
-            var master = _mixer.MasterIntensity;
-            var cap = _mixer.MasterCap;
-
             var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
@@ -684,9 +705,8 @@ namespace ConditioningControlPanel.Services
                 {
                     if (_mixer.IsDraining) break;   // row B91: no level after the exit stop began; the finally sends the zero
                     var raw = HapticPatterns.SampleAt(steps, (int)sw.ElapsedMilliseconds);
-                    var level = Math.Min(raw * master, cap);
-                    if (raw > 0) level = Math.Max(level, MinPerceptibleIntensity);
-                    await SendDeviceLevelAsync(device, level * trim, token).ConfigureAwait(false);
+                    var level = _mixer.FinishLevel(raw, device.IntensityTrim);
+                    await SendDeviceLevelAsync(device, level, token).ConfigureAwait(false);
                     await Task.Delay(HapticMixer.DefaultTickMs, token).ConfigureAwait(false);
                 }
             }
@@ -767,7 +787,7 @@ namespace ConditioningControlPanel.Services
                 // Position is placement and Stroke is a range pair — neither is a level.
                 if (a.Type == ActuatorType.Position || a.Type == ActuatorType.Stroke) continue;
                 var stepCount = Math.Max(1, a.Steps);
-                var q = (int)Math.Round(Math.Clamp(level, 0, 1) * stepCount);
+                var q = HapticMixer.QuantizeLevel(level, stepCount, _mixer.MasterCap * Math.Clamp(device.IntensityTrim, 0, 1));
                 outputs.Add(new ActuatorOutput(a.Type, a.Index, q / (double)stepCount));
             }
             if (outputs.Count == 0) return Task.CompletedTask;

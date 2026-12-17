@@ -235,7 +235,7 @@ namespace ConditioningControlPanel.Services.Commands
                 case AICommandType.bounce when d is Bounce bn:
                     return bn.On ? "💃 Bouncing text on" : "💃 Bouncing text off";
                 case AICommandType.haptic when d is HapticCommandData h:
-                    var pct = (int)Math.Round(Math.Clamp(h.Intensity, 0, 1) * 100);
+                    var pct = (int)Math.Round(HapticCommand.ClampIntensity(h.Intensity) * 100);
                     return $"📳 Vibrate · {pct}% for {Math.Clamp(h.Duration, 0, 10)}s";
                 case AICommandType.video when d is Media vm:
                     var vt = string.IsNullOrEmpty(vm.Title) ? (vm.Path ?? "video") : vm.Title;

@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Models.CommandData;
+using ConditioningControlPanel.Services.Commands;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Haptics.Core;
 using Xunit;
@@ -15,6 +18,7 @@ namespace CCP.Core.Tests;
 /// running through teardown, and a looping remote pattern, a keyword pulse or audio sync could set a level again.
 /// After the exit stop every drive call is a no-op and only zeros go out. A recording stand-in provider, no toy.
 /// </summary>
+[Collection(SessionStatics.Name)]
 public sealed class HapticDrainTests
 {
     [Fact]
@@ -233,7 +237,83 @@ public sealed class HapticDrainTests
         }
     }
 
-    private static async Task<(HapticService, RecordingProvider)> ConnectAsync()
+    [Theory]
+    [InlineData(0, 1, 100, 0)]
+    [InlineData(0.01, 1, 100, 0.06)]
+    [InlineData(0.01, 0.05, 100, 0.05)]
+    [InlineData(1, 0.5, 3, 1.0 / 3)]
+    [InlineData(1, 0.2, 3, 0)]
+    [InlineData(1, 0.5, 20, 0.5)]
+    public async Task MasterAndCapApplyToLayersPulsesAndTheDeviceTest(double master, double cap, int steps, double expected)
+    {
+        var (haptics, provider) = await ConnectAsync(steps);
+        using (haptics)
+        {
+            haptics.Settings.GlobalIntensity = master;
+            haptics.Settings.V2.MasterCap = cap;
+            haptics.Settings.V2.Rule(HapticLayer.AudioSync).Intensity = 1;
+            var mixer = haptics.Mixer;
+            async Task CheckPeak()
+            {
+                if (expected > 0) await provider.WaitForAsync(() => provider.Peak > 0, "missing output");
+                else await Task.Delay(350);
+                Assert.Equal(expected, provider.Peak, 8);
+            }
+            mixer.SetLayer(HapticLayer.AudioSync, 1);
+            await CheckPeak();
+            mixer.SetLayer(HapticLayer.AudioSync, 0);
+            await provider.WaitForAsync(() => provider.Last == 0, "layer did not stop");
+            provider.ResetPeak();
+            var pulse = mixer.Post(new HapticPulse(1, 0, 2000, 0));
+            await CheckPeak();
+            pulse.Cancel();
+            await provider.WaitForAsync(() => provider.Last == 0, "pulse did not stop");
+            provider.ResetPeak();
+            Assert.True(await haptics.TestDeviceAsync("rec:Toy", intensity: 1, durationMs: 400));
+            Assert.Equal(expected, provider.Peak, 8);
+        }
+    }
+
+    [Fact]
+    public async Task ThreeCompanionCommandsDoNotAddAndCancelAllStopsTheLastPulse()
+    {
+        var (haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            var saved = (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider, CoreHaptics.Service, AiCommandService.LiveActionSink);
+            var service = new SettingsService();
+            var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            try
+            {
+                CoreSettings.ServiceProvider = () => service;
+                CoreAccount.HasLabAccessProvider = () => true;
+                CoreHaptics.Service = haptics;
+                AiCommandService.LiveActionSink = lines.Enqueue;
+                var prompt = service.Current.CompanionPrompt;
+                prompt.AllowAiToControlEffects = prompt.AllowAiHaptic = true;
+                prompt.MaxAiHapticIntensity = 0.3;
+                var commands = new AiCommandService();
+                commands.BeginBatch();
+                for (var i = 0; i < 3; i++)
+                    commands.ExecuteCommand(new AiCommandData { Command = AICommandType.haptic, Data = new HapticCommandData(1, 8) });
+                await provider.WaitForAsync(() => provider.Last > 0, "companion did not start");
+                Assert.Equal(3, lines.Count(line => line.Contains("30%")));
+                Assert.InRange(provider.Peak, 0.01, 0.3);
+                AiCommandService.CancelAll();
+                await provider.WaitForAsync(() => provider.Last == 0, "companion did not stop");
+                provider.ResetPeak();
+                await Task.Delay(500);
+                Assert.Equal(0, provider.Peak);
+            }
+            finally
+            {
+                AiCommandService.CancelAll();
+                (CoreSettings.ServiceProvider, CoreAccount.HasLabAccessProvider, CoreHaptics.Service, AiCommandService.LiveActionSink) = saved;
+            }
+        }
+    }
+
+    private static async Task<(HapticService, RecordingProvider)> ConnectAsync(int steps = 20)
     {
         var settings = new HapticSettings { Enabled = true };
         settings.EnsureV2Migrated();
@@ -244,7 +324,7 @@ public sealed class HapticDrainTests
         settings.V2.MasterCap = 1.0;
         settings.GlobalIntensity = 1.0;
         var haptics = new HapticService(settings);
-        var provider = new RecordingProvider();
+        var provider = new RecordingProvider { Steps = steps };
         haptics.DeviceManager.Register(provider);
         Assert.True(await haptics.DeviceManager.ConnectAsync());
         return (haptics, provider);
@@ -257,6 +337,7 @@ public sealed class HapticDrainTests
         private double _last, _peak;
         private int _positions;
 
+        public int Steps { get; init; }
         public string Key => "rec";
         public string DisplayName => "Recorder";
         public bool IsConnected => _connected;
@@ -271,8 +352,8 @@ public sealed class HapticDrainTests
             {
                 Id = "Toy", ProviderKey = Key, Name = "Toy", IsConnected = true, Actuators = new List<HapticActuator>
                 {
-                    new() { Type = ActuatorType.Vibrate, Index = 0, Steps = 20 },
-                    new() { Type = ActuatorType.Vibrate, Index = 1, Steps = 20 },
+                    new() { Type = ActuatorType.Vibrate, Index = 0, Steps = this.Steps },
+                    new() { Type = ActuatorType.Vibrate, Index = 1, Steps = this.Steps },
                     new() { Type = ActuatorType.Position, Index = 0, Steps = 100 },
                 }
             }
