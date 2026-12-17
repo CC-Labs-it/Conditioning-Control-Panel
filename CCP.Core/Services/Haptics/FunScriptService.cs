@@ -40,6 +40,8 @@ namespace ConditioningControlPanel.Services.Haptics
         public const int RenderIntervalMs = 50;
         /// <summary>No playback report for this long = paused/stopped, so stop driving the toy.</summary>
         public const int StaleMs = 900;
+        /// <summary>Row B90: a vibration set from a tick clears itself after this long unless the next tick renews it.</summary>
+        public const int LayerAutoZeroMs = 1000;
         /// <summary>Largest .funscript we will read into memory. Real scripts are tens to a few
         /// hundred KB; anything past this is a mis-named file, not a stroke track.</summary>
         public const long MaxScriptBytes = 10L * 1024 * 1024;
@@ -293,7 +295,10 @@ namespace ConditioningControlPanel.Services.Haptics
                 if (_settings.FunScriptToVibeConversion)
                 {
                     _vibeLayerOwned = true;
-                    _haptics.SetLayer(HapticLayer.Pattern, script.IntensityAt(estimatedMs));
+                    // Row B90 (review LO4): a tick that read the script before a stop can set the layer after the
+                    // stop zeroed it, and no tick is left to clear it. The set clears itself after 1 s; a playing
+                    // clip sets it again every RenderIntervalMs (50 ms), which pushes the deadline on each tick.
+                    _haptics.SetLayer(HapticLayer.Pattern, script.IntensityAt(estimatedMs), autoZeroMs: LayerAutoZeroMs);
                 }
                 else if (_vibeLayerOwned)
                 {
