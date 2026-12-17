@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as Ld from '../ui/season-snow-ledge.js';
 import * as Sc from '../ui/season-snow-scene.js';
-import { wantFor, DUST_PER_MP, PLANE_PER_MP, CLOSE_PER_MP } from '../ui/season-snow-fall.js';
+import { wantFor, DUST_PER_MP, PLANE_PER_MP, CLOSE_PER_MP, FALL_CEILING } from '../ui/season-snow-fall.js';
 import { mountSeasonSnow, SNOW_EVENT, SNOW_FPS, frameDue, knockDetail, knockShare, roomAbove, pickEdges, snowKey, PHONE_EDGES, WALK_EVERY, CALM_EVERY, CALM_SOON_MS } from '../ui/season-snow.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -163,6 +163,28 @@ test('snowfall in CCP bands per megapixel: far dust, plane flakes, a few close o
   assert.equal(wantFor(390, 844, 1, { dust: 0, plane: 0.5, close: 1 }).dust, 0);
   assert.match(src, /gustOn/);
   assert.match(src, /spawnX/);
+});
+
+test('falling snow has a ceiling: dust and plane flakes together stop at 900, keeping their ratio', () => {
+  assert.equal(FALL_CEILING, 900);
+  /* a phone keeps exactly today's count */
+  assert.deepEqual(wantFor(390, 844), { dust: 120, plane: 111, close: 2 });
+  /* a 1080p desk page asked for 756 + 705 = 1,461 and now stops at the ceiling */
+  const hd = wantFor(1920, 1080);
+  assert.equal(hd.dust + hd.plane, 900);
+  assert.ok(Math.abs(hd.dust / hd.plane - 756 / 705) < 0.01, 'the ratio is kept');
+  assert.equal(hd.close, 9, 'the close band is not part of the ceiling');
+  const uhd = wantFor(3840, 2160);
+  assert.equal(uhd.dust + uhd.plane, 900);
+  assert.ok(Math.abs(uhd.dust / uhd.plane - DUST_PER_MP / PLANE_PER_MP) < 0.01);
+  assert.equal(uhd.close, 34);
+  /* below the ceiling nothing changes: the old formula, by hand */
+  for (const [w, h] of [[390, 844], [1280, 800], [1366, 768], [1100, 800]]) {
+    const mp = w * h / 1e6, want = wantFor(w, h);
+    assert.ok(want.dust + want.plane <= 900);
+    assert.equal(want.dust, Math.floor(DUST_PER_MP * mp), `${w}x${h}`);
+    assert.equal(want.plane, Math.floor(PLANE_PER_MP * mp), `${w}x${h}`);
+  }
 });
 
 test('the room above an edge, the phone cap and the tile key', () => {
