@@ -119,6 +119,7 @@ public sealed class AppUpdaterTests
                 var startup = AppUpdater.StartupAsync(shell);
                 await Task.Delay(1500);
                 Assert.Null(AppUpdater.OpenDialog);   // waits behind the age gate
+                Assert.Empty(feed.Requests);
                 CoreSettings.Current.HasAcceptedAgeVerification = true;
                 await startup;
                 Assert.True(MainShellWindow.IsStartupDialogShowing);

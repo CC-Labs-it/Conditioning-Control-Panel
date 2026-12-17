@@ -116,7 +116,8 @@ namespace ConditioningControlPanel.Services
 
         public bool IsRunning { get; private set; }
         /// <summary>A game (lead-in, clip, answer or retry message) is in progress.</summary>
-        public bool IsBusy { get; private set; }
+        private bool _busy;
+        public bool IsBusy { get => _busy || _local?.HasPending == true; private set => _busy = value; }
         /// <summary>A game is waiting for another fullscreen interaction to end.</summary>
         public bool IsQueued => _queued != null;
         /// <summary>The effects choice is latched for the whole round, including retry/mercy cards.</summary>

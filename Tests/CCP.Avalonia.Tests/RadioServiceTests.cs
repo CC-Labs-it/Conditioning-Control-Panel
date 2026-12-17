@@ -110,7 +110,7 @@ public sealed class RadioServiceTests : IDisposable
     {
         WriteShipped(("bambi-1", "Bambi One", "bimbo"), ("drone-1", "Drone One", "drone"));
         var manifest = "{\"winter\":{\"on\":true,\"from\":\"2026-12-15\",\"to\":\"2027-01-06\"},\"tracks\":["
-                     + "{\"id\":\"snow-1\",\"title\":\"Snow One\",\"playlist\":\"winter\",\"duration\":150,\"url\":\"" + MediaHost.RadioSongs + "snow-1.mp3\"}]}";
+                     + "{\"id\":\"snow-1\",\"title\":\"Snow One\",\"playlist\":\"winter\",\"duration\":150,\"url\":\"" + MediaHost.RadioSongs + "snow-1.mp3\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
         var settings = new AppSettings { ActiveModId = BuiltInMods.DronificationId, RadioAutoStart = false };
         var saves = 0;
         var svc = CreateService(new FakePlayer(), settings, fetchText: _ => Task.FromResult<string?>(manifest), save: () => saves++);
@@ -160,7 +160,7 @@ public sealed class RadioServiceTests : IDisposable
         var manifest = "{\"tracks\":["
                      + "{\"id\":\"good-song\",\"title\":\"Good\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "good-song.mp3\",\"sha256\":\"" + goodSha + "\"},"
                      + "{\"id\":\"bad-song\",\"title\":\"Bad\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "bad-song.mp3\",\"sha256\":\"" + goodSha + "\"},"
-                     + "{\"id\":\"fail-song\",\"title\":\"Fail\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "fail-song.mp3\"}]}";
+                     + "{\"id\":\"fail-song\",\"title\":\"Fail\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "fail-song.mp3\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
         var fetches = new Dictionary<string, int>();
         Stream? failedDst = null;
         var player = new FakePlayer();
@@ -223,7 +223,7 @@ public sealed class RadioServiceTests : IDisposable
         var cachedFile = Path.Combine(cacheDir, "cached-1.mp3");
         File.WriteAllBytes(cachedFile, cachedBytes);
         File.WriteAllText(Path.Combine(_userData, "radio", "radio.json"),
-            "{\"tracks\":[{\"id\":\"uncached-1\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "uncached-1.mp3\"},"
+            "{\"tracks\":[{\"id\":\"uncached-1\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "uncached-1.mp3\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},"
           + "{\"id\":\"cached-1\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "cached-1.mp3\",\"sha256\":\"" + Sha256Hex(cachedBytes) + "\"}]}");
 
         int net = 0;

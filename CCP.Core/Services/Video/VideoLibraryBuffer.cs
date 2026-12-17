@@ -39,6 +39,8 @@ internal sealed class VideoLibraryBuffer
         if (resume != null) CoreDispatch.Post(resume);
     }
 
+    public bool HasPending => _waiting != null;
+
     public void CancelPending() => _waiting = null;
 
     public bool WaitIfCold(Action resume)

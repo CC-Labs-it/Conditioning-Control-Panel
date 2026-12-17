@@ -331,7 +331,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 3 * 1024 * 1024 };
                 var bytes = await httpClient.GetByteArrayAsync(imageUrl);
 
                 using var stream = new MemoryStream(bytes);

@@ -253,8 +253,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 var json = await _fetchText(RadioCatalog.ManifestUrl).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(json)) return;
-                if (RadioCatalog.ParseManifest(json).Tracks.Count == 0 && !json.Contains("\"winter\"")) return;
-                try { Directory.CreateDirectory(RadioDir); File.WriteAllText(ManifestCachePath, json); }
+                if (!RadioCatalog.CanReplaceManifest(json)) return;
+                try
+                {
+                    Directory.CreateDirectory(RadioDir);
+                    var tmp = ManifestCachePath + ".tmp";
+                    File.WriteAllText(tmp, json);
+                    File.Move(tmp, ManifestCachePath, overwrite: true);
+                }
                 catch (Exception ex) { Log.Debug("Radio: manifest cache write: {E}", ex.Message); }
                 _postUi(() => { ApplyManifest(json); if (Current == null) PickStartTrack(); });
             }
@@ -472,6 +478,27 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
         }
 
+        internal sealed class TrackStream(string path) : FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None)
+        {
+            private void Check(int count)
+            {
+                if (Position > 30L * 1024 * 1024 - count) throw new IOException("Radio track exceeds download limit.");
+            }
+            public override void Write(byte[] buffer, int offset, int count) { Check(count); base.Write(buffer, offset, count); }
+            public override void Write(ReadOnlySpan<byte> buffer) { Check(buffer.Length); base.Write(buffer); }
+            public override void WriteByte(byte value) { Check(1); base.WriteByte(value); }
+            public override Task WriteAsync(byte[] buffer, int offset, int count, System.Threading.CancellationToken cancellationToken)
+            {
+                Check(count);
+                return base.WriteAsync(buffer, offset, count, cancellationToken);
+            }
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, System.Threading.CancellationToken cancellationToken = default)
+            {
+                Check(buffer.Length);
+                return base.WriteAsync(buffer, cancellationToken);
+            }
+        }
+
         private async Task<string?> FetchAsync(RadioTrack t)
         {
             var path = CachedPath(t);
@@ -484,7 +511,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     return path;
                 Directory.CreateDirectory(CacheDir);
                 bool ok;
-                await using (var dst = File.Create(part))
+                await using (var dst = new TrackStream(part))
                     ok = await _downloadTo(t.Url, dst).ConfigureAwait(false);
                 if (!ok) { TryDelete(part); return null; }
                 if (!string.IsNullOrEmpty(t.Sha256) && !string.Equals(HashFile(part), t.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -515,7 +542,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private static HttpClient CreateHttp()
         {
-            var h = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            var h = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(3) };
             h.DefaultRequestHeaders.UserAgent.ParseAdd("ConditioningControlPanel-Radio/1.0");
             return h;
         }

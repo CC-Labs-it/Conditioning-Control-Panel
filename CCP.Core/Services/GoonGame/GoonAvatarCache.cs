@@ -60,17 +60,7 @@ namespace ConditioningControlPanel.Services.GoonGame
         /// <summary>3 s, per contract — an avatar may never be on the critical path of anything.</summary>
         private static readonly HttpClient Http = BuildHttpClient();
 
-        private static HttpClient BuildHttpClient()
-        {
-            var c = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            try
-            {
-                c.DefaultRequestHeaders.UserAgent.ParseAdd(
-                    $"ConditioningControlPanel/{CoreReleaseContent.AppVersion}");
-            }
-            catch { }
-            return c;
-        }
+        internal static HttpClient BuildHttpClient() => new() { Timeout = TimeSpan.FromSeconds(3) };
 
         public static string Dir => Path.Combine(CorePaths.UserData, "goon_avatars");
 

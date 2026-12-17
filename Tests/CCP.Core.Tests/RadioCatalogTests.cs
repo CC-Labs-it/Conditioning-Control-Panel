@@ -94,6 +94,16 @@ public sealed class RadioCatalogTests
     }
 
     [Fact]
+    public void OnlyAnExplicitEmptyArrayCanWithdrawAllTracks()
+    {
+        Assert.True(RadioCatalog.CanReplaceManifest("""{"tracks":[]}"""));
+        Assert.False(RadioCatalog.CanReplaceManifest("{}"));
+        Assert.False(RadioCatalog.CanReplaceManifest("invalid"));
+        Assert.False(RadioCatalog.CanReplaceManifest("""{"tracks":[{"id":"a","playlist":"winter","url":"https://media.cclabs.app/song.mp3"}]}"""));
+        Assert.False(RadioCatalog.CanReplaceManifest("""{"tracks":[{"id":"a","playlist":"winter","url":"https://media.cclabs.app.example.org/song.mp3","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}"""));
+    }
+
+    [Fact]
     public void ParseManifest_validates_rows_keeps_sha256_and_reads_winter_block()
     {
         var sha = new string('a', 64);

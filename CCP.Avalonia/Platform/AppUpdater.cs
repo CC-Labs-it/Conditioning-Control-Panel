@@ -248,14 +248,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _ = QueueBrowserResetNoticeAsync(shell, () => closed);
                 _ = QueueHomeProfileNoticeAsync(shell, () => closed);
 
-                var info = await CheckAsync(force: false);
-                if (info?.IsNewer != true) return;
-                shell.ShowUpdatePill(info.Version);
-
-                // Stricter than WPF (App.xaml.cs:5627 queues at once): held while the age gate is unanswered. Not held
-                // for a hidden panel: WPF's ladder reads IsLoaded, so a tray start gets the offer (ShowDialogSafe).
                 while (!closed && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
+                if (closed) return;
+                var info = await CheckAsync(force: false);
+                if (closed || info?.IsNewer != true) return;
+                shell.ShowUpdatePill(info.Version);
                 if (!closed) StartupLadder.EnqueueModal("update-available", 80, async () =>
                 {
                     if (CoreSettings.Current.HasAcceptedAgeVerification && !_busy && !_offered)
