@@ -276,12 +276,23 @@ namespace ConditioningControlPanel.Services.Remote
                 }
                 else
                 {
-                    n = h.HandBackAllButStrict(current);
-                    if (h.HandBack(RemoteHeld.StrictLock, Read(current, RemoteHeld.StrictLock)) is int v)
+                    // Row C71: a subscriber that throws on another field (its value has landed) no longer skips the Strict
+                    // Lock hand-back, nor sends the record to the bin below: it counts as written, so the settings are saved
+                    // and the new app keeps the record until a save of the handed-back values reaches disk.
+                    var threw = false;
+                    n = 0;
+                    try { n = h.HandBackAllButStrict(current); }
+                    catch (Exception ex) { threw = true; Serilog.Log.Warning(ex, "[RemoteControl] A handed-back setting threw; Strict Lock is still handed back"); }
+                    try
                     {
-                        Write(current, RemoteHeld.StrictLock, v);
-                        n++;
+                        if (h.HandBack(RemoteHeld.StrictLock, Read(current, RemoteHeld.StrictLock)) is int v)
+                        {
+                            n++;
+                            Write(current, RemoteHeld.StrictLock, v);
+                        }
                     }
+                    catch (Exception ex) { threw = true; Serilog.Log.Warning(ex, "[RemoteControl] The handed-back Strict Lock threw"); }
+                    if (threw) n = Math.Max(n, 1);
                 }
                 Serilog.Log.Information("[RemoteControl] The last remote session did not end cleanly; handed back {Count} of the wearer's settings", n);
                 if (n > 0 && settings != null)
