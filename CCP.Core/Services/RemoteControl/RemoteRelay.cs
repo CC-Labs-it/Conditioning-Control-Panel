@@ -506,8 +506,15 @@ namespace ConditioningControlPanel.Services
                 : null;
             if (local != null)
             {
-                var (done, _) = CoreDispatch.Invoke(() => { local(); return 0; }, TimeSpan.FromSeconds(10));
-                if (!done) CoreDispatch.Post(local);
+                // Row C87: a throw inside the step (a hand-back subscriber, the forced stop) is logged here, so the
+                // dispatch reads the step as done and never posts it a second time; the signal still goes out.
+                void Step()
+                {
+                    try { local(); }
+                    catch (Exception ex) { Log.Warning(ex, "[RemoteControl] wearer {Kind} step failed", kind); }
+                }
+                var (done, _) = CoreDispatch.Invoke(() => { Step(); return 0; }, TimeSpan.FromSeconds(10));
+                if (!done) CoreDispatch.Post(Step);
             }
             var uid = _unifiedId();
             if (string.IsNullOrEmpty(uid)) return false;

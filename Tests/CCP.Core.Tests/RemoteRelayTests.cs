@@ -357,21 +357,22 @@ public sealed class RemoteRelayTests
     // Row C83 e (rows C67 b and C83): the wearer's Stop with the panic key off goes through the shared hand-back and
     // release. A spiral subscriber that throws there still gives the member's Strict Lock back, turns the panic key back
     // on, repaints the overlays after the throw, and the signal still goes out. The dispatch stand-ins act as the app's:
-    // a throw inside Invoke reads as "not completed" and the step is posted again (collected here, not run).
+    // a throw out of Invoke reads as "not completed" and a posted step runs later (run here at once). Row C87: the
+    // throw is logged inside the step, so nothing is posted again and each part ran exactly once.
     [Fact]
     public async Task Stop_signal_with_a_throwing_hand_back_still_releases_repaints_and_signals()
     {
-        var (old, prevLd, oldRefresh, oldInvoke, oldPost) = (CoreSettings.ServiceProvider, LockdownService.Current,
-            RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider, CoreDispatch.PostProvider);
+        var (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSync) = (CoreSettings.ServiceProvider, LockdownService.Current,
+            RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.PanicKeyUiSync);
         var settings = new SettingsService();
         CoreSettings.ServiceProvider = () => settings;
         LockdownService.Current = null;
         var s = settings.Current;
         bool thrown = false;
-        int repaintsAfterThrow = 0;
+        int repaintsAfterThrow = 0, throws = 0, releases = 0;
         System.ComponentModel.PropertyChangedEventHandler throwOnSpiral = (_, e) =>
         {
-            if (e.PropertyName == nameof(AppSettings.SpiralEnabled)) { thrown = true; throw new InvalidOperationException("stand-in subscriber"); }
+            if (e.PropertyName == nameof(AppSettings.SpiralEnabled)) { thrown = true; throws++; throw new InvalidOperationException("stand-in subscriber"); }
         };
         var posted = new List<Action>();
         RemoteCommands.RefreshOverlays = () => { };
@@ -385,9 +386,11 @@ public sealed class RemoteRelayTests
             Assert.Null(RemoteCommands.Execute("show_spiral", null));
             Assert.True(s.StrictLockEnabled && s.SpiralEnabled);
             RemoteCommands.RefreshOverlays = () => { if (thrown) repaintsAfterThrow++; };
+            LockdownService.PanicKeyUiSync = () => releases++;
             CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
-            CoreDispatch.PostProvider = posted.Add;
+            CoreDispatch.PostProvider = a => { posted.Add(a); a(); };
             s.PropertyChanged += throwOnSpiral;
+            var generation = RemoteCommands.PanicGeneration;
             Assert.True(await r.SendSignalAsync("stop"));
             s.PropertyChanged -= throwOnSpiral;
             Assert.True(thrown);
@@ -396,13 +399,52 @@ public sealed class RemoteRelayTests
             Assert.False(s.SpiralEnabled);
             Assert.Equal(1, repaintsAfterThrow);
             Assert.Equal("stop", (string?)f.Seen.Last().Body["text"]);
+            Assert.Empty(posted);
+            Assert.Equal(1, throws);
+            Assert.Equal(1, releases);
+            Assert.Equal(generation + 1, RemoteCommands.PanicGeneration);   // the remote haptics stopped once
+            Assert.Equal(1, f.Seen.Count(x => x.Path == "/v2/remote/emote" && (string?)x.Body["text"] == "stop"));
         }
         finally
         {
             s.PropertyChanged -= throwOnSpiral;
             ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
             (CoreSettings.ServiceProvider, LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider,
-                CoreDispatch.PostProvider) = (old, prevLd, oldRefresh, oldInvoke, oldPost);
+                CoreDispatch.PostProvider, LockdownService.PanicKeyUiSync) = (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSync);
+        }
+    }
+
+    // Row C87: the wearer's Stop with the panic key on runs the forced stop of the effects. A forced stop that throws is
+    // logged inside the step: it runs once, nothing is posted again, and the signal still goes out.
+    [Fact]
+    public async Task Stop_signal_with_a_throwing_forced_stop_runs_it_once_and_signals()
+    {
+        var (old, prevLd, oldInvoke, oldPost) = (CoreSettings.ServiceProvider, LockdownService.Current,
+            CoreDispatch.InvokeProvider, CoreDispatch.PostProvider);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        LockdownService.Current = null;
+        var forced = new List<bool>();
+        var posted = new List<Action>();
+        try
+        {
+            settings.Current.PanicKeyEnabled = true;
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => null,
+                (bool force, bool _, bool _) => { forced.Add(force); throw new InvalidOperationException("stand-in stop"); }, f) { AutoPoll = false };
+            await r.StartAsync("light");
+            CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
+            CoreDispatch.PostProvider = a => { posted.Add(a); a(); };
+            Assert.True(await r.SendSignalAsync("stop"));
+            Assert.Equal(new[] { true }, forced);
+            Assert.Empty(posted);
+            Assert.Equal(1, f.Seen.Count(x => x.Path == "/v2/remote/emote" && (string?)x.Body["text"] == "stop"));
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (CoreSettings.ServiceProvider, LockdownService.Current, CoreDispatch.InvokeProvider, CoreDispatch.PostProvider)
+                = (old, prevLd, oldInvoke, oldPost);
         }
     }
 
