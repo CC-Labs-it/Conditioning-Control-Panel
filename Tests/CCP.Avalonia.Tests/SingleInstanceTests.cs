@@ -1277,15 +1277,51 @@ namespace CCP.Avalonia.Tests
         /// Row C110: the scan matches literal source text. The exit method must OPEN with the guarded step-down call (one
         /// pattern anchored at the method's signature, so nothing can run above the call and the call cannot sit inside a
         /// condition, a lambda or a block comment), and Program must name DesktopExiting exactly once, in the assignment
-        /// alone on its line after a finished statement. Every failure message names the text to restore.</summary>
+        /// alone on its line after a finished statement. Every failure message names the text to restore.
+        /// Row C122: STILL A TEXT MATCH, made harder to pass by a harmful edit. Comments are removed by a small reader that
+        /// knows C# strings and characters, so a "//" inside a string no longer hides the rest of its line. The hook's name
+        /// is counted across every source file of the app (bin and obj left out): one declaration, one invoke, one
+        /// assignment, so a second write anywhere fails. The app's own subscription of the exit is pinned (one
+        /// subscription to any Exit event in the app, one other mention of the exit method), so a wrapper in its place
+        /// fails. The assignment must sit at the brace depth of the claim, with no preprocessor line between the two, so a
+        /// block, a lambda body or an #if around it fails; a block comment around it removes it and fails the count.</summary>
         [Fact]
         public void TheDesktopExitStepsTheCopyDownBeforeTheToyStopAndTheSave()
         {
             var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(ThisFolder(), "..", ".."));
-            static string Code(string path) =>
-                System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(path), @"//[^\n]*", "");
+            var appDir = System.IO.Path.Combine(root, "CCP.Avalonia");
+            static string Code(string path) => StripComments(File.ReadAllText(path), blankStrings: false);
             static string Literal(string what) =>
-                "this test matches literal source text (line comments removed, block comments kept): " + what;
+                "this test matches literal source text (comments removed by a reader that knows C# strings): " + what;
+            static int Count(string text, string pattern) => System.Text.RegularExpressions.Regex.Matches(text, pattern).Count;
+
+            // Every source file of the app, bin and obj (build output, generated code) left out; strings blanked too.
+            var sources = new System.Collections.Generic.List<(string Name, string Code)>();
+            void Walk(string dir)
+            {
+                foreach (var file in Directory.EnumerateFiles(dir, "*.cs"))
+                    sources.Add((System.IO.Path.GetRelativePath(appDir, file), StripComments(File.ReadAllText(file), blankStrings: true)));
+                foreach (var sub in Directory.EnumerateDirectories(dir))
+                {
+                    var name = System.IO.Path.GetFileName(sub);
+                    if (dir == appDir && (name.Equals("bin", StringComparison.OrdinalIgnoreCase) || name.Equals("obj", StringComparison.OrdinalIgnoreCase))) continue;
+                    Walk(sub);
+                }
+            }
+            Walk(appDir);
+            Assert.True(sources.Count > 100, Literal($"the app's source files were not found under {appDir}"));
+            string Where(string pattern) => string.Join(", ", sources.Where(s => Count(s.Code, pattern) > 0)
+                .Select(s => $"{s.Name} x{Count(s.Code, pattern)}"));
+            int Total(string pattern) => sources.Sum(s => Count(s.Code, pattern));
+            Assert.True(Total(@"\bDesktopExiting\b") == 3,
+                Literal($"the app must name DesktopExiting exactly three times (its declaration and invoke in App.axaml.cs, its assignment in Program.cs); found in: {Where(@"\bDesktopExiting\b")}"));
+            Assert.True(Total(@"internal static Action\? DesktopExiting;") == 1 && Total(@"\bDesktopExiting\?\.Invoke\(\)") == 1
+                    && Total(@"\bApp\.DesktopExiting = instance\.StepDown;") == 1,
+                Literal("the three mentions must be \"internal static Action? DesktopExiting;\", \"DesktopExiting?.Invoke()\" and \"App.DesktopExiting = instance.StepDown;\"; restore them"));
+            Assert.True(Total(@"\bExit\s*\+=") == 1 && Total(@"(?m)^[ \t]*desktop\.Exit \+= OnDesktopExit;[ \t\r]*$") == 1,
+                Literal($"the app must subscribe to an Exit event exactly once, with \"desktop.Exit += OnDesktopExit;\" alone on its line; found in: {Where(@"\bExit\s*\+=")}"));
+            Assert.True(Total(@"\bOnDesktopExit\b") == 2,
+                Literal($"the app must name OnDesktopExit exactly twice (its signature and its subscription); found in: {Where(@"\bOnDesktopExit\b")}"));
 
             const string signature = "private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)";
             const string opening = "{ try { DesktopExiting?.Invoke(); }";
@@ -1321,6 +1357,99 @@ namespace CCP.Avalonia.Tests
             int assign = line.Index;
             Assert.True(assign > claim && assign < run,
                 Literal($"\"{assignment}\" must sit after the claim and before \"StartWithClassicDesktopLifetime(\" in Program.cs; restore it there"));
+            // Row C122: the same block as the claim (strings blanked, so a brace inside a string is not counted) and no
+            // preprocessor line between the claim and the assignment.
+            var blank = StripComments(File.ReadAllText(System.IO.Path.Combine(appDir, "Program.cs")), blankStrings: true);
+            Assert.Equal(program.Length, blank.Length);
+            static int Depth(string text, int at) => text[..at].Count(c => c == '{') - text[..at].Count(c => c == '}');
+            Assert.True(Depth(blank, assign) == Depth(blank, claim),
+                Literal($"\"{assignment}\" must sit in the same block as the claim in Program.cs (no block, lambda body or other braces around it); restore it there"));
+            Assert.False(System.Text.RegularExpressions.Regex.IsMatch(program[claim..assign], @"^[ \t]*#", System.Text.RegularExpressions.RegexOptions.Multiline),
+                Literal($"no preprocessor line (#if, #else, #endif, ...) may stand between the claim and \"{assignment}\" in Program.cs; remove it"));
+        }
+
+        /// <summary>Row C122: C# source with its comments turned into spaces (line breaks kept, so positions and lines stay),
+        /// reading strings ("...", @"...", $"...", raw """...""") and characters ('.') so that comment marks inside them
+        /// stay code. With <paramref name="blankStrings"/> the insides of strings and characters become spaces too. A text
+        /// reader, not a compiler: an interpolation hole holding a string of its own may be read a little off.</summary>
+        static string StripComments(string src, bool blankStrings)
+        {
+            var o = new System.Text.StringBuilder(src.Length);
+            int i = 0, n = src.Length;
+            void Blank(int from, int to, bool keep)
+            {
+                for (int k = from; k < to; k++) o.Append(keep || src[k] == '\n' || src[k] == '\r' ? src[k] : ' ');
+            }
+            while (i < n)
+            {
+                char c = src[i];
+                if (c == '/' && i + 1 < n && src[i + 1] == '/')
+                {
+                    int end = src.IndexOf('\n', i);
+                    if (end < 0) end = n;
+                    Blank(i, end, keep: false);
+                    i = end;
+                }
+                else if (c == '/' && i + 1 < n && src[i + 1] == '*')
+                {
+                    int end = src.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                    end = end < 0 ? n : end + 2;
+                    Blank(i, end, keep: false);
+                    i = end;
+                }
+                else if (c == '"' || ((c == '@' || c == '$') && i + 1 < n && (src[i + 1] == '"' || src[i + 1] == '@' || src[i + 1] == '$')))
+                {
+                    int start = i;
+                    bool verbatim = false;
+                    while (i < n && (src[i] == '@' || src[i] == '$')) { verbatim |= src[i] == '@'; i++; }
+                    if (i >= n || src[i] != '"') { Blank(start, i, keep: true); continue; }
+                    int quotes = 0;
+                    while (i + quotes < n && src[i + quotes] == '"') quotes++;
+                    int open = i;
+                    int body;
+                    int end;
+                    if (quotes >= 3)
+                    {
+                        // A raw string: it ends at the same run of quotes.
+                        body = i + quotes;
+                        int close = src.IndexOf(new string('"', quotes), body, StringComparison.Ordinal);
+                        end = close < 0 ? n : close + quotes;
+                        Blank(start, body, keep: true);
+                        Blank(body, close < 0 ? n : close, keep: !blankStrings);
+                        Blank(close < 0 ? n : close, end, keep: true);
+                        i = end;
+                        continue;
+                    }
+                    body = open + 1;
+                    int k2 = body;
+                    while (k2 < n)
+                    {
+                        if (verbatim) { if (src[k2] == '"') { if (k2 + 1 < n && src[k2 + 1] == '"') { k2 += 2; continue; } break; } }
+                        else if (src[k2] == '\\') { k2 += 2; continue; }
+                        else if (src[k2] == '"' || src[k2] == '\n') break;
+                        k2++;
+                    }
+                    if (k2 > n) k2 = n;
+                    end = k2 < n && src[k2] == '"' ? k2 + 1 : k2;
+                    Blank(start, body, keep: true);
+                    Blank(body, k2, keep: !blankStrings);
+                    Blank(k2, end, keep: true);
+                    i = end;
+                }
+                else if (c == '\'')
+                {
+                    int k3 = i + 1;
+                    while (k3 < n && src[k3] != '\'' && src[k3] != '\n') k3 += src[k3] == '\\' ? 2 : 1;
+                    if (k3 > n) k3 = n;
+                    int end = k3 < n && src[k3] == '\'' ? k3 + 1 : k3;
+                    o.Append('\'');
+                    Blank(i + 1, k3, keep: !blankStrings);
+                    Blank(k3, end, keep: true);
+                    i = end;
+                }
+                else { o.Append(c); i++; }
+            }
+            return o.ToString();
         }
 
         /// <summary>Row C89 T5: the new pipe is one character longer than the show pipe and never equal to it. On Unix .NET
