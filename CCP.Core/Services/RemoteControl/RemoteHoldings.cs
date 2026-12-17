@@ -194,11 +194,21 @@ namespace ConditioningControlPanel.Services.Remote
             deleted = Task.CompletedTask;
             var path = Path.Combine(dir, FileName);
             if (current == null || !File.Exists(path)) return 0;
-            var later = false;
+            var notHere = false;   // the file is deleted later (SaveThenDelete) or left for the next launch (C13)
             try
             {
+                // Row C13: a file that cannot be READ (a sharing lock, an antivirus scan, access denied) is left for the next
+                // launch and changes nothing; only a file that was read and cannot be parsed takes the fail-open path below.
+                string text;
+                try { text = File.ReadAllText(path); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    notHere = true;
+                    Serilog.Log.Warning("[RemoteControl] {File} could not be read ({Error}); left for the next launch", FileName, ex.Message);
+                    return 0;
+                }
                 RemoteHoldings? h = null;
-                try { h = FromJson(File.ReadAllText(path)); }
+                try { h = FromJson(text); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] {File} could not be read", FileName); }
                 int n;
                 if (h == null)
@@ -221,7 +231,7 @@ namespace ConditioningControlPanel.Services.Remote
                 Serilog.Log.Information("[RemoteControl] The last remote session did not end cleanly; handed back {Count} of the wearer's settings", n);
                 if (n > 0 && saveNow != null)
                 {
-                    later = true;
+                    notHere = true;
                     deleted = SaveThenDelete(saveNow, () => Clear(dir), FileName);
                 }
                 return n;
@@ -231,7 +241,7 @@ namespace ConditioningControlPanel.Services.Remote
                 Serilog.Log.Warning(ex, "[RemoteControl] {File} could not be applied; left as is", FileName);
                 return 0;
             }
-            finally { if (!later) Clear(dir); }
+            finally { if (!notHere) Clear(dir); }
         }
 
         /// <summary>Runs an immediate settings save; a throw counts as a failed save.</summary>
