@@ -777,6 +777,120 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C96: a clock whose timer throws once on Dispose when armed, so the remote toy's Stop throws once, after its
+    // player stopped and its pulses were cancelled (the stand-in for a stop that throws).
+    private sealed class ThrowOnceOnStopClock : TimeProvider
+    {
+        public bool Armed;
+        public int Throws;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new StopTimer(this);
+        private sealed class StopTimer(ThrowOnceOnStopClock clock) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose()
+            {
+                if (!clock.Armed) return;
+                clock.Armed = false;
+                clock.Throws++;
+                throw new InvalidOperationException("stand-in toy stop");
+            }
+            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+        }
+    }
+
+    // Row C96: a session end over the member's own run stops the remote toy first; a throw from that stop no longer skips
+    // the hand-back, so the controller's spiral goes back to the member's own (before, the record was dropped after it).
+    [Fact]
+    public async Task Session_end_over_a_local_run_hands_the_visuals_back_when_the_toy_stop_throws()
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+            CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, RemoteCommands.IsSessionRemoteStarted);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        (CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, RemoteCommands.IsSessionRemoteStarted) = (null, null, null);
+        var clock = new ThrowOnceOnStopClock();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, clock)
+        { Sink = _ => null };
+        var s = settings.Current;
+        try
+        {
+            (s.AudioOnlySession, s.SpiralEnabled) = (true, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Assert.Null(RemoteCommands.Execute("show_spiral", null));
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            CoreEngine.Start();
+            Assert.True(RemoteCommands.LeavesLocalRun(false));
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.True(s.SpiralEnabled);
+
+            clock.Armed = true;
+            await r.StopAsync();
+            Assert.Equal(1, clock.Throws);
+            Assert.False(r.IsActive);
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.False(s.SpiralEnabled);
+            Assert.True(CoreEngine.IsRunning);   // the member's own run stays
+        }
+        finally
+        {
+            CoreEngine.Stop();
+            RemoteCommands.ReleaseOverlayStop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+                CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, RemoteCommands.IsSessionRemoteStarted) = old;
+        }
+    }
+
+    // Row C96: a controller leaving stops the remote toy first; a throw from that stop no longer skips the release of the
+    // member's Strict Lock and panic key in the same pass (no dispatcher here, so nothing runs the leave a second time).
+    [Fact]
+    public async Task Controller_leave_releases_the_strict_lock_when_the_toy_stop_throws()
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+            CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        (CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current) = (null, null, null);
+        var clock = new ThrowOnceOnStopClock();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, clock)
+        { Sink = _ => null };
+        var s = settings.Current;
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.StopEffectsOnRemoteDisconnect) = (false, true, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            Assert.True(r.ControllerConnected);
+            Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+            Assert.True(s.StrictLockEnabled);
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+
+            clock.Armed = true;
+            Poll(f, "{\"controller_connected\":false}");
+            await r.PollOnceAsync();
+            Assert.Equal(1, clock.Throws);
+            Assert.False(r.ControllerConnected);
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.False(s.StrictLockEnabled);
+            Assert.True(s.PanicKeyEnabled);
+        }
+        finally
+        {
+            RemoteCommands.ReleaseOverlayStop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+                CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current) = old;
+        }
+    }
+
     [Fact]
     public async Task More_signal_posts_without_stopping_and_rejects_unknown_kinds()
     {

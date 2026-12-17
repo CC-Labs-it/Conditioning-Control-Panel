@@ -425,10 +425,15 @@ namespace ConditioningControlPanel.Services
 
         private void ReleaseOnLeave()
         {
-            RemoteCommands.RemoteHaptics.Stop();
+            // Row C96: the toy stops first, and a throw from that stop never skips the release in this pass. Its error goes on
+            // after the release, so a dispatcher that runs the leave again on a throw (ControllerLeft) still does.
+            Exception? stopFailed = null;
+            try { RemoteCommands.RemoteHaptics.Stop(); }
+            catch (Exception ex) { stopFailed = ex; Log.Warning(ex, "[RemoteControl] leave: remote haptic stop failed"); }
             Remote.RemoteWearer.ReleaseSafetyState();
             if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
                 try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
+            if (stopFailed != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(stopFailed).Throw();
         }
 
         private int _leaveGeneration;

@@ -343,7 +343,8 @@ namespace ConditioningControlPanel.Services
             {
                 // WPF ReleaseRemoteHoldings (RemoteControlService.cs:964, :1125, :1154): the wearer's run keeps its
                 // services, autonomy and cards; only what the controller holds goes back.
-                RemoteHaptics.Stop();
+                // Row C96: the toy stops first, and a throw from that stop never skips the hand-back below.
+                try { RemoteHaptics.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] remote haptic stop failed"); }
                 // WPF ReleaseRemoteHoldings stops the controller's browser video before handing back settings.
                 try { StopBrowserVideo?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] browser video stop failed"); }
                 // Row B213: the hand-back sets settings (synchronous subscribers) and starts or stops Brain Drain; a
