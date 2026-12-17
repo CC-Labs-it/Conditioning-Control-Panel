@@ -450,12 +450,9 @@ namespace ConditioningControlPanel.Services
                     // static avatar when an emotes.json is missing or malformed.
                     LintEmoteFolders(tempDir, manifest.Id);
 
-                    // Move to permanent location (overwrite existing if same ID)
+                    // Move to permanent location (overwrite existing if same ID), staged and swapped (row B52).
                     var installDir = Path.Combine(_modsFolder, manifest.Id);
-                    if (Directory.Exists(installDir))
-                        Directory.Delete(installDir, recursive: true);
-
-                    CopyDirectory(tempDir, installDir);
+                    SwapInModFolder(tempDir, installDir);
 
                     // Register
                     var package = new ModPackage(manifest, installDir, isBuiltIn: false);
@@ -2242,6 +2239,49 @@ namespace ConditioningControlPanel.Services
             _log?.Information("Extracted built-in mod {BuiltInId} from {Path} ({Source})",
                 builtInId, source.Path, source.FromPack ? "content pack" : "install dir");
             return true;
+        }
+
+        /// <summary>
+        /// Row B52 (files review FL3): installing over an existing id deleted the old folder before the copy, so a
+        /// failed copy lost the member's mod, and one file held open (a mod sound playing, its video, an avatar
+        /// frame: the active mod's files are opened from this folder while the app runs) made the delete throw
+        /// halfway with the folder half gone. Now the package is copied into a staging folder beside the mods folder
+        /// (same volume, outside <see cref="LoadInstalledMods"/>'s scan, so a leftover is never loaded as a mod),
+        /// the old folder is renamed aside, the staged one renamed in, and the old one removed only after the swap
+        /// succeeded. A rename that fails (a file of the old folder in use) leaves the old folder exactly as it was
+        /// and the install fails with the message it always had. Throws on failure.
+        /// </summary>
+        private void SwapInModFolder(string extracted, string installDir)
+        {
+            var stagingRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_modsFolder))!, "mods-staging");
+            var id = Path.GetFileName(installDir);
+            if (Directory.Exists(stagingRoot))
+                foreach (var leftover in Directory.GetDirectories(stagingRoot, id + ".*")) TryDeleteTree(leftover);
+            var stamp = Guid.NewGuid().ToString("N")[..8];
+            var staged = Path.Combine(stagingRoot, id + "." + stamp + StagingSuffix);
+            var retired = Path.Combine(stagingRoot, id + "." + stamp + RetiredSuffix);
+            try { CopyDirectory(extracted, staged); }
+            catch { TryDeleteTree(staged); throw; }
+
+            var hadOld = Directory.Exists(installDir);
+            if (hadOld)
+            {
+                try { Directory.Move(installDir, retired); }
+                catch { TryDeleteTree(staged); throw; }
+            }
+            try { Directory.Move(staged, installDir); }
+            catch
+            {
+                if (hadOld)
+                {
+                    try { Directory.Move(retired, installDir); }
+                    catch (Exception restoreEx) { _log?.Error(restoreEx, "Mod install: could not put the old folder back from {Path}", retired); }
+                }
+                TryDeleteTree(staged);
+                throw;
+            }
+            if (hadOld && !TryDeleteTree(retired))
+                _log?.Information("Mod install: the replaced folder {Path} still has locked files; the next install of this mod removes it", retired);
         }
 
         /// <summary>Best-effort recursive delete. False = locked/failed; the caller decides what to log.</summary>

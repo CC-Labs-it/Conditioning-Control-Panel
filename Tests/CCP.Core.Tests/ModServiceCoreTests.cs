@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -66,7 +67,7 @@ public sealed class ModServiceCoreTests
             try { File.Delete(f); }
             catch (IOException) when (f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) { }
         }
-        foreach (var dir in new[] { "mods", "builtin_mods", "content" })
+        foreach (var dir in new[] { "mods", "mods-staging", "builtin_mods", "content" })
             if (Directory.Exists(Path.Combine(Root, dir))) Directory.Delete(Path.Combine(Root, dir), recursive: true);
     }
 
@@ -343,6 +344,44 @@ public sealed class ModServiceCoreTests
         Assert.Equal(installs, r.Success);
         if (!installs) Assert.Contains(minAppVersion, r.ErrorMessage);
         Assert.Equal(installs, Directory.Exists(Path.Combine(Root, "mods", "versioned-mod")));
+    });
+
+    // Row B52 (FL3): a reinstall over an existing id is staged and swapped. A file of the old folder held open (a mod
+    // sound playing) used to make the delete-first throw halfway and leave the member's mod half gone.
+    [Fact]
+    public void A_reinstall_that_cannot_replace_the_old_folder_leaves_it_whole() => WithModService((mods, scratch) =>
+    {
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "a.txt", "b.txt"))
+            .GetAwaiter().GetResult().Success);
+        var dir = Path.Combine(Root, "mods", "swap-mod");
+        var r = default(ModInstallResult);
+        using (new FileStream(Path.Combine(dir, "b.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            r = mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "c.txt")).GetAwaiter().GetResult();
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows refuses to move a folder with a file open in it: the install fails and the old folder is whole.
+            Assert.False(r!.Success);
+            Assert.True(File.Exists(Path.Combine(dir, "mod.json")));
+            Assert.True(File.Exists(Path.Combine(dir, "a.txt")));
+            Assert.True(File.Exists(Path.Combine(dir, "b.txt")));
+            Assert.False(File.Exists(Path.Combine(dir, "c.txt")));
+        }
+        else Assert.True(r!.Success);   // Linux renames under an open file; the swap goes through
+        Assert.Equal(new[] { "swap-mod" }, Directory.GetDirectories(Path.Combine(Root, "mods")).Select(Path.GetFileName));
+    });
+
+    [Fact]
+    public void A_reinstall_swaps_the_whole_folder_and_leaves_nothing_beside_it() => WithModService((mods, scratch) =>
+    {
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "a.txt")).GetAwaiter().GetResult().Success);
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "c.txt")).GetAwaiter().GetResult().Success);
+        var dir = Path.Combine(Root, "mods", "swap-mod");
+        Assert.False(File.Exists(Path.Combine(dir, "a.txt")));
+        Assert.True(File.Exists(Path.Combine(dir, "c.txt")));
+        Assert.True(mods.InstalledMods.ContainsKey("swap-mod"));
+        Assert.Equal(new[] { "swap-mod" }, Directory.GetDirectories(Path.Combine(Root, "mods")).Select(Path.GetFileName));
+        var staging = Path.Combine(Root, "mods-staging");
+        Assert.True(!Directory.Exists(staging) || Directory.GetFileSystemEntries(staging).Length == 0);
     });
 
     [Fact]
