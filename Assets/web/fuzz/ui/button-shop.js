@@ -330,6 +330,7 @@ export function openButtonShop(ctx, { tab, skinOptions, chooseSkin, onClose }) {
           if (ctx.state.fuzz < style.price) return;
           if (ctx.spend(style.price, 'face_' + style.id) !== style.price) return;
           ctx.store.set('faces', { ...bag(ctx).faces, [style.id]: true });
+          if (style.season) ctx.emit('season-up-bought', { id: style.season });   // main.js writes the lifetime mark now (sim/season.js markSeasonUp)
           bought(card, style.name);
         } else if (state === 'locked' || state === 'gated') return;
         chooseSkin(style.id);

@@ -58,7 +58,7 @@ import { createNotesDesk } from './ui/notes-card.js';
 import { startStaleCheck } from './ui/stale-check.js';
 import { BUILD_TREE } from './data/build-stamp.js';
 import { isChristmas } from './sim/season.js';   // lane X (Christmas): the one season switch
-import { seasonMarks } from './sim/season.js';   // lane UPGRADES (Christmas): the lifetime mark of a bought Christmas look
+import { keepSeasonUps, markSeasonUp, seasonMarks } from './sim/season.js';   // lane UPGRADES (Christmas): the lifetime mark of a bought Christmas look
 
 const qs = new URLSearchParams(location.search);
 /* Dev doors (jumps, granted items, cheat wallets, the age-gate skip they carry) open only on a local preview.
@@ -515,6 +515,11 @@ function start(init) {
     playing = true;
     if (run.ended) { engine.end(run.ended.id, { restored: true }); ui.start(); return; }
     syncMedia();
+    /* Buy once, keep forever, without waiting on ui/season-ups.js (review correction 2026-12-17): what the player bought in a
+       season is this run's before the first unlock mounts, and a Bauble bought in the Button Shop writes its lifetime mark at
+       the moment of the buy. Both run all year; the later keepSeasonUps inside ui/season-ups.js then changes nothing. */
+    if (keepSeasonUps(run, life)) persist();
+    engine.subscribe('season-up-bought', ({ id } = {}) => { if (markSeasonUp(life, id)) persist(); });
     engine.mountAll(!!saved?.run);
     mountSaveCarry({ doc: document, win: window, cards: ui.cards, on: bridge.on, send: bridge.send, slot: saveSlotOn(ed), small: isSmall(ed), exportSave: () => serialize(run, life, extras), accept: acceptCarried, ed });
     if (isSmall(ed)) mountLockedTile({ doc: document, win: window, send: bridge.send, ed, links: doorLinks, gentle: doorGentle });   // small: the one locked tile, late, opening the door card

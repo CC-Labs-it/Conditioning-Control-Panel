@@ -129,6 +129,30 @@ test('buy once, keep forever: a thing bought in a season is owned from the start
   assert.equal(ups.split('ctx.spend(').length - 1, 1);
 });
 
+test('the Bauble is never sold twice: main.js keeps it before the unlocks mount, and the buy writes the mark at once', () => {
+  const main = code('../main.js');
+  const keep = main.indexOf('if (keepSeasonUps(run, life)) persist();');
+  assert.ok(keep > 0, 'main.js hands the run its kept things itself');
+  assert.ok(keep < main.indexOf('engine.mountAll(!!saved?.run);'), 'before the first unlock mounts');
+  assert.ok(!/isChristmas\(\)[^\n]*keepSeasonUps\(run, life\)/.test(main), 'all year, never behind the season switch');
+  assert.match(main, /engine\.subscribe\('season-up-bought', \(\{ id \} = \{\}\) => \{ if \(markSeasonUp\(life, id\)\) persist\(\); \}\);/);
+  assert.match(main, /^import \{ keepSeasonUps, markSeasonUp, seasonMarks \} from '\.\/sim\/season\.js';/m, 'a static import: no fetch can fail it');
+  const shop = code('../ui/button-shop.js');
+  assert.match(shop, /ctx\.store\.set\('faces', \{ \.\.\.bag\(ctx\)\.faces, \[style\.id\]: true \}\);\s*\n\s*if \(style\.season\) ctx\.emit\('season-up-bought', \{ id: style\.season \}\);/, 'the mark at the moment of the buy');
+  assert.equal(FACE_STYLES.find((s) => s.id === 'bauble').season, 'bauble', 'the event names the id the mark keeps');
+  /* what main.js does with the event, then the next run */
+  const life = createLife();
+  assert.equal(markSeasonUp(life, 'bauble'), true);
+  assert.equal(markSeasonUp(life, 'bauble'), false, 'a second buy event writes nothing');
+  const run = { store: {} };
+  assert.equal(keepSeasonUps(run, life), true, 'main.js hands it over');
+  const after = JSON.stringify(run);
+  assert.equal(keepSeasonUps(run, life), false, 'the later call inside ui/season-ups.js changes nothing');
+  assert.equal(JSON.stringify(run), after);
+  assert.equal(run.store.bubble.faces.bauble, true);
+  assert.equal(styleListed(FACE_STYLES.find((s) => s.id === 'bauble'), { on: true, life, owned: true }), true);
+});
+
 test('shovel: a pile pays its whole ask outside the shared side budget, so no other prize shrinks', () => {
   assert.ok(CONFIG.FULL_PRIZE_SOURCES.includes('shovel'));
   const s = createRun();
