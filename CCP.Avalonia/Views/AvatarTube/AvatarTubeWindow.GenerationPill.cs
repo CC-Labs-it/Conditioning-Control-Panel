@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -29,11 +30,14 @@ public partial class AvatarTubeWindow
         {
             var pill = this.FindControl<Border>("BtnAvatarGeneration");
             if (pill == null) return;
-            bool gateOn = RainGateOn(), hasRow = gateOn && V2FolderFor(CoreMods.ActiveModId) != null;
+            var mod = CoreMods.ActiveModId;
+            bool gateOn = RainGateOn();
+            bool offer = gateOn && HasModChoice(mod) && PlayableV2Folder(Helpers.Avatar3dShipped.EmotesFolder) != null;
+            bool available = offer || (gateOn && V2FolderFor(mod) != null);
             bool glitchUp = _possessionGlitchLayer?.IsVisible == true;
-            bool show = AvatarGenerationRule.PillVisible(gateOn, hasRow, IsPortraitMode, glitchUp);
+            bool show = AvatarGenerationRule.PillVisible(gateOn, available, IsPortraitMode && !offer, glitchUp);
             // The glitch is a blink: keep the pill's layout slot (Hidden) so the plate does not jump.
-            var target = show ? PillVisibility.Visible : (hasRow && !IsPortraitMode && glitchUp) ? PillVisibility.Hidden : PillVisibility.Collapsed;
+            var target = show ? PillVisibility.Visible : (available && (!IsPortraitMode || offer) && glitchUp) ? PillVisibility.Hidden : PillVisibility.Collapsed;
             PaintGenerationPill(pill);
             UpdateDressingRoomDoor();
             if (_genPillTarget == target) return;
@@ -62,7 +66,7 @@ public partial class AvatarTubeWindow
 
     private void PaintGenerationPill(Border pill)
     {
-        bool v2 = AvatarGenerationRule.IsV2(CoreSettings.Current.AvatarGeneration);
+        bool v2 = AvatarGenerationRule.IsV2(ChosenGeneration(CoreMods.ActiveModId));
         PaintPillSegment(this.FindControl<Border>("PillSegV1")!, this.FindControl<TextBlock>("PillTxtV1")!, on: !v2);
         PaintPillSegment(this.FindControl<Border>("PillSegV2")!, this.FindControl<TextBlock>("PillTxtV2")!, on: v2);
         ToolTip.SetTip(pill, Loc.Get(v2 ? "tube_pill_3d_tip" : "tube_pill_classic_tip"));
@@ -84,14 +88,26 @@ public partial class AvatarTubeWindow
         if (_avatarSetsClosed || s == null || _genPillTarget != PillVisibility.Visible || !RainGateOn()) return;
         // ccp-bugs #1933 ("the classic and 3d buttons are inverted"): a press picks the half it lands on. The whole pill
         // used to toggle, so a press on the half already on switched to the other one.
-        var target = AvatarGenerationRule.Pick(s.AvatarGeneration, PressedThreeDHalf(e));
-        if (target == AvatarGenerationRule.Normalize(s.AvatarGeneration)) return;   // the half already on: no change, no pick
-        bool watched = ReferenceEquals(s, _rainSettings);
-        s.AvatarGenerationChosen = true;   // a picked generation outlives the one-time 3D default (AvatarGenerationRule.ApplyThreeDDefault)
-        s.AvatarGeneration = target;
+        var mod = CoreMods.ActiveModId;
+        var current = ChosenGeneration(mod);
+        var target = AvatarGenerationRule.Pick(current, PressedThreeDHalf(e));
+        if (target == current) return;
+        bool watched = ReferenceEquals(s, _rainSettings), modChoice = HasModChoice(mod);
+        if (modChoice)
+        {
+            if (PlayableV2Folder(Helpers.Avatar3dShipped.EmotesFolder) == null) return;
+            var choices = new Dictionary<string, bool>(s.Mod3dCompanion, StringComparer.OrdinalIgnoreCase);
+            Avatar3dOnMod.Store(choices, mod, AvatarGenerationRule.IsV2(target));
+            s.Mod3dCompanion = choices;
+        }
+        else
+        {
+            s.AvatarGenerationChosen = true;
+            s.AvatarGeneration = target;
+        }
         try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Avatar tube: saving the avatar generation failed ({Error})", ex.Message); }
-        Log.Information("Avatar generation switched to {Generation}.", s.AvatarGeneration);
-        if (!watched) _ = RefreshRainPlayback();
+        Log.Information("Avatar generation switched to {Generation}.", target);
+        if (!watched) RefreshGeneration(modChoice);
         UpdateGenerationPill();
         UpdateQuickMenuState();
         // WPF GenerationPill.cs:122-127: StartReactionOnly(greeting, 0, skipHold) replaces the fresh first idle.

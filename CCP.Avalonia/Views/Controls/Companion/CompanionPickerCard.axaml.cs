@@ -176,7 +176,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 using var registry = global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/avatar_emotes_registry.json"));
                 using var reader = new System.IO.StreamReader(registry);
                 var (sets, _) = AvatarGenerationRule.ParseRegistry(reader.ReadToEnd());
-                if (AvatarGenerationRule.IsV2(AvatarGenerationRule.Effective(CoreSettings.Current.AvatarGeneration, V2GateOn()))
+                if (AvatarGenerationRule.IsV2(AvatarGenerationRule.Effective(Views.AvatarTube.AvatarTubeWindow.ChosenGeneration(modId), V2GateOn()))
                     && EmbeddedIdle(Views.AvatarTube.AvatarTubeWindow.HerV2Folder(modId)) is { } v2)   // her row, or the Customise tick
                     return v2;
                 if (!string.IsNullOrEmpty(installedPath))

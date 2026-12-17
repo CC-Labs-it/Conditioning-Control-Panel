@@ -72,7 +72,7 @@ public partial class AvatarTubeWindow
         try
         {
             bool gateOn = RainGateOn();
-            return DressingRoom.DoorOpen(gateOn, gateOn ? V2FolderFor(CoreMods.ActiveModId) : null, CoreSettings.Current?.AvatarGeneration, true);
+            return DressingRoom.DoorOpen(gateOn, gateOn ? V2FolderFor(CoreMods.ActiveModId) : null, ChosenGeneration(CoreMods.ActiveModId), true);
         }
         catch (Exception ex) { Log.Debug("Avatar tube: her set check failed ({Error})", ex.Message); return false; }
     }

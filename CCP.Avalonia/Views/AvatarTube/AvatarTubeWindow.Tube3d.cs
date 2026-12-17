@@ -76,7 +76,7 @@ public partial class AvatarTubeWindow
     internal Func<Tube3dMotionState> Tube3dMotion { get; set; } = static () => Tube3dMotionRule(
         AmbientFxCanvas.Env.Level, AmbientFxCanvas.Env.AllowAmbientMotion(AmbientFxCanvas.Env.CurrentTier));
 
-    /// <summary>Mod tube art (a seam): a mod's own chamber wins over hers.</summary>
+    /// <summary>A mod's own tube stays on Classic. An explicit per-mod 3D pick switches both the chamber and the body.</summary>
     internal Func<bool> Tube3dModTube { get; set; } = static () => CoreModArt.HasOverride("tube.png") || CoreModArt.HasOverride("tube2.png");
 
     /// <summary>Midnight Glass bought and switched on (a seam over <see cref="MidnightGlassWanted"/>).</summary>
@@ -125,14 +125,14 @@ public partial class AvatarTubeWindow
     {
         try
         {
-            // The switch first: while it is off (every user today) nothing below is read, the wallet file included.
             if (!RainGateOn()) return false;
-            var v2 = V2FolderFor(CoreMods.ActiveModId);
-            var generation = CoreSettings.Current?.AvatarGeneration;
+            var mod = CoreMods.ActiveModId;
+            var v2 = V2FolderFor(mod);
+            var generation = ChosenGeneration(mod);
             if (!Tube3dWantedRule(true, v2, generation, true, false, false)) return false;
             bool files = true;
             foreach (var name in Tube3dFiles) if (Tube3dFile(name) == null) { files = false; break; }
-            return Tube3dWantedRule(true, v2, generation, files, Tube3dModTube(), Tube3dMidnight());
+            return Tube3dWantedRule(true, v2, generation, files, !HasModChoice(mod) && Tube3dModTube(), Tube3dMidnight());
         }
         catch (Exception ex) { Log.Debug("Avatar tube: 3D tube check failed ({Error})", ex.Message); return false; }
     }

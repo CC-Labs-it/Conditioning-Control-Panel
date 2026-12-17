@@ -13,6 +13,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.AvatarTube;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Companion;
 using ConditioningControlPanel.Services.Safety;
@@ -306,8 +307,117 @@ public class AvatarTubeEmoteLineTests
         finally { tube.Close(); }
     });
 
-    /// <summary>Her 3D set on every mod (owner pick 2026-12-13, preview bug 31): Circe's Lock has no V2 row, so its tube
-    /// stays as it was until the player ticks her for it in the Customise window; then the tube plays her set, the
+    private static void PickGeneration(AvatarTubeWindow tube, bool threeD)
+    {
+        tube.UpdateLayout();
+        var pill = tube.FindControl<Border>("BtnAvatarGeneration")!;
+        Assert.True(pill.IsVisible && pill.IsHitTestVisible);
+        var half = tube.FindControl<Border>(threeD ? "PillSegV2" : "PillSegV1")!;
+        var click = AvatarTubeGenerationPillTests.PressOn(pill, half);
+        pill.RaiseEvent(click);
+        Assert.True(click.Handled);
+    }
+
+    [Theory]
+    [InlineData(BuiltInMods.LockedId, "v2")]
+    [InlineData(BuiltInMods.DronificationId, "v1")]
+    [InlineData(BuiltInMods.InfectionControlId, "v2")]
+    [InlineData("user.other", "v1")]
+    public Task ModSwitchChangesBothLayersAndKeepsTheOriginalChoice(string mod, string globalChoice) => WithEnv(async (service, root) =>
+    {
+        var s = service.Current;
+        s.AvatarGeneration = globalChoice;
+        s.Avatar3dDoorHintSeen = true;
+        s.Mod3dCompanion["user.previous"] = true;
+        s.TubeLayoutOverridesByMod = new() { [mod] = new ModTubeLayout { AvatarOffsetX = 25, AvatarOffsetY = 80, AvatarScale = 0.6 } };
+        CoreMods.ActiveModIdProvider = () => mod;
+        var glass = Directory.CreateDirectory(Path.Combine(root, "glass")).FullName;
+        AvatarTubeWindowingTests.WriteTube3dFiles(glass);
+        using var pack = Avatar3dTestPack.Build(WriteSet(root), tube: glass);
+        var tube = new AvatarTubeWindow(null)
+        {
+            Tube3dModTube = () => true, Tube3dMidnight = () => false,
+            DressingFilesInstalled = () => true, DressingDoorChanged = _ => { }
+        };
+        try
+        {
+            tube.Show();
+            Dispatcher.UIThread.RunJobs();
+            var border = tube.FindControl<Border>("AvatarBorder")!;
+            var classic = border.Margin;
+            var set = tube.CurrentAvatarSet;
+            Assert.False(tube.Tube3dShowing);
+            Assert.Equal("v1", AvatarTubeWindow.ChosenGeneration(mod));
+            PickGeneration(tube, true);
+            await Until(() => tube.RainActivePlayer?.IsReady == true);
+            await tube.Tube3dSettled;
+            Assert.True(tube.RainActivePlayer?.IsReady == true);
+            Assert.Equal("avatar3d_emotes", tube.RainFolder);
+            Assert.True(tube.Tube3dShowing);
+            Assert.False(tube.FindControl<Image>("ImgTubeFrame")!.IsVisible);
+            Assert.NotNull(tube.FindControl<Image>("ImgTube3dBack")!.Source);
+            Assert.NotEqual(classic, border.Margin);
+            Assert.True(tube.DressingDoorShown);
+            Assert.True(s.Mod3dCompanion[mod]);
+            Assert.Equal("v1", AvatarTubeWindow.ChosenGeneration("user.untouched"));
+            Assert.Equal(globalChoice, AvatarTubeWindow.ChosenGeneration(BuiltInMods.BambiSleepId));
+            PickGeneration(tube, true);
+            Assert.True(s.Mod3dCompanion[mod]);
+            PickGeneration(tube, false);
+            Assert.False(tube.Tube3dShowing);
+            Assert.True(tube.FindControl<Image>("ImgTubeFrame")!.IsVisible);
+            Assert.Equal(classic, border.Margin);
+            Assert.Equal(set, tube.CurrentAvatarSet);
+            Assert.NotEqual("avatar3d_emotes", tube.RainFolder);
+            Assert.False(tube.DressingDoorShown);
+            Assert.False(s.Mod3dCompanion.ContainsKey(mod));
+            Assert.True(s.Mod3dCompanion["user.previous"]);
+            Assert.Equal(globalChoice, s.AvatarGeneration);
+            Assert.False(s.AvatarGenerationChosen);
+        }
+        finally { tube.Close(); }
+    });
+
+    [Fact]
+    public Task PortraitModCanReturnToItsOriginalSkinAfterThreeD() => WithEnv(async (service, root) =>
+    {
+        using var pack = Avatar3dTestPack.Build(WriteSet(root));
+        var (folder, audio, mod) = AvatarTubeFinishTests.PortraitFixture("custom.portrait", """
+            {"idleEmotion":"neutral","skins":[{"id":"a","dir":"a","title":"First"},{"id":"b","dir":"b","title":"Second"}],"emotions":{"neutral":{"portraits":[{"file":"idle.png"}]}}}
+            """, new[] { "a", "b" }, "idle.png");
+        var saved = CoreMods.ActiveModPackageProvider;
+        AvatarTubeWindow? tube = null;
+        try
+        {
+            CoreMods.ActiveModPackageProvider = () => mod;
+            CoreMods.ActiveModIdProvider = () => mod.Id;
+            service.Current.ModAvatarSet[mod.Id] = 2;
+            tube = new AvatarTubeWindow(null);
+            tube.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tube.IsPortraitMode);
+            Assert.Equal(Path.Combine(audio, "b", "idle.png"), tube.PortraitPath);
+            PickGeneration(tube, true);
+            await Until(() => tube.RainActivePlayer?.IsReady == true);
+            Assert.True(tube.RainActivePlayer?.IsReady == true);
+            Assert.False(tube.IsPortraitMode);
+            Assert.False(tube.FindControl<Control>("MistOverlay")!.IsVisible);
+            Assert.Equal("SECOND", tube.FindControl<TextBlock>("TxtAvatarTitle")!.Text);
+            PickGeneration(tube, false);
+            Assert.True(tube.IsPortraitMode);
+            Assert.True(tube.FindControl<Control>("MistOverlay")!.IsVisible);
+            Assert.Equal(Path.Combine(audio, "b", "idle.png"), tube.PortraitPath);
+            Assert.Null(tube.RainActivePlayer);
+        }
+        finally
+        {
+            tube?.Close();
+            CoreMods.ActiveModPackageProvider = saved;
+            Directory.Delete(folder, recursive: true);
+        }
+    });
+
+    /// <summary>The Customise checkbox still drives the same per-mod choice as the tube switch. When selected, the
     /// hanger opens, her look's reveal and bake answer there and the Prize Counter's two tabs read the same folder. The
     /// tick taken off puts Circe's tube back.</summary>
     [Fact]

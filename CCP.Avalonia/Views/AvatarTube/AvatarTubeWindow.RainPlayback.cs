@@ -39,8 +39,20 @@ public partial class AvatarTubeWindow
     /// classic avatar. Tests point it at Rain's folder to drive her packs.</summary>
     internal Func<string?, string?> V2FolderFor { get; set; } = static mod => PlayableV2Folder(HerV2Folder(mod));
 
-    /// <summary>The mod's V2 folder before the shipped check: its registry row, or her set on a mod the player ticked in
-    /// the Customise window (Core Avatar3dOnMod, owner pick 2026-12-13, preview bug 31).</summary>
+    // The three mods with a registered generation share the original choice. Other mods keep
+    // their own Classic / 3D choice in the same setting as their Customise checkbox.
+    private static bool HasModChoice(string? mod)
+        => !string.IsNullOrWhiteSpace(mod) && Avatar3dOnMod.Offered(EmoteGenerationFolder(mod, AvatarGenerationRule.V2));
+
+    internal static string ChosenGeneration(string? mod)
+        => HasModChoice(mod)
+            ? (Avatar3dOnMod.Ticked(CoreSettings.Current?.Mod3dCompanion, mod) ? AvatarGenerationRule.V2 : AvatarGenerationRule.V1)
+            : AvatarGenerationRule.Normalize(CoreSettings.Current?.AvatarGeneration);
+
+    private bool UsesMod3d() => RainGateOn() && HasModChoice(CoreMods.ActiveModId)
+        && AvatarGenerationRule.IsV2(ChosenGeneration(CoreMods.ActiveModId)) && V2FolderFor(CoreMods.ActiveModId) != null;
+
+    /// <summary>The mod's own registry row or the shared set selected for that specific mod.</summary>
     internal static string? HerV2Folder(string? mod)
         => Avatar3dOnMod.V2Folder(EmoteGenerationFolder(mod, AvatarGenerationRule.V2), mod, CoreSettings.Current?.Mod3dCompanion, Helpers.Avatar3dShipped.EmotesFolder);
 
@@ -55,7 +67,13 @@ public partial class AvatarTubeWindow
     private void WatchRainSettings() { _rainSettings = CoreSettings.Current; _rainSettings.PropertyChanged += RainSettingsChanged; PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateRainVisibility(IsVisible); }; }
     private void RainSettingsChanged(object? sender, PropertyChangedEventArgs e) {
         if (e.PropertyName is nameof(AppSettings.AvatarGeneration) or nameof(AppSettings.RainPackHash) or nameof(AppSettings.Mod3dCompanion))
-            RunOnAvatar(() => { if (!_avatarSetsClosed) _ = RefreshRainPlayback(); });
+            RunOnAvatar(() => RefreshGeneration(e.PropertyName == nameof(AppSettings.Mod3dCompanion)));
+    }
+    private void RefreshGeneration(bool modChoice) {
+        if (_avatarSetsClosed) return;
+        // Entering or leaving a portrait mod's 3D mode must also tear down or restore the portrait layers.
+        if (_portrait != null && (modChoice || IsPortraitMode)) ApplyAvatarSet();
+        else _ = RefreshRainPlayback();
     }
     private static (string modId, string generation, string folder)[]? _registeredEmoteGenerations;
     internal static string? EmoteGenerationFolder(string? modId, string generation) {
@@ -76,12 +94,13 @@ public partial class AvatarTubeWindow
         : EmoteLinePlan.ResolveReaction(_emoteMap, emotionLineId, mood);
     internal async Task RefreshRainPlayback() {
         SyncTube3d();   // the pill or the slot may have brought or taken away her 3D tube
+        if (!IsPortraitMode) ApplyAvatarTransform(_currentAvatarSet);
         StopRainPlayback();
         StopLegacyGif();
         if (_avatarSetsClosed) return;
         try {
             var v2 = V2FolderFor(CoreMods.ActiveModId);
-            var generation = AvatarGenerationRule.Effective(CoreSettings.Current.AvatarGeneration, RainGateOn());
+            var generation = AvatarGenerationRule.Effective(ChosenGeneration(CoreMods.ActiveModId), RainGateOn());
             // WPF CirceEmotes.cs:169: RainV2Gate off, a saved "v2" plays V1 and stays saved.
             // A baked look is Rain's: it plays only while the V2 slot holds her clips.
             _rainFolder = RainPackPlayback.ResolveTubeFolder(generation, v2, RainV2Gate.IsRainFolder(v2) ? CoreSettings.Current.RainPackHash : null,

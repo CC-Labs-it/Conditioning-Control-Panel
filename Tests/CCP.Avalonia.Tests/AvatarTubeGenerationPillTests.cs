@@ -64,7 +64,7 @@ public class AvatarTubeGenerationPillTests
 
     private static PointerPressedEventArgs LeftPress(Control t) => new(t, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), t, new Point(5, 5), 0, new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None);
     /// <summary>A left press raised on the pill that lands 5 px into <paramref name="half"/> (one of its two segments).</summary>
-    private static PointerPressedEventArgs PressOn(Control pill, Control half)
+    internal static PointerPressedEventArgs PressOn(Control pill, Control half)
     {
         var root = TopLevel.GetTopLevel(half)!;
         var at = half.TranslatePoint(new Point(5, 5), root) ?? throw new InvalidOperationException("the pill is not laid out");

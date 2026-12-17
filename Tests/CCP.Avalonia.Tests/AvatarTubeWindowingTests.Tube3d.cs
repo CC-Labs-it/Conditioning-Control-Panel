@@ -42,7 +42,7 @@ public sealed partial class AvatarTubeWindowingTests
 
     /// <summary>The stand-in files. The stills are 4x4 with only the middle two columns painted, so the input shape
     /// has empty sides to pass through; the glass is fully clear.</summary>
-    private static void WriteTube3dFiles(string dir)
+    internal static void WriteTube3dFiles(string dir)
     {
         foreach (var n in new[] { "back_attached", "back_detached", "steam" }) File.WriteAllBytes(Path.Combine(dir, n + ".webp"), Convert.FromBase64String(Tube3dLoop));
         foreach (var n in new[] { "detach_back", "detach_puff", "attach_back", "attach_puff" }) File.WriteAllBytes(Path.Combine(dir, n + ".webp"), Convert.FromBase64String(Tube3dShot));
