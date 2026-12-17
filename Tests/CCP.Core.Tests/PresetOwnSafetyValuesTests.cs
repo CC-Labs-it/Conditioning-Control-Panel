@@ -16,7 +16,9 @@ public sealed class PresetOwnSafetyValuesTests
     private static T WithSettings<T>(Func<AppSettings, LockdownService, T> body)
     {
         var (oldProvider, oldLockdown) = (CoreSettings.ServiceProvider, LockdownService.Current);
-        var service = new SettingsService();
+        // Row C29: a settings file of this test's own, never the shared sandbox file (it left Strict Lock on there).
+        using var kit = new RecoveryRuleKit("ccp-preset-own-");
+        var service = kit.Service;
         CoreSettings.ServiceProvider = () => service;
         var ld = LockdownService.Current = new LockdownService();
         try { return body(service.Current, ld); }

@@ -109,6 +109,11 @@ namespace ConditioningControlPanel.Services.Remote
         public static int StrictBefore(bool current, bool lockdownActive, bool lockdownRecorded)
             => (lockdownActive ? lockdownRecorded : current) ? 1 : 0;
 
+        /// <summary>Row B145: the Lockdown's recorded value counts only while the Lockdown forced Strict Lock; a Lockdown
+        /// that left Strict Lock alone does not own the live switch.</summary>
+        public static int StrictBefore(bool current, bool lockdownActive, bool lockdownForcedStrict, bool lockdownRecorded)
+            => (lockdownActive && lockdownForcedStrict ? lockdownRecorded : current) ? 1 : 0;
+
         // ---- settings mapping ----------------------------------------------------------------------
 
         public static int Read(AppSettings s, RemoteHeld f) => f switch

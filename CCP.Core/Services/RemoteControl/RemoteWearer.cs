@@ -36,8 +36,24 @@ namespace ConditioningControlPanel.Services.Remote
             lock (Gate) return _holdings?.OwnFor(field, current) ?? current;
         }
 
+        /// <summary>Row B145 (point 10): the Strict Lock value a controller last wrote while it still holds that slot,
+        /// otherwise null. A Lockdown that forced Strict Lock puts this back at its end, as it did when it recorded the
+        /// live value; the session's own hand-back then gives the member's value back. Never throws.</summary>
+        internal static bool? ControllerStrictLock()
+        {
+            try
+            {
+                lock (Gate)
+                    return _holdings != null && _holdings.Slots.TryGetValue(RemoteHeld.StrictLock, out var slot) && slot.Written
+                        ? slot.Last != 0 : null;
+            }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "[RemoteControl] controller strict value"); return null; }
+        }
+
+        // Row B145: the Lockdown's recorded value only when the Lockdown forced Strict Lock.
         private static int StrictBefore(Models.AppSettings s) =>
-            RemoteHoldings.StrictBefore(s.StrictLockEnabled, LockdownActive, Lockdown?.RecordedStrictLock == true);
+            RemoteHoldings.StrictBefore(s.StrictLockEnabled, LockdownActive, Lockdown?.ForcedStrictLock == true,
+                Lockdown?.RecordedStrictLock == true);
 
         /// <summary>Session start. While a Lockdown runs, its recorded strict lock is the wearer's own.</summary>
         public static void Take()

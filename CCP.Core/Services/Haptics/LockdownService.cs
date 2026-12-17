@@ -63,11 +63,25 @@ public class LockdownService : IDisposable
     /// <summary>Tests point the recovery file at a folder of their own; restore what you found. Null is the real file.</summary>
     internal static string? RecoveryPathForTests { get; set; }
 
+    /// <summary>The recovery file. Row B145: <see cref="StrictLockEnabled"/> and <see cref="PanicKeyEnabled"/> keep their
+    /// names and are ALWAYS written, the member's own values (Strict Lock through RemoteWearer.OwnValue), so 7.4.9 and
+    /// 7.4.7, which ignore unknown members, restore the member's own values from a new file. The two flags say what
+    /// the Lockdown really forced; a file without them (an older build's) restores both fields as before.</summary>
     private sealed class RecoveryState
     {
         public bool StrictLockEnabled { get; set; }
         // Row B144 (H10): a file without this field never reads as "panic key off".
         public bool PanicKeyEnabled { get; set; } = true;
+        public bool? ForcedStrictLock { get; set; }
+        public bool? DisabledPanicKey { get; set; }
+    }
+
+    /// <summary>What the next record write says this Lockdown forces (Activate sets it before the write).</summary>
+    private bool _writesForcedStrict = true, _writesDisabledPanic = true;
+
+    public LockdownService()
+    {
+        RecoveryWriter = (strict, panic) => WriteRecoveryFile(strict, panic, null, _writesForcedStrict, _writesDisabledPanic);
     }
 
     public event Action? LockdownActivated;
@@ -140,13 +154,14 @@ public class LockdownService : IDisposable
 
     public bool IsActive => _isActive;
 
-    /// <summary>While active: the strict lock value Lockdown recorded as the user's own (it puts it
-    /// back on Deactivate).</summary>
-    public bool RecordedStrictLock => _preStrictLock;
+    /// <summary>While active: the member's own Strict Lock. Row B145: the value the Lockdown recorded (and puts back on
+    /// Deactivate) when it forced Strict Lock, the live value when it did not (the member's own choice made during
+    /// the Lockdown is theirs).</summary>
+    public bool RecordedStrictLock => ForcedStrictLock ? _preStrictLock : CoreSettings.Current.StrictLockEnabled;
 
-    /// <summary>While active: the panic key value Lockdown recorded as the user's own (it puts it back on
-    /// Deactivate).</summary>
-    public bool RecordedPanicKey => _prePanicKeyEnabled;
+    /// <summary>While active: the member's own panic key. Row B145: the value the Lockdown recorded (and puts back on
+    /// Deactivate) when it held the panic key off, the live value when it did not.</summary>
+    public bool RecordedPanicKey => DisabledPanicKey ? _prePanicKeyEnabled : CoreSettings.Current.PanicKeyEnabled;
 
     /// <summary>While active: Lockdown switched strict lock on itself (the Safeties toggle).</summary>
     public bool ForcedStrictLock { get; private set; }
@@ -165,7 +180,8 @@ public class LockdownService : IDisposable
     {
         if (!_isActive || _preStrictLock == wearersOwn) return;
         _preStrictLock = wearersOwn;
-        WriteRecoveryFile(_preStrictLock, _prePanicKeyEnabled);
+        // Row B145 (point 9): the rewrite carries what this Lockdown really forced.
+        WriteRecoveryFile(_preStrictLock, _prePanicKeyEnabled, null, ForcedStrictLock, DisabledPanicKey);
         Log.Information("Lockdown: recorded strict lock corrected to the wearer's own ({Value})", wearersOwn);
     }
 
@@ -194,8 +210,10 @@ public class LockdownService : IDisposable
 
         var settings = CoreSettings.Current;
 
-        // Save current settings (so we can restore on deactivate)
-        _preStrictLock = settings.StrictLockEnabled;
+        // Save current settings (so we can restore on deactivate). Row B145: the member's OWN Strict Lock, never a
+        // controller's value it happens to hold (ordering 1: a crash restored the controller's ON when the correction
+        // at its leave failed to reach disk).
+        _preStrictLock = Remote.RemoteWearer.OwnValue(Remote.RemoteHeld.StrictLock, settings.StrictLockEnabled ? 1 : 0) != 0;
         _prePanicKeyEnabled = settings.PanicKeyEnabled;
 
         // Persist pre-lockdown values to a recovery file BEFORE overriding. If the app
@@ -203,6 +221,8 @@ public class LockdownService : IDisposable
         // these so the panic key isn't stuck off forever.
         // No record on disk, nothing borrowed (review HB2, the rule the Lockdown dose follows): a failed write
         // leaves the panic key and Strict Lock alone, as the Safeties toggles switched off do; the Lockdown runs.
+        // Row B145: the record says which of the two this Lockdown forces, so only those come back.
+        (_writesForcedStrict, _writesDisabledPanic) = (settings.LockdownForceStrictLock, settings.LockdownDisablePanicKey);
         var recorded = RecoveryWriter(_preStrictLock, _prePanicKeyEnabled);
         if (!recorded)
             Log.Information("Lockdown: runs without its safeties, the panic key and Strict Lock are left as they are");
@@ -253,9 +273,13 @@ public class LockdownService : IDisposable
         // Restore saved settings. Some other code path may have already called
         // settings.Save() while lockdown was active (persisting the false PanicKeyEnabled),
         // so we explicitly Save here to overwrite that on disk with the real values.
+        // Row B145: only what this Lockdown really forced comes back (orderings 13 and 14: a choice the member made
+        // during a Lockdown that did not hold that value is theirs). A forced Strict Lock goes back to the member's own,
+        // or, while a remote controller still holds Strict Lock, to the controller's last value as before (its own
+        // hand-back gives the member's value back when the controller goes).
         var settings = CoreSettings.Current;
-        settings.StrictLockEnabled = _preStrictLock;
-        settings.PanicKeyEnabled = _prePanicKeyEnabled;
+        if (ForcedStrictLock) settings.StrictLockEnabled = Remote.RemoteWearer.ControllerStrictLock() ?? _preStrictLock;
+        if (DisabledPanicKey) settings.PanicKeyEnabled = _prePanicKeyEnabled;
         // Row B144: the record goes only with a save that reached disk after the values above were put back, armed
         // BEFORE this end's own save is tried (a failed save keeps it for the next launch). In a try, so a throw here
         // can never keep the Lockdown from ending below.
@@ -334,8 +358,10 @@ public class LockdownService : IDisposable
                 var (strict, panic) = LockdownExitRule.UnreadableRecovery;
                 state = new RecoveryState { StrictLockEnabled = strict, PanicKeyEnabled = panic };
             }
-            current.StrictLockEnabled = state.StrictLockEnabled;
-            current.PanicKeyEnabled = state.PanicKeyEnabled;
+            // Row B145: only the fields the Lockdown really forced; a file without the flags (an older build's, or the
+            // fail-open values) restores both, as before.
+            if (state.ForcedStrictLock ?? true) current.StrictLockEnabled = state.StrictLockEnabled;
+            if (state.DisabledPanicKey ?? true) current.PanicKeyEnabled = state.PanicKeyEnabled;
             // Armed before the save is tried; a file that was read and did not parse is removed like any other.
             if (text != null) KeepUntilSaved(path, settings);
             if (save != null) save(); else settings?.TrySaveImmediate();
@@ -373,21 +399,25 @@ public class LockdownService : IDisposable
         });
     }
 
-    /// <summary>Writes the recovery file; tests swap it for one that fails. True when the file is on disk.</summary>
-    internal Func<bool, bool, bool> RecoveryWriter { get; set; } = (strict, panic) => WriteRecoveryFile(strict, panic);
+    /// <summary>Writes the recovery file; tests swap it for one that fails. True when the file is on disk. Set by the
+    /// constructor to the real writer with this Lockdown's two flags (row B145).</summary>
+    internal Func<bool, bool, bool> RecoveryWriter { get; set; }
 
     /// <summary>True when the recovery file reached the disk (flushed as <see cref="Haptics.LockdownDoseRecovery"/>
-    /// does). <paramref name="path"/> is for tests; null is the real file.</summary>
-    internal static bool WriteRecoveryFile(bool strictLock, bool panicKey, string? path = null)
+    /// does). <paramref name="path"/> is for tests; null is the real file. <paramref name="forcedStrict"/> and
+    /// <paramref name="disabledPanic"/> (row B145) say what the Lockdown really forced; both fields are written
+    /// whatever they say.</summary>
+    internal static bool WriteRecoveryFile(bool strictLock, bool panicKey, string? path = null,
+        bool forcedStrict = true, bool disabledPanic = true)
     {
         path ??= RecoveryFilePath;
         // Row B144: under the record lock, and a write that landed moves the record's generation, so a removal armed
         // for an older record never deletes this one.
         var target = path;
-        return KeptRecord.Write(target, () => WriteRecoveryFileNow(strictLock, panicKey, target));
+        return KeptRecord.Write(target, () => WriteRecoveryFileNow(strictLock, panicKey, forcedStrict, disabledPanic, target));
     }
 
-    private static bool WriteRecoveryFileNow(bool strictLock, bool panicKey, string path)
+    private static bool WriteRecoveryFileNow(bool strictLock, bool panicKey, bool forcedStrict, bool disabledPanic, string path)
     {
         string? tmp = null;
         try
@@ -396,7 +426,9 @@ public class LockdownService : IDisposable
             var json = JsonConvert.SerializeObject(new RecoveryState
             {
                 StrictLockEnabled = strictLock,
-                PanicKeyEnabled = panicKey
+                PanicKeyEnabled = panicKey,
+                ForcedStrictLock = forcedStrict,
+                DisabledPanicKey = disabledPanic
             });
             // Temp file + move: a kill between File.WriteAllText's truncate and its write left an
             // EMPTY recovery file, which the next launch could not read.
@@ -434,7 +466,8 @@ public class LockdownService : IDisposable
         {
             var path = RecoveryFilePath;
             if (!File.Exists(path)) return;
-            if (WriteRecoveryFile(strictLock: false, panicKey: true, path)) KeepUntilSaved(path, CoreSettings.Service);
+            // Both flags TRUE (row B145, point 9): with them false the next launch would restore nothing.
+            if (WriteRecoveryFile(strictLock: false, panicKey: true, path, forcedStrict: true, disabledPanic: true)) KeepUntilSaved(path, CoreSettings.Service);
             else Log.Warning("Lockdown: the leash cut could not overwrite the recovery record; the older one stays armed");
         }
         catch (Exception ex) { Log.Warning("Lockdown: recovery record not discarded: {Error}", ex.Message); }
