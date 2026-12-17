@@ -851,6 +851,8 @@ namespace ConditioningControlPanel.Avalonia
                 Path.Combine(CorePaths.RoamingData, "moderation-counter.json"));
             try { counter.LoadFromDisk(); }
             catch (Exception ex) { Serilog.Log.Debug("ModerationCounter.LoadFromDisk failed: {Error}", ex.Message); }
+            // Row B76: 7.4.9 kept the file in the local folder; its strikes and cooldown are adopted once.
+            counter.AdoptOnce(Path.Combine(CorePaths.UserData, "moderation-counter.json"));
             CoreModerationLog.CounterProvider = () => counter;
             CoreModerationLog.GuardProvider = () => guard;
             CoreModerationLog.InstanceProvider = () => log;
