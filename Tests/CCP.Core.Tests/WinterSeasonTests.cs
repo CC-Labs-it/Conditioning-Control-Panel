@@ -34,6 +34,8 @@ public sealed class WinterSeasonTests : IDisposable
         var now = new DateTime(2027, 1, 6, 23, 59, 0);
         WinterSeason.Clock = () => now;
         WinterSeason.SetServer(true);
+        // Observe our test clock before subscribing, even when the server setting was unchanged.
+        WinterSeason.Recheck();
         var count = 0;
         void Observe() => count++;
         WinterSeason.Changed += Observe;
@@ -54,6 +56,7 @@ public sealed class WinterSeasonTests : IDisposable
         WinterSeason.Clock = _oldClock;
         WinterSeason.AllowAmbientLoopsProvider = _oldAmbient;
         WinterSeason.SetServer(true, null, null);
+        WinterSeason.Recheck();
         WinterAudio.SaveAction = _oldSave;
         CoreSettings.ServiceProvider = _oldProvider;
         try { System.IO.Directory.Delete(_dir, true); } catch { }
