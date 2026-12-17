@@ -103,7 +103,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     if (marker != null)
                     {
                         try { marker.ReleaseMutex(); } catch (ApplicationException) { }
-                        marker.Dispose();
+                        finally { marker.Dispose(); }
                     }
                 }
             }

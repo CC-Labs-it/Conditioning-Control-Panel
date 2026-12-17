@@ -40,7 +40,9 @@ public class PreviewProfileTests : IDisposable
         // This test host has no marker: every head keeps WPF's folder.
         Assert.False(PreviewProfile.IsActive);
         Assert.Equal(CorePaths.WpfUserData, CorePaths.UserDataFor(null));
-        Assert.Equal(CorePaths.WpfRoamingData, CorePaths.LegacyRoamingData);
+        Assert.Equal(CorePaths.RoamingData, CorePaths.LegacyRoamingData);
+        if (CorePaths.UserData != CorePaths.WpfUserData)
+            Assert.NotEqual(CorePaths.WpfRoamingData, CorePaths.LegacyRoamingData);
     }
 
     [Fact]

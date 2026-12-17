@@ -1362,10 +1362,35 @@ namespace CCP.Avalonia.Tests
             var blank = StripComments(File.ReadAllText(System.IO.Path.Combine(appDir, "Program.cs")), blankStrings: true);
             Assert.Equal(program.Length, blank.Length);
             static int Depth(string text, int at) => text[..at].Count(c => c == '{') - text[..at].Count(c => c == '}');
+            // Neither the claim nor the exit subscription may disappear in a build configuration.
+            static void RequireUnconditional(string source, int position)
+            {
+                Assert.True(position >= 0);
+                int depth = 0;
+                foreach (System.Text.RegularExpressions.Match directive in
+                    System.Text.RegularExpressions.Regex.Matches(source[..position], @"(?m)^\s*#\s*(if|endif)\b"))
+                    depth += directive.Groups[1].Value == "if" ? 1 : -1;
+                Assert.Equal(0, depth);
+            }
+            RequireUnconditional(blank, claim);
+            var appBlank = StripComments(File.ReadAllText(System.IO.Path.Combine(appDir, "App.axaml.cs")), blankStrings: true);
+            RequireUnconditional(appBlank, appBlank.IndexOf("desktop.Exit += OnDesktopExit;", StringComparison.Ordinal));
+            // Only a failed claim may return before the exit hook is installed.
+            var gap = blank[claim..assign];
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(gap, @"\breturn\b").Cast<System.Text.RegularExpressions.Match>());
+            Assert.Matches(@"if\s*\(instance is null\)\s*\{[^{}]*\breturn\b[^{}]*\}", gap);
             Assert.True(Depth(blank, assign) == Depth(blank, claim),
                 Literal($"\"{assignment}\" must sit in the same block as the claim in Program.cs (no block, lambda body or other braces around it); restore it there"));
             Assert.False(System.Text.RegularExpressions.Regex.IsMatch(program[claim..assign], @"^[ \t]*#", System.Text.RegularExpressions.RegexOptions.Multiline),
                 Literal($"no preprocessor line (#if, #else, #endif, ...) may stand between the claim and \"{assignment}\" in Program.cs; remove it"));
+        }
+
+        [Fact]
+        public void EscapedLeadingQuoteDoesNotHideTheFollowingStatement()
+        {
+            var code = StripComments("var value = @\"\"\"quoted\"; Next();", blankStrings: true);
+            Assert.Contains("Next();", code);
+            Assert.DoesNotContain("quoted", code);
         }
 
         /// <summary>Row C122: C# source with its comments turned into spaces (line breaks kept, so positions and lines stay),
@@ -1408,7 +1433,7 @@ namespace CCP.Avalonia.Tests
                     int open = i;
                     int body;
                     int end;
-                    if (quotes >= 3)
+                    if (quotes >= 3 && !verbatim)
                     {
                         // A raw string: it ends at the same run of quotes.
                         body = i + quotes;

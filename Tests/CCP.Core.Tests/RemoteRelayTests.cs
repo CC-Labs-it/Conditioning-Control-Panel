@@ -730,9 +730,9 @@ public sealed class RemoteRelayTests
         CoreSettings.ServiceProvider = () => settings;
         LockdownService.Current = null;
         var s = settings.Current;
-        int sessionReads = 0;
+        int sessionReads = 0, sessionStops = 0;
         RemoteCommands.RefreshOverlays = () => { };
-        RemoteCommands.StopSession = () => { };
+        RemoteCommands.StopSession = () => sessionStops++;
         ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => null;
         RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, new PopQuizSchedulerTests.FakeClock())
         { Sink = _ => null };
@@ -761,7 +761,8 @@ public sealed class RemoteRelayTests
                 Assert.Equal("fail", (string?)status["status"]);
             }
             else Assert.True(await r.SendSignalAsync("stop"));
-            Assert.Equal(1, sessionReads);   // the forced stop ran once and threw at the session read
+            Assert.Equal(1, sessionReads);
+            Assert.Equal(1, sessionStops);
             Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
             Assert.Equal(generation + 1, RemoteCommands.PanicGeneration);
         }
@@ -1193,12 +1194,11 @@ public sealed class RemoteRelayTests
         }
     }
 
-    // Row C125: on the posted route (the dispatcher's invoke answers not done, so the leave's pass is posted and runs once),
-    // a leave whose first toy stop throws AND whose release throws (a panic key subscriber, the key's value has landed)
-    // still repeats the toy stop: the dispose counter sees two stops in the pass, the toy is stopped, and the release's
-    // error still leaves the pass. Before, the release's throw left first and the toy got one attempt.
-    [Fact]
-    public async Task Controller_leave_whose_toy_stop_and_release_both_throw_still_repeats_the_toy_stop()
+    // A throwing release subscriber cannot abort a posted leave or skip opted-in effects.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Posted_leave_finishes_effects_when_release_throws(bool stopThrows)
     {
         var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
             CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current);
@@ -1218,9 +1218,10 @@ public sealed class RemoteRelayTests
         };
         try
         {
-            (s.StrictLockEnabled, s.PanicKeyEnabled, s.StopEffectsOnRemoteDisconnect) = (false, true, false);
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.StopEffectsOnRemoteDisconnect) = (false, true, true);
+            int effects = 0;
             var f = new FakeRelay();
-            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, (_, _, _) => effects++, f) { AutoPoll = false };
             await r.StartAsync("full");
             Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
             await r.PollOnceAsync();
@@ -1229,7 +1230,7 @@ public sealed class RemoteRelayTests
             s.PanicKeyEnabled = false;   // the release turns it back on, and its subscriber throws then
             s.PropertyChanged += throwOnPanicKey;
 
-            clock.Armed = true;
+            clock.Armed = stopThrows;
             CoreDispatch.InvokeProvider = (_, _) => (false, null);   // the invoke answers not done without running the pass
             CoreDispatch.PostProvider = posted.Add;
             Poll(f, "{\"controller_connected\":false}");
@@ -1237,11 +1238,11 @@ public sealed class RemoteRelayTests
             Assert.False(r.ControllerConnected);
             var pass = Assert.Single(posted);
             var disposesBeforePass = clock.Disposes;
-            var error = Assert.Throws<InvalidOperationException>(pass);
-            Assert.Equal("stand-in release", error.Message);   // the release's error still leaves the pass
-            Assert.Equal(1, clock.Throws);
+            pass();
+            Assert.Equal(stopThrows ? 1 : 0, clock.Throws);
             Assert.Equal(1, panicThrows);
-            Assert.Equal(disposesBeforePass + 2, clock.Disposes);   // the first toy stop and its repeat
+            Assert.Equal(stopThrows ? 2 : 1, effects);
+            Assert.Equal(disposesBeforePass + effects, clock.Disposes);
             Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
             Assert.True(s.PanicKeyEnabled);
         }

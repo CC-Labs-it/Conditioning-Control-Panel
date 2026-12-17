@@ -432,11 +432,11 @@ namespace ConditioningControlPanel.Services
             var stopFailed = false;
             try { RemoteCommands.RemoteHaptics.Stop(); }
             catch (Exception ex) { stopFailed = true; Log.Warning(ex, "[RemoteControl] leave: remote haptic stop failed"); }
-            // Row C125: the repeat sits in a finally, so it still runs when the release throws too; the release's error then
-            // leaves after it, as before.
+            // A settings subscriber must not fault the UI dispatcher or skip either stop.
+            try { Remote.RemoteWearer.ReleaseSafetyState(); }
+            catch (Exception ex) { Log.Warning(ex, "[RemoteControl] leave: safety release failed"); }
             try
             {
-                Remote.RemoteWearer.ReleaseSafetyState();
                 if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
                     try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
             }

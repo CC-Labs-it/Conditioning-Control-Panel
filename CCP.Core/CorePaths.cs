@@ -36,8 +36,8 @@ namespace ConditioningControlPanel
         public static string WpfRoamingData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), PreviewProfile.WpfFolderName);
 
         /// <summary>The roaming folder the older services name by hand (custom presets, custom sessions, moderation counter):
-        /// WPF's for every head as before, the preview's own copy when <see cref="PreviewProfile.IsActive"/>.</summary>
-        public static string LegacyRoamingData => PreviewProfile.IsActive ? RoamingData : WpfRoamingData;
+        /// follows the active profile, including test sandboxes.</summary>
+        public static string LegacyRoamingData => RoamingData;
 
         private static string ResolveUserData()
         {

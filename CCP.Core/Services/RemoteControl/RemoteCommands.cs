@@ -378,8 +378,12 @@ namespace ConditioningControlPanel.Services
                 // counter while the calls before it run is still refused (moved first, its toy command would run after this
                 // stop). Row C114: the unforced branch's guarded toy stop, moved here from below the audio teardown.
                 try { RemoteHaptics.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] remote haptic stop failed"); }
-                var remoteSession = !controllerLeft && IsSessionRemoteStarted?.Invoke() == true;
-                if (Wallpaper is { } wallpaper) _ = wallpaper.DeactivateAsync();
+                // Keep the first failure for the caller, but finish the forced stop.
+                bool remoteSession = false;
+                try { remoteSession = !controllerLeft && IsSessionRemoteStarted?.Invoke() == true; }
+                catch (Exception ex) when (force) { first ??= ex; }
+                try { if (Wallpaper is { } wallpaper) _ = wallpaper.DeactivateAsync(); }
+                catch (Exception ex) when (force) { first ??= ex; }
                 if (force && AutonomyPanicStop is { } panicStop)
                 {
                     try { panicStop(); }
@@ -398,7 +402,9 @@ namespace ConditioningControlPanel.Services
                     try { Commands.AiCommandService.CancelAll(); }
                     catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] AI follow-up cancel failed"); first ??= ex; }
                 // A controller's panic is a way out like the key: Circe's Tab opens its safety hold (PanicChasterHold).
-                if (force) Safety.PanicChasterHold.Open("remote panic");
+                if (force)
+                    try { Safety.PanicChasterHold.Open("remote panic"); }
+                    catch (Exception ex) { first ??= ex; }
                 // WPF RemoteControlService.StopAllRemoteEffects: the controller's panic arms the post-panic quiet too
                 // (PanicAftermath). It only ever refuses; no pause mark, so the controller may still resume.
                 if (force) Safety.PanicAftermath.ArmQuiet();
