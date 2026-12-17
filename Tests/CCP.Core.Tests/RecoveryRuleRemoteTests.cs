@@ -356,15 +356,41 @@ public sealed class RecoveryRuleRemoteTests : IDisposable
             await relay.StopAsync();
             settings.PropertyChanged -= ThrowOnSpiral;
             Assert.False(S.StrictLockEnabled);                  // the member's own
-            Assert.True(HeldOnDisk(Record, RemoteHeld.Pink));   // the slot the hand-back never reached is still recorded
+            Assert.False(S.PinkFilterEnabled);                  // row C62: the fields after the throw go back at once too
+            Assert.True(HeldOnDisk(Record, RemoteHeld.Pink));   // still recorded until a save of the member's value
             var launched = CrashThenLaunch();
             Assert.False(launched.StrictLockEnabled);
             Assert.False(launched.PinkFilterEnabled);
+            Assert.False(launched.SpiralEnabled);               // row C62: the field whose subscriber threw heals too
         }
         finally
         {
             settings.PropertyChanged -= ThrowOnSpiral;
             RemoteCommands.RefreshOverlays = oldRefresh;
         }
+    }
+
+    private static readonly System.ComponentModel.PropertyChangedEventHandler ThrowOnStrict = (_, e) =>
+    {
+        if (e.PropertyName == nameof(AppSettings.StrictLockEnabled)) throw new InvalidOperationException("stand-in subscriber");
+    };
+
+    // Row C62: Strict Lock's own subscriber throws inside the safety release. The member's Strict Lock is live at once,
+    // the panic key comes back on, and the record keeps Strict Lock held, so the drop does not delete it and a crash
+    // before the next save still heals at launch.
+    [Fact]
+    public void C62_a_strict_lock_subscriber_that_throws_in_the_release_keeps_the_record()
+    {
+        var settings = S;
+        ControllerHoldsStrict();
+        S.PanicKeyEnabled = false;   // off, so the release's panic key step can be seen
+        settings.PropertyChanged += ThrowOnStrict;
+        try { Assert.Throws<InvalidOperationException>(() => RemoteWearer.ReleaseSafetyState()); }
+        finally { settings.PropertyChanged -= ThrowOnStrict; }
+        Assert.False(S.StrictLockEnabled);   // the member's own, live at once
+        Assert.True(S.PanicKeyEnabled);
+        RemoteWearer.Drop();
+        Assert.True(HeldOnDisk(Record, RemoteHeld.StrictLock));
+        Assert.False(CrashThenLaunch().StrictLockEnabled);
     }
 }

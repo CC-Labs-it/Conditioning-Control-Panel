@@ -164,29 +164,43 @@ namespace ConditioningControlPanel.Services.Remote
         {
             var s = CoreSettings.Current;
             var changed = false;
-            lock (Gate)
+            try
             {
-                if (_holdings != null && _holdings.Holds(RemoteHeld.StrictLock))
+                lock (Gate)
                 {
-                    var ld = Lockdown;
-                    var held = HeldNow(f => f == RemoteHeld.StrictLock);
-                    var back = _holdings.HandBackStrict(s.StrictLockEnabled, LockdownActive,
-                        ld?.ForcedStrictLock == true, ld?.RecordedStrictLock == true);
-                    // Row B146: the member's value live first, then the record (point 11: still held until a save of
-                    // that value reached disk); the save itself is the ordinary debounced one below.
-                    if (back.Live is bool live) { s.StrictLockEnabled = live; changed = true; }
-                    if (back.LockdownRecorded is bool recorded) ld?.CorrectRecordedStrictLock(recorded);
-                    KeepUnconfirmed(held);
-                    WriteRecordLocked();
+                    if (_holdings != null && _holdings.Holds(RemoteHeld.StrictLock))
+                    {
+                        var ld = Lockdown;
+                        var held = HeldNow(f => f == RemoteHeld.StrictLock);
+                        var back = _holdings.HandBackStrict(s.StrictLockEnabled, LockdownActive,
+                            ld?.ForcedStrictLock == true, ld?.RecordedStrictLock == true);
+                        // Row B146: the member's value live first, then the record (point 11: still held until a save of
+                        // that value reached disk); the save itself is the ordinary debounced one below.
+                        // Row C62: a Strict Lock subscriber that throws (the value has landed) still leaves the mark and
+                        // the record, so the drop never deletes the record with the controller's value on disk.
+                        try
+                        {
+                            if (back.Live is bool live) { changed = true; s.StrictLockEnabled = live; }
+                            if (back.LockdownRecorded is bool recorded) ld?.CorrectRecordedStrictLock(recorded);
+                        }
+                        finally
+                        {
+                            KeepUnconfirmed(held);
+                            WriteRecordLocked();
+                        }
+                    }
                 }
             }
-            // A controller can never switch the panic key off on this head (RemoteCommandGate), so the only
-            // question is whether a running Lockdown holds it off.
-            if (RemoteHoldings.TurnsPanicBackOn(s.PanicKeyEnabled, remoteDisabledPanic: false,
-                    LockdownActive, Lockdown?.DisabledPanicKey == true))
+            finally
             {
-                s.PanicKeyEnabled = true;
-                changed = true;
+                // A controller can never switch the panic key off on this head (RemoteCommandGate), so the only
+                // question is whether a running Lockdown holds it off. Row C62: also after a throw above.
+                if (RemoteHoldings.TurnsPanicBackOn(s.PanicKeyEnabled, remoteDisabledPanic: false,
+                        LockdownActive, Lockdown?.DisabledPanicKey == true))
+                {
+                    changed = true;
+                    s.PanicKeyEnabled = true;
+                }
             }
             if (!changed) return false;
             CoreSettings.Save();
@@ -204,11 +218,16 @@ namespace ConditioningControlPanel.Services.Remote
             var brainDrainBefore = s.BrainDrainEnabled;
             lock (Gate)
             {
-                if (_holdings == null) return 0;
+                if (_holdings is not { } holdings) return 0;
                 var held = HeldNow(f => f != RemoteHeld.StrictLock);
-                n = _holdings.HandBackAllButStrict(s);
-                KeepUnconfirmed(held);
-                WriteRecordLocked();
+                try { n = holdings.HandBackAllButStrict(s); }
+                finally
+                {
+                    // Row C62: also when a subscriber threw, every field freed here stays in the record until a save
+                    // of the member's value reached disk.
+                    KeepUnconfirmed(held.Where(h => !holdings.Holds(h.Field)).ToList());
+                    WriteRecordLocked();
+                }
             }
             if (!playerStopped && brainDrainBefore != s.BrainDrainEnabled)
             {

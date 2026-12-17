@@ -145,11 +145,16 @@ namespace ConditioningControlPanel.Services.Remote
         public int HandBackAllButStrict(AppSettings s)
         {
             var n = 0;
+            Exception? first = null;
             foreach (var f in All)
             {
                 if (f == RemoteHeld.StrictLock) continue;
-                if (HandBack(f, Read(s, f)) is int v) { Write(s, f, v); n++; }
+                // Row C62: a subscriber that throws on one field (a setter writes before it raises, so the value has
+                // landed) never keeps the later fields from going back; the first error is rethrown after the loop.
+                try { if (HandBack(f, Read(s, f)) is int v) { n++; Write(s, f, v); } }
+                catch (Exception ex) { first ??= ex; }
             }
+            if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
             return n;
         }
 
