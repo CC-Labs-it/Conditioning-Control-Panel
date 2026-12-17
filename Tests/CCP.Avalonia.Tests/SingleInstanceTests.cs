@@ -1225,32 +1225,54 @@ namespace CCP.Avalonia.Tests
 
         /// <summary>Row C98: the step-down is called at the start of the desktop exit, before the toy stop and the save, and
         /// Program hands the exit the claimed instance's own step-down. The exit cannot run in a test (it stops the toys
-        /// and saves the settings of the profile it runs on), so the two files are read in order, comments left out.</summary>
+        /// and saves the settings of the profile it runs on), so the two files are read in order, comments left out.
+        /// Row C110: the scan matches literal source text. The exit method must OPEN with the guarded step-down call (one
+        /// pattern anchored at the method's signature, so nothing can run above the call and the call cannot sit inside a
+        /// condition, a lambda or a block comment), and Program must name DesktopExiting exactly once, in the assignment
+        /// alone on its line after a finished statement. Every failure message names the text to restore.</summary>
         [Fact]
         public void TheDesktopExitStepsTheCopyDownBeforeTheToyStopAndTheSave()
         {
             var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(ThisFolder(), "..", ".."));
             static string Code(string path) =>
                 System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(path), @"//[^\n]*", "");
+            static string Literal(string what) =>
+                "this test matches literal source text (line comments removed, block comments kept): " + what;
 
+            const string signature = "private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)";
+            const string opening = "{ try { DesktopExiting?.Invoke(); }";
             var app = Code(System.IO.Path.Combine(root, "CCP.Avalonia", "App.axaml.cs"));
-            int start = app.IndexOf("private void OnDesktopExit(", StringComparison.Ordinal);
-            Assert.True(start >= 0, "App.axaml.cs no longer has OnDesktopExit");
+            int start = app.IndexOf(signature, StringComparison.Ordinal);
+            Assert.True(start >= 0 && start == app.LastIndexOf(signature, StringComparison.Ordinal),
+                Literal($"App.axaml.cs must hold the signature \"{signature}\" exactly once; restore it"));
             var exit = app[start..];
+            Assert.True(System.Text.RegularExpressions.Regex.IsMatch(exit,
+                    @"\Aprivate void OnDesktopExit\(object\? sender, ControlledApplicationLifetimeExitEventArgs e\)\s*\{\s*try\s*\{\s*DesktopExiting\?\.Invoke\(\);\s*\}"),
+                Literal($"the desktop exit must open with \"{opening}\" as its first statement, nothing above it and no condition around it; restore that text"));
             int stepDown = exit.IndexOf("DesktopExiting?.Invoke()", StringComparison.Ordinal);
             int toys = exit.IndexOf("StopHapticsForExit()", StringComparison.Ordinal);
             int save = exit.IndexOf("SaveSettingsOnExit(", StringComparison.Ordinal);
-            Assert.True(stepDown > 0, "the desktop exit no longer calls the step-down");
-            Assert.True(toys > 0 && save > 0, "the toy stop or the save moved out of the desktop exit; update this test");
-            Assert.True(stepDown < toys, "the step-down must run before the toy stop");
-            Assert.True(stepDown < save, "the step-down must run before the save");
+            Assert.True(toys > 0 && save > 0,
+                Literal("the desktop exit must still call \"StopHapticsForExit()\" and \"SaveSettingsOnExit(\"; restore them or update this test"));
+            Assert.True(stepDown < toys, Literal("\"DesktopExiting?.Invoke()\" must come before \"StopHapticsForExit()\"; restore that order"));
+            Assert.True(stepDown < save, Literal("\"DesktopExiting?.Invoke()\" must come before \"SaveSettingsOnExit(\"; restore that order"));
 
+            const string assignment = "App.DesktopExiting = instance.StepDown;";
             var program = Code(System.IO.Path.Combine(root, "CCP.Avalonia", "Program.cs"));
             int claim = program.IndexOf("using var instance = Platform.SingleInstance.Claim(", StringComparison.Ordinal);
-            int assign = program.IndexOf("App.DesktopExiting = instance.StepDown;", StringComparison.Ordinal);
             int run = program.IndexOf("StartWithClassicDesktopLifetime(", StringComparison.Ordinal);
-            Assert.True(claim >= 0 && run > claim, "Program no longer claims the instance before it runs the app; update this test");
-            Assert.True(assign > claim && assign < run, "Program must hand the exit the claimed instance's step-down before the app runs");
+            Assert.True(claim >= 0 && run > claim,
+                Literal("Program.cs must hold \"using var instance = Platform.SingleInstance.Claim(\" before \"StartWithClassicDesktopLifetime(\"; restore them or update this test"));
+            Assert.True(System.Text.RegularExpressions.Regex.Matches(program, @"\bDesktopExiting\b").Count == 1,
+                Literal($"Program.cs must name DesktopExiting exactly once, in \"{assignment}\"; restore that single line"));
+            var line = System.Text.RegularExpressions.Regex.Match(program,
+                @"^[ \t]*App\.DesktopExiting = instance\.StepDown;[ \t\r]*$", System.Text.RegularExpressions.RegexOptions.Multiline);
+            Assert.True(line.Success, Literal($"\"{assignment}\" must stand alone on its line in Program.cs; restore that line"));
+            Assert.True(program[..line.Index].TrimEnd().EndsWith(';'),
+                Literal($"the code line above \"{assignment}\" in Program.cs must end a statement with \";\" (no condition or opening brace above it); restore the plain line"));
+            int assign = line.Index;
+            Assert.True(assign > claim && assign < run,
+                Literal($"\"{assignment}\" must sit after the claim and before \"StartWithClassicDesktopLifetime(\" in Program.cs; restore it there"));
         }
 
         /// <summary>Row C89 T5: the new pipe is one character longer than the show pipe and never equal to it. On Unix .NET
