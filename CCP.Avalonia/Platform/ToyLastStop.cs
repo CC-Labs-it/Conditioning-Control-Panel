@@ -14,12 +14,13 @@ internal static class ToyLastStop
 {
     internal const int LimitMs = 500;
 
-    /// <summary>The remote loop ends and the mixer's exit stop runs (it zeroes every layer, refuses any later
-    /// drive and tells every provider to stop).</summary>
+    /// <summary>The mixer's exit stop runs first (it zeroes every layer, refuses any later drive and tells every
+    /// provider to stop), then the remote loop ends. Row C4: each in its own try and in this order, so a frozen or
+    /// crashing thread that holds the remote driver's lock cannot keep the mixer stop from starting.</summary>
     private static void StopToys()
     {
+        try { CoreHaptics.Service?.ShutdownStop(); } catch { }
         try { RemoteCommands.StopHaptics(); } catch { }
-        CoreHaptics.Service?.ShutdownStop();
     }
 
     /// <summary>The one last stop, bounded by <see cref="LimitMs"/>. Never throws.</summary>
