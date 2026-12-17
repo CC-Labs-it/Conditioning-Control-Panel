@@ -122,7 +122,7 @@ test('stop(): the frame loop, the calm timer, the canvas and the style are gone'
   assert.equal(h.rafs.size, 0);
 });
 
-test('falling only, under the 900 ceiling on a big screen: no caps, no edges, no chunks', () => {
+test('falling only, under the flake ceiling on a big screen: no caps, no edges, no chunks', () => {
   const scene = Sc.createScene({ rand: seeded(5), now: 0, bands: MENU_BANDS, caps: Sc.JUICE_CAPS_PHONE });
   for (let i = 0; i < 90; i++) stepMenuSnow(scene, i / 30, 1 / 30, 3840, 2160);
   const fl = scene.fall.flakes;

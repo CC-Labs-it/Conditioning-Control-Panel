@@ -165,23 +165,21 @@ test('snowfall in CCP bands per megapixel: far dust, plane flakes, a few close o
   assert.match(src, /spawnX/);
 });
 
-test('falling snow has a ceiling: dust and plane flakes together stop at 900, keeping their ratio', () => {
-  assert.equal(FALL_CEILING, 900);
-  /* a phone keeps exactly today's count */
+test('falling snow has a ceiling for very large screens: dust and plane flakes together stop at 1,500, keeping their ratio', () => {
+  assert.equal(FALL_CEILING, 1500);
+  /* a phone keeps exactly the count it had before any ceiling */
   assert.deepEqual(wantFor(390, 844), { dust: 120, plane: 111, close: 2 });
-  /* a 1080p desk page asked for 756 + 705 = 1,461 and now stops at the ceiling */
-  const hd = wantFor(1920, 1080);
-  assert.equal(hd.dust + hd.plane, 900);
-  assert.ok(Math.abs(hd.dust / hd.plane - 756 / 705) < 0.01, 'the ratio is kept');
-  assert.equal(hd.close, 9, 'the close band is not part of the ceiling');
+  /* a 1080p desk page keeps its 756 + 705 = 1,461, the look as approved */
+  assert.deepEqual(wantFor(1920, 1080), { dust: 756, plane: 705, close: 9 });
+  /* a 4K page asked for about 5,800 and stops at the ceiling */
   const uhd = wantFor(3840, 2160);
-  assert.equal(uhd.dust + uhd.plane, 900);
-  assert.ok(Math.abs(uhd.dust / uhd.plane - DUST_PER_MP / PLANE_PER_MP) < 0.01);
-  assert.equal(uhd.close, 34);
+  assert.equal(uhd.dust + uhd.plane, 1500);
+  assert.ok(Math.abs(uhd.dust / uhd.plane - DUST_PER_MP / PLANE_PER_MP) < 0.01, 'the ratio is kept');
+  assert.equal(uhd.close, 34, 'the close band is not part of the ceiling');
   /* below the ceiling nothing changes: the old formula, by hand */
-  for (const [w, h] of [[390, 844], [1280, 800], [1366, 768], [1100, 800]]) {
+  for (const [w, h] of [[390, 844], [1280, 800], [1366, 768], [1100, 800], [1920, 1080]]) {
     const mp = w * h / 1e6, want = wantFor(w, h);
-    assert.ok(want.dust + want.plane <= 900);
+    assert.ok(want.dust + want.plane <= FALL_CEILING);
     assert.equal(want.dust, Math.floor(DUST_PER_MP * mp), `${w}x${h}`);
     assert.equal(want.plane, Math.floor(PLANE_PER_MP * mp), `${w}x${h}`);
   }

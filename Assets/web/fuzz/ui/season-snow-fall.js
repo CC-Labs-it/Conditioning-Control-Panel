@@ -166,8 +166,9 @@ export function local(W, x, y, out) {
 /** Per megapixel at density 1 (CCP: far dust, plane flakes, close flakes; "a tiny bit less", 85 %). */
 export const DUST_PER_MP = 365, PLANE_PER_MP = 340, CLOSE_PER_MP = 4;
 /** The most far dust and plane flakes together, whatever the screen (review correction 2026-12-17: a 4K page asked for
- *  about 5,800). A page below the ceiling gets the count it always got; above it the two bands keep their ratio. */
-export const FALL_CEILING = 900;
+ *  about 5,800). A page below the ceiling gets the count it always got (a 1920 x 1080 page keeps its 1,461); above it the
+ *  two bands keep their ratio. The ceiling is for very large screens only. */
+export const FALL_CEILING = 1500;
 /** How many flakes of each band a page of w x h px wants. `bands` scales each band (the phone's own numbers). */
 export function wantFor(w, h, density = 1, bands = { dust: 1, plane: 1, close: 1 }) {
   const mp = Math.max(0, w) * Math.max(0, h) / 1e6;
