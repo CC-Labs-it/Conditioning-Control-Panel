@@ -15,7 +15,7 @@
  * it is answered or its own code takes it away. Cards in ui/cards.js keep their own rules and never come here.
  * Pure rules first, so tests need no page. */
 
-import { countCorner, pileCounts, pileCountShown, setVar } from './cockpit-rules.js';
+import { countCorner, pileCounts, pileCountShown, setVar, QUIZ_ROOM_RETRY_MS } from './cockpit-rules.js';
 import { untilt, untiltRect, viewSize } from './perf.js';
 
 /* Round seven (owner on his iPhone: the gold buttons "fliker and sre almost invisible most of the time (we see the shadow
@@ -28,6 +28,8 @@ export const PILE_BREATH_MS = 650;
 export const PILE_TURN_MS = 9000;
 export const PILE_WAIT = 'data-pile-wait';
 export const PILE_ON = 'data-pile-on';
+/** Lane P (Christmas update): how soon a card that found no room asks again (cockpit-rules QUIZ_ROOM_RETRY_MS). */
+export const PILE_ROOM_RETRY_MS = QUIZ_ROOM_RETRY_MS;
 
 /** The surfaces that go through the pile. kind: 'card' keeps the slot until it is gone or done, 'pass' has a turn.
  *  inline: shown where its own code puts it (EMI's speech, which hangs on EMI, and EMI is pinned to the slot).
@@ -86,6 +88,14 @@ export function createPile({ breathMs = PILE_BREATH_MS, turnMs = PILE_TURN_MS } 
       if (active && active.kind === 'pass') { const was = active; line.push(was); active = null; freeAt = now; return was; }
       if (!active) freeAt = Math.min(freeAt, now);
       return null;
+    },
+    /** Lane P (Christmas update, 2026-12-16): it was about to open and found no room (the cockpit's quiz rule). It goes
+     *  back to the head of the line and the slot stays free, with no breath, so whatever else waits may open. */
+    back(item) {
+      if (!item || item !== active) return false;
+      active = null;
+      line.unshift(item);
+      return true;
     },
     /** What the slot's count shows: everything waiting that has something to show. */
     waiting: (ready = () => true) => line.filter(ready).length,
@@ -153,21 +163,25 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     if (items.get(el)?.src.inline) return;
     for (const p of ['position', 'left', 'top', 'right', 'bottom', 'margin', 'transform', 'translate', 'rotate', 'scale', 'transform-origin', 'z-index']) el.style.removeProperty(p);
   }
-  function place(it) {
+  /* opening: { asked, waited } when the item is about to open (lane P: the cockpit may answer wait: true, and then it is
+     not placed and this answers false); null when a card already standing is placed again */
+  function place(it, opening = null) {
     const el = it.el;
     el.removeAttribute(PILE_WAIT);
     el.setAttribute(PILE_ON, '');
-    if (it.src.inline) return;
+    if (it.src.inline) return true;
     const set = (p, v) => el.style.setProperty(p, v, 'important');
     set('position', 'fixed'); set('left', '0px'); set('top', '0px'); set('right', 'auto'); set('bottom', 'auto'); set('margin', '0px');
     set('transform', 'none'); set('translate', 'none'); set('rotate', 'none'); set('scale', 'none'); set('transform-origin', '0 0');
     const r = untilt(el);   // as laid out in #world: the slot is in the world's own place (ui/perf.js untilt)
     // a strip whose content overflows its own box (an ad wider than its host) is measured whole
     const w = Math.max(r.width, el.scrollWidth || 0), h = Math.max(r.height, el.scrollHeight || 0);
-    const p = fit ? fit(w, h, el) : placeIn(rect, w, h);   // feedback round 1, item 10: the cockpit knows the quiz by el
+    const p = fit ? fit(w, h, el, opening) : placeIn(rect, w, h);   // feedback round 1, item 10: the cockpit knows the quiz by el
+    if (p?.wait) { el.setAttribute(PILE_WAIT, ''); unplace(el); return false; }   // lane P: no room yet, it waits unseen
     set('left', `${p.x - r.left}px`); set('top', `${p.y - r.top}px`);
     set('transform', `scale(${p.k})`);
     placed = it; placedAt = now();
+    return true;
   }
 
   /* Hectic-run round (2026-11-30, handoff-1130/tc-beta-perf PLAN.md lane B point 3): scan reads first (the button zone,
@@ -198,6 +212,7 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
     for (const [el, it] of [...items]) {
       if (!el.isConnected) { items.delete(el); if (pile.drop(it, t)) stats.gone++; if (placed === it) placed = null; continue; }
       const on = ready(it);
+      if (!on) { it.waitSince = null; it.retryAt = 0; }   // lane P: a quiz that went (answered, gave up) starts its next wait afresh
       if (on && !pile.has(it)) pile.add(it);
       else if (!on && pile.has(it)) { pile.drop(it, t); el.setAttribute(PILE_WAIT, ''); unplace(el); if (placed === it) placed = null; }
     }
@@ -206,14 +221,24 @@ export function startPile({ doc, win = doc.defaultView, slot, now = () => win.pe
      * only when the gate lets it, and holds the gate while it stands in the slot; one the player asked for (its chip)
      * opens at once. Passive items (a toast, a line) never ask. */
     const gateOk = !gate || gate.can();
-    const mayOpen = (it) => ready(it) && (it.kind !== 'card' || gateOk || it.asked);
-    const { opened, closed } = hold?.() ? { opened: null, closed: null } : pile.step(t, mayOpen);
+    // lane P: a card that found no room a moment ago asks again only after its retry time (the player's own open at once)
+    const mayOpen = (it) => ready(it) && (it.kind !== 'card' || gateOk || it.asked) && (it.asked || !(t < (it.retryAt || 0)));
+    let { opened, closed } = hold?.() ? { opened: null, closed: null } : pile.step(t, mayOpen);
+    const asked = !!opened?.asked;
     if (opened) opened.asked = false;
+    /* Lane P (Christmas update, 2026-12-16): the cockpit may answer that a card about to open has no room (EMI's quiz over
+     * a toy, cockpit-rules quizRoom); it goes back to the head of the line, unseen, and asks again later. The gate was not
+     * taken, so nothing else is held up meanwhile. */
+    if (opened && !opened.src.inline) {
+      const waited = opened.waitSince == null ? 0 : t - opened.waitSince;
+      if (place(opened, { asked, waited })) { opened.waitSince = null; opened.retryAt = 0; }
+      else { if (opened.waitSince == null) opened.waitSince = t; opened.retryAt = t + PILE_ROOM_RETRY_MS; pile.back(opened); stats.roomWaits = (stats.roomWaits || 0) + 1; opened = null; }
+    } else if (opened) place(opened);
     const slotCard = pile.active?.kind === 'card' ? pile.active : null;
     if (gate && slotCard !== gateCard) { if (gateCard) gate.closed(gateCard); if (slotCard) gate.opened(slotCard); gateCard = slotCard; }
     if (closed) { closed.el.setAttribute(PILE_WAIT, ''); unplace(closed.el); if (placed === closed) placed = null; }
     let moved = false;   // the card in the slot was written to since the reads: its box is read again below
-    if (opened) { stats.opened++; place(opened); try { arrive?.(opened.el, opened.src); } catch { /* the guard is a nicety */ } moved = true; placedKey = ''; }   // round eleven: ui/arrival-guard.js
+    if (opened) { stats.opened++; try { arrive?.(opened.el, opened.src); } catch { /* the guard is a nicety */ } moved = true; placedKey = ''; }   // round eleven: ui/arrival-guard.js (placed above, lane P)
     else if (placed && placed === was) {
       // the first reading after a placement is where it was put; after that it is placed again (at most once a second)
       // only when its size changed (a quiz grew a line) or the world under it moved

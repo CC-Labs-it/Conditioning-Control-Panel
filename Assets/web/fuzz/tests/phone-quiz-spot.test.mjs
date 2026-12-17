@@ -47,12 +47,13 @@ test('a drop over the main button goes the shortest way off it; elsewhere it lan
 });
 
 test('the cockpit wires it: the pile hands the card over, the quiz drags by its frame, the spot is saved with the run', () => {
-  assert.match(src('../ui/pile.js'), /const p = fit \? fit\(w, h, el\) : placeIn\(rect, w, h\);/);
+  assert.match(src('../ui/pile.js'), /const p = fit \? fit\(w, h, el, opening\) : placeIn\(rect, w, h\);/);   // lane P: opening (the quiz room)
   const app = src('../ui/app.js');
-  assert.match(app, /fit: \(w, h, el\) => cockpit\.popupPlace\(w, h, el\),/);
+  assert.match(app, /fit: \(w, h, el, opening\) => cockpit\.popupPlace\(w, h, el, opening\),/);
   assert.match(app, /quizStore: \{ read: \(\) => layouts\.get\(QUIZ_SPOT_KEY\), write\(v\) \{ layouts\.set\(QUIZ_SPOT_KEY, v\); engine\?\.save\(\); \}, seed: \(\) => engine\?\.run\?\.seed \?\? null \}/);
   const ck = src('../ui/cockpit.js');
-  assert.match(ck, /popupPlace: \(w, h, el = null\) => quizAt\(el, w, h, cardPlace\(w, h\)\),/);
+  assert.match(ck, /popupPlace: \(w, h, el = null, opening = null\) => \{/);
+  assert.match(ck, /const p = quizAt\(el, w, h, cardPlace\(w, h\), opening\);/);
   assert.match(ck, /const QUIZ_SEL = '\.xq-dock';/, 'the quiz only: ads and story cards keep their spots');
   assert.match(ck, /card\.classList\.contains\('locked'\) \|\| !canMoveFrom\(ev\.target, card\)\) return;/, 'never from its answers, never under the layout lock');
   assert.match(ck, /if \(glassGesture\(\{ travel: Math\.hypot\(dx, dy\) \}\) !== 'drag'\) return;/, 'item 12\'s rule: past the slop, no hold');

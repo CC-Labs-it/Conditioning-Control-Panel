@@ -1,5 +1,6 @@
 import { emiTileSprite } from '../../emi-tile-sprite.js';
 import { writeScore } from '../../emi-score.js';
+import { santaSrc } from './emi-kit.js';   // lane DRESS (Christmas round 2): the Santa hat on her small copies
 
 export const UI_TAKEOVER_CSS = `
 [data-et-ui] > [data-et-original]{display:none!important}
@@ -16,10 +17,28 @@ body.tb-hidecount:not(.tb-peek) [data-et-digit]{background:none;color:inherit!im
 @media(max-width:560px){#account-chip[data-et-ui] .et-name{display:none}}
 `;
 
-/** The host controls keep their own buttons, labels, prices and input listeners as the takeover changes their art. */
-export function createUiTakeover(ctx) {
+/* lane DRESS (Christmas round 2): the Santa hat on the small EMIs and on the counter's EMI digits, at the hat's spot on the
+ * 859 x 869 sprite (emi.js SANTA_BOX). A digit draws the sprite contained in a .90em x .93em box, so its hat sits a little
+ * lower and shorter. Built only when the swarm says its EMIs wear the hat, which is never off season. */
+const SANTA_TILE = () => `<image class="et-ui-santa" href="${santaSrc()}" x="51.12" y="0" width="34.1" height="26.3" preserveAspectRatio="none" style="image-rendering:pixelated"/>`;
+const SANTA_DIGIT_CSS = () => `#counter[data-et-santa] [data-et-digit]::before{content:"";position:absolute;left:51.1%;top:1.2%;width:34.1%;height:25.8%;background:url("${santaSrc()}") 0 0/100% 100% no-repeat;image-rendering:pixelated;pointer-events:none}
+body.tb-hidecount:not(.tb-peek) #counter[data-et-santa] [data-et-digit]::before{display:none}`;
+
+/** The host controls keep their own buttons, labels, prices and input listeners as the takeover changes their art.
+ *  santa(): whether her copies wear the Santa hat now (lane DRESS; the swarm's answer, emi-kit.js copiesWearSanta). */
+export function createUiTakeover(ctx, { santa = () => false } = {}) {
   const doc = ctx.button.el.ownerDocument, counter = ctx.parts.counter;
-  const targets = new Map();
+  const targets = new Map(), minis = new Set();
+  let santaCss = false;
+  const hatOn = (mini, on) => {
+    const svg = mini.querySelector('svg'), had = svg?.querySelector('.et-ui-santa');
+    if (on && svg && !had) svg.insertAdjacentHTML('beforeend', SANTA_TILE());
+    else if (!on) had?.remove();
+  };
+  const digitHat = (on) => {
+    if (on && !santaCss) { santaCss = true; ctx.css(SANTA_DIGIT_CSS()); }
+    counter.toggleAttribute('data-et-santa', on);
+  };
   let beat = Math.max(0, Math.min(9, Number(ctx.store.get('uiBeat')) || 0));
   let clock = 0, active = false, covered = false;
 
@@ -28,6 +47,8 @@ export function createUiTakeover(ctx) {
     const mini = doc.createElement('span');
     mini.className = 'et-ui-emi'; mini.setAttribute('aria-hidden', 'true'); mini.dataset.etPet = '';
     mini.innerHTML = emiTileSprite();
+    if (santa()) hatOn(mini, true);
+    minis.add(mini);
     original?.setAttribute('data-et-original', '');
     button.insertBefore(mini, original || null);
     let name = null;
@@ -40,13 +61,14 @@ export function createUiTakeover(ctx) {
     targets.set(button, () => {
       delete button.dataset.etUi;
       original?.removeAttribute('data-et-original');
-      mini.remove(); name?.remove();
+      mini.remove(); minis.delete(mini); name?.remove();
     });
   }
 
   function digit(on) {
     if (counter.hasAttribute('data-et-score') === on) return;
     counter.toggleAttribute('data-et-score', on);
+    digitHat(on && !!santa());
     const plain = doc.getElementById('count');
     const roll = doc.querySelector('#fz-roll > .d:last-child');
     for (const node of [plain, roll]) if (node) writeScore(node, node.textContent, on);
@@ -96,5 +118,10 @@ export function createUiTakeover(ctx) {
     }
   }
   ctx.cleanup(clear);
-  return { update, wearItem, get covered() { return covered; } };
+  /** lane DRESS: the hat on or off on every small EMI and digit already out (her pick changed). */
+  function santaChanged(on) {
+    for (const mini of minis) hatOn(mini, on);
+    if (counter.hasAttribute('data-et-score')) digitHat(on);
+  }
+  return { update, wearItem, santaChanged, get covered() { return covered; } };
 }
