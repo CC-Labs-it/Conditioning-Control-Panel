@@ -175,6 +175,7 @@ public sealed class MainShellChromeC5Tests
     {
         var oldSessions = global::ConditioningControlPanel.Avalonia.App.Sessions;
         var oldHook = CoreEngine.StoppedHook;
+        var (oldRunningProvider, oldPausedProvider) = (CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider);
         var runner = new SessionRunner(new SessionLogService());
         var isRunning = typeof(SessionRunner).GetProperty(nameof(SessionRunner.IsRunning))!;
         isRunning.SetValue(runner, true);   // a session running, not paused; its timeline never started
@@ -197,6 +198,7 @@ public sealed class MainShellChromeC5Tests
             CoreEngine.StoppedHook = oldHook;
             isRunning.SetValue(runner, false);
             global::ConditioningControlPanel.Avalonia.App.Sessions = oldSessions;
+            (CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider) = (oldRunningProvider, oldPausedProvider);
             if (CoreEngine.StopIncomplete) CoreEngine.Stop();
         }
     });
@@ -229,6 +231,8 @@ public sealed class MainShellChromeC5Tests
     public Task AStopWhoseSessionPauseThrows_StillStopsTheEngine() => Run(_ =>
     {
         var oldSessions = global::ConditioningControlPanel.Avalonia.App.Sessions;
+        // Row C66: the runner's constructor points the two shared session providers at itself; put back below.
+        var (oldRunningProvider, oldPausedProvider) = (CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider);
         var oldDrain = CoreEngine.StopBrainDrain;
         var running = typeof(CoreEngine).GetField("_running", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         var runner = new SessionRunner(new SessionLogService());
@@ -250,6 +254,7 @@ public sealed class MainShellChromeC5Tests
             running.SetValue(null, false);
             isRunning.SetValue(runner, false);
             global::ConditioningControlPanel.Avalonia.App.Sessions = oldSessions;
+            (CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider) = (oldRunningProvider, oldPausedProvider);
             if (CoreEngine.StopIncomplete) CoreEngine.Stop();
         }
     });
