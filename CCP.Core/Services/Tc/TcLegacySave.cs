@@ -25,6 +25,8 @@ internal static class TcLegacySave
 
     /// <summary>The page's own backup key for a save it replaced (Assets/web/fuzz/main.js acceptCarried).</summary>
     public const string BackupKey = SaveKey + ".bak";
+    // The game overwrites .bak on a normal import, so the 7.4.9 backup needs its own slot.
+    public const string ReplacedKey = SaveKey + ".avalonia749";
 
     /// <summary>Where a parked 7.4.7 save sits beside a 7.4.9 save: no page code reads this key.</summary>
     public const string ParkKey = SaveKey + ".wpf747";
@@ -63,8 +65,8 @@ internal static class TcLegacySave
             if (key != null && value != null && Prefixes.Any(p => key.StartsWith(p, StringComparison.Ordinal)))
                 kept[key] = value;
         if (!kept.TryGetValue(SaveKey, out var save) || !AcceptsSave(save)) return null;
-        // The marker and the two keys the seed writes itself never come across from the old origin.
-        kept.Remove(MarkerKey); kept.Remove(ParkKey); kept.Remove(BackupKey);
+        // The marker and the keys the seed writes itself never come across from the old origin.
+        kept.Remove(MarkerKey); kept.Remove(ParkKey); kept.Remove(BackupKey); kept.Remove(ReplacedKey);
         var total = save.Length;
         var result = new Dictionary<string, string>(StringComparer.Ordinal) { [SaveKey] = save };
         foreach (var (key, value) in kept)
@@ -185,7 +187,7 @@ internal static class TcLegacySave
         return "(function(){try{"
             + "if(window.top!==window||location.origin!==" + JsString(origin) + ")return;"
             + "var s=window.localStorage,M=" + JsString(MarkerKey) + ",S=" + JsString(SaveKey) + ";"
-            + "if(s.getItem(M)!==null)return;"
+            + "if(s.getItem(M)!==null){window.__ccp747='found';return;}"
             // The save is carried once, in D; O points at it.
             + "var D=" + data + ",O=null,R=" + JsString(rule == BothSaves.PreferFurther ? "further" : "park")
             + ",c=s.getItem(S),i,m;"
@@ -199,14 +201,14 @@ internal static class TcLegacySave
             + "var l=o.life,r=o.run;return[l&&typeof l==='object'?Math.floor(num(l.runs)):0,r&&typeof r==='object'?num(r.clock):0];}catch(e){return[0,0];}}"
             + "function further(a,b){return a[0]>b[0]||(a[0]===b[0]&&a[1]>b[1]);}"
             + "if(c===null){put();m=" + JsString(MarkSeeded) + ";}"
-            + "else if(R==='further'&&further(prog(O),prog(c))){s.setItem(" + JsString(BackupKey) + ",c);s.setItem(S,O);put();m=" + JsString(MarkReplaced) + ";}"
+            + "else if(R==='further'&&further(prog(O),prog(c))){var b=" + JsString(ReplacedKey) + ";if(s.getItem(b)===null)s.setItem(b,c);s.setItem(S,O);put();m=" + JsString(MarkReplaced) + ";}"
             + "else{if(s.getItem(" + JsString(ParkKey) + ")===null)s.setItem(" + JsString(ParkKey) + ",O);m=" + JsString(MarkParked) + ";}"
-            + "s.setItem(M,m);"
+            + "s.setItem(M,m);window.__ccp747='set';"
             + "}catch(e){}})();";
     }
 
     /// <summary>What the T&amp;C window asks the page once it loaded: the marker, or an empty string.</summary>
-    public const string MarkerProbeScript = "(function(){try{return window.localStorage.getItem(\"" + MarkerKey + "\")||'';}catch(e){return '';}})()";
+    public const string MarkerProbeScript = "(function(){try{return window.__ccp747==='found'?(window.localStorage.getItem(\"" + MarkerKey + "\")||''):'';}catch(e){return '';}})()";
 
     /// <summary>The probe's answer (a JSON string from WebView2, or the bare text on other adapters): the marker when it is
     /// one the seed writes, else null.</summary>

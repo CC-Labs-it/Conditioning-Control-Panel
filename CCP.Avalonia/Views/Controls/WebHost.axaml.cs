@@ -1044,7 +1044,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// <summary>Awaited (at most <see cref="BeforeDocumentStartLimit"/>) before <see cref="WindowsDocumentStartScript"/> is
         /// read, on every engine: a caller may still set the script there. The first navigation waits for it (T&amp;C's save import).</summary>
         internal Func<Task>? BeforeDocumentStart { get; set; }
-        internal static readonly TimeSpan BeforeDocumentStartLimit = TimeSpan.FromSeconds(6);
+        internal TimeSpan BeforeDocumentStartLimit { get; set; } = TimeSpan.FromSeconds(6);
         internal bool HostedPageMotion { get; set; }
         // WebKitGTK has no --force-prefers-reduced-motion (WPF ChaosWebViewHost.cs:1440): every
         // prefers-reduced-motion feature in matchMedia and in style sheets (rules, @import, link/style

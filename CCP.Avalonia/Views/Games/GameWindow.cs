@@ -926,6 +926,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         internal static void CloseAllForPanic()
         {
+            Platform.TcLegacySaveReader.Interrupt();
             ConditioningControlPanel.Services.Haptics.JustDropHapticDirector.Stop();
             _goonPanicEpoch++;
             ClearGoonPendingForPanic();

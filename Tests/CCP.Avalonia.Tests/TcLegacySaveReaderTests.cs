@@ -39,9 +39,9 @@ public sealed class TcLegacySaveReaderTests : IDisposable
 
     public void Dispose() { try { Directory.Delete(_root, true); } catch { } }
 
-    private static string Message(object keys, bool asText = false)
+    private static string Message(Dictionary<string, string> keys, bool asText = false)
     {
-        var json = JsonConvert.SerializeObject(new { type = "tc-import", keys });
+        var json = JsonConvert.SerializeObject(new { type = "tc-import", keys, n = keys.Count, err = false });
         return asText ? JsonConvert.ToString(json) : json;   // an adapter may hand the object over as its JSON text
     }
 
@@ -85,7 +85,7 @@ public sealed class TcLegacySaveReaderTests : IDisposable
         var called = false;
         Assert.Equal(Reader.Outcome.Nothing, await Run((_, _) => { called = true; return Task.FromResult<string?>(null); }));
         Assert.False(called);
-        Assert.Equal("none", State);
+        Assert.Equal("none nofolder", State);
         Assert.False(Directory.Exists(Temp));
     }
 
@@ -94,7 +94,7 @@ public sealed class TcLegacySaveReaderTests : IDisposable
     {
         var outcome = await Run((_, _) => Task.FromResult<string?>(Message(new Dictionary<string, string> { [TcLegacySave.SaveKey] = "{\"v\":1}" })));
         Assert.Equal(Reader.Outcome.Nothing, outcome);
-        Assert.Equal("none", State);
+        Assert.Equal("none nosave", State);
         Assert.False(File.Exists(Reader.HostPath(UserData)));
         Assert.False(Directory.Exists(Temp));
     }
@@ -110,7 +110,7 @@ public sealed class TcLegacySaveReaderTests : IDisposable
         Assert.Equal("pending 2", State);
         Assert.False(Directory.Exists(Temp));
         Assert.Equal(Reader.Outcome.Failed, await Run((_, _) => Task.FromResult<string?>("{\"type\":\"other\"}")));
-        Assert.Equal("none", State);
+        Assert.Equal("none failed", State);
         Assert.False(Directory.Exists(Temp));
         Assert.Equal(Reader.Outcome.Skipped, await Run((_, _) => throw new Xunit.Sdk.XunitException("must not run")));
         Assert.False(File.Exists(Reader.HostPath(UserData)));
@@ -120,11 +120,54 @@ public sealed class TcLegacySaveReaderTests : IDisposable
     [Fact]
     public async Task A_page_that_never_answers_times_out_as_one_failed_try()
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-        var outcome = await Run(async (_, ct) => { await Task.Delay(Timeout.Infinite, ct); return null; }, cts.Token);
+        var outcome = await Reader.RunOnceAsync(UserData, Old,
+            async (_, ct) => { await Task.Delay(Timeout.Infinite, ct); return null; }, default, TimeSpan.FromMilliseconds(200));
         Assert.Equal(Reader.Outcome.Failed, outcome);
         Assert.Equal("pending 1", State);
         Assert.False(Directory.Exists(Temp));
+    }
+
+    [Theory]
+    [InlineData(".ldb")]
+    [InlineData(".log")]
+    public async Task An_empty_page_cannot_settle_a_copy_containing_the_save_key(string extension)
+    {
+        File.WriteAllText(Path.Combine(Old, "leveldb", "other" + extension), "prefix" + TcLegacySave.SaveKey);
+        Assert.Equal(Reader.Outcome.Failed, await Run((_, _) => Task.FromResult<string?>(Message(new()))));
+        Assert.Equal("pending 1", State);
+    }
+
+    [Fact]
+    public async Task An_empty_origin_without_save_bytes_has_its_own_reason()
+    {
+        Assert.Equal(Reader.Outcome.Nothing, await Run((_, _) => Task.FromResult<string?>(Message(new()))));
+        Assert.Equal("none empty", State);
+    }
+
+    [Fact]
+    public async Task A_try_is_reserved_before_the_browser_and_restored_on_panic_or_shutdown()
+    {
+        File.WriteAllText(Reader.StatePath(UserData), "pending 1");
+        using var cts = new CancellationTokenSource();
+        string? during = null;
+        var result = await Run((_, _) =>
+        {
+            during = State;
+            cts.Cancel();
+            return Task.FromResult<string?>(null);
+        }, cts.Token);
+        Assert.Equal("pending 2", during);
+        Assert.Equal(Reader.Outcome.Skipped, result);
+        Assert.Equal("pending 1", State);
+        Assert.False(Directory.Exists(Temp));
+    }
+
+    [Fact]
+    public async Task A_native_crash_on_the_last_attempt_does_not_launch_a_fourth_browser()
+    {
+        File.WriteAllText(Reader.StatePath(UserData), "pending 3");
+        Assert.Equal(Reader.Outcome.Skipped, await Run((_, _) => throw new InvalidOperationException()));
+        Assert.Equal("none failed", State);
     }
 
     [Fact]
@@ -148,6 +191,8 @@ public sealed class TcLegacySaveReaderTests : IDisposable
     [InlineData("none", false)]
     public async Task A_settled_state_reads_nothing(string state, bool hostFile)
     {
+        Directory.CreateDirectory(Temp);
+        File.WriteAllText(Path.Combine(Temp, "stale"), "left after a crash");
         File.WriteAllText(Reader.StatePath(UserData), state);
         if (hostFile) File.WriteAllText(Reader.HostPath(UserData), TcLegacySave.ToHostJson(new Dictionary<string, string> { [TcLegacySave.SaveKey] = Save }));
         Assert.Equal(Reader.Outcome.Skipped, await Run((_, _) => throw new Xunit.Sdk.XunitException("must not run")));
@@ -162,7 +207,9 @@ public sealed class TcLegacySaveReaderTests : IDisposable
     [InlineData("{\"type\":\"tc-import\"}", false)]
     [InlineData("{\"type\":\"ready\",\"keys\":{}}", false)]
     [InlineData("{\"type\":\"tc-import\",\"keys\":[]}", false)]
-    [InlineData("{\"type\":\"tc-import\",\"keys\":{}}", true)]
+    [InlineData("{\"type\":\"tc-import\",\"keys\":{}}", false)]
+    [InlineData("{\"type\":\"tc-import\",\"keys\":{},\"n\":0,\"err\":true}", false)]
+    [InlineData("{\"type\":\"tc-import\",\"keys\":{},\"n\":0,\"err\":false}", true)]
     public void PageAnswer_takes_only_the_import_message(string? body, bool answered)
     {
         Assert.Equal(answered, Reader.PageAnswer(body, out var keys));
@@ -216,6 +263,9 @@ public sealed class TcLegacySaveReaderTests : IDisposable
         Assert.Contains("script-src 'sha256-" + hash + "'", csp);
         Assert.DoesNotMatch("(?i)\\s(src|href|action)\\s*=", html);
         Assert.Contains("'tc-import'", script);
+        Assert.Contains("n=s.length", script);
+        Assert.Contains("catch(e){err=true;}", script);
+        Assert.Contains("n:n,err:err", script);
         Assert.Contains("/^(fuzz|expo|tc)\\./", script);   // the same three families TcLegacySave.Prefixes keeps
         Assert.Equal(new[] { "fuzz.", "expo.", "tc." }, TcLegacySave.Prefixes);
     }

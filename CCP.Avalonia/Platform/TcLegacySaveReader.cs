@@ -62,17 +62,49 @@ internal static class TcLegacySaveReader
 
     private static readonly object Gate = new();
     private static Task<Outcome>? _run;
+    private static CancellationTokenSource? _interrupt;
+
+    internal static void Interrupt()
+    {
+        CancellationTokenSource? interrupt;
+        lock (Gate) interrupt = _interrupt;
+        try { interrupt?.Cancel(); }
+        catch (Exception ex) { Log.Debug("TcImport: cancel: {E}", ex.GetType().Name); }
+    }
 
     /// <summary>The running (or finished) read, or a finished task when none started.</summary>
     internal static Task Running { get { lock (Gate) return (Task?)_run ?? Task.CompletedTask; } }
 
-    internal static void ResetForTests() { lock (Gate) _run = null; }
+    internal static void ResetForTests() { lock (Gate) { _run = null; _interrupt = null; } }
 
     /// <summary>App start: one read <see cref="StartDelay"/> after the first frame (App.axaml.cs).</summary>
     internal static void ScheduleAfterStart()
     {
         if (!IsWindows()) return;
-        DispatcherTimer.RunOnce(() => _ = EnsureStarted(), StartDelay);
+        DispatcherTimer.RunOnce(TryBackgroundRead, StartDelay);
+    }
+
+    private static void TryBackgroundRead()
+    {
+        lock (Gate) if (_run != null) return;
+        try
+        {
+            if (!DeferBackgroundRead())
+            {
+                _ = EnsureStarted();
+                return;
+            }
+        }
+        catch (Exception ex) { Log.Debug("TcImport: deferring background read: {E}", ex.GetType().Name); }
+        DispatcherTimer.RunOnce(TryBackgroundRead, TimeSpan.FromMinutes(1));
+    }
+
+    internal static bool DeferBackgroundRead()
+    {
+        return CoreEngine.IsRunning || CoreSession.IsSessionRunning || LockdownService.Current?.IsActive == true
+            || global::ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced() || Views.Windows.PanicSurfaces.AnyOwnsTheScreen()
+            || Views.Windows.LockCardWindow.IsAnyOpen() || Views.Overlays.MandatoryVideoOverlay.Instance.Scheduler.IsPlaying
+            || Views.Overlays.MandatoryVideoOverlay.Instance.IsLiveForDares;
     }
 
     /// <summary>Starts the read once per process (the T&amp;C window calls this too when it opens first). Windows only.</summary>
@@ -84,7 +116,9 @@ internal static class TcLegacySaveReader
             if (!IsWindows()) return _run = Task.FromResult(Outcome.Skipped);
             var userData = CorePaths.UserData;
             var old = TcLegacySave.OldStorageFolder(userData, CorePaths.WpfUserData, SandboxNet.Active);
-            return _run = Task.Run(() => RunOnceAsync(userData, old, ReadPage, CancellationToken.None));
+            _interrupt = new CancellationTokenSource();
+            var token = _interrupt.Token;
+            return _run = Task.Run(() => RunOnceAsync(userData, old, ReadPage, token));
         }
     }
 
@@ -105,35 +139,55 @@ internal static class TcLegacySaveReader
 
     /// <summary>The whole read with its file handling; <paramref name="readPage"/> is the hidden web view (or a test's stand-in).</summary>
     internal static async Task<Outcome> RunOnceAsync(string userData, string oldFolder,
-        Func<string, CancellationToken, Task<string?>> readPage, CancellationToken ct)
+        Func<string, CancellationToken, Task<string?>> readPage, CancellationToken ct, TimeSpan? timeout = null)
     {
+        var temp = Path.Combine(userData, ImportProfileFolder);
+        var clean = DeleteTemp(temp, attempts: 1); // also after a crash between "read" and cleanup
         var state = ReadState(userData);
+        if (state.Stage == TcLegacySave.Stage.None && File.Exists(StatePath(userData)))
+        {
+            try
+            {
+                if (File.ReadAllText(StatePath(userData)).Trim() == "pending " + TcLegacySave.MaxTries)
+                    WriteAtomic(StatePath(userData), "none failed"); // native crash on the last try
+            }
+            catch (Exception ex) { Log.Debug("TcImport: state cleanup: {E}", ex.GetType().Name); }
+        }
         if (!TcLegacySave.ShouldRead(state, File.Exists(HostPath(userData)))) return Outcome.Skipped;
         if (!Directory.Exists(oldFolder))
         {
-            WriteState(userData, new(TcLegacySave.Stage.None, 0));
+            WriteNone(userData, "nofolder");
             Log.Information("TcImport: no 7.4.7 T&C profile, nothing to import");
             return Outcome.Nothing;
         }
-        var temp = Path.Combine(userData, ImportProfileFolder);
         try
         {
-            if (!DeleteTemp(temp, attempts: 1)) throw new IOException("an earlier import copy is still held");
+            ct.ThrowIfCancellationRequested();
+            if (!clean) throw new IOException("an earlier import copy is still held");
             var storage = Path.Combine(temp, "EBWebView", "Default", "Local Storage");
             var copied = await Task.Run(() => TcLegacySave.CopyStorage(oldFolder, storage), ct).ConfigureAwait(false);
             if (copied < 0)
             {
-                WriteState(userData, new(TcLegacySave.Stage.None, 0));
+                WriteNone(userData, "nosave");
                 Log.Warning("TcImport: the old storage is over the size cap, nothing imported");
                 return Outcome.Nothing;
             }
+            // Check the copy before Chromium can rotate or compact its LevelDB files.
+            var evidence = copied > 0 && HasSaveBytes(storage);
+            ct.ThrowIfCancellationRequested();
+            // Count a native process crash even if no managed catch runs. Never start the
+            // browser if writing the reservation failed. Failed() uses the original count.
+            WriteAtomic(StatePath(userData), TcLegacySave.FormatState(new(TcLegacySave.Stage.Pending, state.Tries + 1)));
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(Timeout);
+            deadline.CancelAfter(timeout ?? Timeout);
+            ct.ThrowIfCancellationRequested();
             var body = await readPage(temp, deadline.Token).WaitAsync(deadline.Token).ConfigureAwait(false);
-            if (!PageAnswer(body, out var keys)) return Failed(userData, state, "no answer from the import page");
+            ct.ThrowIfCancellationRequested();
+            if (!PageAnswer(body, out var keys, out var empty, out var count) || (empty && evidence))
+                return Failed(userData, state, "unreadable or incomplete import page answer");
             if (keys == null)
             {
-                WriteState(userData, new(TcLegacySave.Stage.None, 0));
+                WriteNone(userData, count == 0 ? "empty" : "nosave");
                 Log.Information("TcImport: read {Bytes} bytes, no save the game would load", copied);
                 return Outcome.Nothing;
             }
@@ -141,6 +195,11 @@ internal static class TcLegacySaveReader
             WriteState(userData, new(TcLegacySave.Stage.Read, 0));
             Log.Information("TcImport: 7.4.7 save read ({Keys} keys, save {Length} characters)", keys.Count, keys[TcLegacySave.SaveKey].Length);
             return Outcome.Read;
+        }
+        catch (Exception) when (ct.IsCancellationRequested)
+        {
+            WriteState(userData, new(TcLegacySave.Stage.Pending, state.Tries));
+            return Outcome.Skipped;
         }
         catch (OperationCanceledException) { return Failed(userData, state, "timed out"); }
         catch (Exception ex) { return Failed(userData, state, ex.GetType().Name); }
@@ -152,29 +211,57 @@ internal static class TcLegacySaveReader
         }
     }
 
+    private static bool HasSaveBytes(string storage)
+    {
+        foreach (var file in Directory.EnumerateFiles(storage, "*", SearchOption.AllDirectories))
+        {
+            var ext = Path.GetExtension(file);
+            if (!ext.Equals(".log", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".ldb", StringComparison.OrdinalIgnoreCase)) continue;
+            // The whole copy has already passed the 64 MB cap.
+            if (File.ReadAllBytes(file).AsSpan().IndexOf("fuzz.save.v2"u8) >= 0) return true;
+        }
+        return false;
+    }
+
+    private static void WriteNone(string userData, string reason)
+    {
+        try { WriteAtomic(StatePath(userData), "none " + reason); }
+        catch (Exception ex) { Log.Warning("TcImport: state not written: {E}", ex.GetType().Name); }
+    }
+
     private static Outcome Failed(string userData, TcLegacySave.State state, string why)
     {
         var next = TcLegacySave.AfterFailure(state);
-        WriteState(userData, next);
+        if (next.Stage == TcLegacySave.Stage.None) WriteNone(userData, "failed");
+        else WriteState(userData, next);
         Log.Warning("TcImport: read failed ({Why}), state now {State}", why, TcLegacySave.FormatState(next));
         return Outcome.Failed;
     }
 
-    /// <summary>The page's message: <c>{type:'tc-import', keys:{...}}</c>, as an object or as its JSON text (adapters
+    /// <summary>The page's message: <c>{type:'tc-import', keys:{...}, n, err}</c>, as an object or as its JSON text (adapters
     /// differ). True when it is that message; <paramref name="keys"/> is then the filtered save, or null when the old
     /// origin holds no save the game would load.</summary>
     internal static bool PageAnswer(string? body, out IReadOnlyDictionary<string, string>? keys)
+        => PageAnswer(body, out keys, out _, out _);
+
+    private static bool PageAnswer(string? body, out IReadOnlyDictionary<string, string>? keys, out bool empty, out int count)
     {
         keys = null;
+        empty = true;
+        count = 0;
         if (string.IsNullOrEmpty(body)) return false;
         try
         {
             using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 8 });
             var root = doc.RootElement;
-            if (root.ValueKind == JsonValueKind.String) return PageAnswer(root.GetString(), out keys);
+            if (root.ValueKind == JsonValueKind.String) return PageAnswer(root.GetString(), out keys, out empty, out count);
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String || type.GetString() != "tc-import"
+                || !root.TryGetProperty("err", out var err) || err.ValueKind != JsonValueKind.False
+                || !root.TryGetProperty("n", out var n) || !n.TryGetInt32(out count) || count < 0
                 || !root.TryGetProperty("keys", out var map) || map.ValueKind != JsonValueKind.Object) return false;
+            empty = !map.EnumerateObject().MoveNext();
+            if (count == 0 && !empty) return false;
             keys = TcLegacySave.FilterJson(map.GetRawText());
             return true;
         }
@@ -239,6 +326,10 @@ internal static class TcLegacySaveReader
                 web.NavigationFinished += (_, ok) => { if (!ok) answer.TrySetResult(null); };
                 window = new Window { Width = 2, Height = 2, Position = new PixelPoint(-32000, -32000),
                     ShowInTaskbar = false, ShowActivated = false, CanResize = false, SystemDecorations = WindowDecorations.None, Content = web };
+                window.Closing += (_, e) =>
+                {
+                    if (e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown) Interrupt();
+                };
                 window.Closed += (_, _) => answer.TrySetResult(null);
                 window.Show();
                 web.Navigate(PageUrl);

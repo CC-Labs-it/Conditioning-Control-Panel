@@ -86,8 +86,8 @@ public class TcLegacySaveTests
     [Fact]
     public void The_marker_and_the_seeds_own_keys_never_come_across()
     {
-        var kept = Filter(Map((SaveKey, Save()), (MarkerKey, "seeded"), (ParkKey, "x"), (BackupKey, "y")))!;
-        Assert.Equal(new[] { SaveKey }, kept.Keys);   // ccp.import.747 has no tc prefix; the two save neighbours are dropped
+        var kept = Filter(Map((SaveKey, Save()), (MarkerKey, "seeded"), (ParkKey, "x"), (BackupKey, "y"), (ReplacedKey, "z")))!;
+        Assert.Equal(new[] { SaveKey }, kept.Keys);   // ccp.import.747 has no tc prefix; the save neighbours are dropped
     }
 
     [Fact]
@@ -198,7 +198,7 @@ public class TcLegacySaveTests
             if (verdict == Verdict.Replace)
             {
                 Assert.Equal(oldSave, after[SaveKey]);
-                Assert.Equal(mine, after[BackupKey]);   // the 7.4.9 save is backed up first
+                Assert.Equal(mine, after[ReplacedKey]);   // the 7.4.9 save is backed up first
                 Assert.Equal("[1]", after["fuzz.tips.v1"]);
                 Assert.Equal(MarkReplaced, after[MarkerKey]);
             }
@@ -272,16 +272,33 @@ public class TcLegacySaveTests
         var mine = Save(0);
         var after = RunSeed(SeedScript(old, Origin, BothSaves.PreferFurther), new() { [SaveKey] = mine });
         Assert.Equal(old[SaveKey], after[SaveKey]);
-        Assert.Equal(mine, after[BackupKey]);
+        Assert.Equal(mine, after[ReplacedKey]);
         Assert.Equal("[1]", after["fuzz.tips.v1"]);
         Assert.Equal(MarkReplaced, after[MarkerKey]);
         Assert.Equal(Verdict.Replace, Decide(old, mine, BothSaves.PreferFurther));
+
+        Assert.False(after.ContainsKey(BackupKey));
+        var existing = RunSeed(SeedScript(old, Origin, BothSaves.PreferFurther),
+            new() { [SaveKey] = mine, [ReplacedKey] = "original", [BackupKey] = "game" });
+        Assert.Equal("original", existing[ReplacedKey]);
+        Assert.Equal("game", existing[BackupKey]);
 
         var played = Save(5);
         var kept = RunSeed(SeedScript(old, Origin, BothSaves.PreferFurther), new() { [SaveKey] = played });
         Assert.Equal(played, kept[SaveKey]);
         Assert.Equal(MarkParked, kept[MarkerKey]);
         Assert.Equal(Verdict.Park, Decide(old, played, BothSaves.PreferFurther));
+    }
+
+    [Fact]
+    public void The_probe_only_confirms_a_marker_seen_on_a_later_document()
+    {
+        var old = Filter(Map((SaveKey, Save(2))))!;
+        var script = SeedScript(old, Origin) + "m.set('probe'," + MarkerProbeScript + ");";
+        var first = RunSeed(script, new());
+        Assert.Equal("", first["probe"]);
+        var second = RunSeed(script, first);
+        Assert.Equal(MarkSeeded, second["probe"]);
     }
 
     [Fact]

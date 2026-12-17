@@ -1,7 +1,7 @@
 // The 7.4.7 T&C save import, the T&C window's half (handoff-1216/safety-749/SAVE-IMPORT-PLAN.md). Platform/TcLegacySaveReader
 // reads the old app's save into tc-747-save.json; this window seeds it into the page's own storage with a document-start
 // script (Core TcLegacySave.SeedScript), installed before the held first navigation. The window never waits on the import
-// longer than 5 s: T&C opens without the seed when the reader is still busy or anything fails. Windows only.
+// longer than 20 s: T&C opens without the seed when the reader is still busy or anything fails. Windows only.
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -19,7 +19,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static Func<Task> TcImportReader { get; set; } = () => TcLegacySaveReader.EnsureStarted();
 
         /// <summary>The longest the first navigation waits for a reader that is still running.</summary>
-        internal static TimeSpan TcImportWait { get; set; } = TimeSpan.FromSeconds(5);
+        internal static TimeSpan TcImportWait { get; set; } = TcLegacySaveReader.Timeout;
 
         private bool _tcSeedInstalled, _tcSeedConfirmed;
         internal bool TcSeedInstalled => _tcSeedInstalled;
@@ -28,6 +28,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private void WireTcImport()
         {
             if (!TcImportOnWindows()) return;
+            Web.BeforeDocumentStartLimit = TcImportWait + TimeSpan.FromSeconds(1); // allow script installation after the read
             Web.BeforeDocumentStart = PrepareTcSeedAsync;
             Web.NavigationFinished += (url, ok) => _ = ConfirmTcSeedAsync(url, ok);
         }
@@ -58,8 +59,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             catch (Exception ex) { Log.Warning("TcImport: no seed ({E})", ex.GetType().Name); }
         }
 
-        /// <summary>After a load of the T&amp;C page: the marker the seed set means the page has it, so the import is done
-        /// and no later window installs the seed. Every reload of the page runs the seed again and finds the marker.</summary>
+        /// <summary>Only a subsequent document can confirm that the previous one's marker survived the reload.
+        /// A power cut before the first write reaches disk leaves the host file available for another try.</summary>
         internal async Task ConfirmTcSeedAsync(Uri url, bool ok)
         {
             if (!ok || !_tcSeedInstalled || _tcSeedConfirmed || _closing || PageUrl == null || !SameOrigin(url, PageUrl)) return;

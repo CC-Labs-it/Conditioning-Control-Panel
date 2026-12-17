@@ -50,6 +50,9 @@ public sealed partial class GameWindowTests
         RunTcImport(ImportData("read", hostFile: true), () => throw new Xunit.Sdk.XunitException("the reader must not be waited on"), w =>
         {
             Assert.NotNull(w.Web.BeforeDocumentStart);
+            Assert.Equal(TcLegacySaveReader.Timeout, GameWindow.TcImportWait);
+            Assert.True(w.Web.BeforeDocumentStartLimit > GameWindow.TcImportWait);
+            Assert.Equal(TimeSpan.FromSeconds(6), new WebHost().BeforeDocumentStartLimit);
             Pump(w.Web.BeforeDocumentStart!());
             Assert.True(w.TcSeedInstalled);
             var script = w.Web.WindowsDocumentStartScript!;
