@@ -90,13 +90,14 @@ public sealed class PanicLeftoversTests
 
     /// <summary>Row C41: the real teardown arms the quiet-after-panic window, the engine hold and the panic count;
     /// a test that runs it puts all three back, so they never leak into the tests after it.</summary>
-    private static async Task RunRealTeardownAsync(Action? whileArmed = null)
+    private static async Task RunRealTeardownAsync(Action? whileArmed = null, Action? before = null, Action? run = null)
     {
         var saved = global::ConditioningControlPanel.Services.Safety.PanicAftermath.SnapshotForTest();
         PanicWatchdog.ResetPressStateForTest();   // row C35's press state: a fresh, unsettled press, and none after
         try
         {
-            await Task.Run(PanicWatchdog.Teardown);
+            before?.Invoke();
+            await Task.Run(run ?? PanicWatchdog.Teardown);
             whileArmed?.Invoke();
         }
         finally
@@ -150,8 +151,28 @@ public sealed class PanicLeftoversTests
         PanicWatchdog.StepLeftBehind = leftBehind.Enqueue;
         try { await RunRealTeardownAsync(); }
         finally { PanicWatchdog.StepLeftBehind = null; whisperRan.Set(); whisperSlot.SetValue(null, null); }
-        Assert.True(whisperRan.IsSet);
-        Assert.DoesNotContain("companion voice", leftBehind);
+        Assert.DoesNotContain("companion voice", leftBehind);   // row C52: the finally's Set made an IsSet check vacuous
+    });
+
+    /// <summary>Row C52 (the claim of row C35 that had no test): the Lockdown fail-safe's own teardown answers to no
+    /// press. A watched press is queued and not settled when the fail-safe runs the real teardown; that press then
+    /// settles with nothing stopped, and the fail-safe's mutes are not put back.</summary>
+    [Fact]
+    public Task TheLockdownFailSafesMutesAreNeverUndoneByAPress() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var restored = 0;
+        var oldRestore = PanicWatchdog.RestoreSound;
+        PanicWatchdog.RestoreSound = _ => Interlocked.Increment(ref restored);
+        var press = 0;
+        try
+        {
+            await RunRealTeardownAsync(
+                before: () => press = PanicWatchdog.QueuePressForTest(),
+                run: () => PanicWatchdog.RunFallback("row C52 test"),
+                whileArmed: () => PanicWatchdog.RunAsPressForTest(press, () => PanicWatchdog.SettlePress(false)));
+        }
+        finally { PanicWatchdog.RestoreSound = oldRestore; }
+        Assert.Equal(0, Volatile.Read(ref restored));
     });
 
     /// <summary>Row C35: the fallback's mutes against the press's own handler. (a) muted, then the press stops
