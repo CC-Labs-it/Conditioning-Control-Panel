@@ -57,9 +57,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             FlashStartIgnition(); // WPF MainWindow.StartStop.cs:40
             if (RemoteControllerConnected) return;   // WPF StartStop.cs:43: a controller drives
-            if (CoreEngine.IsRunning && RefuseStopUnderLockdown()) return;
+            // Row B157: a stop that did not finish keeps the button on Stop, and its press runs the stop again,
+            // as a running engine's does (before B157 a throwing step left the engine reading "running").
+            var stopOffered = CoreEngine.RunningOrStopIncomplete;
+            if (stopOffered && RefuseStopUnderLockdown()) return;
             // WPF MainWindow.StartStop.cs:58: a running session asks first; declining keeps everything on.
-            if (CoreEngine.IsRunning && App.Sessions?.IsRunning == true)
+            if (stopOffered && App.Sessions?.IsRunning == true)
             {
                 Serilog.Log.Information("Start button: asking to stop the running session");
                 await ConfirmStopSession("dialog_stop_session_title", "dialog_stop_session_body",
@@ -72,7 +75,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 return;
             }
-            if (CoreEngine.IsRunning)
+            if (stopOffered)
             {
                 Serilog.Log.Information("Start button: stopping the engine");
                 Scheduler.NoteManualStop(CoreSettings.Current, SchedulerNow());
@@ -219,62 +222,83 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary><see cref="CoreEngine.StoppedHook"/>: the head half of StopEngineCore.</summary>
         internal void OnEngineStopped()
         {
-            Platform.OverlayZOrder.Stop();
-            Platform.DareHead.Interrupt();
-            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
-            global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop();
-            global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged();
-            StopVideoEnhanceNudgeForPanic(this);
-            // Direct Core stops (a remote panic) also freeze the session clock. A session's own Stop
-            // has already cleared IsRunning by the time it stops the engine, so this is a no-op there.
-            // The scheduler's window-end stop is the one stop that leaves the session running (WPF :871-881).
-            if (!_engineStopKeepsSession) App.Sessions?.Pause();
-            CloseDeeperEditorErrors();
-            if (Named<Views.Tabs.SettingsTabView>("SettingsTab") is { } settingsTab) { settingsTab.StopBrowserDiscovery(suppressCompletion: true); settingsTab.StopBrowserEnhancement(); }
-            // WPF StartStop.cs:577-580 ExitBrowserFullscreenForTeardown (#952): a topmost fullscreen browser
-            // left up by a session's end hides the completion dialog behind it (#4423).
-            ExitBrowserPopoutFullscreen();
-            Services.EngineCrashSentinel.Clear();
-            EmiEngineStopped(); // WPF StartStop.cs:570-579
-            Platform.ProgramEngineBridge.RaiseSessionChanged();   // any session end repaints the Programs row
-            // WPF StartStop.cs:480-482: Stop stops everything (owner, 7.1.8): the audio player with a playlist
-            // goes quiet with the engine. The list stays. StartEngine never touches the player.
-            App.StopAudioPlaylist();
-            // WPF StartStop.cs:479-483: the collage stops and the user's wallpaper comes back, unless "Run with CCP" keeps
-            // it up while CCP is open. Panic never relies on this (PanicSurfaces "wallpaper").
-            if (!WallpaperHost.ShouldBeUp(CoreSettings.Current, engineRunning: false)) Platform.WallpaperHead.Service?.StopCollage();
-            // WPF StartStop.cs:485: hand back anything a Takeover pulse borrowed before the overlays go;
-            // also retires the pulse timers so an old one cannot end the next run's bubbles.
-            CancelAutonomyPulses();
-            // WPF StartStop.cs:548-555: Takeover the user did not switch on for itself stops with the engine.
-            if (!AutonomyScheduler.CanStart(CoreSettings.Current)) Autonomy.Stop();
-            Deeper.ScreenShake.Stop();
-            // WPF MainWindow.StartStop.cs:533-547: preserve only the standalone bed, release ducking.
-            if (!CoreSettings.Current.AudioLayersEnabled) Platform.LayeredAudio.Instance?.Stop();
-            Platform.LibVlcAudio.Instance?.ForceUnduck();
-            PinkRushHost.Stop();                   // WPF StartStop.cs:505 App.SkillTree?.Stop()
-            StopConditioningTimeTracker();         // WPF StartStop.cs:540
-            App.StopDesktopOverlays(final: false);
-            // WPF StartStop.cs:547-553: the engine is stopping, so nothing queued may fire afterwards. Reset the
-            // shared interaction queue BEFORE the cards close, or a lock card's completion would start a waiting one.
-            LockCardWindow.ForceResetQueue();
-            PopQuizHost.Instance.CloseAll();   // WPF StartStop.cs:521
-            LockCardWindow.ForceCloseAll();
-            QuizWindow.ForceCloseAll();
-            DescentFuseWindow.ForceCloseAll();
-            Deeper.EnhancementPlayerWindow.ForceExitFullscreenAll();
-            PinkFilterOverlay.Refresh(this);
-            UpdateStartButton();
-            StopEngineRamp();
-            Views.Controls.AppSettings.AudioSettingsBinder.RaiseChanged(); // WPF restores session settings before StopEngine
-            EngineStopped?.Invoke(this, EventArgs.Empty);
-            // A paused session keeps its labels, lock and pause button (WPF StopEngine leaves them).
-            if (App.Sessions?.IsRunning == true) { SetPauseButton(App.Sessions.IsPaused); OnSessionTick(); return; }
-            // WPF OnSessionStopped: the session button and the dials come back on every exit path.
-            NamedIfCreated<Tabs.PresetsTabView>("PresetsTab")?.SetSessionButtonLabel(null);
-            if (Named<Button>("BtnPauseSession") is { } pause) pause.IsVisible = false;
-            RefreshSessionFeatureLock();
-            Platform.MemoryTrim.Trim("engine-stop", compactLoh: true);
+            // Row B157: every step on its own, so one that throws never skips the steps after it (the playlist, the
+            // layered audio, the unduck, the cards). A step that threw marks the stop incomplete and the Start button
+            // is repainted after the last step, so it keeps offering Stop.
+            var failed = false;
+            void Step(string name, Action step)
+            {
+                try { step(); }
+                catch (Exception ex) { failed = true; Serilog.Log.Warning(ex, "[Shell] engine stop: the {Step} step failed", name); }
+            }
+            try
+            {
+                Step("overlay z-order", Platform.OverlayZOrder.Stop);
+                Step("dare", Platform.DareHead.Interrupt);
+                Step("ambient fx", () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning());
+                Step("super stage", global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop);
+                Step("winter", global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged);
+                Step("video enhance nudge", () => StopVideoEnhanceNudgeForPanic(this));
+                // Direct Core stops (a remote panic) also freeze the session clock. A session's own Stop
+                // has already cleared IsRunning by the time it stops the engine, so this is a no-op there.
+                // The scheduler's window-end stop is the one stop that leaves the session running (WPF :871-881).
+                Step("session pause", () => { if (!_engineStopKeepsSession) App.Sessions?.Pause(); });
+                Step("deeper editor errors", CloseDeeperEditorErrors);
+                Step("browser discovery", () => { if (Named<Views.Tabs.SettingsTabView>("SettingsTab") is { } settingsTab) { settingsTab.StopBrowserDiscovery(suppressCompletion: true); settingsTab.StopBrowserEnhancement(); } });
+                // WPF StartStop.cs:577-580 ExitBrowserFullscreenForTeardown (#952): a topmost fullscreen browser
+                // left up by a session's end hides the completion dialog behind it (#4423).
+                Step("browser fullscreen", ExitBrowserPopoutFullscreen);
+                Step("crash sentinel", Services.EngineCrashSentinel.Clear);
+                Step("emi", EmiEngineStopped); // WPF StartStop.cs:570-579
+                Step("programs row", Platform.ProgramEngineBridge.RaiseSessionChanged);   // any session end repaints the Programs row
+                // WPF StartStop.cs:480-482: Stop stops everything (owner, 7.1.8): the audio player with a playlist
+                // goes quiet with the engine. The list stays. StartEngine never touches the player.
+                Step("audio playlist", App.StopAudioPlaylist);
+                // WPF StartStop.cs:479-483: the collage stops and the user's wallpaper comes back, unless "Run with CCP" keeps
+                // it up while CCP is open. Panic never relies on this (PanicSurfaces "wallpaper").
+                Step("wallpaper", () => { if (!WallpaperHost.ShouldBeUp(CoreSettings.Current, engineRunning: false)) Platform.WallpaperHead.Service?.StopCollage(); });
+                // WPF StartStop.cs:485: hand back anything a Takeover pulse borrowed before the overlays go;
+                // also retires the pulse timers so an old one cannot end the next run's bubbles.
+                Step("takeover pulses", CancelAutonomyPulses);
+                // WPF StartStop.cs:548-555: Takeover the user did not switch on for itself stops with the engine.
+                Step("takeover", () => { if (!AutonomyScheduler.CanStart(CoreSettings.Current)) Autonomy.Stop(); });
+                Step("screen shake", Deeper.ScreenShake.Stop);
+                // WPF MainWindow.StartStop.cs:533-547: preserve only the standalone bed, release ducking.
+                Step("layered audio", () => { if (!CoreSettings.Current.AudioLayersEnabled) Platform.LayeredAudio.Instance?.Stop(); });
+                Step("unduck", () => Platform.LibVlcAudio.Instance?.ForceUnduck());
+                Step("pink rush", PinkRushHost.Stop);                   // WPF StartStop.cs:505 App.SkillTree?.Stop()
+                Step("conditioning time", StopConditioningTimeTracker);         // WPF StartStop.cs:540
+                Step("desktop overlays", () => App.StopDesktopOverlays(final: false));
+                // WPF StartStop.cs:547-553: the engine is stopping, so nothing queued may fire afterwards. Reset the
+                // shared interaction queue BEFORE the cards close, or a lock card's completion would start a waiting one.
+                Step("lock card queue", LockCardWindow.ForceResetQueue);
+                Step("pop quiz windows", () => PopQuizHost.Instance.CloseAll());   // WPF StartStop.cs:521
+                Step("lock cards", LockCardWindow.ForceCloseAll);
+                Step("quiz windows", QuizWindow.ForceCloseAll);
+                Step("descent fuse", DescentFuseWindow.ForceCloseAll);
+                Step("enhancement fullscreen", Deeper.EnhancementPlayerWindow.ForceExitFullscreenAll);
+                Step("pink filter", () => PinkFilterOverlay.Refresh(this));
+                Step("start button", () => UpdateStartButton());
+                Step("engine ramp", StopEngineRamp);
+                Step("audio settings", Views.Controls.AppSettings.AudioSettingsBinder.RaiseChanged); // WPF restores session settings before StopEngine
+                Step("engine stopped event", () => EngineStopped?.Invoke(this, EventArgs.Empty));
+                // A paused session keeps its labels, lock and pause button (WPF StopEngine leaves them).
+                if (App.Sessions?.IsRunning == true) { Step("session labels", () => { SetPauseButton(App.Sessions.IsPaused); OnSessionTick(); }); return; }
+                // WPF OnSessionStopped: the session button and the dials come back on every exit path.
+                Step("session button", () => NamedIfCreated<Tabs.PresetsTabView>("PresetsTab")?.SetSessionButtonLabel(null));
+                Step("pause button", () => { if (Named<Button>("BtnPauseSession") is { } pause) pause.IsVisible = false; });
+                Step("session feature lock", () => RefreshSessionFeatureLock());
+                Step("memory trim", () => Platform.MemoryTrim.Trim("engine-stop", compactLoh: true));
+            }
+            finally
+            {
+                if (failed)
+                {
+                    CoreEngine.MarkStopIncomplete();
+                    try { UpdateStartButton(); }
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "[Shell] engine stop: repainting the Start button failed"); }
+                }
+            }
         }
 
         /// <summary>WPF UpdateStartButton (StartStop.cs:1002-1050): red ■ Stop while running, solid PinkBrush ▶ Start
@@ -282,7 +306,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void UpdateStartButton(bool force = false)
         {
             if (!force && RemoteControllerConnected) return;   // WPF :941 keeps the remote label
-            var running = CoreEngine.IsRunning;
+            var running = CoreEngine.RunningOrStopIncomplete;   // row B157: a stop that did not finish keeps "Stop"
             if (Named<Button>("BtnStart") is { } b)
             {
                 if (running) b.Bind(BackgroundProperty, new Binding { Source = new SolidColorBrush(Color.FromRgb(255, 107, 107)) });
