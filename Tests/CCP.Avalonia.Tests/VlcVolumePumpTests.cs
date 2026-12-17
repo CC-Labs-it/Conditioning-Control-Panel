@@ -10,6 +10,41 @@ namespace CCP.Avalonia.Tests;
 
 public class VlcVolumePumpTests
 {
+    /// <summary>Row B88: the panic fallback brings every registered video player to 0 through its pump's own worker,
+    /// never on the caller's thread.</summary>
+    [Fact]
+    public async Task ThePanicFallbackSilencesEveryPlayerOfEveryPump()
+    {
+        var caller = Environment.CurrentManagedThreadId;
+        var heard = new ConcurrentDictionary<string, int>();
+        var onCaller = 0;
+        using var silenced = new CountdownEvent(3);
+        Action<int> Record(string name) => value =>
+        {
+            if (Environment.CurrentManagedThreadId == caller) Interlocked.Increment(ref onCaller);
+            heard[name] = value;
+            if (value == 0) silenced.Signal();
+        };
+        var primaryPump = new VlcVolumePump();
+        var otherPump = new VlcVolumePump();
+        var primary = primaryPump.Add(Record("primary"), 60);
+        var floating = primaryPump.Add(Record("floating"), 60);
+        var other = otherPump.Add(Record("other"), 40);
+        try
+        {
+            Assert.True(VlcVolumePump.SilenceAllForPanic() >= 3);
+            Assert.True(silenced.Wait(TimeSpan.FromSeconds(5)), string.Join(", ", heard));
+            Assert.All(new[] { "primary", "floating", "other" }, name => Assert.Equal(0, heard[name]));
+            Assert.Equal(0, Volatile.Read(ref onCaller));
+        }
+        finally
+        {
+            await primary.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            await floating.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            await other.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
     [Fact]
     public async Task UpdatesRunOffCallerAndCollapseToLatest()
     {

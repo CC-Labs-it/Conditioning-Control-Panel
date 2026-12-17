@@ -61,6 +61,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch (Exception ex) { Log.Debug("Radio: season gate: {E}", ex.Message); }
         }
         internal static void StopForPanic() => _instance?.Panic();
+        /// <summary>Row B88: the panic fallback's radio step, for a frozen window thread. Only the first line of
+        /// <see cref="Panic"/> (the player's own volume to 0, a LibVLC call); the stop itself posts to the window's
+        /// thread, so it stays with the panic pass. Never creates the radio.</summary>
+        internal static void MuteForPanic() { if (_instance is { } radio) try { radio._player.Mute(); } catch { } }
         internal static void ShutdownIfCreated() => _instance?.Shutdown();
         internal static IDisposable UseInstanceForTests(RadioService replacement)
         {
