@@ -86,8 +86,10 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
     private static DateTime _lastRequestUtc = DateTime.MinValue;
     private static int _consecutiveOutageFailures;
     private static long _outageUntilTicks;
+    private static readonly object NullWaveLock = new();
+    private static readonly HashSet<string> ConsecutiveNullSubs = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Source-wide outage backoff ladder (seconds) after 2+ consecutive 5xx/429/transport failures.</summary>
+    /// <summary>Source-wide outage backoff ladder (seconds) after 2+ consecutive 5xx/429/transport/null-wave failures.</summary>
     internal static readonly int[] OutageBackoffSeconds = { 30, 60, 120, 300 };
 
     /// <summary>Test seams for deterministic outage backoff unit tests.</summary>
@@ -102,14 +104,16 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
     {
         Volatile.Write(ref _consecutiveOutageFailures, 0);
         Volatile.Write(ref _outageUntilTicks, 0);
+        lock (NullWaveLock) ConsecutiveNullSubs.Clear();
         _lastRequestUtc = DateTime.MinValue;
     }
 
     private static bool IsOutageStatus(int statusCode) => statusCode >= 500 || statusCode == 429;
 
-    private static void NoteOutageFailure(DateTime now, string reason)
+    private static void NoteOutageFailure(DateTime now, string reason, int minFailures = 1)
     {
-        int failures = ++_consecutiveOutageFailures;
+        int failures = Math.Max(++_consecutiveOutageFailures, minFailures);
+        Volatile.Write(ref _consecutiveOutageFailures, failures);
         if (failures < 2) return;
         int idx = Math.Min(failures - 2, OutageBackoffSeconds.Length - 1);
         int secs = OutageBackoffSeconds[idx];
@@ -119,6 +123,7 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
 
     private static void NoteOutageRecovered()
     {
+        lock (NullWaveLock) ConsecutiveNullSubs.Clear();
         if (_consecutiveOutageFailures >= 2)
             Serilog.Log.Information("[FYP online] scrolller API recovered after {N} outage failures", _consecutiveOutageFailures);
         Volatile.Write(ref _consecutiveOutageFailures, 0);
@@ -158,6 +163,23 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
         var sub = data["getSubreddit"];
         if (sub == null || sub.Type == JTokenType.Null)
         {
+            // Two or more distinct subreddits answering null in a row is an IP soft-block or
+            // API-wide bad minute (ccp-bugs #1943), not missing subs: trip source-wide outage
+            // backoff so we stop hammering the API and never retire healthy channels as Dead.
+            int distinctNullSubs;
+            lock (NullWaveLock)
+            {
+                ConsecutiveNullSubs.Add(channel.Name);
+                distinctNullSubs = ConsecutiveNullSubs.Count;
+            }
+            if (distinctNullSubs >= 2)
+            {
+                NoteOutageFailure(UtcNow(), "getSubreddit=null", minFailures: 2);
+                Serilog.Log.Debug("[FYP online] r/{Sub}: source-wide null wave ({N} distinct subs), skipping Dead strike",
+                    channel.Name, distinctNullSubs);
+                return null;
+            }
+
             // A null getSubreddit is a bad minute first and a missing sub only once it keeps
             // saying so: on 2026-09-06 the API answered null to EVERY request for over a
             // minute, r/EroticHypnosis and r/sissyhypno included, and a feed warming up in
@@ -184,9 +206,11 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
 
             // Three in a row across three cooldowns: the sub really isn't on scrolller.
             channel.Dead = true;
-            Log.Information("[FYP online] r/{Sub} does not resolve on scrolller — channel retired", channel.Name);
+            Log.Information("[FYP online] r/{Sub} does not resolve on scrolller - channel retired", channel.Name);
             return new FeedPage();
         }
+
+        NoteOutageRecovered();
 
         if (_nonExplicitOnly && (bool?)sub["isNsfw"] != false) return new FeedPage();
 
@@ -258,6 +282,7 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
             }
         }
 
+        NoteOutageRecovered();
         int? videos = (int?)node["videoCount"];
         Log.Debug("[FYP online] probe r/{Sub}: ok, {N} videos", sub, videos);
         // videoCount 0 is still Ok — the sub exists and has stills; the picker says so rather
@@ -476,7 +501,6 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
                 }
                 return null;
             }
-            NoteOutageRecovered();
             var parsed = JObject.Parse(text);
             if (parsed["errors"] is JArray { Count: > 0 } errors)
             {

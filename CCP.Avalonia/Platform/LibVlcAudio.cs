@@ -108,6 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         // A retired shared engine owes a replacement until one is built; a failed build stays owed.
         private static bool _rebuildPending;
         private static int _rebuilding;
+        internal static bool IsRebuildPending { get { lock (_engineGate) return _shared == null && _rebuildPending; } }
         internal static LibVLC? Shared
         {
             get { LibVLC? s; bool kick; lock (_engineGate) { s = _shared; kick = s == null && _rebuildPending; } if (kick) RebuildInBackground(); return s; }
