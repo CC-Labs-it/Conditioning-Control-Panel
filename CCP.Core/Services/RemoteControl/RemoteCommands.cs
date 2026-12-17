@@ -112,9 +112,9 @@ namespace ConditioningControlPanel.Services
             finally
             {
                 // Row C111: a throw from the toy's rescale is kept in the same "first" (rethrown below), so the changed
-                // event still goes out.
+                // event still goes out. Row C117: logged here first, so it is never lost when an earlier error is the one kept.
                 try { RemoteHaptics.Rescale(); }
-                catch (Exception ex) { first ??= ex; }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] ApplyEasy: the toy's rescale failed"); first ??= ex; }
                 EasyChanged?.Invoke(null, EventArgs.Empty);
             }
             if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
