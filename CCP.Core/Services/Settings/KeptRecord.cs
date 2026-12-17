@@ -35,6 +35,7 @@ namespace ConditioningControlPanel.Services
             public required SettingsService Service { get; init; }
             public required long After { get; init; }
             public required long Generation { get; init; }
+            public Func<bool>? Replace { get; init; }
             public Action<long>? Handler { get; set; }
         }
 
@@ -71,16 +72,17 @@ namespace ConditioningControlPanel.Services
         /// Arms the removal of <paramref name="path"/>: the first save of <paramref name="service"/> ISSUED after
         /// <paramref name="after"/> that reaches disk deletes it, unless the record was written again since now. Call
         /// it after the member's values are back in memory and BEFORE the save that should remove it. Replaces an
-        /// earlier arm of the same record.
+        /// earlier arm of the same record. Row B146: with <paramref name="replace"/> the record is rewritten by it (true
+        /// when the new record reached disk) in place of the delete, under the same rules.
         /// </summary>
-        internal static void RemoveAfterSave(string path, SettingsService service, long after)
+        internal static void RemoveAfterSave(string path, SettingsService service, long after, Func<bool>? replace = null)
         {
             var key = Key(path);
             Pending pending;
             lock (Lock)
             {
                 DisarmLocked(key);
-                pending = new Pending { Service = service, After = after, Generation = GenerationOf(key) };
+                pending = new Pending { Service = service, After = after, Generation = GenerationOf(key), Replace = replace };
                 var armed = pending;
                 pending.Handler = sequence => OnSaved(key, armed, sequence);
                 Waiting[key] = pending;
@@ -105,7 +107,12 @@ namespace ConditioningControlPanel.Services
                 }
                 try
                 {
-                    if (File.Exists(key)) DeleteFile(key);
+                    if (pending.Replace != null)
+                    {
+                        if (!pending.Replace()) throw new IOException("the record was not rewritten");
+                        Generations[key] = GenerationOf(key) + 1;
+                    }
+                    else if (File.Exists(key)) DeleteFile(key);
                     DisarmLocked(key);
                 }
                 catch (Exception ex)

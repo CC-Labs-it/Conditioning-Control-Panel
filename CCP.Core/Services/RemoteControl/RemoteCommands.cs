@@ -290,7 +290,9 @@ namespace ConditioningControlPanel.Services
                 case "duck_audio": CoreAudio.Duck(80); return null;
                 case "unduck_audio": CoreAudio.ForceUnduck(); return null;
                 // Noted before it lands: every end path hands the wearer's own value back (RemoteWearer).
-                case "enable_strict_lock": Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.StrictLock, 1); s.StrictLockEnabled = true; CoreSettings.Save(); return null;
+                // Row B146 (H6, H8): refused when the hand-back record did not reach disk (the slot is rolled back); the
+                // switch-off below always lands.
+                case "enable_strict_lock": if (!Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.StrictLock, 1)) return "error"; s.StrictLockEnabled = true; CoreSettings.Save(); return null;
                 case "disable_strict_lock": Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.StrictLock, 0); s.StrictLockEnabled = false; CoreSettings.Save(); return null;
                 case "enable_panic": s.PanicKeyEnabled = true; CoreSettings.Save(); SyncPanicUi(); return null;
                 case "trigger_wallpaper":

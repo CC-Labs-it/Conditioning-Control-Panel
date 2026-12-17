@@ -37,6 +37,14 @@ internal sealed class RecoveryRuleKit : IDisposable
     /// <summary>The next launch: a fresh service over the same file becomes <see cref="Service"/>.</summary>
     public SettingsService Relaunch() => Service = New();
 
+    /// <summary>The app dies: the running service never writes again (its pending debounced save included), and a
+    /// fresh service over the same file is the next launch.</summary>
+    public SettingsService Crash()
+    {
+        Service.SealForReset();
+        return Relaunch();
+    }
+
     public string PathOf(string name) => Path.Combine(Dir, name);
 
     public void Dispose()

@@ -1456,15 +1456,9 @@ namespace ConditioningControlPanel.Avalonia
                 LocalizationManager.Instance.SetLanguage(Settings.Current.Language);
                 // WPF App.xaml.cs:3652: every Core flip of PanicKeyEnabled repaints the Settings box.
                 LockdownService.PanicKeyUiSync = Views.Controls.AppSettings.DevicesSettingsSection.SyncNoPanicState;
-                // WPF App.xaml.cs:3088: a run killed mid-lockdown gets its real panic key and Strict
-                // Lock back from lockdown_recovery.json before anything reads them.
-                LockdownService.RecoverIfNeeded();
-                Services.Haptics.LockdownDoseRecovery.RecoverIfNeeded(); // WPF App.xaml.cs:3479
-                // WPF App.xaml.cs (main 4adc4c476): a Remote Control session the app died in hands the
-                // controller's strict lock (and any held value) back to the wearer's own. After Lockdown's
-                // recovery, which can put a controller's strict lock back first (RemoteHoldings).
-                try { ConditioningControlPanel.Services.Remote.RemoteWearer.HealOnLaunch(); }
-                catch (Exception ex) { Serilog.Log.Warning(ex, "Remote holdings heal failed (non-fatal)"); }
+                // Row B146: the Lockdown recovery, the Lockdown dose and the remote hand-back heal, in that order, as
+                // one callable sequence (WPF App.xaml.cs:3088, 3479 and main 4adc4c476).
+                LaunchSafetyRecovery.Run();
                 // WPF App.xaml.cs:2738: after every launch heal, so the demo seed's one save writes healed values.
                 try { StartDeeperLibrary(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Deeper library start failed (non-fatal)"); }

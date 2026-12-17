@@ -14,9 +14,13 @@ public sealed class RemoteWearerWiringTests
     [Fact]
     public void The_crash_heal_runs_after_lockdowns_recovery()
     {
+        // Row B146: the order lives in Core's callable launch sequence (run for real in CCP.Core.Tests
+        // RecoveryRuleRemoteTests), which the app calls at launch.
         var app = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia", "App.axaml.cs"));
-        int recover = app.IndexOf("LockdownService.RecoverIfNeeded();", StringComparison.Ordinal);
-        int heal = app.IndexOf("RemoteWearer.HealOnLaunch();", StringComparison.Ordinal);
+        Assert.Contains("LaunchSafetyRecovery.Run();", app);
+        var run = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Core", "Services", "Settings", "LaunchSafetyRecovery.cs"));
+        int recover = run.IndexOf("LockdownService.RecoverIfNeeded();", StringComparison.Ordinal);
+        int heal = run.IndexOf("RemoteWearer.HealOnLaunch();", StringComparison.Ordinal);
         Assert.True(recover > 0 && heal > recover, "RemoteWearer.HealOnLaunch must run after LockdownService.RecoverIfNeeded");
     }
 

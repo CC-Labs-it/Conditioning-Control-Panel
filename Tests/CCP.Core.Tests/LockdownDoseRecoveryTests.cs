@@ -39,9 +39,12 @@ public sealed class LockdownDoseRecoveryTests : IDisposable
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "../.."));
         var source = File.ReadAllText(Path.Combine(root, "CCP.Avalonia/App.axaml.cs"));
-        int recovery = source.IndexOf("Services.Haptics.LockdownDoseRecovery.RecoverIfNeeded();", StringComparison.Ordinal);
-        Assert.True(recovery > source.IndexOf("LockdownService.RecoverIfNeeded();", StringComparison.Ordinal));
-        Assert.True(recovery < source.IndexOf("LockdownService.Current = new LockdownService();", StringComparison.Ordinal));
+        // Row B146: the order lives in Core's callable launch sequence, which the app calls before the service install.
+        var run = File.ReadAllText(Path.Combine(root, "CCP.Core/Services/Settings/LaunchSafetyRecovery.cs"));
+        int recovery = run.IndexOf("Services.Haptics.LockdownDoseRecovery.RecoverIfNeeded();", StringComparison.Ordinal);
+        Assert.True(recovery > run.IndexOf("LockdownService.RecoverIfNeeded();", StringComparison.Ordinal));
+        int call = source.IndexOf("LaunchSafetyRecovery.Run();", StringComparison.Ordinal);
+        Assert.True(call > 0 && call < source.IndexOf("LockdownService.Current = new LockdownService();", StringComparison.Ordinal));
     }
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 
