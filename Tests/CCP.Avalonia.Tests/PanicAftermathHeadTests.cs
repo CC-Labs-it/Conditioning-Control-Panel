@@ -153,6 +153,64 @@ public sealed class PanicAftermathHeadTests
         }
     });
 
+    /// <summary>Row C63: the Back Room's hand-off throws and a LATER probe (For You) answers yes: the press is not
+    /// handed off, the stop of everything runs once, and the press is still no exit rung.</summary>
+    [Fact]
+    public void AProbeThatThrows_KeepsALaterProbeFromTakingThePress() => WithShell((shell, stops) =>
+    {
+        var s = CoreSettings.Current;
+        (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
+        var oldOverride = s.PanicOverridesAll;
+        var (oldBackRoom, oldForYou) = (MainShellWindow.BackRoomHandOff, MainShellWindow.ForYouHandOff);
+        var forYouAsked = 0;
+        try
+        {
+            s.PanicOverridesAll = false;
+            MainShellWindow.BackRoomHandOff = () => throw new InvalidOperationException("stand-in hand-off");
+            MainShellWindow.ForYouHandOff = () => { forYouAsked++; return true; };
+            shell.HandlePanicKeyPress(new DateTime(2026, 1, 1));
+            Assert.Equal(1, forYouAsked);
+            Assert.Single(stops);                             // the stop of everything ran
+            Assert.Equal(0, shell.PanicPressCountForTest);    // and the press is still no exit rung
+        }
+        finally
+        {
+            (MainShellWindow.BackRoomHandOff, MainShellWindow.ForYouHandOff) = (oldBackRoom, oldForYou);
+            s.PanicOverridesAll = oldOverride;
+        }
+    });
+
+    /// <summary>Row C63 (row C48's rule again): the lock card rung's stop throws; the press counts as a throw did under
+    /// row C48, so the panic fallback's mutes are kept and never put back.</summary>
+    [Fact]
+    public void ALockCardStopThatThrows_KeepsTheFallbacksMutes() => WithShell((shell, stops) =>
+    {
+        var s = CoreSettings.Current;
+        (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
+        LockCardWindow.ShowOnAllMonitors("good girl", 1, strictMode: true);
+        var restored = 0;
+        var oldRestore = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound;
+        var oldStop = MainShellWindow.LockCardRungStop;
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = _ => restored++;
+        try
+        {
+            MainShellWindow.LockCardRungStop = () => throw new InvalidOperationException("stand-in lock card stop");
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueuePressForTest();
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.MuteForTest(() => { });   // the fallback, window busy
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunAsQueuedPressForTest(
+                () => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1)));
+            Assert.Empty(stops);
+            Assert.Equal(0, restored);
+        }
+        finally
+        {
+            MainShellWindow.LockCardRungStop = oldStop;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = oldRestore;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
+        }
+    });
+
     [Fact]
     public void ThePanicKeyThatCannotRun_ArmsNothing() => WithShell((shell, _) =>
     {
