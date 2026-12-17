@@ -59,7 +59,7 @@ public sealed class RemoteQuestCreditTests
             Assert.Equal("ABC123", await relay.StartAsync("light"));
             AvApp.Quests = quests; // resolve live board, not the null board at subscription time
             quests.Progress.DailyQuests = new List<ActiveQuest> { new("handed_over_d") };
-            server.Poll = "{\"commands\":[{\"id\":\"1\",\"action\":\"trigger_flash\"},{\"id\":\"2\",\"action\":\"show_spiral\"}]}";
+            server.Poll = "{\"controller_connected\":true,\"commands\":[{\"id\":\"1\",\"action\":\"trigger_flash\"},{\"id\":\"2\",\"action\":\"show_spiral\"}]}";
             await relay.PollOnceAsync();
             Assert.Equal(1, quests.Progress.DailyQuests[0].CurrentProgress); // quiet accepted verb counts, refusal does not
             await relay.PollOnceAsync();

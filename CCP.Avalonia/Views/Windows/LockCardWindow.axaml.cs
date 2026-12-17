@@ -266,6 +266,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _cardBorder.RenderTransform = null;
             _txtInput.IsEnabled = true;
             _txtInput.Clear();
+            // Row B47: the box takes 200 characters (XAML) and a mod's pool phrase may hold 500, so a long phrase could
+            // never be typed in full. The box grows with the phrase (three per character: an ellipsis typed as dots).
+            _txtInput.MaxLength = Math.Max(200, (phrase?.Length ?? 0) * 3);
             _completionPanel.IsVisible = false;
             _txtHint.IsVisible = true;
             _txtHint.Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66));
@@ -979,9 +982,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
+        // ccp-bugs #1852: the highest level the engine raised during the current listen (capture thread writes).
+        private readonly object _listenPeakLock = new();
+        private double _listenPeak;
+
+        private double TakeListenPeak()
+        {
+            lock (_listenPeakLock) { var peak = _listenPeak; _listenPeak = 0; return peak; }
+        }
+
         private async Task RunVoiceSolveLoopAsync(System.Threading.CancellationToken ct)
         {
             int consecutiveUnavailable = 0;
+            var silentMic = new SilentMicCounter();
+            var misses = new PhraseMissCounter();   // per card: a new card starts at zero
             try
             {
                 // WPF :1060-1064: a wake/PTT loop just stood down still holds its capture for a beat (StopWakeLoop
@@ -1004,6 +1018,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     }
 
                     PhraseResult res;
+                    TakeListenPeak();   // levels from before this listen do not count toward it
                     try
                     {
                         res = await Speech.RecognizePhraseAsync(
@@ -1023,6 +1038,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     }
                     consecutiveUnavailable = 0;
                     SetVoiceLevel(0);
+                    var louder = !res.Matched && !res.LoudEnough && res.Score >= 0.45;
+                    if (silentMic.Note(res.TimedOut, res.Transcript, res.Matched, louder, TakeListenPeak()))
+                    {
+                        // A dead microphone (digital silence, three listens in a row): never trap the user.
+                        FallBackToTextMidSession("the microphone delivered only silence");
+                        break;
+                    }
+                    if (misses.Note(res.TimedOut, res.Transcript, res.Matched, louder))
+                    {
+                        // The speech model missed the phrase too often in a row: typing, the same notice. The card is
+                        // still solved only by the phrase, now typed.
+                        FallBackToTextMidSession($"the speech model missed the phrase {PhraseMissCounter.MissesToFallBack} times in a row");
+                        break;
+                    }
 
                     if (res.Matched)
                     {
@@ -1071,8 +1100,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         // The engine raises these on the capture thread.
-        private void OnVoiceLevel(object? sender, double level) =>
+        private void OnVoiceLevel(object? sender, double level)
+        {
+            lock (_listenPeakLock) if (level > _listenPeak) _listenPeak = level;
             Dispatcher.UIThread.Post(() => SetVoiceLevel(level));
+        }
 
         private void OnVoicePartial(object? sender, string text) =>
             Dispatcher.UIThread.Post(() => SetVoiceHeard(text));
@@ -1105,7 +1137,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>Drop back to typed solve if speech dies mid-card, so the user is never stuck.</summary>
-        private void FallBackToTextMidSession()
+        private void FallBackToTextMidSession(string why = "speech unavailable mid-card")
         {
             _voiceMode = false;
             StopVoiceSolve();
@@ -1115,7 +1147,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Mirrors keep "synced from primary" and must not grab focus (WPF #618).
             ApplyInputAffordance();
             if (_isPrimary) FocusInput();
-            Log.Information("LockCardWindow: fell back to typed solve (speech unavailable mid-card)");
+            Log.Information("LockCardWindow: fell back to typed solve ({Why})", why);
         }
 
         // ── Lifecycle / the multi-window surface the services call ─────────────

@@ -39,12 +39,47 @@ namespace ConditioningControlPanel.Avalonia.Helpers
 
         internal static bool Recording => Volatile.Read(ref _recorded) is not null;
 
-        /// <summary>Reads last launch's list and starts decoding it; records this launch's loads.
+        /// <summary>
+        /// The art a default install's shell asks for in its first seconds, for a launch with no list of its own (the
+        /// first launch, which every member coming from the old app has; ccp-bugs #1932). Taken from a real launch's
+        /// list (Bambi Sleep mod, Prime) with the mod's own faces turned into the base names a CCP Default profile asks
+        /// for (<c>ModTileArt.Candidates</c>: the "_bambi" face first, then the base) and the account's tier badge
+        /// left out. A name nobody asks for costs one decode on a worker, never the UI thread; a name that does not
+        /// exist decodes to nothing; the launch still writes its own list for the next one.
+        /// </summary>
+        internal static readonly IReadOnlyList<Request> StockList = new Request[]
+        {
+            new("o", "features/remote_control.png", 512), new("o", "Cards/spotlight.png", 192),
+            new("o", "nav/door_studio.png", 128), new("o", "nav/door_studio.png", 12),
+            new("o", "features/brain_drain.png", 192), new("o", "features/takeover.png", 192),
+            new("o", "features/mandatory_videos.png", 192), new("o", "features/Phrase_Lock.png", 192),
+            new("o", "features/lab_aimemory_hero.png", 192), new("o", "features/awareness.png", 192),
+            new("o", "features/awareness.png", 480),
+            new("o", "nav/door_home.png", 128), new("o", "nav/door_companion.png", 128), new("o", "nav/door_play.png", 128),
+            new("o", "nav/door_social.png", 128), new("o", "nav/door_you.png", 128), new("o", "nav/door_library.png", 128),
+            new("o", "nav/door_settings.png", 128),
+            new("o", "features/flash.png", 768), new("o", "features/subliminal.png", 768), new("o", "features/bouncing_text.png", 768),
+            new("o", "features/Bubble_pop.png", 768), new("o", "features/Phrase_Lock.png", 768), new("o", "features/deeper_editor.png", 768),
+            new("o", "features/mysterybox.png", 768), new("o", "features/vault.png", 1024), new("o", "features/mandatory_videos.png", 768),
+            new("o", "features/Bubble_count.png", 768), new("o", "features/spiral_overlay.png", 768), new("o", "features/Pink_filter.png", 768),
+            new("o", "features/Mind_Wipers.png", 768), new("o", "features/brain_drain.png", 768),
+            new("o", "avatar_pose1.png", null), new("o", "avatar_pose2.png", null), new("o", "avatar_pose3.png", null), new("o", "avatar_pose4.png", null),
+            new("o", "features/backroom.png", 640), new("o", "features/tc.png", 640), new("o", "features/piecebypiece.png", 640),
+            new("o", "features/race.png", 640), new("o", "features/race_classic.png", 640), new("o", "features/deeper_editor.png", 640),
+            new("o", "features/loom.png", 640), new("o", "features/dtrh.png", 640), new("o", "features/arcademy.png", 640),
+            new("o", "features/goon_game_tile.png", 640), new("o", "features/vr.png", 640), new("o", "features/lab_quiz_hero.png", 640),
+        };
+
+        /// <summary>Reads last launch's list and starts decoding it; records this launch's loads. With no list file,
+        /// <paramref name="whenMissing"/> (App passes <see cref="StockList"/>) is decoded instead.
         /// Returns the decode task (tests), or null when there was nothing to prewarm.</summary>
-        internal static Task? Start(string manifestPath, Func<Request, string?> overrideOf, Func<Request, string?, Bitmap?> load)
+        internal static Task? Start(string manifestPath, Func<Request, string?> overrideOf, Func<Request, string?, Bitmap?> load,
+            IReadOnlyList<Request>? whenMissing = null)
         {
             Volatile.Write(ref _recorded, new ConcurrentDictionary<Request, int>());
             var list = Read(manifestPath);
+            if (list.Count == 0 && whenMissing != null && !File.Exists(manifestPath))
+                list = whenMissing.Distinct().Take(MaxEntries).ToList();
             if (list.Count == 0) return null;
             var warm = new ConcurrentDictionary<(Request, string?), Lazy<Bitmap?>>();
             var queue = new List<Lazy<Bitmap?>>();

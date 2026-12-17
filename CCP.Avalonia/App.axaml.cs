@@ -845,10 +845,14 @@ namespace ConditioningControlPanel.Avalonia
         {
             var log = new Services.Moderation.ModerationLog(new Services.Moderation.ModerationSession());
             var guard = new Services.Moderation.ModerationGuard();
+            // The old app kept the file in its roaming folder (ModerationCounter()); RoamingData is that folder for a
+            // player and stays inside a CCP_USERDATA_DIR sandbox, so a test hit never lands in the real file.
             var counter = new Services.Moderation.ModerationCounter(
-                Path.Combine(CorePaths.UserData, "moderation-counter.json"));
+                Path.Combine(CorePaths.RoamingData, "moderation-counter.json"));
             try { counter.LoadFromDisk(); }
             catch (Exception ex) { Serilog.Log.Debug("ModerationCounter.LoadFromDisk failed: {Error}", ex.Message); }
+            // Row B76: 7.4.9 kept the file in the local folder; its strikes and cooldown are adopted once.
+            counter.AdoptOnce(Path.Combine(CorePaths.UserData, "moderation-counter.json"));
             CoreModerationLog.CounterProvider = () => counter;
             CoreModerationLog.GuardProvider = () => guard;
             CoreModerationLog.InstanceProvider = () => log;
@@ -1134,6 +1138,8 @@ namespace ConditioningControlPanel.Avalonia
         /// (tests, PanicCheck, VideoCheck) starts synchronously without one, as before.</summary>
         internal static bool SplashOnStartup;
         internal static Action? DesktopStartupCompleted;
+        /// <summary>Set by Program.Main (row C89): the single-instance step-down, the first thing the desktop exit runs.</summary>
+        internal static Action? DesktopExiting;
         /// <summary>Set by Program.Main: second-launch handoffs, routed to the shell once it has opened.</summary>
         internal static Platform.HandoffQueue? Handoffs;
 
@@ -1162,6 +1168,9 @@ namespace ConditioningControlPanel.Avalonia
             // through startup. One UI thread here, so startup yields a frame per step instead.
             var splash = SplashOnStartup && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime
                 ? Views.Windows.SplashScreen.ShowOnOwnThread() : null;
+            // Behind a splash every step already resumes from a frame wait, so the audio step may wait for the
+            // native LibVLC built on a background task; without one startup stays synchronous (inline creation).
+            _audioBehindSplash = splash != null;
             var start = StartBehindSplash(splash, StartDesktop,
                 () => (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow, DesktopStartupCompleted);
             // Without a splash every step completed inline, so a startup failure throws here as before;
@@ -1215,9 +1224,10 @@ namespace ConditioningControlPanel.Avalonia
             Func<Func<double, string, Task>, Task> start, Func<global::Avalonia.Controls.Window?> shell, Action? completed = null)
         {
             if (splash is null) { await start(static (_, _) => Task.CompletedTask); EndStartup(completed); return; }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                await start((progress, status) => { splash.ShowStep(progress, status); return splash.NextFrame(); });
+                await start((progress, status) => { MarkStartupStep(status, clock.ElapsedMilliseconds); splash.ShowStep(progress, status); return splash.NextFrame(); });
             }
             catch (Exception ex)
             {
@@ -1227,9 +1237,12 @@ namespace ConditioningControlPanel.Avalonia
                 splash.CloseImmediate();
                 throw;
             }
+            MarkStartupStep("Showing the shell", clock.ElapsedMilliseconds);
             var window = shell();
             window?.Show();
             splash.SetProgress(1.0, "Ready!");
+            StartupTrace("STARTUP", StartupStepLine("Ready!", clock.ElapsedMilliseconds));
+            Platform.VideoDiag.UiMark("(idle)");
             // WPF App.xaml.cs:4287-4310: the panel is brought forward before AND after the fade; a launcher boot
             // (the panel tucked away by its Opened routing) brings the launcher forward once the splash is gone.
             if (window is { IsVisible: true }) BringToFront(window);
@@ -1239,6 +1252,21 @@ namespace ConditioningControlPanel.Avalonia
                 else if (BootLauncher() is { IsVisible: true } launcher) BringToFront(launcher);
             });
             EndStartup(completed); // WPF App.xaml.cs:4069-4074: initialization has finished successfully.
+        }
+
+        /// <summary>The trace a bug report attaches (video-diag.log); a test seam. Enqueue-only, never a path.</summary>
+        internal static Action<string, string> StartupTrace = Platform.VideoDiag.Log;
+
+        /// <summary>"Loading settings... after 812 ms": one line per splash step, so a report of a window frozen at
+        /// start names the step it froze in. The status is the splash's own fixed English label.</summary>
+        internal static string StartupStepLine(string status, long elapsedMs) => $"{status} after {elapsedMs} ms";
+
+        /// <summary>The UI mark the hang watchdog names ("Startup.Loading settings...") and one trace line.
+        /// Steps before VideoDiag.Start write no line (its Log drops them); the mark is still set.</summary>
+        private static void MarkStartupStep(string status, long elapsedMs)
+        {
+            Platform.VideoDiag.UiMark("Startup." + status);
+            StartupTrace("STARTUP", StartupStepLine(status, elapsedMs));
         }
 
         /// <summary>The launcher a hidden-panel boot routed to (test seam).</summary>
@@ -1323,8 +1351,15 @@ namespace ConditioningControlPanel.Avalonia
             Views.Overlays.WinterHats.Wire();
         }
 
+        private bool _audioBehindSplash;
+
         private async Task StartDesktop(Func<double, string, Task> step)
         {
+            // ccp-bugs #1932: the LibVLC plugin load (321 DLLs, each scanned by an antivirus on a first start) froze the
+            // window for about 9 s on the UI thread. Its native half starts now on a background task; the audio step
+            // below takes the finished engine with an await, and everything the engine publishes stays at that step.
+            var nativeVlc = _audioBehindSplash && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime
+                ? Platform.LibVlcAudio.StartNative(Array.Empty<string>()) : null;
             await step(0.0, "Starting...");
             // WPF OnStartup paints these three while it starts logging and makes its folders (App.xaml.cs:2402,2542,2658);
             // here logging started in Program.Main, but the player reads the same line-up and the bar never runs back.
@@ -1665,7 +1700,7 @@ namespace ConditioningControlPanel.Avalonia
                 StartMods();
                 // Once the active mod is known (its overrides key the entries): decode the art the last
                 // launch's first seconds asked for on worker threads, ahead of the shell build that wants it.
-                if (SplashOnStartup) Helpers.StartupArt.Start(StartupArtManifest, Helpers.ModArt.PrewarmOverride, Helpers.ModArt.Prewarm);
+                if (SplashOnStartup) Helpers.StartupArt.Start(StartupArtManifest, Helpers.ModArt.PrewarmOverride, Helpers.ModArt.Prewarm, Helpers.StartupArt.StockList);
                 // Every panic opens Circe's Tab safety hold through this one seam (PanicSurfaces, PanicWatchdog,
                 // a controller's trigger_panic in Core RemoteCommands).
                 ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => Platform.ChasterHead.Service;
@@ -1777,7 +1812,17 @@ namespace ConditioningControlPanel.Avalonia
                 // Console as well as Serilog: this head configures no Serilog sink yet.
                 try
                 {
-                    var vlc = new Platform.LibVlcAudio();
+                    var vlcClock = System.Diagnostics.Stopwatch.StartNew();
+                    Platform.LibVlcAudio vlc;
+                    if (nativeVlc is null) vlc = new Platform.LibVlcAudio();
+                    else
+                    {
+                        // Never .Result here: the await leaves the UI thread free while the plugins load.
+                        var native = await nativeVlc;
+                        StartupTrace("STARTUP", $"LibVLC built off the UI thread in {native.ElapsedMs} ms, waited {vlcClock.ElapsedMilliseconds} ms");
+                        vlc = new Platform.LibVlcAudio(native);
+                    }
+                    StartupTrace("STARTUP", $"LibVLC created in {vlcClock.ElapsedMilliseconds} ms");
                     vlc.Seed();
                     Platform.BrainDrainPlayer.Instance = new Platform.BrainDrainPlayer(vlc.PrepareVoice);
                     CoreEngine.StartBrainDrain = Platform.BrainDrainPlayer.Instance.Start;
@@ -2529,6 +2574,10 @@ namespace ConditioningControlPanel.Avalonia
 
         private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)
         {
+            // Row C89: a copy running without the instance mutex lets go of its marker first, so a relaunch during
+            // this exit runs as the new copy and never ends this one.
+            try { DesktopExiting?.Invoke(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the single-instance step-down failed"); }
             try { Platform.RaceEngineDownload.Cancel(); } catch (AggregateException) { }
             // Row B219: a throw in these two bare lines skipped the whole exit, the toys' stop included.
             try { Views.Games.LinuxRaceHost.DisposeAll(); }

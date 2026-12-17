@@ -80,7 +80,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 }
             }
             catch (Exception ex) { Log.Debug("Failed to play Bambi Cum and Collapse audio: {Error}", ex.Message); }
-            GigglePriority("BAMBI CUM AND COLLAPSE", aiGenerated: false);
+            // Row B261: the active mod's own line (Bambi Sleep keeps its own), never the fixed Bambi line on every mod;
+            // a mod with no line gets CCP Default's through the mod service's fallback.
+            GigglePriority(CumAndCollapseLine(), aiGenerated: false);
+        }
+
+        internal static string CumAndCollapseLine()
+        {
+            try { if (App.Mods?.GetCumAndCollapseTrigger() is { Length: > 0 } line) return line; }
+            catch (Exception ex) { Log.Debug("Cum and Collapse line lookup failed: {Error}", ex.Message); }
+            return ConditioningControlPanel.Models.BuiltInMods.CCPDefault.Triggers?.CumAndCollapse ?? "";
         }
 
         // WPF ChatInput.cs:154-177. A separate host composes with the chat reply bounce.

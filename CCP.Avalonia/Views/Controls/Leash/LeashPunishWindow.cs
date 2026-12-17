@@ -189,7 +189,9 @@ internal sealed class LeashPunishWindow : Window
         if (!CreateWeb) return;
         try
         {
-            _web = new WebHost { AllowNavigation = Allowed };
+            // Row B48: on Linux only the top document of a site's page may end the video (never an iframe on it); our own
+            // local page has no frame, and its early 'leash-error' must not wait for the top-frame token.
+            _web = new WebHost { AllowNavigation = Allowed, TrustTopFrameOnly = !page.IsFile };
             Grid.SetRow(_web, 1);
             _root.Children.Add(_web);
             if (!_web.HasEngine) { Fail("no web engine"); return; }

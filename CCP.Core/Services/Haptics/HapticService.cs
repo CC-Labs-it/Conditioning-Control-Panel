@@ -422,6 +422,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>Everything off NOW, bypassing throttles and unchanged-send suppression.</summary>
         public void PanicStop()
         {
+            Interlocked.Increment(ref _panicCount);   // row B91: a Test waiting on its ping reads this
             _mixer.PanicStop();
             // A per-toy test drives the provider AROUND the mixer, so the mixer's stop cannot end it:
             // cancel it here (its finally zeroes the toy).
@@ -429,6 +430,10 @@ namespace ConditioningControlPanel.Services
         }
 
         private CancellationTokenSource _aroundMixerCts = new();
+
+        /// <summary>Row B91: how many haptics panic stops ran (the panic pass's toy row and the Haptics page's own
+        /// PANIC STOP both land in <see cref="PanicStop"/>).</summary>
+        private int _panicCount;
 
         /// <summary>Play a rendered pattern with an explicit priority (the DtRH director's tiers).</summary>
         public async Task PlayPatternAsync(double intensity, int durationMs, VibrationMode mode,
@@ -581,6 +586,7 @@ namespace ConditioningControlPanel.Services
             }
 
             // IsConnected can stay true after a VPN flip breaks routing, so confirm on the wire.
+            var panicsBefore = Volatile.Read(ref _panicCount);
             var reachable = await _deviceManager.PingAsync();
             if (!reachable)
             {
@@ -588,6 +594,13 @@ namespace ConditioningControlPanel.Services
                 await _deviceManager.DisconnectAsync();
                 Error?.Invoke(this, "Device unreachable");
                 return HapticTestResult.Unreachable;
+            }
+            // Row B91: a panic (or the exit stop) that came while the ping was out wins; the pulses are not played.
+            // Reported as an ordinary end so no dialog opens over the stop.
+            if (panicsBefore != Volatile.Read(ref _panicCount) || _mixer.IsDraining)
+            {
+                Log.Information("TestAsync: a stop came during the ping; the test pattern is not played");
+                return HapticTestResult.Success;
             }
 
             Log.Information("TestAsync: Starting test pattern");
@@ -612,12 +625,31 @@ namespace ConditioningControlPanel.Services
         /// Master multiplier, master cap and the per-device trim are still applied, and the
         /// device is explicitly zeroed on the way out — a test must never leave a toy running.
         /// </summary>
-        public async Task<bool> TestDeviceAsync(string deviceKey,
-                                                VibrationMode mode = VibrationMode.Constant,
-                                                double intensity = 0.6, int durationMs = 700,
-                                                CancellationToken token = default)
+        public Task<bool> TestDeviceAsync(string deviceKey,
+                                          VibrationMode mode = VibrationMode.Constant,
+                                          double intensity = 0.6, int durationMs = 700,
+                                          CancellationToken token = default)
         {
-            if (_disposed || string.IsNullOrEmpty(deviceKey)) return false;
+            var run = TestDeviceCoreAsync(deviceKey, mode, intensity, durationMs, token);
+            if (run.IsCompleted) return run;
+            // Row C40: the exit stop waits for a running Test, so the Test's own final zero lands before the mixer's.
+            lock (_runningTests) _runningTests.Add(run);
+            run.ContinueWith(t => { lock (_runningTests) _runningTests.Remove(t); }, CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return run;
+        }
+
+        /// <summary>Row C40: the per-toy Tests playing now (they drive the provider around the mixer).</summary>
+        private readonly HashSet<Task<bool>> _runningTests = new();
+
+        /// <summary>Row C40: how long the exit stop waits for a running per-toy Test to end with its own zero.</summary>
+        internal const int TestExitWaitMs = 1000;
+
+        private async Task<bool> TestDeviceCoreAsync(string deviceKey, VibrationMode mode, double intensity,
+                                                     int durationMs, CancellationToken token)
+        {
+            // Row B91: after the exit stop began a Test never starts (it drives the provider past the mixer's refusal).
+            if (_disposed || _mixer.IsDraining || string.IsNullOrEmpty(deviceKey)) return false;
 
             var device = _deviceManager.Find(deviceKey);
             if (device == null || !device.IsConnected || !device.Enabled) return false;
@@ -650,6 +682,7 @@ namespace ConditioningControlPanel.Services
             {
                 while (sw.ElapsedMilliseconds <= total)
                 {
+                    if (_mixer.IsDraining) break;   // row B91: no level after the exit stop began; the finally sends the zero
                     var raw = HapticPatterns.SampleAt(steps, (int)sw.ElapsedMilliseconds);
                     var level = Math.Min(raw * master, cap);
                     if (raw > 0) level = Math.Max(level, MinPerceptibleIntensity);
@@ -725,6 +758,9 @@ namespace ConditioningControlPanel.Services
 
         private Task SendDeviceLevelAsync(HapticDevice device, double level, CancellationToken token)
         {
+            // Row C40: once the exit stop began only a zero goes out (the Test's loop checks too; this closes the gap
+            // between its check and its send).
+            if (level > 0 && _mixer.IsDraining) return Task.CompletedTask;
             var outputs = new List<ActuatorOutput>(device.Actuators.Count);
             foreach (var a in device.Actuators)
             {
@@ -765,6 +801,16 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
+        /// ccp-bugs #1900: how long an audio-sync level holds without a fresh update. The page reports
+        /// playback about 30 times a second while it is visible (BrowserAudioSyncScript, 33 ms) and a
+        /// background tab's timers run once a second at worst, so 2 s is far above any normal gap; a page
+        /// that stops reporting with no pause or end message (a hidden page stops its animation frames)
+        /// no longer leaves the toy running at its last level. Per instance for tests.
+        /// </summary>
+        internal const int DefaultAudioSyncHoldMs = 2000;
+        internal int AudioSyncHoldMs { get; set; } = DefaultAudioSyncHoldMs;
+
+        /// <summary>
         /// Continuous intensity for audio-synced playback. Called at 20-50 Hz by AudioSyncService;
         /// this now costs a lock and an array write — the 10 Hz mixer loop does the sending.
         /// </summary>
@@ -776,7 +822,7 @@ namespace ConditioningControlPanel.Services
                 return Task.CompletedTask;
             }
             var clamped = Math.Clamp(intensity, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
-            _mixer.SetLayer(HapticLayer.AudioSync, clamped);
+            _mixer.SetLayer(HapticLayer.AudioSync, clamped, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 
@@ -798,7 +844,7 @@ namespace ConditioningControlPanel.Services
                 ? 0
                 : Math.Clamp(v, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
 
-            _mixer.SetLayerPerActuator(HapticLayer.AudioSync, new[] { Clamp(lowBand), Clamp(highBand) });
+            _mixer.SetLayerPerActuator(HapticLayer.AudioSync, new[] { Clamp(lowBand), Clamp(highBand) }, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 
@@ -829,7 +875,7 @@ namespace ConditioningControlPanel.Services
             double Clamp(double v) => Math.Clamp(v, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
             var own = new Dictionary<string, ToyLayerValue>(StringComparer.Ordinal);
             foreach (var (key, level) in byToy) own[key] = new ToyLayerValue(Clamp(level), null);
-            _mixer.SetLayerByToy(HapticLayer.AudioSync, Clamp(intensity), null, own);
+            _mixer.SetLayerByToy(HapticLayer.AudioSync, Clamp(intensity), null, own, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 
@@ -844,7 +890,7 @@ namespace ConditioningControlPanel.Services
             var own = new Dictionary<string, ToyLayerValue>(StringComparer.Ordinal);
             foreach (var (key, bands) in byToy)
                 own[key] = new ToyLayerValue(0, new[] { Clamp(bands.Low), Clamp(bands.High) });
-            _mixer.SetLayerByToy(HapticLayer.AudioSync, 0, new[] { Clamp(lowBand), Clamp(highBand) }, own);
+            _mixer.SetLayerByToy(HapticLayer.AudioSync, 0, new[] { Clamp(lowBand), Clamp(highBand) }, own, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 
@@ -1167,7 +1213,35 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public void ShutdownStop()
         {
-            try { _mixer.ShutdownStopBlocking(); } catch { }
+            // Row C15: the drain flag first, before anything that can block, so no drive call (the Test's loop
+            // included) sends a level from here on. Then the per-toy Test's token is cancelled FROM THE POOL: a
+            // cancel runs the Test's cleanup inline, and that cleanup takes the device manager's lock, which a
+            // frozen holder would keep from this (possibly last-stop) thread. Then the blocking mixer stop.
+            try { _mixer.BeginDrain(); } catch { }
+            Task<bool>[] tests;
+            lock (_runningTests) { tests = new Task<bool>[_runningTests.Count]; _runningTests.CopyTo(tests); }
+            try
+            {
+                var test = Interlocked.Exchange(ref _aroundMixerCts, new CancellationTokenSource());
+                _ = Task.Run(() => { try { test.Cancel(); } catch { } });
+            }
+            catch { }
+            if (Array.TrueForAll(tests, t => t.IsCompleted)) { try { _mixer.ShutdownStopBlocking(); } catch { } return; }
+            // Row C40: a Test's level can already be in flight, and Lovense drops a command sent while an earlier one is
+            // in flight, so the mixer's zero sent now could be lost behind it. Every layer is cleared at once, as the
+            // mixer's stop does first; then, OFF the caller's thread, the running Tests are waited for (at most
+            // TestExitWaitMs; each ends with its own zero after its last level), and only then the mixer's stop. The
+            // caller waits no longer than it waited for the mixer's stop alone.
+            try { _mixer.ClearAll(); } catch { }
+            // Row C54: the all-stop also goes out NOW, not waited for: a last stop that gives up after 500 ms (a crash,
+            // the dead-man switch) would otherwise end the process before any stop was sent. Not the one-shot below.
+            _ = Task.Run(async () => { try { await _mixer.FlushStopAsync(HapticMixer.ShutdownFlushCap).ConfigureAwait(false); } catch { } });
+            var stop = Task.Run(() =>
+            {
+                try { Task.WaitAll(tests, TestExitWaitMs); } catch { }
+                try { _mixer.ShutdownStopBlocking(); } catch { }
+            });
+            try { stop.Wait(HapticMixer.ShutdownFlushCap + TimeSpan.FromMilliseconds(250)); } catch { }
         }
 
         public void Dispose()

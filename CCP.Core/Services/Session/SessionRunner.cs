@@ -157,6 +157,20 @@ namespace ConditioningControlPanel.Services
             if (IsRunning) throw new InvalidOperationException("A session is already running. Stop it first.");
             if ((_snapshot != null || _custody != null) && !RestoreSettings())
                 throw new InvalidOperationException(Loc.Get("session_settings_recovery_failed"));
+            // Row B218 (part 10): after the two guards above, so a second start never stops the running session. A start
+            // that throws half way is stopped (no completion, no abandon) and its values restored, then the throw goes on.
+            try { StartCore(session); }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Session start failed half way: stopping it and restoring the settings");
+                try { Stop(completed: false, suppressAbandonTracking: true); }
+                catch (Exception stopEx) { Log.Warning(stopEx, "Session start failed: the stop after it failed too"); }
+                throw;
+            }
+        }
+
+        private void StartCore(Session session)
+        {
             _stepFailures.Clear();
             if (!CoreEngine.IsRunning)
             {
@@ -197,7 +211,9 @@ namespace ConditioningControlPanel.Services
             // or the snapshot keeps them and the restore makes them the user's for good.
             try { SettleBeforeSnapshot?.Invoke(); }
             catch (Exception ex) { Log.Debug(ex, "[Session] Takeover pulse settle failed"); }
-            _snapshot = SessionSettingsSnapshot.Capture(s);
+            // A field a remote controller holds is snapshotted as the wearer's own (review HB4); the crash journal
+            // below is built from the same snapshot, so it carries the same values.
+            _snapshot = SessionSettingsSnapshot.Capture(s, Remote.RemoteWearer.OwnValue);
             StartStrictLock = s.StrictLockEnabled;
             StartPanicKey = s.PanicKeyEnabled;
             _custody = PhrasePoolCustody.Begin(s, session.Settings, CoreMods.ActiveModId, session);
@@ -776,7 +792,8 @@ namespace ConditioningControlPanel.Services
             {
                 Step("award", () =>
                 {
-                    var award = SessionXp.Compute(session.BonusXP, PauseCount, s.PlayerLevel, elapsed);
+                    var award = SessionXp.Compute(session.BonusXP, PauseCount, s.PlayerLevel,
+                        SessionXp.AwardedDuration(elapsed, session.DurationMinutes));
                     StoppedXpAward = award;
                     xp = award;
                     var before = ProfileAdopt.TotalXp(s);

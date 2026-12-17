@@ -51,6 +51,24 @@ public sealed class LeashPunishTests
         }
     });
 
+    /// <summary>Row B48 (review finding BR3): on Linux an iframe on a site's leash page could post 'leash-ended' and end
+    /// the punishment early, so a site's page trusts the top frame only; our own local video page has no frame.</summary>
+    [Fact]
+    public void ASitesLeashPageTrustsTheTopFrameOnly() => Run((shell, launcher, svc, host, runner) =>
+    {
+        LeashPunishWindow.CreateWeb = true;   // Run puts the old value back
+        Assert.True(LeashPunishWindow.OpenUrl("https://example.com/video", "holder", true));
+        Assert.True(LeashPunishWindow.Current!.View!.TrustTopFrameOnly);
+        LeashPunishWindow.CloseNow();
+        var file = Path.GetTempFileName();
+        try
+        {
+            Assert.True(LeashPunishWindow.OpenFile(file, "holder", true));
+            Assert.False(LeashPunishWindow.Current!.View!.TrustTopFrameOnly);
+        }
+        finally { LeashPunishWindow.CloseNow(); File.Delete(file); }
+    });
+
     /// <summary>WPF LeashPunishWindow.cs:109-127: both head pills are FriendsLook.Pill with a plain string, so the
     /// words alone in Display 13, never focusable.</summary>
     [Fact]

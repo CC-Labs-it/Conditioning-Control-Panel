@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
 using Serilog;
 
@@ -23,10 +24,12 @@ internal static class EmiGifRain
     {
         try
         {
-            var dir = Path.Combine(CorePaths.EffectiveAssets, "images");
-            return Directory.Exists(dir) ? Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
+            var root = CorePaths.EffectiveAssets;
+            var dir = Path.Combine(root, "images");
+            // Row B75: a picture the member unticked in the Assets tab never reaches the Desk (as FlashOverlay.FlashFiles).
+            return Directory.Exists(dir) ? AssetFolderExclusion.Enabled(Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
                 .Where(f => Extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
-                .Take(4000).ToList() : new();
+                .ToList(), root, CoreSettings.Current).Take(4000).ToList() : new();
         }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] image scan failed"); return new(); }
     }

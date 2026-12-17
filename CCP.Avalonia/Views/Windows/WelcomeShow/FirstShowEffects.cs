@@ -88,9 +88,15 @@ internal sealed class FirstShowEffects : Control, IDisposable
     internal bool HasDrainFrame => _drainFrame != null;
     internal Bitmap? DrainFrame => _drainFrame;
     /// <summary>The subliminal word's opacity now (WPF: in 100 ms, hold 70, out 180, at 70%).</summary>
-    internal double SubliminalAlpha
+    internal double SubliminalAlpha => SubliminalAlphaAt(_time - _subAt, global::ConditioningControlPanel.Services.Safety.GentleVisuals.On);
+
+    /// <summary>The word's opacity <paramref name="t"/> seconds after it appears. B36 (review G7): under Gentle Visuals
+    /// the rise takes the switch's rise time (300 ms) instead of 100 ms; the 70 ms hold and 180 ms fall follow it.
+    /// With the switch off the curve is the old one exactly.</summary>
+    internal static double SubliminalAlphaAt(double t, bool gentle)
     {
-        get { double t = _time - _subAt; return t < 0 || t >= .35 ? 0 : .7 * Math.Clamp(t < .1 ? t / .1 : t < .17 ? 1 : 1 - (t - .17) / .18, 0, 1); }
+        double rise = global::ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(100, gentle) / 1000.0;
+        return t < 0 || t >= rise + .25 ? 0 : .7 * Math.Clamp(t < rise ? t / rise : t < rise + .07 ? 1 : 1 - (t - rise - .07) / .18, 0, 1);
     }
     /// <summary>The brain-drain veil's opacity now, .3 s edges as WPF. Kept at 70/255 (~.27) for the Wayland and
     /// unavailable-capture flat milky veil (which at .69 would white the screen out); when a Windows or X11

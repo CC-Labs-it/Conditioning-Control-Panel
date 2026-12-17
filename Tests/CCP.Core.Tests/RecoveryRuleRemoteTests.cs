@@ -486,4 +486,72 @@ public sealed class RecoveryRuleRemoteTests : IDisposable
             LockdownService.PanicKeyUiSync = oldSync;
         }
     }
+
+    // Row C83 e: the panic key's own subscriber throws in the safety release (the key comes back on, then the subscriber
+    // throws). Strict Lock is the member's, the key is on, and the save and the panic key's repaint still run before the
+    // error goes on.
+    [Fact]
+    public void C83e_a_throwing_panic_key_step_still_saves_and_repaints_the_panic_key()
+    {
+        var oldSync = LockdownService.PanicKeyUiSync;
+        var settings = S;
+        int syncs = 0;
+        System.ComponentModel.PropertyChangedEventHandler throwOnPanic = (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppSettings.PanicKeyEnabled)) throw new InvalidOperationException("stand-in subscriber");
+        };
+        try
+        {
+            ControllerHoldsStrict();
+            S.PanicKeyEnabled = false;
+            LockdownService.PanicKeyUiSync = () => syncs++;
+            settings.PropertyChanged += throwOnPanic;
+            Assert.True(WaitForDebouncedSave(() => Assert.Throws<InvalidOperationException>(() => RemoteWearer.ReleaseSafetyState())));
+            Assert.Equal(1, syncs);
+            Assert.False(S.StrictLockEnabled);
+            Assert.True(S.PanicKeyEnabled);
+        }
+        finally
+        {
+            settings.PropertyChanged -= throwOnPanic;
+            LockdownService.PanicKeyUiSync = oldSync;
+        }
+    }
+
+    // Row C83 e: at a stop site both the hand-back (a spiral subscriber) and the safety release (a Strict Lock subscriber)
+    // throw. The hand-back's error goes on; the member's Strict Lock, spiral and pink are back and the overlays repainted.
+    [Fact]
+    public void C83e_when_hand_back_and_release_both_throw_in_a_stop_the_hand_backs_error_goes_on()
+    {
+        var oldRefresh = RemoteCommands.RefreshOverlays;
+        var settings = S;
+        int repaints = 0;
+        System.ComponentModel.PropertyChangedEventHandler throwing = (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppSettings.SpiralEnabled)) throw new InvalidOperationException("hand-back");
+            if (e.PropertyName == nameof(AppSettings.StrictLockEnabled)) throw new InvalidOperationException("release");
+        };
+        RemoteCommands.RefreshOverlays = () => { };
+        try
+        {
+            (S.StrictLockEnabled, S.PanicKeyEnabled, S.SpiralEnabled, S.PinkFilterEnabled) = (false, true, false, false);
+            Assert.True(_kit.Service.TrySaveImmediate());
+            RemoteWearer.Take();
+            ControllerHoldsStrictSpiralAndPink();
+            RemoteCommands.RefreshOverlays = () => repaints++;
+            settings.PropertyChanged += throwing;
+            var error = Assert.Throws<InvalidOperationException>(() => RemoteCommands.HandBackAndRelease());
+            settings.PropertyChanged -= throwing;
+            Assert.Equal("hand-back", error.Message);
+            Assert.False(S.StrictLockEnabled);
+            Assert.False(S.SpiralEnabled);
+            Assert.False(S.PinkFilterEnabled);
+            Assert.Equal(1, repaints);
+        }
+        finally
+        {
+            settings.PropertyChanged -= throwing;
+            RemoteCommands.RefreshOverlays = oldRefresh;
+        }
+    }
 }

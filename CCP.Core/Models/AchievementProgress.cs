@@ -337,16 +337,24 @@ public class AchievementProgress
     ///    (it defers to the cloud restore). The rollover path must never claim a first run.
     ///  - the day has not advanced (<c>today == lastBanked</c>) — today is already banked, so
     ///    running again would be the double-count we must never produce.
-    ///  - the day went BACKWARDS (<c>today &lt; lastBanked</c>) — a clock correction or a
+    ///  - the day went BACKWARDS by one day (<c>today == lastBanked - 1</c>) — a clock correction or a
     ///    timezone change. Re-running the gap logic there would compute a negative gap and reset
     ///    a healthy streak to 1, so we simply stand still and let the next real day advance it.
+    ///    A last banked day further ahead than tomorrow returns true (row C12, <see cref="LaunchDayIsAhead"/>).
     /// </summary>
     public static bool ShouldBankDayRollover(DateTime lastBankedDate, DateTime today)
     {
         var last = lastBankedDate.Date;
         if (last == default) return false;
-        return today.Date > last;
+        // Row C12: a last banked day further ahead than tomorrow is not a clock that stepped back across midnight but
+        // a clock once set far ahead; standing still there froze the streak until the real date reached that day.
+        return today.Date > last || LaunchDayIsAhead(last, today);
     }
+
+    /// <summary>Row C12: true when <paramref name="lastLaunch"/> lies further ahead than tomorrow (the bound the cloud
+    /// side already uses for its day keys). Up to tomorrow is "the same day", never a gap.</summary>
+    public static bool LaunchDayIsAhead(DateTime lastLaunch, DateTime today)
+        => lastLaunch.Date != default && lastLaunch.Date > today.Date.AddDays(1);
 
     /// <summary>
     /// Reset session-specific tracking

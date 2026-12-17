@@ -13,7 +13,8 @@ internal sealed class CompanionQuota
     internal void Update(string? sentIdentity, string? currentIdentity, int? remaining, string? resetsAt)
     {
         if (string.IsNullOrEmpty(sentIdentity) || sentIdentity != currentIdentity || remaining is null or < 0
-            || !DateTimeOffset.TryParse(resetsAt, out var reset)) return;
+            || !DateTimeOffset.TryParse(resetsAt, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var reset)) return;
         lock (_gate)
         {
             _identity = sentIdentity;

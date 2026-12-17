@@ -44,7 +44,9 @@ namespace ConditioningControlPanel.Services
         /// <summary>The raw state, for saving.</summary>
         public IReadOnlyDictionary<string, Usage> State => _byTrigger;
 
-        public static string DayKey(DateTime localNow) => localNow.ToString("yyyy-MM-dd");
+        /// <summary>Row B235: Gregorian on every PC. A row stored by an older build in the member's own calendar still
+        /// counts as today (<see cref="LocalDayKey.IsSameDay"/>), so the update never resets a trigger's allowance.</summary>
+        public static string DayKey(DateTime localNow) => LocalDayKey.For(localNow);
 
         /// <summary>
         /// How many of <paramref name="requestedSeconds"/> this trigger may still book today.
@@ -74,21 +76,23 @@ namespace ConditioningControlPanel.Services
                 u = new Usage { Day = day };
                 _byTrigger[triggerId] = u;
             }
+            u.Day = day;   // row B235: a row in the old form is rewritten with the Gregorian key
             u.Fires++;
             u.Seconds = Math.Min(MaxSecondsPerDay, u.Seconds + bookedSeconds);
-            Prune(day);
+            Prune(localNow);
         }
 
         private Usage? Today(string triggerId, DateTime localNow)
         {
             if (!_byTrigger.TryGetValue(triggerId, out var u) || u == null) return null;
-            return u.Day == DayKey(localNow) ? u : null;
+            return LocalDayKey.IsSameDay(u.Day, localNow) ? u : null;
         }
 
-        // Only today's rows matter; drop the rest so the file never grows.
-        private void Prune(string today)
+        // Only today's rows matter; drop the rest so the file never grows. Row B235: today's rows in either form stay,
+        // so one trigger's record never deletes another trigger's row stored by an older build today.
+        private void Prune(DateTime localNow)
         {
-            foreach (var key in _byTrigger.Where(kv => kv.Value?.Day != today).Select(kv => kv.Key).ToList())
+            foreach (var key in _byTrigger.Where(kv => !LocalDayKey.IsSameDay(kv.Value?.Day, localNow)).Select(kv => kv.Key).ToList())
                 _byTrigger.Remove(key);
         }
 

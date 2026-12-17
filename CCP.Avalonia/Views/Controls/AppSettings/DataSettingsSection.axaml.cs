@@ -388,7 +388,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             // Environment.Exit here can freeze while a ProcessExit handler waits on the UI thread.
             // Settings stay sealed for the whole exit window, so nothing writes them back.
             try { Log.Information("[RESET] flushing log before exit"); Serilog.Log.CloseAndFlush(); } catch { }
-            Services.Reset.UiThreadExit.Begin(0);
+            ExitAfterReset();
             return true;   // back to the UI pump while the background exit completes
         }
 
@@ -396,6 +396,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         {
             if (error == null) Log.Information("[RESET] deleted {Path}", path);
             else Log.Warning("[RESET] could not delete {Path}: {E}", path, error);
+        }
+
+        /// <summary>Row B212: the reset's off-thread exit. The toys get the one bounded last stop (at most 500 ms) on
+        /// the exit thread before the exit, and again on the backstop thread before it ends a wedged exit: the only
+        /// other toy stop is the mixer's process-exit handler, which a wedged earlier handler blocks. Never on the
+        /// window's thread. The delegates exist for tests.</summary>
+        internal static void ExitAfterReset(Action<int>? exit = null, Action<int>? terminate = null,
+            int graceMs = Services.Reset.UiThreadExit.GraceMs)
+        {
+            exit ??= Environment.Exit;
+            Services.Reset.UiThreadExit.Begin(0,
+                beforeTerminate: global::ConditioningControlPanel.Avalonia.Platform.ToyLastStop.Run,
+                exit: code => { global::ConditioningControlPanel.Avalonia.Platform.ToyLastStop.Run(); exit(code); },
+                terminate: terminate, graceMs: graceMs);
         }
 
         /// <summary>

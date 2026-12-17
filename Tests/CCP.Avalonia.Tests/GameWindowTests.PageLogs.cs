@@ -77,6 +77,65 @@ public sealed class WebHostPageLogTests
         finally { Log.Logger = previous; }
     }
 
+    // Row B50 (review finding BR5): a page's log line is cut at 2 KB, so a page cannot fill the log with one message.
+    [Fact]
+    public void APageLogLineIsCutAtTwoKilobytes()
+    {
+        var sink = new Sink();
+        var previous = Log.Logger;
+        using var logger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(sink).CreateLogger();
+        try
+        {
+            Log.Logger = logger;
+            Assert.True(WebHost.HandlePageLog(new JObject { ["type"] = "log", ["level"] = "error", ["msg"] = new string('x', 100_000) }, "probe"));
+            var msg = ((ScalarValue)Assert.Single(sink.Events).Properties["Msg"]).Value as string;
+            Assert.Equal(new string('x', 2048), msg);
+            Assert.True(WebHost.HandlePageLog(new JObject { ["type"] = "log", ["msg"] = "short line" }, "probe"));
+            Assert.Equal("short line", ((ScalarValue)sink.Events[1].Properties["Msg"]).Value);
+        }
+        finally { Log.Logger = previous; }
+    }
+
+    // Row C17: the cut every page-text log argument goes through.
+    [Fact]
+    public void ThePageLogCutKeepsShortTextAndCutsLongText()
+    {
+        Assert.Null(WebHost.CutPageLog(null));
+        Assert.Equal("boot failed", WebHost.CutPageLog("boot failed"));
+        Assert.Equal(new string('y', 2048), WebHost.CutPageLog(new string('y', 2048)));
+        Assert.Equal(new string('y', 2048), WebHost.CutPageLog(new string('y', 100_000)));
+    }
+
+    // Row C17 (corrects B50): five boot-error and page-message log sites wrote the page's text uncut. Each LOG argument
+    // now goes through WebHost.CutPageLog; the words a dialog shows are untouched (the Goon and Intake dialogs and the
+    // Arcademy fallback still receive the page's text whole).
+    [Theory]
+    [InlineData("CCP.Avalonia/Views/Games/GameWindow.cs", "Log.Warning(\"[Game] {Id}: page boot-error: {Msg}\", Spec.Id, Controls.WebHost.CutPageLog((string?)o[\"msg\"]));")]
+    [InlineData("CCP.Avalonia/Views/Games/GameWindow.Dtrh.cs", "Log.Warning(\"DtrhHost: page boot-error: {Msg}; opening classic game\", Controls.WebHost.CutPageLog((string?)o[\"msg\"]));")]
+    [InlineData("CCP.Avalonia/Views/Games/GameWindow.Goon.cs", "Log.Warning(\"GoonHostService: page boot-error: {Msg}\", Controls.WebHost.CutPageLog(msg));")]
+    [InlineData("CCP.Avalonia/Views/Windows/IntakeHostWindow.cs", "Log.Warning(\"IntakeHost: page boot-error: {Msg}\", Controls.WebHost.CutPageLog((string?)o[\"msg\"]));")]
+    [InlineData("CCP.Avalonia/Views/Games/PrizeCounterSession.cs", "Controls.WebHost.CutPageLog((string?)o[\"type\"]), Controls.WebHost.CutPageLog((string?)o[\"msg\"]));")]
+    public void EveryPageTextLogSiteIsCut(string file, string line)
+    {
+        var text = System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), file));
+        Assert.Contains(line, text);
+        Assert.DoesNotContain("{Msg}\", (string?)o[\"msg\"]", text);
+        Assert.DoesNotContain("{Msg}\", Spec.Id, (string?)o[\"msg\"]", text);
+    }
+
+    // The dialogs keep the page's words whole (cut the log only).
+    [Fact]
+    public void TheBootErrorDialogsStillShowThePageText()
+    {
+        var goon = System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "CCP.Avalonia/Views/Games/GameWindow.Goon.cs"));
+        Assert.Contains("Loc.GetF(\"arcademy_boot_error_body\", title, msg ?? string.Empty)", goon);
+        var intake = System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "CCP.Avalonia/Views/Windows/IntakeHostWindow.cs"));
+        Assert.Contains("Loc.GetF(\"arcademy_boot_error_body\", \"Graded Intake\", (string?)o[\"msg\"] ?? \"\")", intake);
+    }
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+        System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(here)!, "..", ".."));
+
     private sealed class Sink : ILogEventSink
     {
         internal readonly List<LogEvent> Events = new();

@@ -1959,7 +1959,7 @@ public class QuestService : IDisposable
         {
             // Gap with no shield: the streak broke; today is day 1 of a new streak.
             Log.Information("Quest streak reset to 1 — gap before {Today} (was {Prev})",
-                DateTime.Today.ToString("yyyy-MM-dd"), settings.DailyQuestStreak);
+                DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), settings.DailyQuestStreak);   // row B235
         }
         settings.DailyQuestStreak = next;
     }

@@ -100,7 +100,8 @@ public sealed class FactoryResetSweepTests
         Assert.True(seal >= 0 && move > seal && lastSweep > move, "seal, move aside, then sweep");
         // baf86f0ac: disable the window, then leave off the UI thread; never Environment.Exit on it.
         var disable = body.IndexOf("host.IsEnabled = false", StringComparison.Ordinal);
-        var exit = body.IndexOf("UiThreadExit.Begin(0)", StringComparison.Ordinal);
+        // Row B212: the new head leaves through ExitAfterReset (UiThreadExit.Begin with the toys' last stop on both threads).
+        var exit = body.IndexOf(file.StartsWith("CCP.Avalonia/", StringComparison.Ordinal) ? "ExitAfterReset();" : "UiThreadExit.Begin(0)", StringComparison.Ordinal);
         Assert.True(disable > lastSweep && exit > disable, "sweep, disable the window, then exit off the UI thread");
         Assert.DoesNotContain("Environment.Exit(", body);
         Assert.DoesNotContain("SafeGlob(", src);

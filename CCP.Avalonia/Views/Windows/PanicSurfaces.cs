@@ -259,6 +259,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("camera", _ => MainShellWindow.StopCameraForPanic(), After: ["gaze-minigame", "webcam-calibration"]),   // decision C: last, fire-and-forget; gaze reads it
         };
 
+        /// <summary>The rows whose only job is to stop a toy (review Y4, Y5; rows B23, B24). The six-blink stop runs
+        /// them (hard rule 6: never more permissive than the panic key). A new row that only stops a toy goes here
+        /// too (BlinkStopTests).</summary>
+        internal static readonly string[] ToyStopIds = { "goon-toys", "audio-sync", "haptics", "remote-haptics" };
+
+        /// <summary>Row C47: the mixer's immediate stop (the "haptics" row's own <c>PanicStop</c>: every layer zeroed
+        /// under the mixer's lock, a 400 ms mute, the providers' all-stop started and left to run on its own), called
+        /// FIRST by <see cref="StopAll"/>, the six-blink stop and the Haptics page's PANIC STOP, so the toys go quiet
+        /// before the window-thread rows and the audio-sync row's wait of up to 1 s. It never waits on this thread.
+        /// The registry's toy rows still run afterwards and send the stop again. Tests swap it.</summary>
+        internal static Action ToysOffFirst { get; set; } = () => CoreHaptics.Service?.PanicStop();
+
         /// <summary>Row B219: the calls of one row, each in its own try with a warning, so one that throws never skips
         /// the next call of the same row.</summary>
         private static void Each(string row, params Action[] calls)
@@ -272,6 +284,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // Row C66: the trace line the pass wrote for a failing row before B219 guarded its calls.
                     try { Platform.VideoDiag.Log("PANIC", $"stop-all step '{row}' failed: {ex.Message}"); } catch { }
                 }
+            }
+        }
+
+        /// <summary>Runs <see cref="ToysOffFirst"/>. Never throws.</summary>
+        internal static void StopToysFirst()
+        {
+            try { ToysOffFirst(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Toy stop first failed"); }
+        }
+
+        /// <summary>The toy rows of the registry, in registry order, and nothing else (row B24, the Haptics page's
+        /// PANIC STOP): no quiet aftermath, no Chaster hold, no video, session or engine stop. A toy stop, not a
+        /// panic. One failing row never skips the rest. Never throws.</summary>
+        internal static void StopToys(MainShellWindow? shell = null)
+        {
+            foreach (var s in All)
+            {
+                if (Array.IndexOf(ToyStopIds, s.Id) < 0) continue;
+                try { s.Stop(shell); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Toy stop: {Id} failed", s.Id); }
             }
         }
 
@@ -301,6 +333,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Stops every surface in order. One failing stop never skips the rest. Never throws.</summary>
         internal static void StopAll(string reason, MainShellWindow? shell = null, bool aftermathArmed = false)
         {
+            StopToysFirst();   // row C47: the toys before every other row; the "haptics" row stops them again below
             // WPF MainWindow.xaml.cs:1670: quiet precedes teardown. The key already armed it.
             if (!aftermathArmed) ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
             Serilog.Log.Information("Panic: stopping every surface ({Reason})", reason);

@@ -68,6 +68,46 @@ public sealed class SessionRunnerTests : IDisposable
         },
     };
 
+    // Row B218 (part 10): a subscriber throws (once) on the mandatory video switch's change while the start applies the
+    // session's values. The start is stopped, not left running with forced values and no timer; the member's values
+    // are back; no abandon is recorded; the throw still reaches the caller.
+    [Fact]
+    public void B218_a_start_that_throws_half_way_is_stopped_and_its_values_restored()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.MandatoryVideosEnabled, s.VideosPerHour);
+        var abandoned = false;
+        Action onAbandon = () => abandoned = true;
+        var thrown = false;
+        System.ComponentModel.PropertyChangedEventHandler thrower = (_, e) =>
+        {
+            if (thrown || e.PropertyName != nameof(AppSettings.MandatoryVideosEnabled)) return;
+            thrown = true;
+            throw new InvalidOperationException("stand-in subscriber");
+        };
+        _runner.Abandoned += onAbandon;
+        try
+        {
+            (s.MandatoryVideosEnabled, s.VideosPerHour) = (false, 3);
+            var session = OneMinute();
+            (session.Settings.MandatoryVideosEnabled, session.Settings.VideosPerHour) = (true, 9);
+            s.PropertyChanged += thrower;
+            Assert.Throws<InvalidOperationException>(() => _runner.Start(session));
+            Assert.True(thrown);
+            Assert.False(_runner.IsRunning);
+            Assert.False(s.MandatoryVideosEnabled);
+            Assert.Equal(3, s.VideosPerHour);
+            Assert.False(abandoned);
+        }
+        finally
+        {
+            s.PropertyChanged -= thrower;
+            _runner.Abandoned -= onAbandon;
+            _runner.Stop();
+            (s.MandatoryVideosEnabled, s.VideosPerHour) = saved;
+        }
+    }
+
     // Row B219: a stopped subscriber that throws no longer skips the subscribers after it (the Lockdown dose's give-back
     // is one of them).
     [Fact]
@@ -777,6 +817,68 @@ public sealed class SessionRunnerTests : IDisposable
             Assert.Equal(expected, _runner.StoppedXpAward);
         }
         finally { CoreProgression.AddXPProvider = old; CoreSettings.Current.PlayerXP = oldXp; }
+    }
+
+    /// <summary>Review finding TM6 (row B39): a 30 minute session whose first tick after a sleep reads 390 minutes
+    /// pays what 30 minutes pays.</summary>
+    [Fact]
+    public void ASessionSleptThroughPaysForItsLengthNotTheSleep()
+    {
+        var old = CoreProgression.AddXPProvider;
+        var oldXp = CoreSettings.Current.PlayerXP;
+        CoreProgression.AddXPProvider = (xp, _) => CoreSettings.Current.PlayerXP += xp;
+        try
+        {
+            var session = OneMinute();
+            session.DurationMinutes = 30;
+            session.BonusXP = 800;
+            _runner.Start(session);
+            _runner.Tick(TimeSpan.FromMinutes(390));
+            var level = CoreSettings.Current.PlayerLevel;
+            var expected = SessionXp.Compute(800, 0, level, TimeSpan.FromMinutes(30));
+            Assert.True(SessionXp.Compute(800, 0, level, TimeSpan.FromMinutes(390)) > expected);
+            Assert.Equal(expected, _runner.StoppedXpAward);
+            Assert.Equal(expected, _ready!.XPEarned);
+        }
+        finally { CoreProgression.AddXPProvider = old; CoreSettings.Current.PlayerXP = oldXp; }
+    }
+
+    /// <summary>Review finding HB4 (row B44): a session started while a controller shows the spiral snapshots the
+    /// wearer's own spiral (and journals it), so the session's end never makes the controller's spiral the wearer's.</summary>
+    [Fact]
+    public void ASessionStartedUnderAControllersSpiralGivesBackTheWearersOwn()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.SpiralEnabled, s.SpiralOpacity);
+        var (oldDir, oldJournal) = (ConditioningControlPanel.Services.Remote.RemoteWearer.Dir, _runner.JournalDir);
+        var tmp = Directory.CreateTempSubdirectory("ccp-hb4-").FullName;
+        try
+        {
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Dir = () => tmp;
+            _runner.JournalDir = tmp;
+            (s.SpiralEnabled, s.SpiralOpacity) = (false, 20);
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Take();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.NoteWrite(ConditioningControlPanel.Services.Remote.RemoteHeld.Spiral, 1);
+            s.SpiralEnabled = true;   // the controller's show_spiral lands
+
+            _runner.Start(OneMinute());
+            var journal = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(tmp, SessionSettingsJournal.FileName)));
+            Assert.False((bool)journal["fields"]![nameof(AppSettings.SpiralEnabled)]!);
+            // The remote session ends while the session runs, then the session ends.
+            ConditioningControlPanel.Services.Remote.RemoteWearer.HandBackAllButStrict(playerStopped: true);
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            _runner.Stop();
+            Assert.False(s.SpiralEnabled);
+            Assert.Equal(20, s.SpiralOpacity);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Dir = oldDir;
+            _runner.JournalDir = oldJournal;
+            (s.SpiralEnabled, s.SpiralOpacity) = saved;
+            Directory.Delete(tmp, true);
+        }
     }
 
     private sealed class QuizHost : IPopQuizHost

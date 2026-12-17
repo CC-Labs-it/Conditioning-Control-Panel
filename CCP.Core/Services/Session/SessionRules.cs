@@ -52,6 +52,11 @@ namespace ConditioningControlPanel.Services
             int durationBonus = (int)Math.Round(durationMinutes * (8 + level * 0.15));
             return Math.Max(0, (int)Math.Round(baseXP * Multiplier(level)) + durationBonus);
         }
+
+        /// <summary>The time the duration bonus pays for: never more than the session's set length, so a session
+        /// slept through its end pays for its length, not the sleep. A length of 0 or less is left unclamped.</summary>
+        public static TimeSpan AwardedDuration(TimeSpan elapsed, int durationMinutes) =>
+            durationMinutes > 0 && elapsed > TimeSpan.FromMinutes(durationMinutes) ? TimeSpan.FromMinutes(durationMinutes) : elapsed;
     }
 
     public static class SessionTimeline

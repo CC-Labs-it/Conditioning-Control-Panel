@@ -236,6 +236,8 @@ namespace ConditioningControlPanel.Services
         {
             if (!IsActive) return;
             Interlocked.Increment(ref _leaveGeneration); // cancel commands delayed past session end
+            // Row C14: first, so a stop still waiting on the UI is refused before the hand-back below runs.
+            Interlocked.Increment(ref _sessionGeneration);
             _loop?.Cancel();
             _loop = null;
             (IsActive, SessionCode, ConnectPin, Tier, ControllerIdle, _idleSince, _autoDisconnected) = (false, null, null, null, false, null, false);
@@ -243,7 +245,7 @@ namespace ConditioningControlPanel.Services
             (_pollBackedOff, _lastControllerCommand) = (false, DateTime.MinValue);
             (_lastOptInTags, _lastOptInStatus, _lastPushedScreenKey) = (null, null, null);
             Remote.RemoteScreenFeed.Close();   // WPF DetachScreenFeeds
-            Interlocked.Increment(ref _sessionGeneration);   // an opt-in still in flight must not list the next session
+            // The session generation moved at the top: an opt-in still in flight must not list the next session.
             // StopAsync and the poll loop land here off the UI thread, and the stops close windows: run
             // them on the UI like ControllerLeft, posted if a stalled UI cancels the Invoke.
             // The stop hands the wearer's own values back (RemoteCommands.StopEffects -> RemoteWearer); then the
@@ -272,10 +274,17 @@ namespace ConditioningControlPanel.Services
             {
                 var uid = _unifiedId();
                 if (string.IsNullOrEmpty(uid)) return;
+                // Fetched before a panic, a leave, the session's end or the exit: never runs after it, however late
+                // the request or its dispatch lands. Noted BEFORE the request goes out (row C39: read after it
+                // returned, a panic or an exit during the request let what it fetched run behind them) and so
+                // before the controller state is applied, so a leave in this same poll makes these commands stale
+                // too (review M1, row B22).
+                var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration, Volatile.Read(ref _sessionGeneration));
                 using var resp = await PostAsync("/v2/remote/poll", new { unified_id = uid }).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
                     _consecutiveFailures++;
+                    StopToysAfterFailedPolls();
                     if (resp.StatusCode == HttpStatusCode.NotFound) { Log.Warning("[RemoteControl] Session expired during poll"); Cleanup(); }
                     else if ((int)resp.StatusCode == 429)
                     {   // from at least 5 s, so hot mode backs off as hard as cold (WPF d39969827)
@@ -295,12 +304,13 @@ namespace ConditioningControlPanel.Services
                                                    Remote.RemoteControllerName.Sanitize(result["controller_name"]?.Type == JTokenType.String ? result["controller_name"]!.ToString() : null));
 
                 string? lastId = null, lastAction = null;
-                // Fetched before a panic or a leave: never runs after it, however late its dispatch lands.
-                var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration);
                 foreach (var cmd in result["commands"] as JArray ?? new JArray())
                 {
                     var action = cmd["action"]?.ToString();
+                    // No controller connected after this poll: nothing it queued runs (a leave, or the idle drop),
+                    // except a stop (row C1): a "Stop everything" pressed just before leaving still stops.
                     if (string.IsNullOrEmpty(action) || !IsActive) continue;
+                    if (!ControllerConnected && !RemoteCommandGate.OnlyStops(action)) continue;
                     RunCommand(action, cmd["params"] as JObject, gen);
                     (lastId, lastAction) = (cmd["id"]?.ToString(), action);
                 }
@@ -309,15 +319,34 @@ namespace ConditioningControlPanel.Services
                 // WPF RemoteControlService.cs:671: also push when the live preview moved, at most once a second.
                 var screen = ControllerConnected ? Remote.RemoteScreenFeed.BuildSafe() : null;
                 if (lastId != null || changed || (Now() - _lastStatusPush).TotalSeconds >= heartbeat || ScreenWantsPush(screen))
-                    await SendStatusAsync(lastId, lastAction, screen).ConfigureAwait(false);
+                {
+                    // Row C7: the poll itself succeeded; a throw while the status is built or sent (its UI call) is
+                    // not a failed poll and must not count toward the toy stop below. A failed poll request still does.
+                    try { await SendStatusAsync(lastId, lastAction, screen).ConfigureAwait(false); }
+                    catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Status update error"); }
+                }
                 if (!_pollBackedOff) PollInterval = PollBase;
             }
             catch (Exception ex)
             {
                 _consecutiveFailures++;
                 Log.Warning(ex, "[RemoteControl] Poll error (consecutive: {Count})", _consecutiveFailures);
+                StopToysAfterFailedPolls();
             }
             finally { Interlocked.Exchange(ref _pollBusy, 0); }
+        }
+
+        /// <summary>Failed polls in a row after which the remote toys stop (review Y8, row B27).</summary>
+        internal const int FailedPollsBeforeToyStop = 3;
+
+        /// <summary>Review Y8 (row B27): while the wearer's own polls fail, the controller can no longer reach a
+        /// looping pattern to stop it. On the third failure in a row the remote toys stop, with the same stop a
+        /// controller's leave uses, once per run of failures; a later good poll carries on as before.</summary>
+        private void StopToysAfterFailedPolls()
+        {
+            if (_consecutiveFailures != FailedPollsBeforeToyStop) return;
+            Log.Warning("[RemoteControl] {Count} failed polls in a row: remote toys stopped", _consecutiveFailures);
+            try { RemoteCommands.RemoteHaptics.Stop(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] remote haptic stop failed"); }
         }
 
         /// <summary>WPF's connect/idle block (RemoteControlService.cs:537-625). True when connected changed.</summary>
@@ -383,24 +412,49 @@ namespace ConditioningControlPanel.Services
             if (!IsActive) return;
             _loop?.Cancel();
             Interlocked.Increment(ref _leaveGeneration);
+            Interlocked.Increment(ref _sessionGeneration);   // row C14: nothing queued runs after this hand-back
+            // A looping remote pattern must not keep queueing levels through teardown (review Y2, row B26).
+            try { RemoteCommands.RemoteHaptics.Stop(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] exit: remote haptic stop failed"); }
             // Row B213: the safety release runs even when the hand-back throws (then the drop is skipped and the record stays).
-            try { Remote.RemoteWearer.HandBackAllButStrict(); }
-            finally { Remote.RemoteWearer.ReleaseSafetyState(); }
+            // Row C81: through the shared helper, so when both throw the hand-back's error goes on, as at every other
+            // site; no overlay repaint at exit, as before.
+            RemoteCommands.HandBackAndRelease(repaint: false);
             Remote.RemoteWearer.Drop();
             Log.Information("[RemoteControl] Exit with a controller connected: its holdings handed back");
         }
 
         private void ReleaseOnLeave()
         {
-            RemoteCommands.RemoteHaptics.Stop();
-            Remote.RemoteWearer.ReleaseSafetyState();
-            if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
-                try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
+            // Row C96: the toy stops first, and a throw from that stop never skips the release in this pass.
+            // Row C115: that error is logged and no longer thrown on, so the leave never faults the dispatcher; instead, when the
+            // first toy stop threw, this pass repeats the toy stop and the opted-in effects stop itself after the release (what
+            // the dispatcher's second run gave), each in its own try, and on every dispatch route alike.
+            var stopFailed = false;
+            try { RemoteCommands.RemoteHaptics.Stop(); }
+            catch (Exception ex) { stopFailed = true; Log.Warning(ex, "[RemoteControl] leave: remote haptic stop failed"); }
+            // Row C125: the repeat sits in a finally, so it still runs when the release throws too; the release's error then
+            // leaves after it, as before.
+            try
+            {
+                Remote.RemoteWearer.ReleaseSafetyState();
+                if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
+                    try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
+            }
+            finally
+            {
+                if (stopFailed)
+                {
+                    try { RemoteCommands.RemoteHaptics.Stop(); }
+                    catch (Exception ex) { Log.Warning(ex, "[RemoteControl] leave: remote haptic stop failed again"); }
+                    if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
+                        try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed again"); }
+                }
+            }
         }
 
         private int _leaveGeneration;
 
-        private void RunCommand(string action, JObject? parameters, (int Leave, int Panic) gen)
+        private void RunCommand(string action, JObject? parameters, (int Leave, int Panic, int Session) gen)
         {
             (_lastStatus, _lastReason) = ("ok", null);
             _lastControllerCommand = Now();          // WPF NoteControllerActivity: every command, refused or not
@@ -411,12 +465,17 @@ namespace ConditioningControlPanel.Services
             if (reason == null)
             {
                 Log.Information("[RemoteControl] Executing: {Action}", action);
+                var onlyStops = RemoteCommandGate.OnlyStops(action);   // row C1: a stop outlives a leave or a panic
                 var (done, refused) = CoreDispatch.Invoke(() =>
                 {
-                    if (gen.Leave != Volatile.Read(ref _leaveGeneration)) return "the controller left";
-                    if (gen.Panic != RemoteCommands.PanicGeneration) return "stopped by panic";
+                    // Row C14: once the session ended (or the app began its exit) nothing from it runs, stops
+                    // included: the end already stopped everything and handed the member's values back, and a
+                    // late stop_brain_drain would save their own switch off with no record left to hand it back.
+                    if (gen.Session != Volatile.Read(ref _sessionGeneration)) return "the controller left";
+                    if (!onlyStops && gen.Leave != Volatile.Read(ref _leaveGeneration)) return "the controller left";
+                    if (!onlyStops && gen.Panic != RemoteCommands.PanicGeneration) return "stopped by panic";
                     bool StillCurrent() => gen.Leave == Volatile.Read(ref _leaveGeneration)
-                        && gen.Panic == RemoteCommands.PanicGeneration;
+                        && gen.Panic == RemoteCommands.PanicGeneration && gen.Session == Volatile.Read(ref _sessionGeneration);
                     try { return action == "resume_session" && ResumeSession is { } resume
                         ? resume(StillCurrent) : action == "start_session" && StartSession is { } start
                         ? start(parameters, StillCurrent, leashed) : _execute(action, parameters); }
@@ -468,8 +527,15 @@ namespace ConditioningControlPanel.Services
                 : null;
             if (local != null)
             {
-                var (done, _) = CoreDispatch.Invoke(() => { local(); return 0; }, TimeSpan.FromSeconds(10));
-                if (!done) CoreDispatch.Post(local);
+                // Row C87: a throw inside the step (a hand-back subscriber, the forced stop) is logged here, so the
+                // dispatch reads the step as done and never posts it a second time; the signal still goes out.
+                void Step()
+                {
+                    try { local(); }
+                    catch (Exception ex) { Log.Warning(ex, "[RemoteControl] wearer {Kind} step failed", kind); }
+                }
+                var (done, _) = CoreDispatch.Invoke(() => { Step(); return 0; }, TimeSpan.FromSeconds(10));
+                if (!done) CoreDispatch.Post(Step);
             }
             var uid = _unifiedId();
             if (string.IsNullOrEmpty(uid)) return false;
@@ -674,5 +740,22 @@ namespace ConditioningControlPanel.Services
             : lockdownActive && action == "enable_strict_lock" ? "not during Lockdown"
             : action == "disable_strict_lock" && Remote.RemoteHoldings.RefusesStrictOff(lockdownActive, lockdownForcedStrict) ? "the Lockdown holds the strict lock"
             : null;
+
+        /// <summary>Row C1, the one list of remote actions that can only stop, lower, release or restore: a stop
+        /// that arrives in the same poll as its controller's leave still runs, and neither a leave nor a panic
+        /// since the poll refuses it (running one twice is harmless). An action that can start, show, raise or
+        /// write anything else is NOT here and stays refused after a leave or a panic. Left out on purpose:
+        /// stop_pink_filter and stop_spiral (the overlay verb lifts a panic's overlay stop and repaints, so the
+        /// other overlay could come back), disable_strict_lock and enable_panic (they write the saved safety
+        /// values; the leave already hands both back through RemoteWearer.ReleaseSafetyState).</summary>
+        public static bool OnlyStops(string? action) => action != null && StopActions.Contains(action);
+
+        private static readonly HashSet<string> StopActions = new(StringComparer.Ordinal)
+        {
+            "trigger_panic", "haptic_stop", "stop_wallpaper", "unduck_audio",
+            "stop_flash", "stop_subliminal", "stop_bubbles", "stop_bounce_text", "stop_video",
+            "stop_mind_wipe", "stop_lock_card", "stop_autonomy", "stop_brain_drain",
+            "stop_session", "pause_session",   // the head's two session verbs (RemoteControlTabView.ExecuteRemoteCommand)
+        };
     }
 }

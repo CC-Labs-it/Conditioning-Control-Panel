@@ -124,6 +124,13 @@ public partial class EnhancementPlayerWindow {
         if (!_escapeConsumed && !StrictInput && !IsSessionActive) Close();
         _escapeConsumed = false;
     }
+    /// <summary>Row B234: the page's seek by <paramref name="delta"/> seconds. The number is written with the invariant
+    /// culture: a Nordic, Baltic, Persian, Arabic or Hebrew format writes the minus as a sign JavaScript rejects, and
+    /// the Left arrow then did nothing.</summary>
+    internal static string SeekScript(int delta) =>
+        DeeperPreview.Invoke("l.currentTime=Math.max(0,Math.min(isFinite(l.duration)&&l.duration>0?l.duration:Infinity,l.currentTime+("
+            + delta.ToString(System.Globalization.CultureInfo.InvariantCulture) + "));");
+
     internal bool PlayerKey(Key key, bool shift = false, bool repeat = false) {
         switch (key) {
             case Key.Escape:
@@ -137,7 +144,7 @@ public partial class EnhancementPlayerWindow {
             case Key.Space: if (!repeat) { OfferWebcamBeforePlay(); BtnPlayPause_Click(); } return true;
             case Key.Left: case Key.Right:
                 if (!_isVideoMode) { _currentSec = Math.Clamp(_currentSec + (key == Key.Left ? -1 : 1) * (shift ? 30 : 5), 0, Math.Max(0, _durationSec)); if (_localAudio != null) { _audioHeldAtEnd = false; _localAudio.PositionSeconds = _currentSec; TickDeeper(); } UpdatePlayhead(Fraction()); return true; }
-                _ = _videoBrowser.InvokeScriptAsync(DeeperPreview.Invoke("l.currentTime=Math.max(0,Math.min(isFinite(l.duration)&&l.duration>0?l.duration:Infinity,l.currentTime+(" + ((key == Key.Left ? -1 : 1) * (shift ? 30 : 5)) + "));")); return true;
+                _ = _videoBrowser.InvokeScriptAsync(SeekScript((key == Key.Left ? -1 : 1) * (shift ? 30 : 5))); return true;
             // WPF player:2811-2889: in both modes the keys move the slider, and the slider drives the
             // page's <video>.volume (SliderVolume_PropertyChanged), so the two never disagree.
             case Key.Up: case Key.Down:

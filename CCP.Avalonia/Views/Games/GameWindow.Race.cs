@@ -234,8 +234,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             settings = new
             {
                 masterVolume = RaceSafe(() => CoreSettings.Current.MasterVolume, 100),
-                // Reduced and Off both read as reduced motion: the page has no third state.
-                reducedMotion = RaceSafe(() => CoreSettings.Current.MotionLevel != MotionLevel.Full, false),
+                // Reduced and Off both read as reduced motion: the page has no third state. Gentle Visuals
+                // also reads as reduced, as WPF's resolved level did (B30); the Windows flag stays out (#980).
+                reducedMotion = RaceSafe(() => ConditioningControlPanel.Services.Chaos.HostedPageMotion.Reduced(
+                    CoreSettings.Current.MotionLevel, CoreSettings.Current.GentleVisuals), false),
                 // No hostSfx key, as WPF: the page counts as hosted (race/audio.js:198) and sends its
                 // eleven host cues as `sfx` frames, played by the sfx arm from Resources/sounds/chaos.
                 cloud = true,

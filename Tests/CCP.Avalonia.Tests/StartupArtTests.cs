@@ -63,6 +63,53 @@ public sealed class StartupArtTests
         finally { StartupArt.Finish(path); Directory.Delete(dir, true); }
     }
 
+    // ccp-bugs #1932: every member coming from the old app has a first launch with no list, so the shell's art was decoded
+    // on the UI thread. A launch with no list file now prewarms the stock list, and still writes its own list.
+    [Fact]
+    public void AFirstLaunchPrewarmsTheStockListOffTheUiThreadAndStillRecordsItsOwn()
+    {
+        var path = Manifest(out var dir);
+        try
+        {
+            var ui = Environment.CurrentManagedThreadId;
+            var decodedOn = new ConcurrentDictionary<R, int>();
+            var task = StartupArt.Start(path, _ => null, (r, _) => { decodedOn[r] = Environment.CurrentManagedThreadId; return null; },
+                StartupArt.StockList);
+            Assert.NotNull(task);
+            Assert.True(task!.Wait(TimeSpan.FromSeconds(10)));
+            Assert.Equal(StartupArt.StockList.Distinct().Count(), decodedOn.Count);
+            Assert.DoesNotContain(ui, decodedOn.Values);
+            Assert.True(StartupArt.Take(new R("o", "nav/door_home.png", 128), null, out _));      // listed: handed over
+            Assert.False(StartupArt.Take(new R("o", "features/not_listed.png", 64), null, out _)); // not listed: decoded as before
+            StartupArt.Finish(path);
+            // The next launch reads this launch's own list, never the stock one again.
+            Assert.Equal(new[] { new R("o", "nav/door_home.png", 128), new R("o", "features/not_listed.png", 64) }, StartupArt.Read(path));
+
+            // A list file that exists, even an empty one, is this profile's own answer: the stock list is not used.
+            File.WriteAllText(path, "[]");
+            Assert.Null(StartupArt.Start(path, _ => null, (_, _) => throw new InvalidOperationException("no stock decode"), StartupArt.StockList));
+        }
+        finally { StartupArt.Finish(path); Directory.Delete(dir, true); }
+    }
+
+    // The stock list names shipped art only, as the default profile's shell asks for it: no mod face, no tier badge.
+    [Fact]
+    public void EveryStockNameIsShippedArtAndNoneIsAModFace()
+    {
+        var assets = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "Assets"));
+        Assert.True(Directory.Exists(assets), assets);
+        foreach (var r in StartupArt.StockList)
+        {
+            Assert.Equal("o", r.Kind);
+            Assert.True(File.Exists(Path.Combine(assets, r.Name.Replace('/', Path.DirectorySeparatorChar))), r.Name);
+            Assert.DoesNotMatch(@"_(bambi|sissy|drone|locked)\.png$", r.Name);
+            Assert.DoesNotContain("tier_badge", r.Name);
+        }
+        Assert.InRange(StartupArt.StockList.Count, 1, StartupArt.MaxEntries);
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+
     [Fact]
     public void AnEntryNotYetStartedIsDecodedByItsFirstAskerOnlyOnce()
     {

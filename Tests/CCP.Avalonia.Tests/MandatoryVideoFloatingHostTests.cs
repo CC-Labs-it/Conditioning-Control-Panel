@@ -126,6 +126,22 @@ public sealed class MandatoryVideoFloatingHostTests
         Assert.Equal(2, o.Floaters.Count);
     }, together: true, route: _ => false);
 
+    /// <summary>ccp-bugs #1587: each joined window records its own clip once, at its first frame; the run's own
+    /// clip (recorded by the scheduler's VideoStarted) is never recorded again by a join.</summary>
+    [Fact]
+    public Task Each_joined_window_records_its_clip_once_and_the_first_is_not_recorded_again() => Run((o, _) =>
+    {
+        var recorded = new List<string>();
+        o.RecordJoinedClip = recorded.Add;
+        Assert.True(o.TryFloatingTrigger(userInitiated: false));
+        Assert.True(o.TryFloatingTrigger(userInitiated: false));
+        Assert.Equal(2, o.Floaters.Count);
+        Assert.Equal(o.Floaters.Select(f => f.Clip), recorded);
+        Assert.DoesNotContain("/v/first.mp4", recorded);
+        foreach (var f in o.Floaters) o.WatchInstance(f);   // a later watch tick never records a revealed window again
+        Assert.Equal(2, recorded.Count);
+    }, route: _ => false);
+
     [Fact]
     public Task Panic_stops_an_added_window_reveal_on_the_same_tick() => Run((o, decoders) =>
     {

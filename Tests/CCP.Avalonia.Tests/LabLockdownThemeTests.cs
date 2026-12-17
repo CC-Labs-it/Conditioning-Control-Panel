@@ -186,4 +186,26 @@ public sealed class LabLockdownThemeTests
         Assert.False(shell.LockdownThemed);
         Assert.Null(shell.LockdownFlash);
     });
+
+    /// <summary>Row B81: the Lockdown refresh releases (or sets) the system-key block FIRST, in its own try, and before
+    /// the closed-visuals return, so neither a failing paint nor a closed window leaves the keys blocked after the
+    /// run. A source scan: the real block installs a keyboard hook, which a test must never do.</summary>
+    [Fact]
+    public void TheSystemKeyBlockIsReleasedBeforeTheVisualsAndOnItsOwn()
+    {
+        var src = File.ReadAllText(Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot,
+            "CCP.Avalonia", "Views", "Windows", "MainShellWindow.Lockdown.cs")).ReplaceLineEndings("\n");
+        var start = src.IndexOf("void Refresh() =>", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = src.IndexOf("\n            });\n", start, StringComparison.Ordinal);
+        var body = src[start..end];
+        var apply = body.IndexOf("Win32Input.ApplyLockdown(", StringComparison.Ordinal);
+        Assert.True(apply >= 0, "the refresh no longer applies the system-key block");
+        Assert.Equal(apply, body.LastIndexOf("Win32Input.ApplyLockdown(", StringComparison.Ordinal));
+        var line = body[body.LastIndexOf('\n', apply)..body.IndexOf('\n', apply)];
+        Assert.Contains("try {", line);
+        Assert.Contains("catch", body[apply..body.IndexOf("_lockdownVisualsClosed", apply, StringComparison.Ordinal)]);
+        Assert.True(apply < body.IndexOf("if (_lockdownVisualsClosed) return;", StringComparison.Ordinal), "the block must be released before the closed-visuals return");
+        Assert.True(apply < body.IndexOf("PaintLockdownBadge()", StringComparison.Ordinal), "the block must be released before the visuals");
+    }
 }

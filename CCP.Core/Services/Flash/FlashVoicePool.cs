@@ -100,8 +100,8 @@ namespace ConditioningControlPanel.Services.Flash
             var customDir = Path.Combine(AppContext.BaseDirectory, "Resources", "sounds", "companion_audio");
             foreach (var c in s?.CustomCompanionPhrases ?? new List<CustomCompanionPhrase>())
             {
-                if (c.Category != CompanionPhraseIds.VoiceLineCategory || !c.Enabled || string.IsNullOrEmpty(c.AudioFileName)) continue;
-                var full = Path.Combine(customDir, c.AudioFileName);
+                if (c.Category != CompanionPhraseIds.VoiceLineCategory || !c.Enabled || CompanionPhrase.BareFileName(c.AudioFileName) is not { } name) continue;
+                var full = Path.Combine(customDir, name);
                 if (File.Exists(full)) pool.Add(full);
             }
             return pool;

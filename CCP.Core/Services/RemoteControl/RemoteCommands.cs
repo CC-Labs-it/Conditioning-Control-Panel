@@ -75,17 +75,49 @@ namespace ConditioningControlPanel.Services
             if (next == EasyFactor) return;
             EasyFactor = next;
             Serilog.Log.Information("[RemoteControl] Easy: remote strength now x{Factor}", next);
+            // Row C94: an overlay write that throws (a settings subscriber) never keeps the toy at the stronger level: the
+            // remote haptic replays at the new factor and the changed event goes out; the error travels on after them.
+            // Row C104: each write has its own try, so one that throws (its value has usually landed) never skips the other
+            // write, the repaint or the save; it counts as changed, and the first error is rethrown after the finally.
             var s = CoreSettings.Current;
             var changed = false;
-            if (EasedSpiral.Rescale(s.SpiralOpacity, s.SpiralEnabled, next) is int sv) { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.SpiralOpacity, sv); s.SpiralOpacity = sv; changed = true; }
-            if (EasedPink.Rescale(s.PinkFilterOpacity, s.PinkFilterEnabled, next) is int pv) { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.PinkOpacity, pv); s.PinkFilterOpacity = pv; changed = true; }
-            if (changed)
+            Exception? first = null;
+            try
             {
-                try { RefreshOverlays?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Easy refresh failed"); }
-                CoreSettings.Save();
+                try
+                {
+                    if (EasedSpiral.Rescale(s.SpiralOpacity, s.SpiralEnabled, next) is int sv)
+                    {
+                        changed = true;
+                        try { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.SpiralOpacity, sv); s.SpiralOpacity = sv; }
+                        catch (Exception ex) { first ??= ex; }
+                    }
+                    if (EasedPink.Rescale(s.PinkFilterOpacity, s.PinkFilterEnabled, next) is int pv)
+                    {
+                        changed = true;
+                        try { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.PinkOpacity, pv); s.PinkFilterOpacity = pv; }
+                        catch (Exception ex) { first ??= ex; }
+                    }
+                    if (changed)
+                    {
+                        try { RefreshOverlays?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Easy refresh failed"); }
+                        CoreSettings.Save();
+                    }
+                }
+                catch (Exception ex) { first ??= ex; }
+                // Row C106: the first error is logged before the finally runs, so a throw from the toy's rescale or the
+                // changed event never hides it; it is still rethrown after the finally.
+                if (first != null) Serilog.Log.Warning(first, "[RemoteControl] ApplyEasy failed before the toy's rescale");
             }
-            RemoteHaptics.Rescale();
-            EasyChanged?.Invoke(null, EventArgs.Empty);
+            finally
+            {
+                // Row C111: a throw from the toy's rescale is kept in the same "first" (rethrown below), so the changed
+                // event still goes out. Row C117: logged here first, so it is never lost when an earlier error is the one kept.
+                try { RemoteHaptics.Rescale(); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] ApplyEasy: the toy's rescale failed"); first ??= ex; }
+                EasyChanged?.Invoke(null, EventArgs.Empty);
+            }
+            if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
         }
 
         /// <summary>WPF ResetV2SessionState: session end, after the wearer's values were handed back.</summary>
@@ -321,7 +353,8 @@ namespace ConditioningControlPanel.Services
             {
                 // WPF ReleaseRemoteHoldings (RemoteControlService.cs:964, :1125, :1154): the wearer's run keeps its
                 // services, autonomy and cards; only what the controller holds goes back.
-                RemoteHaptics.Stop();
+                // Row C96: the toy stops first, and a throw from that stop never skips the hand-back below.
+                try { RemoteHaptics.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] remote haptic stop failed"); }
                 // WPF ReleaseRemoteHoldings stops the controller's browser video before handing back settings.
                 try { StopBrowserVideo?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] browser video stop failed"); }
                 // Row B213: the hand-back sets settings (synchronous subscribers) and starts or stops Brain Drain; a
@@ -329,70 +362,116 @@ namespace ConditioningControlPanel.Services
                 HandBackAndRelease();
                 return;
             }
-            var remoteSession = !controllerLeft && IsSessionRemoteStarted?.Invoke() == true;
-            if (Wallpaper is { } wallpaper) _ = wallpaper.DeactivateAsync();
-            if (force && AutonomyPanicStop is { } panicStop)
+            // Row C93: a call below that throws never skips the hand-back at the end, which runs from the finally with the
+            // same arguments; the error travels on after it to the caller's log (the wearer's step, the command's
+            // "error"). Until the stop knows whether the player stopped, a Brain Drain the controller held off is not
+            // restarted (the forced stop's own value).
+            var playerStopped = true;
+            // Row C119: whether the counted toy stop below ran (it moves the panic counter); when a throw skipped it, the
+            // finally moves the counter once instead. The first error of a guarded step is kept and rethrown after the stops.
+            var counted = false;
+            Exception? first = null;
+            try
             {
-                try { panicStop(); }
-                catch (Exception ex)
+                // Row C119: the remote toy stops first, whatever stands before it, on both branches. This stop does NOT move
+                // the panic counter: the counted stop of the forced branch keeps its place below, so a poll that noted the
+                // counter while the calls before it run is still refused (moved first, its toy command would run after this
+                // stop). Row C114: the unforced branch's guarded toy stop, moved here from below the audio teardown.
+                try { RemoteHaptics.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] remote haptic stop failed"); }
+                var remoteSession = !controllerLeft && IsSessionRemoteStarted?.Invoke() == true;
+                if (Wallpaper is { } wallpaper) _ = wallpaper.DeactivateAsync();
+                if (force && AutonomyPanicStop is { } panicStop)
                 {
-                    Serilog.Log.Warning(ex, "[RemoteControl] autonomy panic stop failed");
-                    try { AutonomyCommand?.Invoke(false); } catch (Exception ex2) { Serilog.Log.Warning(ex2, "[RemoteControl] autonomy stop failed"); }
+                    try { panicStop(); }
+                    catch (Exception ex)
+                    {
+                        Serilog.Log.Warning(ex, "[RemoteControl] autonomy panic stop failed");
+                        try { AutonomyCommand?.Invoke(false); } catch (Exception ex2) { Serilog.Log.Warning(ex2, "[RemoteControl] autonomy stop failed"); }
+                    }
                 }
+                else if (force) ResetAutonomy();
+                else try { CancelAutonomyPulses?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] autonomy pulse cancel failed"); }
+                // A remote panic cancels pending AI follow-ups too. Row C119: in its own guard (a cancel callback's error leaves
+                // CancelAll), so the stops below still run; the error is kept and rethrown after them, so a controller's panic
+                // still answers "fail".
+                if (force)
+                    try { Commands.AiCommandService.CancelAll(); }
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] AI follow-up cancel failed"); first ??= ex; }
+                // A controller's panic is a way out like the key: Circe's Tab opens its safety hold (PanicChasterHold).
+                if (force) Safety.PanicChasterHold.Open("remote panic");
+                // WPF RemoteControlService.StopAllRemoteEffects: the controller's panic arms the post-panic quiet too
+                // (PanicAftermath). It only ever refuses; no pause mark, so the controller may still resume.
+                if (force) Safety.PanicAftermath.ArmQuiet();
+                // WPF :969 App.KillAllAudio on every path but a controller leaving (StopRemoteTriggeredEffects never calls it).
+                if (!controllerLeft)
+                    try { KillAllAudio?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] audio teardown failed"); }
+                // The counted toy stop (it moves the panic counter), in its place; the unforced toy stop ran first (row C119).
+                if (force) { StopHaptics(); counted = true; }
+                try { CoreHaptics.Service?.PanicStop(); } catch { }
+                CoreAudio.ForceUnduck();
+                // WPF StopAllRemoteEffects (:1001, :1164): the controller's browser video stops too; a no-op unless one plays.
+                try { StopBrowserVideo?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] browser video stop failed"); }
+                // Keep the base's wearer restoration; never clear the subject's saved switches.
+                // WPF KillAllAudio's Overlay.Stop (App.xaml.cs:2000) runs on a leash cut over the wearer's own run too.
+                if (force || leashCut || remoteSession || !CoreEngine.IsRunning) StopOverlays();
+                playerStopped = force || leashCut || remoteSession || !CoreEngine.IsRunning;
+                if (force || remoteSession)
+                {
+                    // Session, then engine, as WPF.
+                    try { StopSession?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] session stop failed"); }
+                    CoreEngine.Stop();
+                }
+                else
+                {
+                    // Row C119: each effect stop in its own guard, so one that throws never skips the rest; the first error is
+                    // kept and rethrown after the stops, as before it travelled on to the caller.
+                    void Effect(string name, Action stop)
+                    {
+                        try { stop(); }
+                        catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] {Effect} stop failed", name); first ??= ex; }
+                    }
+                    Effect("flash", CoreFlash.Stop); Effect("subliminal", CoreSubliminal.Stop);
+                    Effect("bubbles", CoreBubbles.Stop); Effect("bouncing text", CoreBouncingText.Stop);
+                    Effect("video", () => CoreEngine.Video?.Stop()); Effect("bubble count", () => CoreEngine.BubbleCount?.Stop());
+                    Effect("lock cards", () => LockCardScheduler.Instance.Stop()); Effect("mind wipe", CoreMindWipe.Stop);
+                    // WPF BubbleCountWindow.ForceCloseAll (RemoteControlService.cs:1021, :1180): an open game closes too.
+                    Effect("bubble count cleanup", () => CoreEngine.BubbleCount?.ForceCleanup());
+                    // WPF StopRemoteTriggeredEffects stops Brain Drain even if the session keeps its engine.
+                    try { CoreEngine.StopBrainDrain?.Invoke(); }
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Brain Drain stop failed"); }
+                }
+                // WPF :1013-1017, :1175-1177: reset the interaction queue BEFORE the cards close, so a lock card's
+                // completion cannot start a still-queued video right after "stop everything" (#462).
+                InteractionQueueCoordinator.Shared.ForceReset();
+                CoreLockCard.CloseAll();   // WPF LockCardWindow.ForceCloseAll (:1020, :1179), a card still posted included
+                if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
             }
-            else if (force) ResetAutonomy();
-            else try { CancelAutonomyPulses?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] autonomy pulse cancel failed"); }
-            if (force) Commands.AiCommandService.CancelAll();   // a remote panic cancels pending AI follow-ups too
-            // A controller's panic is a way out like the key: Circe's Tab opens its safety hold (PanicChasterHold).
-            if (force) Safety.PanicChasterHold.Open("remote panic");
-            // WPF RemoteControlService.StopAllRemoteEffects: the controller's panic arms the post-panic quiet too
-            // (PanicAftermath). It only ever refuses; no pause mark, so the controller may still resume.
-            if (force) Safety.PanicAftermath.ArmQuiet();
-            // WPF :969 App.KillAllAudio on every path but a controller leaving (StopRemoteTriggeredEffects never calls it).
-            if (!controllerLeft)
-                try { KillAllAudio?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] audio teardown failed"); }
-            if (force) StopHaptics(); else RemoteHaptics.Stop();
-            try { CoreHaptics.Service?.PanicStop(); } catch { }
-            CoreAudio.ForceUnduck();
-            // WPF StopAllRemoteEffects (:1001, :1164): the controller's browser video stops too; a no-op unless one plays.
-            try { StopBrowserVideo?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] browser video stop failed"); }
-            // Keep the base's wearer restoration; never clear the subject's saved switches.
-            // WPF KillAllAudio's Overlay.Stop (App.xaml.cs:2000) runs on a leash cut over the wearer's own run too.
-            if (force || leashCut || remoteSession || !CoreEngine.IsRunning) StopOverlays();
-            var playerStopped = force || leashCut || remoteSession || !CoreEngine.IsRunning;
-            if (force || remoteSession)
+            catch (Exception ex)
             {
-                // Session, then engine, as WPF.
-                try { StopSession?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] session stop failed"); }
-                CoreEngine.Stop();
+                // Row C106: logged before the hand-back runs, so a hand-back that throws too never hides the stop's own error;
+                // the error still travels on to the caller as before.
+                Serilog.Log.Warning(ex, "[RemoteControl] StopEffects failed before the hand-back");
+                throw;
             }
-            else
+            finally
             {
-                CoreFlash.Stop(); CoreSubliminal.Stop(); CoreBubbles.Stop(); CoreBouncingText.Stop();
-                CoreEngine.Video?.Stop(); CoreEngine.BubbleCount?.Stop(); LockCardScheduler.Instance.Stop(); CoreMindWipe.Stop();
-                // WPF BubbleCountWindow.ForceCloseAll (RemoteControlService.cs:1021, :1180): an open game closes too.
-                CoreEngine.BubbleCount?.ForceCleanup();
-                // WPF StopRemoteTriggeredEffects stops Brain Drain even if the session keeps its engine.
-                try { CoreEngine.StopBrainDrain?.Invoke(); }
-                catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Brain Drain stop failed"); }
+                // WPF (main 4adc4c476, 2a712d9da): never a blanket strict-off. The strict lock goes back to the
+                // wearer's own (a running Lockdown keeps the one it forced, its record corrected), the panic key
+                // comes back on except while a running Lockdown holds it off; its own end restores it.
+                // Restore the saved setting without restarting a player stopped for controller leave.
+                // Row B213: the safety release runs even when the hand-back throws.
+                // Row C119: a throw skipped the counted toy stop, so the panic counter moves here, once, before the hand-back
+                // (never earlier than the counted stop would have moved it, and never on top of it).
+                if (force && !counted) Interlocked.Increment(ref _panicGeneration);
+                HandBackAndRelease(playerStopped || controllerLeft);
             }
-            // WPF :1013-1017, :1175-1177: reset the interaction queue BEFORE the cards close, so a lock card's
-            // completion cannot start a still-queued video right after "stop everything" (#462).
-            InteractionQueueCoordinator.Shared.ForceReset();
-            CoreLockCard.CloseAll();   // WPF LockCardWindow.ForceCloseAll (:1020, :1179), a card still posted included
-            // WPF (main 4adc4c476, 2a712d9da): never a blanket strict-off. The strict lock goes back to the
-            // wearer's own (a running Lockdown keeps the one it forced, its record corrected), the panic key
-            // comes back on except while a running Lockdown holds it off; its own end restores it.
-            // Restore the saved setting without restarting a player stopped for controller leave.
-            // Row B213: the safety release runs even when the hand-back throws.
-            HandBackAndRelease(playerStopped || controllerLeft);
         }
 
         /// <summary>Rows B213 and C67 b: the hand-back of the visuals, the safety release (the member's Strict Lock and
         /// the panic key) and the overlay repaint each run whatever the one before did, the repaint also after a throw
         /// (a value whose subscriber threw has landed); the first error is rethrown after all three. Returns how many
-        /// visuals went back.</summary>
-        internal static int HandBackAndRelease(bool playerStopped = false)
+        /// visuals went back. <paramref name="repaint"/> false (the app's exit, row C81) skips the repaint.</summary>
+        internal static int HandBackAndRelease(bool playerStopped = false, bool repaint = true)
         {
             Exception? first = null;
             int handedBack = 0;
@@ -402,7 +481,7 @@ namespace ConditioningControlPanel.Services
             try { Remote.RemoteWearer.ReleaseSafetyState(); }
             catch (Exception ex) { first ??= ex; }
             // WPF ReleaseRemoteHoldings ends with App.Overlay.RefreshOverlays(): the wearer's own pink/spiral repaint.
-            if (handedBack > 0 || first != null)
+            if (repaint && (handedBack > 0 || first != null))
                 try { RefreshOverlays?.Invoke(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] overlay restore refresh failed"); }
             if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();

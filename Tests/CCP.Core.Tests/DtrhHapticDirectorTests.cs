@@ -188,6 +188,128 @@ public class DtrhHapticDirectorTests
         }
     }
 
+    /// <summary>Review Y6 (row B28): the page reports it is not running (pause, a draft, Escape) and the Descent's
+    /// ambient level goes to 0 once; the next running report's tick sets it again.</summary>
+    [Fact]
+    public void A_paused_page_zeroes_the_ambient_floor_once_and_running_restores_it()
+    {
+        var settings = new AppSettings();
+        settings.Haptics.Enabled = true;
+        settings.Haptics.DtrhEnabled = true;
+        var service = (SettingsService)RuntimeHelpers.GetUninitializedObject(typeof(SettingsService));
+        typeof(SettingsService).GetField("<Current>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(service, settings);
+        var oldProvider = CoreSettings.ServiceProvider;
+        var oldHaptics = CoreHaptics.Service;
+        var oldPremium = CoreEntitlement.HasPremiumProvider;
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var haptics = new HapticService(settings.Haptics);
+        haptics.DeviceManager.Register(new ConnectedProvider());
+        CoreSettings.ServiceProvider = () => service;
+        CoreHaptics.Service = haptics;
+        var director = typeof(DtrhHapticDirector);
+        void Tick() => director.GetMethod("AmbientTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+        double Floor() => haptics.GetLayer(HapticLayer.Dtrh);
+        // The run-started wave holds the floor back while it plays: tick until it is through.
+        void TickUntilLive() { var until = DateTime.UtcNow.AddSeconds(5); do { Tick(); if (Floor() > 0) return; Thread.Sleep(50); } while (DateTime.UtcNow < until); }
+        try
+        {
+            DtrhHapticDirector.OnLaunch(testMode: false);
+            Assert.True(DtrhHapticDirector.IsReady);
+            DtrhHapticDirector.OnRunStarted();
+            director.GetMethod("StopAmbientTimer", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);   // the test ticks by hand
+
+            DtrhHapticDirector.OnHapticState(JObject.Parse("{\"running\":true,\"depth\":1}"));
+            TickUntilLive();
+            var floor = Floor();
+            Assert.True(floor > 0);
+
+            DtrhHapticDirector.OnHapticState(JObject.Parse("{\"running\":false,\"depth\":1}"));
+            Assert.Equal(0, Floor());                                             // paused: the toy goes quiet
+            Tick();
+            Assert.Equal(0, Floor());                                             // and stays so while paused
+
+            haptics.SetLayer(HapticLayer.Dtrh, 0.3);                              // once, not on every paused report
+            DtrhHapticDirector.OnHapticState(JObject.Parse("{\"running\":false,\"depth\":1}"));
+            Assert.Equal(0.3, Floor(), 3);
+            haptics.SetLayer(HapticLayer.Dtrh, 0);
+
+            DtrhHapticDirector.OnHapticState(JObject.Parse("{\"running\":true,\"depth\":1}"));
+            TickUntilLive();
+            Assert.Equal(floor, Floor(), 3);                                     // play resumes: the floor comes back
+        }
+        finally
+        {
+            DtrhHapticDirector.OnRunEnded(farewell: false);
+            DtrhHapticDirector.OnClosed();
+            CoreHaptics.Service = oldHaptics;
+            CoreSettings.ServiceProvider = oldProvider;
+            CoreEntitlement.HasPremiumProvider = oldPremium;
+            haptics.Dispose();
+        }
+    }
+
+    /// <summary>Row C3: the ambient tick decides under the director's lock and sets the level after releasing it.
+    /// A pause that lands in between zeroes the layer, and the tick's set must not hold over it. The test holds the
+    /// mixer's lock (reflection) so the tick is parked on its set, reports the pause on the same thread (the lock is
+    /// re-entrant, so the pause's zero goes through first), then lets the tick go.</summary>
+    [Fact]
+    public void A_pause_between_the_ambient_decision_and_its_set_still_leaves_the_toy_at_zero()
+    {
+        var settings = new AppSettings();
+        settings.Haptics.Enabled = true;
+        settings.Haptics.DtrhEnabled = true;
+        var service = (SettingsService)RuntimeHelpers.GetUninitializedObject(typeof(SettingsService));
+        typeof(SettingsService).GetField("<Current>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(service, settings);
+        var oldProvider = CoreSettings.ServiceProvider;
+        var oldHaptics = CoreHaptics.Service;
+        var oldPremium = CoreEntitlement.HasPremiumProvider;
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var haptics = new HapticService(settings.Haptics);
+        haptics.DeviceManager.Register(new ConnectedProvider());
+        CoreSettings.ServiceProvider = () => service;
+        CoreHaptics.Service = haptics;
+        var director = typeof(DtrhHapticDirector);
+        void Tick() => director.GetMethod("AmbientTick", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+        double Floor() => haptics.GetLayer(HapticLayer.Dtrh);
+        void TickUntilLive() { var until = DateTime.UtcNow.AddSeconds(5); do { Tick(); if (Floor() > 0) return; Thread.Sleep(50); } while (DateTime.UtcNow < until); }
+        try
+        {
+            DtrhHapticDirector.OnLaunch(testMode: false);
+            DtrhHapticDirector.OnRunStarted();
+            director.GetMethod("StopAmbientTimer", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+            DtrhHapticDirector.OnHapticState(JObject.Parse("{\"running\":true,\"depth\":1}"));
+            TickUntilLive();
+            Assert.True(Floor() > 0);
+            DtrhHapticDirector.OnHapticState(JObject.Parse("{\"running\":true,\"depth\":0}"));   // the next tick sends a new level
+
+            var gate = typeof(HapticMixer).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(haptics.Mixer)!;
+            var ticker = new Thread(Tick) { IsBackground = true };
+            Monitor.Enter(gate);
+            try
+            {
+                ticker.Start();
+                var until = DateTime.UtcNow.AddSeconds(5);
+                while ((ticker.ThreadState & ThreadState.WaitSleepJoin) == 0 && DateTime.UtcNow < until) Thread.Sleep(1);
+                Assert.True((ticker.ThreadState & ThreadState.WaitSleepJoin) != 0, "the tick never reached its set");
+                DtrhHapticDirector.OnHapticState(JObject.Parse("{\"running\":false,\"depth\":0}"));   // paused meanwhile
+            }
+            finally { Monitor.Exit(gate); }
+            Assert.True(ticker.Join(5000));
+            Assert.Equal(0, Floor());
+        }
+        finally
+        {
+            DtrhHapticDirector.OnRunEnded(farewell: false);
+            DtrhHapticDirector.OnClosed();
+            CoreHaptics.Service = oldHaptics;
+            CoreSettings.ServiceProvider = oldProvider;
+            CoreEntitlement.HasPremiumProvider = oldPremium;
+            haptics.Dispose();
+        }
+    }
+
     private sealed class ConnectedProvider : IHapticProviderV2
     {
         public string Key => "test-connected";

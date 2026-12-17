@@ -189,7 +189,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     OnQuizResult(o);
                     break;
                 case "boot-error":
-                    Log.Warning("IntakeHost: page boot-error: {Msg}", (string?)o["msg"]);
+                    Log.Warning("IntakeHost: page boot-error: {Msg}", Controls.WebHost.CutPageLog((string?)o["msg"]));
                     Close();
                     ShowWarning(WarningOwner, Loc.GetF("arcademy_boot_error_body", "Graded Intake", (string?)o["msg"] ?? ""));
                     break;

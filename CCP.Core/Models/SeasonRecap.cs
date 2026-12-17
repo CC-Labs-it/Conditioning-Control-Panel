@@ -118,7 +118,7 @@ namespace ConditioningControlPanel.Models
         {
             if (!TryParse(seasonKey, out var y, out var m)) return seasonKey;
             var dt = new DateTime(y, m, 1).AddMonths(-1);
-            return dt.ToString("yyyy-MM");
+            return dt.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>UTC first/last day of the month a season covers.</summary>

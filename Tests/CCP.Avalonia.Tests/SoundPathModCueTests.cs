@@ -63,6 +63,10 @@ public sealed class SoundPathModCueTests : IDisposable
         Assert.Null(QuizWindow.PraiseVoice(""));
         Assert.Null(QuizWindow.PraiseVoice(ConditioningControlPanel.Models.BuiltInMods.CCPDefaultId));
         Assert.Null(QuizWindow.PraiseVoice(ConditioningControlPanel.Models.BuiltInMods.CCPDefaultId.ToUpperInvariant()));
+        // B35: Locked never borrows the Bambi-voiced clip (ModAudioPolicy.UsesSharedSubAudio); it gets the chime.
+        Assert.Null(QuizWindow.PraiseVoice(ConditioningControlPanel.Models.BuiltInMods.LockedId));
+        Assert.Null(QuizWindow.PraiseVoice(ConditioningControlPanel.Models.BuiltInMods.LockedId.ToUpperInvariant()));
+        Assert.Null(QuizWindow.PraiseVoice("   "));
         Assert.EndsWith("GOOD GIRL.mp3", QuizWindow.PraiseVoice(ConditioningControlPanel.Models.BuiltInMods.BambiSleepId));
         Assert.Equal(ModCue("GOOD GIRL.mp3"), QuizWindow.PraiseVoice(ConditioningControlPanel.Models.BuiltInMods.SissyHypnoId));
     }

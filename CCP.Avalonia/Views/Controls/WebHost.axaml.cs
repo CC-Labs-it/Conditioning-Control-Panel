@@ -347,6 +347,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         /// <summary>WPF ChaosWebViewHost.cs:1686-1697, 1721-1732: consume page logs before
         /// dispatching game messages. Missing and unknown levels are debug; failures stay visible.</summary>
+        internal const int PageLogMaxChars = 2048;
         internal static bool HandlePageLog(Newtonsoft.Json.Linq.JObject message, string tag)
         {
             if ((string?)message["type"] != "log") return false;
@@ -357,9 +358,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 "info" or "information" => Serilog.Events.LogEventLevel.Information,
                 _ => Serilog.Events.LogEventLevel.Debug,
             };
-            Log.Write(level, "{Tag}[page]: {Msg}", tag, (string?)message["msg"]);
+            Log.Write(level, "{Tag}[page]: {Msg}", tag, CutPageLog((string?)message["msg"]));   // row B50: a page's line is cut at 2 KB
             return true;
         }
+
+        /// <summary>Rows B50 and C17: page text written into the app log is cut at <see cref="PageLogMaxChars"/>.
+        /// For the LOG argument only: a dialog that shows the page's words keeps them whole.</summary>
+        internal static string? CutPageLog(string? msg) => msg is { Length: > PageLogMaxChars } ? msg[..PageLogMaxChars] : msg;
 
         /// <summary>
         /// WPF BrowserService.cs:479-488 forwards a subframe message only when BrowserFrameRules allows it.

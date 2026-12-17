@@ -154,7 +154,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 case "signin": Dispatcher.UIThread.Post(() => _ = SignInFromPage()); break;   // never inside the page's message callback
                 default:
                     if (Other != null) { Other(o); break; }
-                    Log.Debug("PrizeCounter: page message '{Type}' {Msg}", (string?)o["type"], (string?)o["msg"]);
+                    Log.Debug("PrizeCounter: page message '{Type}' {Msg}", Controls.WebHost.CutPageLog((string?)o["type"]), Controls.WebHost.CutPageLog((string?)o["msg"]));
                     break;
             }
         }

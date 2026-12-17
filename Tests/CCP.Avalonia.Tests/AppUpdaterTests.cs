@@ -327,6 +327,242 @@ public sealed class AppUpdaterTests
         finally { opened?.Close(); owner.Close(); }
     });
 
+    // Row B254: under a Lockdown the update offer never opens, neither the queued startup offer nor the pill's manual
+    // check, and nothing is marked offered or skipped, so it comes back once the Lockdown is over.
+    [Fact]
+    public async Task UnderALockdownNoUpdateOfferOpens()
+    {
+        var (installed, offered, latest, beta, check) = (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest, AppUpdater.BetaInstall, AppUpdater.ManualCheck);
+        var (offline, motion, accepted, version, lockdown) = (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel,
+            CoreSettings.Current.HasAcceptedAgeVerification, CoreReleaseContent.AppVersionProvider, LockdownService.Current);
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            StartupLadder.ResetForTests();
+            AppUpdater.Installed = () => true;
+            AppUpdater.BetaInstall = () => true;
+            AppUpdater._offered = false;
+            AppUpdater.Latest = null;
+            AppUpdater.Handler = new FakeFeed();
+            Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
+            CoreSettings.Current.OfflineMode = false;
+            CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
+            CoreSettings.Current.HasAcceptedAgeVerification = true;
+            CoreReleaseContent.AppVersionProvider = () => "6.11.3";
+            ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+            var s = CoreSettings.Current;
+            var oldLock = (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys);
+            s.LockdownDoseKeeperEnabled = s.LockdownPossessionEnabled = false;
+            s.LockdownForceStrictLock = s.LockdownDisablePanicKey = s.LockdownBlockSystemKeys = false;
+            var ld = LockdownService.Current = new LockdownService();
+            var shell = new MainShellWindow();
+            try
+            {
+                StartupLadder.ModalWindowReady = () => shell.LadderReady;
+                shell.Show();
+                ld.Activate(TimeSpan.FromMinutes(30));
+                var startup = AppUpdater.StartupAsync(shell);
+                Assert.Same(startup, await Task.WhenAny(startup, Task.Delay(5000)));
+                var latestInfo = AppUpdater.Latest;
+                Assert.True(latestInfo?.IsNewer);
+                for (var i = 0; i < 100 && AppUpdater.OpenDialog is null
+                         && StartupLadder.World(StartupLadder.Time.GetUtcNow().UtcDateTime).LadderBusy; i++)
+                {
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
+                    await Task.Delay(20);
+                }
+                Assert.Null(AppUpdater.OpenDialog);                              // the startup offer opened nothing
+                Assert.False(AppUpdater._offered);
+                Assert.Null(ReleaseFeed.GetSkippedUpdateVersion(CorePaths.UserData));
+
+                AppUpdater.ManualCheck = _ => Task.FromResult<ConditioningControlPanel.Models.UpdateInfo?>(latestInfo);
+                var manual = AppUpdater.ManualCheckAsync(shell);                 // what the pill and Settings run
+                Assert.Same(manual, await Task.WhenAny(manual, Task.Delay(5000)));
+                Assert.Null(AppUpdater.OpenDialog);
+                Assert.False(AppUpdater._offered);
+                Assert.Null(ReleaseFeed.GetSkippedUpdateVersion(CorePaths.UserData));
+            }
+            finally
+            {
+                AppUpdater.OpenDialog?.Close();
+                if (ld.IsActive) ld.Deactivate();
+                shell.Close();
+                StartupLadder.ResetForTests();
+                AppUpdater.Handler = null;
+                ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", null);
+                (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest, AppUpdater.BetaInstall, AppUpdater.ManualCheck) = (installed, offered, latest, beta, check);
+                (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel, CoreSettings.Current.HasAcceptedAgeVerification) = (offline, motion, accepted);
+                (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys) = oldLock;
+                CoreReleaseContent.AppVersionProvider = version;
+                LockdownService.Current = lockdown;
+            }
+        });
+    }
+
+    private sealed class RefusingFeed : HttpMessageHandler
+    {
+        public int Requests;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Requests);
+            throw new HttpRequestException("refused by the test");
+        }
+    }
+
+    // Row C74: the offer was open when a Lockdown started behind it, and Install was pressed afterwards. Nothing is
+    // hidden and the download never starts (it hid every window until it refused at the installer). Row C88: the updater
+    // is handed a real window through its seam, so "no hide" proves the Install left it alone.
+    [Fact]
+    public Task AnInstallAskedForUnderALockdownHidesNoWindow() => RunDownloadRig("ccp-c74-", new RefusingFeed(), async rig =>
+    {
+        var hides = 0;
+        rig.Host.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty && e.NewValue is false) hides++; };
+        rig.Lockdown.Activate(TimeSpan.FromMinutes(30));
+        var install = rig.Install = AppUpdater.InstallAsync(rig.Host);
+        Assert.Same(install, await Task.WhenAny(install, Task.Delay(5000)));
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, hides);
+        Assert.True(rig.Host.IsVisible);
+        Assert.Equal(0, Volatile.Read(ref ((RefusingFeed)rig.Feed).Requests));
+    });
+
+    /// <summary>Row C88: what an Install test needs, put back afterwards. The updater sees one open window, the
+    /// host, through its <see cref="AppUpdater.OpenWindows"/> seam (no reflection into Avalonia); a test may swap
+    /// the seam again, and this rig's finally puts the app's own back. Off Windows Install only opens the page.</summary>
+    private sealed class DownloadRig
+    {
+        public required LockdownService Lockdown { get; init; }
+        public required Window Host { get; init; }
+        public required HttpMessageHandler Feed { get; init; }
+        public Task? Install { get; set; }
+        public readonly List<Window> Opened = new();
+
+        /// <summary>Bounded wait until the download asked the feed for the release.</summary>
+        public async Task UntilRequested(HeldFeed feed)
+        {
+            for (var i = 0; i < 500 && Volatile.Read(ref feed.Requests) == 0; i++)
+            {
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                await Task.Delay(10);
+            }
+            Assert.Equal(1, Volatile.Read(ref feed.Requests));   // the download is running
+        }
+    }
+
+    private static async Task RunDownloadRig(string prefix, HttpMessageHandler feed, Func<DownloadRig, Task> body)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var (latest, handler, lockdown, recovery, windows, oldDir) = (AppUpdater.Latest, AppUpdater.Handler, LockdownService.Current,
+            LockdownService.RecoveryPathForTests, AppUpdater.OpenWindows, AppUpdater.DownloadDir);
+        var tmp = Directory.CreateTempSubdirectory(prefix).FullName;
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var s = CoreSettings.Current;
+            var oldLock = (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys);
+            s.LockdownDoseKeeperEnabled = s.LockdownPossessionEnabled = false;
+            s.LockdownForceStrictLock = s.LockdownDisablePanicKey = s.LockdownBlockSystemKeys = false;
+            LockdownService.RecoveryPathForTests = Path.Combine(tmp, "lockdown_recovery.json");
+            var rig = new DownloadRig { Lockdown = LockdownService.Current = new LockdownService(), Host = new Window(), Feed = feed };
+            using var watch = Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) => rig.Opened.Add(w));
+            try
+            {
+                AppUpdater.DownloadDir = Path.Combine(tmp, "update");   // never the real %TEMP% updater folder
+                AppUpdater.OpenWindows = () => new[] { rig.Host };
+                rig.Host.Show();
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
+                AppUpdater.Handler = feed;
+                AppUpdater.Latest = new ConditioningControlPanel.Models.UpdateInfo { Version = "99.1.0", IsNewer = true };
+                await body(rig);
+            }
+            finally
+            {
+                if (feed is HeldFeed held) held.Release.TrySetResult();
+                if (rig.Install != null) await Task.WhenAny(rig.Install, Task.Delay(5000));
+                if (rig.Lockdown.IsActive) rig.Lockdown.Deactivate();
+                foreach (var w in rig.Opened.ToList()) try { w.Close(); } catch { }
+                try { rig.Host.Close(); } catch { }
+                (AppUpdater.OpenWindows, AppUpdater.DownloadDir, AppUpdater.Latest, AppUpdater.Handler) = (windows, oldDir, latest, handler);
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", null);
+                (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys) = oldLock;
+                LockdownService.Current = lockdown;
+                LockdownService.RecoveryPathForTests = recovery;
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        });
+    }
+
+    /// <summary>A feed that holds every request until the test lets go, then refuses it.</summary>
+    private sealed class HeldFeed : HttpMessageHandler
+    {
+        public int Requests;
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Requests);
+            await Release.Task;
+            throw new HttpRequestException("refused by the test");
+        }
+    }
+
+    // Row C82: a Lockdown that STARTS while the installer downloads found every window hidden until the download ended.
+    // Now its start shows them back at once; the download itself is left to end as before.
+    [Fact]
+    public Task ALockdownStartingMidDownloadShowsTheHiddenWindowsBack() => RunDownloadRig("ccp-c82-", new HeldFeed(), async rig =>
+    {
+        var install = rig.Install = AppUpdater.InstallAsync(rig.Host);
+        await rig.UntilRequested((HeldFeed)rig.Feed);
+        Assert.False(rig.Host.IsVisible);                      // the download hides the panel, as WPF does
+
+        rig.Lockdown.Activate(TimeSpan.FromMinutes(30));
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(rig.Host.IsVisible);
+        Assert.False(install.IsCompleted);                     // the download goes on
+    });
+
+    // Row C88 (the flag check of row C82): a Lockdown that starts after the Install's own check but before the download
+    // listens for one is already running when the download subscribes; the windows come back at once all the same.
+    // The Lockdown starts here while the updater reads the open windows, the last step before it hides them.
+    [Fact]
+    public Task ALockdownAlreadyRunningWhenTheDownloadSubscribesShowsTheWindowsBack() => RunDownloadRig("ccp-c88a-", new HeldFeed(), async rig =>
+    {
+        AppUpdater.OpenWindows = () => { rig.Lockdown.Activate(TimeSpan.FromMinutes(30)); return new[] { rig.Host }; };
+        var install = rig.Install = AppUpdater.InstallAsync(rig.Host);
+        await rig.UntilRequested((HeldFeed)rig.Feed);
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(rig.Lockdown.IsActive);
+        Assert.True(rig.Host.IsVisible);
+        Assert.False(install.IsCompleted);                     // the download goes on
+    });
+
+    // Row C88 (the unsubscribe of row C82): once the download has ended, a Lockdown start shows no window the member
+    // hid afterwards; the updater no longer listens.
+    [Fact]
+    public Task ALockdownAfterTheDownloadEndedShowsNoWindow() => RunDownloadRig("ccp-c88b-", new HeldFeed(), async rig =>
+    {
+        var install = rig.Install = AppUpdater.InstallAsync(rig.Host);
+        await rig.UntilRequested((HeldFeed)rig.Feed);
+        ((HeldFeed)rig.Feed).Release.TrySetResult();          // the download fails: the windows come back, the report opens
+        Assert.Same(install, await Task.WhenAny(install, Task.Delay(5000)));
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.True(rig.Host.IsVisible);
+        foreach (var w in rig.Opened.Where(w => w != rig.Host).ToList()) w.Close();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        rig.Host.Hide();
+        rig.Lockdown.Activate(TimeSpan.FromMinutes(30));
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.False(rig.Host.IsVisible);
+    });
+
     // WPF App.xaml.cs:5627 + StartupPresenter.cs:402-409: a panel started in the tray is loaded, so the update offer
     // still comes up; with no window on screen it opens ownerless, on its own taskbar entry.
     [Fact]

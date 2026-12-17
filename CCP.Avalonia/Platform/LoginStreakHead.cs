@@ -74,7 +74,16 @@ internal static class LoginStreakHead
         {
             p.ConsecutiveDays = Math.Max(1, p.ConsecutiveDays);
         }
-        else if (last == today)
+        else if (AchievementProgress.LaunchDayIsAhead(last, today))
+        {
+            // Row C12: a last launch further ahead than tomorrow (a clock once set a year ahead) is re-stamped to
+            // today with the streak kept and nothing spent, so the streak grows again from tomorrow.
+            p.LastLaunchDate = today;
+            s.CurrentStreak = p.ConsecutiveDays;
+            s.LastStreakDate = today;
+            return false;
+        }
+        else if (last >= today)   // today, or tomorrow (the clock went back across midnight): "same day", never a gap
         {
             s.CurrentStreak = p.ConsecutiveDays;
             s.LastStreakDate = p.LastLaunchDate;

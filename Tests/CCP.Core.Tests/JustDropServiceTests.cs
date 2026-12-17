@@ -50,6 +50,34 @@ public sealed class JustDropServiceTests
         }
     }
 
+    /// <summary>Review finding PV2 (row B40): Offline Mode asks the server nothing and leaves the flag as it was.</summary>
+    [Fact]
+    public async Task OfflineModeSendsNoConfigRequest()
+    {
+        var prevFetch = JustDropService.ConfigFetchOverride;
+        var settings = CoreSettings.Current;
+        var wasOffline = settings.OfflineMode;
+        int calls = 0;
+        try
+        {
+            JustDropService.SetServerEnabledForTests(true);
+            JustDropService.ConfigFetchOverride = () => { calls++; return Task.FromResult<(bool, string?)>((true, "{\"enabled\":false}")); };
+            settings.OfflineMode = true;
+            await JustDropService.RefreshAvailabilityAsync();
+            Assert.Equal(0, calls);
+            Assert.True(JustDropService.ServerEnabledForTests);
+            settings.OfflineMode = false;
+            await JustDropService.RefreshAvailabilityAsync();
+            Assert.Equal(1, calls);
+        }
+        finally
+        {
+            settings.OfflineMode = wasOffline;
+            JustDropService.ConfigFetchOverride = prevFetch;
+            JustDropService.SetServerEnabledForTests(false);
+        }
+    }
+
     [Fact]
     public void SignedOut_TheShopOpensDirectly_SignedIn_ThroughTheHandoff_AndTheTokenIsNeverInTheUrl()
     {

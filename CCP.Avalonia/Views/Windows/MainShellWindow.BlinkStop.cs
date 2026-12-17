@@ -4,8 +4,9 @@
 //
 // The stop pass is exactly WPF StopAllForRecalibration's set (decision 2026-10-12 in
 // docs/avalonia-decisions.html): a recalibration stop, not a panic. It pauses the session (never ends
-// it) and leaves the camera, mic, haptics and program run alone. One addition to the WPF set: it switches
-// keyword triggers off through the panic pass's own row (hard rule 6, restack fixkwstop).
+// it) and leaves the camera, mic and program run alone. Additions to the WPF set: it switches keyword triggers
+// off through the panic pass's own row (hard rule 6, restack fixkwstop), and it stops the toys through the panic
+// pass's toy rows (hard rule 6, row B23).
 
 using System;
 using System.Collections.Generic;
@@ -33,7 +34,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// SkillTree, LockCardWindow.ForceCloseAll). Run in registry order.</summary>
         internal static readonly HashSet<string> BlinkStopIds = new()
             { "dares-cards", "dares", "leash-task", "winter", "sparkle-flight", "goon-toys", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech",
-              "lights-down", "wallpaper", "audio-duck" };
+              "lights-down", "wallpaper", "audio-duck", "audio-sync", "haptics", "remote-haptics" };
+        // audio-sync, haptics, remote-haptics (review Y5, row B23): the toy rows of the panic pass
+        // (PanicSurfaces.ToyStopIds). Hard rule 6: six blinks that stop the show and leave a toy running are more
+        // permissive than the panic key. Stricter than WPF StopAllForRecalibration, which left haptics alone.
         // lights-down, wallpaper, audio-duck: WPF KillAllAudio (App.xaml.cs:1960 LightsDownService.Panic, :2023-2024
         // Wallpaper.StopCollage + Deactivate, :2032 Audio.ForceUnduck), the same rows as the remote stop (RemoteStopPass).
         // keyword-triggers: hard rule 6 (a stop gesture is never more permissive than the panic key) with the
@@ -125,6 +129,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// One failing stop never skips the rest.</summary>
         internal static void StopAllForRecalibration(MainShellWindow? shell)
         {
+            PanicSurfaces.StopToysFirst();   // row C47: the toys before every other row; the toy rows below stop them again
             // WPF LabTab.cs:229,270: park the task before closing the help card and the other stops.
             var leash = PanicSurfaces.All.FirstOrDefault(x => x.Id == "leash-task");
             try { leash?.Stop(shell); }

@@ -78,6 +78,67 @@ public sealed class CompanionCloudModerationTests
         }
     }
 
+    /// <summary>U4: the counter the app builds reads the file where the old app kept it (its roaming folder;
+    /// <see cref="CorePaths.RoamingData"/> is that folder for a player and the sandbox's own copy here).</summary>
+    [Fact]
+    public void StartupCounterReadsTheOldAppsRoamingFile()
+    {
+        var oldLog = CoreModerationLog.InstanceProvider;
+        var oldGuard = CoreModerationLog.GuardProvider;
+        var oldCounter = CoreModerationLog.CounterProvider;
+        Assert.Equal(TestUserDataProfile.Root, CorePaths.UserData);
+        var roaming = Path.Combine(CorePaths.RoamingData, "moderation-counter.json");
+        var local = Path.Combine(CorePaths.UserData, "moderation-counter.json");
+        Assert.NotEqual(Path.GetFullPath(local), Path.GetFullPath(roaming));
+        Directory.CreateDirectory(Path.GetDirectoryName(roaming)!);
+        var ago = DateTime.UtcNow.AddMinutes(-1).ToString("o");
+        try
+        {
+            File.WriteAllText(roaming, "{\"hits\":[\"" + ago + "\",\"" + ago + "\"],\"cooldownEndsAt\":null}");
+            AppA.SeedModeration();
+            Assert.Equal(2, CoreModerationLog.Counter!.GetState().HitsInLastTenMinutes);
+        }
+        finally
+        {
+            try { File.Delete(roaming); } catch { }
+            CoreModerationLog.InstanceProvider = oldLog;
+            CoreModerationLog.GuardProvider = oldGuard;
+            CoreModerationLog.CounterProvider = oldCounter;
+        }
+    }
+
+    /// <summary>Row B76: a cooldown a 7.4.9 run kept in the local file is adopted once into the roaming file.</summary>
+    [Fact]
+    public void StartupAdoptsTheCooldownA749RunKeptInTheLocalFile()
+    {
+        var oldLog = CoreModerationLog.InstanceProvider;
+        var oldGuard = CoreModerationLog.GuardProvider;
+        var oldCounter = CoreModerationLog.CounterProvider;
+        var roaming = Path.Combine(CorePaths.RoamingData, "moderation-counter.json");
+        var local = Path.Combine(CorePaths.UserData, "moderation-counter.json");
+        Assert.NotEqual(Path.GetFullPath(local), Path.GetFullPath(roaming));
+        Directory.CreateDirectory(Path.GetDirectoryName(local)!);
+        var ago = DateTime.UtcNow.AddMinutes(-1).ToString("o");
+        var until = DateTime.UtcNow.AddMinutes(3).ToString("o");
+        try
+        {
+            try { File.Delete(roaming); } catch { }
+            File.WriteAllText(local, "{\"hits\":[\"" + ago + "\"],\"cooldownEndsAt\":\"" + until + "\"}");
+            AppA.SeedModeration();
+            Assert.True(CoreModerationLog.Counter!.GetState().CooldownActive);
+            Assert.False(File.Exists(local));
+            Assert.True(File.Exists(roaming));
+        }
+        finally
+        {
+            try { File.Delete(roaming); } catch { }
+            try { File.Delete(local); } catch { }
+            CoreModerationLog.InstanceProvider = oldLog;
+            CoreModerationLog.GuardProvider = oldGuard;
+            CoreModerationLog.CounterProvider = oldCounter;
+        }
+    }
+
     /// <summary>Startup itself seeds moderation (the test above calls the helper directly).</summary>
     [Fact]
     public void StartupSeedsModerationBeforeTheAiProvider()

@@ -450,12 +450,9 @@ namespace ConditioningControlPanel.Services
                     // static avatar when an emotes.json is missing or malformed.
                     LintEmoteFolders(tempDir, manifest.Id);
 
-                    // Move to permanent location (overwrite existing if same ID)
+                    // Move to permanent location (overwrite existing if same ID), staged and swapped (row B52).
                     var installDir = Path.Combine(_modsFolder, manifest.Id);
-                    if (Directory.Exists(installDir))
-                        Directory.Delete(installDir, recursive: true);
-
-                    CopyDirectory(tempDir, installDir);
+                    SwapInModFolder(tempDir, installDir);
 
                     // Register
                     var package = new ModPackage(manifest, installDir, isBuiltIn: false);
@@ -830,14 +827,12 @@ namespace ConditioningControlPanel.Services
                 ActivateMod(BuiltInMods.CCPDefaultId);
             }
 
-            // Remove from disk
+            // Remove from disk. Row B265 b: a delete that met a held file (the active mod's sound or video) stopped
+            // halfway and left half a folder that loaded again at the next launch. The folder is now renamed into the
+            // staging folder as a reinstall does, then deleted there; when the rename is refused, a marker is written
+            // and the delete skipped, so the folder stays whole and the loader removes it later instead of loading it.
             if (!string.IsNullOrEmpty(mod.InstalledPath) && Directory.Exists(mod.InstalledPath))
-            {
-                try { Directory.Delete(mod.InstalledPath, recursive: true); } catch (Exception ex)
-                {
-                    _log?.Warning(ex, "Failed to delete mod folder for {ModId}", modId);
-                }
-            }
+                RetireModFolder(mod.InstalledPath, modId);
 
             _installedMods.Remove(modId);
             _log?.Information("Mod uninstalled: {ModId}", modId);
@@ -888,10 +883,13 @@ namespace ConditioningControlPanel.Services
             //
             // Both steps assign pools and so would trip the INPC mirror; see _suppressPoolMirror
             // for why letting them would corrupt the incoming mod's backup.
+            // Row B259: from here on the active mod has moved, so every step is guarded on its own: a throw must never
+            // skip the steps after it, the listeners included.
             _suppressPoolMirror = true;
             try
             {
-                RestorePoolsFromSettings(modId);
+                try { RestorePoolsFromSettings(modId); }
+                catch (Exception ex) { _log?.Warning(ex, "ActivateMod: pool restore failed for {ModId}", modId); }
                 try { CoreSession.ReapplyPhrasePoolOverrides?.Invoke(); }
                 catch (Exception ex) { _log?.Debug("ActivateMod: session pool re-apply failed: {E}", ex.Message); }
             }
@@ -901,7 +899,8 @@ namespace ConditioningControlPanel.Services
             }
 
             // Clear resource cache
-            CoreModsHooks.ClearModResourceCache?.Invoke();
+            try { CoreModsHooks.ClearModResourceCache?.Invoke(); }
+            catch (Exception ex) { _log?.Debug("ActivateMod: resource cache clear failed: {E}", ex.Message); }
 
             // The AI personalities are resolved per mod (personalities.json, else the manifest, else
             // the stock presets) and cached; drop that before anything reads a prompt for the new mod.
@@ -951,23 +950,30 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { _log?.Debug("ActivateMod: companion voice fence failed: {E}", ex.Message); }
 
             // If the active companion isn't supported by the new mod, fall back to first supported companion
-            if (CoreModsHooks.ActiveCompanionProvider?.Invoke() is { } activeCompanion && !IsCompanionSupported(activeCompanion))
+            try
             {
-                // Find first supported companion
-                foreach (Models.CompanionId cid in Enum.GetValues(typeof(Models.CompanionId)))
+                if (CoreModsHooks.ActiveCompanionProvider?.Invoke() is { } activeCompanion && !IsCompanionSupported(activeCompanion))
                 {
-                    if (IsCompanionSupported(cid))
+                    // Find first supported companion
+                    foreach (Models.CompanionId cid in Enum.GetValues(typeof(Models.CompanionId)))
                     {
-                        CoreModsHooks.SwitchCompanion?.Invoke(cid);
-                        _log?.Information("Auto-switched companion to {CompanionId} (previous not supported by new mod)", cid);
-                        break;
+                        if (IsCompanionSupported(cid))
+                        {
+                            CoreModsHooks.SwitchCompanion?.Invoke(cid);
+                            _log?.Information("Auto-switched companion to {CompanionId} (previous not supported by new mod)", cid);
+                            break;
+                        }
                     }
                 }
             }
+            catch (Exception ex) { _log?.Warning(ex, "ActivateMod: companion fallback failed for {ModId}", modId); }
 
             _log?.Information("Mod activated: {ModId} (was {OldModId})", modId, oldModId);
-            Companion.ModCompanionContent.LogResolvedSources(mod.Id, mod.InstalledPath, mod.Manifest);
-            ModChanged?.Invoke(this, mod);
+            try { Companion.ModCompanionContent.LogResolvedSources(mod.Id, mod.InstalledPath, mod.Manifest); }
+            catch (Exception ex) { _log?.Debug("ActivateMod: resolved-sources log failed: {E}", ex.Message); }
+            // Row B259: each listener in its own try (the head forwards to CoreMods, which does the same).
+            CoreMods.RaiseEach(ModChanged, this, mod,
+                ex => _log?.Error(ex, "ActivateMod: a ModChanged subscriber threw after {ModId} became active", modId));
         }
 
         #endregion
@@ -2244,6 +2250,93 @@ namespace ConditioningControlPanel.Services
             return true;
         }
 
+        /// <summary>
+        /// Row B52 (files review FL3): installing over an existing id deleted the old folder before the copy, so a
+        /// failed copy lost the member's mod, and one file held open (a mod sound playing, its video, an avatar
+        /// frame: the active mod's files are opened from this folder while the app runs) made the delete throw
+        /// halfway with the folder half gone. Now the package is copied into a staging folder beside the mods folder
+        /// (same volume, outside <see cref="LoadInstalledMods"/>'s scan, so a leftover is never loaded as a mod),
+        /// the old folder is renamed aside, the staged one renamed in, and the old one removed only after the swap
+        /// succeeded. A rename that fails (a file of the old folder in use) leaves the old folder exactly as it was
+        /// and the install fails with the message it always had. Throws on failure.
+        /// </summary>
+        private void SwapInModFolder(string extracted, string installDir)
+        {
+            var stagingRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_modsFolder))!, "mods-staging");
+            var id = Path.GetFileName(installDir);
+            if (Directory.Exists(stagingRoot))
+                foreach (var leftover in Directory.GetDirectories(stagingRoot, id + ".*")) TryDeleteTree(leftover);
+            var stamp = Guid.NewGuid().ToString("N")[..8];
+            var staged = Path.Combine(stagingRoot, id + "." + stamp + StagingSuffix);
+            var retired = Path.Combine(stagingRoot, id + "." + stamp + RetiredSuffix);
+            try { CopyDirectory(extracted, staged); }
+            catch { TryDeleteTree(staged); throw; }
+
+            var hadOld = Directory.Exists(installDir);
+            if (hadOld)
+            {
+                try { Directory.Move(installDir, retired); }
+                catch { TryDeleteTree(staged); throw; }
+            }
+            try { Directory.Move(staged, installDir); }
+            catch
+            {
+                if (hadOld)
+                {
+                    try { Directory.Move(retired, installDir); }
+                    catch (Exception restoreEx) { _log?.Error(restoreEx, "Mod install: could not put the old folder back from {Path}", retired); }
+                }
+                TryDeleteTree(staged);
+                throw;
+            }
+            if (hadOld && !TryDeleteTree(retired))
+                _log?.Information("Mod install: the replaced folder {Path} still has locked files; the next install of this mod removes it", retired);
+        }
+
+        /// <summary>Row B265 b: the file that marks a mod folder whose uninstall could not move it away. The loader never
+        /// loads a folder carrying it and tries to delete the folder instead.</summary>
+        internal const string UninstalledMarker = ".ccp-uninstalled";
+
+        /// <summary>Row B265 b: moves an uninstalled mod's folder into the staging folder (outside the loader's scan)
+        /// and deletes it there; when the move is refused, marks the folder and leaves it whole.</summary>
+        private void RetireModFolder(string installDir, string modId)
+        {
+            var stagingRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_modsFolder))!, "mods-staging");
+            var retired = Path.Combine(stagingRoot, Path.GetFileName(installDir) + "." + Guid.NewGuid().ToString("N")[..8] + RetiredSuffix);
+            try
+            {
+                Directory.CreateDirectory(stagingRoot);
+                Directory.Move(installDir, retired);
+            }
+            catch (Exception ex)
+            {
+                _log?.Warning(ex, "Mod uninstall: could not move the folder of {ModId} away; it is marked and removed at a later start", modId);
+                try { File.WriteAllText(Path.Combine(installDir, UninstalledMarker), modId); }
+                catch (Exception markEx) { _log?.Warning(markEx, "Mod uninstall: could not mark the folder of {ModId}", modId); }
+                return;
+            }
+            if (!TryDeleteTree(retired))
+                _log?.Information("Mod uninstall: the folder {Path} still has locked files; the next install of this mod removes it", retired);
+        }
+
+        /// <summary>Row B265 b: deletes a marked folder with the marker last, so a delete stopped by a held file never
+        /// leaves the rest unmarked (it would load again).</summary>
+        private static bool TryDeleteMarked(string dir)
+        {
+            var whole = true;
+            foreach (var entry in Directory.GetFileSystemEntries(dir))
+            {
+                if (string.Equals(Path.GetFileName(entry), UninstalledMarker, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
+                    else File.Delete(entry);
+                }
+                catch { whole = false; }
+            }
+            return whole && TryDeleteTree(dir);
+        }
+
         /// <summary>Best-effort recursive delete. False = locked/failed; the caller decides what to log.</summary>
         private static bool TryDeleteTree(string dir)
         {
@@ -2448,8 +2541,9 @@ namespace ConditioningControlPanel.Services
 
             // Raised from a background-triggered path, so a throwing subscriber must not kill the
             // extraction callback the way it would a user-driven mod switch.
-            try { ModChanged?.Invoke(this, package); }
-            catch (Exception ex) { _log?.Error(ex, "ModService: ModChanged subscriber threw after {ModId} adopted its extracted assets", builtInId); }
+            // Row B259: each subscriber in its own try, so one that throws never keeps the next from running.
+            CoreMods.RaiseEach(ModChanged, this, package,
+                ex => _log?.Error(ex, "ModService: ModChanged subscriber threw after {ModId} adopted its extracted assets", builtInId));
         }
 
         /// <summary>
@@ -2604,6 +2698,13 @@ namespace ConditioningControlPanel.Services
 
             foreach (var dir in Directory.GetDirectories(_modsFolder))
             {
+                // Row B265 b: an uninstall that could not move this folder away marked it; never load it, try the delete.
+                if (File.Exists(Path.Combine(dir, UninstalledMarker)))
+                {
+                    if (!TryDeleteMarked(dir)) _log?.Information("Mod folder {Path} is uninstalled but still locked; skipped", dir);
+                    continue;
+                }
+
                 var manifestPath = Path.Combine(dir, "mod.json");
                 if (!File.Exists(manifestPath)) continue;
 

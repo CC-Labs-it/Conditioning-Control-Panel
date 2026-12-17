@@ -659,7 +659,8 @@ public sealed class MandatoryVideoBrowserTests
             foreach (var v in browser.Views) v.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Assert.Equal(2, scripts.Count);
-            Assert.All(scripts, s => { Assert.Contains("\"rate\":1", s); Assert.Contains("\"fadeMs\":250", s); });
+            // B33: the stored 0.25 s choice is handed out at the switch's 300 ms rise floor.
+            Assert.All(scripts, s => { Assert.Contains("\"rate\":1", s); Assert.Contains("\"fadeMs\":300", s); });
 
             Send(browser.Views[0], new { type = "playing" });
             Assert.Empty(o.ControlHosts);                                   // controls wait for the page fade

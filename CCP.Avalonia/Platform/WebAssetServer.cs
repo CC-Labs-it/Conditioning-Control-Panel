@@ -153,7 +153,11 @@ public sealed class WebAssetServer : IDisposable
         _ = Task.Run(() => Loop(_relayListener, relay: true));
     }
 
-    static int Bind(ref HttpListener listener, int preferred = 0)
+    /// <summary>How many fresh ports the fallback tries before it gives up (row B71).</summary>
+    internal const int FallbackAttempts = 5;
+
+    /// <param name="probe">Test seam: names a free port (default: the loopback probe below).</param>
+    internal static int Bind(ref HttpListener listener, int preferred = 0, Func<int>? probe = null)
     {
         if (preferred is > 0 and <= 65535)
         {
@@ -167,14 +171,33 @@ public sealed class WebAssetServer : IDisposable
                 System.Threading.Thread.Sleep(250);
             }
         }
-        // ponytail: probe-then-bind can lose the port to another process in between; retry if that ever shows up.
+        // Row B71 (E5): probe-then-bind can lose the port to another process in between, and then every local page was
+        // dead for the run. A fresh probe and bind is tried up to five times; the last failure still throws, as before.
+        // Which port is preferred is unchanged: the saved one above first, a fresh one only after it.
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var port = (probe ?? ProbeFreePort)();
+                listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+                listener.Start();
+                return port;
+            }
+            catch (Exception ex) when (attempt < FallbackAttempts && ex is HttpListenerException or SocketException)
+            {
+                Log.Warning("Local page server: a fresh port could not be bound ({Error}); trying another", ex.Message);
+                listener.Close();
+                listener = new HttpListener();
+            }
+        }
+    }
+
+    static int ProbeFreePort()
+    {
         var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
-        return port;
+        try { return ((IPEndPoint)probe.LocalEndpoint).Port; }
+        finally { probe.Stop(); }
     }
 
     /// <summary>The relay url for one Scrolller media url (what a host frame carries after the rewrite), or null.</summary>
