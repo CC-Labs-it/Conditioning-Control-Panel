@@ -179,6 +179,21 @@ public sealed class RecoveryRuleOwnValueTests : IDisposable
         Assert.True(old.PanicKeyEnabled);
     }
 
+    // Row C44: the correction the old head still calls rewrites the record with the flags this Lockdown really forced:
+    // Strict Lock not forced, the panic key held, the member's own Strict Lock ON after the correction.
+    [Fact]
+    public void A_corrected_strict_lock_record_keeps_what_the_lockdown_really_forced()
+    {
+        MemberOwns(strict: false, panic: true, forceStrict: false, holdPanic: true);
+        var ld = Start();
+        ld.CorrectRecordedStrictLock(true);
+        var o = JObject.Parse(File.ReadAllText(Record));
+        Assert.True(o.Value<bool>("StrictLockEnabled"));
+        Assert.True(o.Value<bool>("PanicKeyEnabled"));
+        Assert.False(o.Value<bool>("ForcedStrictLock"));
+        Assert.True(o.Value<bool>("DisabledPanicKey"));
+    }
+
     // Point 9: the leash cut's record carries BOTH flags true, so the next launch restores "Strict off, panic key on".
     [Fact]
     public void The_cut_record_carries_both_flags()

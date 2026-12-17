@@ -1101,9 +1101,10 @@ public sealed class RemoteRelayTests
     }
 
     // Owner, 2026-10-22: the controller leaving during a Lockdown that switched the panic key off leaves it
-    // off; a strict lock the controller set before the Lockdown is corrected in Lockdown's record.
+    // off; a strict lock the controller set before the Lockdown was never in Lockdown's record (row B145: the record
+    // holds the wearer's own from the start), so the Lockdown's end puts the wearer's own back (row C44: renamed).
     [Fact]
-    public async Task Controller_leave_mid_lockdown_never_rearms_panic_and_fixes_lockdowns_strict_record()
+    public async Task Controller_leave_mid_lockdown_never_rearms_panic_and_puts_the_wearers_own_strict_lock_back()
     {
         var s = CoreSettings.Current;
         var saved = (s.StrictLockEnabled, s.PanicKeyEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.StopEffectsOnRemoteDisconnect);
