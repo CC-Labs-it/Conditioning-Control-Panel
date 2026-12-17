@@ -433,3 +433,15 @@ test('the Sticker Book over the menu keeps today\'s behaviour: the same stream i
   assert.equal(m.win.rafs.size, 1);
   m.menu.close();
 });
+
+test('the band: the pill never covers a row or the version chip (measured on the real layout; stills in C:/tc-stage/tc-radio-fix-7410/)', () => {
+  const menu = code('../ui/main-menu.js');
+  assert.match(menu, /function fit\(\) \{\s+clearBand\(\);/, 'every draw, resize and mount reads the band first');
+  assert.match(menu, /new win\.ResizeObserver\(\(\) => fit\(\)\)/, 'and again when the pill changes size (its stylesheet arriving)');
+  assert.match(menu, /bandWatch\?\.disconnect\(\);/);
+  assert.match(menu, /if \(!radioSlot \|\| !radioSlot\.getBoundingClientRect\(\)\.height\) return;/, 'no pill: the last clearance stands');
+  assert.match(menu, /sheet\.style\.paddingBottom = `\$\{need\}px`/);
+  /* the paused title: the in-game phone pill's own one-line rule, no new look */
+  assert.match(menu, /#main-menu \.mm-radio \.fm-object\.fm-still \.fm-entry \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/);
+  assert.match(code('../ui/unlocks/lofi-player.js'), /\.fm-object\.fm-still \.fm-entry\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/);
+});

@@ -167,6 +167,8 @@ body.gentle #main-menu .mm-pad, body.gentle #main-menu .mm-dot { transition: non
    pad) and fit() leaves out any side sticker under it. It comes and goes with fades only, 300 ms or longer. */
 #main-menu .mm-radio { position: absolute; z-index: 4; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: 216px; zoom: var(--mm-k); }
 #main-menu .mm-radio .fm-object .fm-pill { width: 100%; margin: 0; font-size: 13px; box-shadow: 0 0 0 3px #fff, 2px 5px 0 3px rgba(0, 0, 0, .18); }
+/* A paused title stays on one line, as the in-game phone pill's (ui/unlocks/lofi-player.js), so the pill never grows past the band. */
+#main-menu .mm-radio .fm-object.fm-still .fm-entry { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 620px) {
   #main-menu .mm-radio { right: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: 188px; }
   #main-menu.mm-has-radio .mm-sheet { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
@@ -310,8 +312,31 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     });
     fit();
   }
+  /* The bottom band: the radio pill never covers a row or the notepad's version chip. Measured on the real layout, never a
+     fixed width: the list's own box (the rows' slap-in and drift are transforms, which never move it) widened by a row's
+     sideways set and its lift, and the pill's (it only fades). A phone too narrow for both corners lifts the pill just
+     above the part of the notepad it would lie over, the version chip or the pad (k is 1 there, so their layout offsets
+     are screen pixels, free of the notepad's entrance);
+     the sheet then keeps the rows above the pill's real top. With no pill on the page (mounting, or stopped for a visit)
+     the last clearance stands, so a return never shifts the rows. */
+  function clearBand() {
+    if (!radioSlot || !radioSlot.getBoundingClientRect().height) return;
+    radioSlot.style.bottom = ''; sheet.style.paddingBottom = '';
+    const k = parseFloat(root.style.getPropertyValue('--mm-k')) || 1, H = root.clientHeight;
+    if (note && win.innerWidth <= 620) {
+      const left = radioSlot.getBoundingClientRect().left;
+      const tops = [pad, note.querySelector('.mm-ver')].filter((e) => e && left < note.offsetLeft + e.offsetLeft + e.offsetWidth + 6).map((e) => note.offsetTop + e.offsetTop);
+      if (tops.length) radioSlot.style.bottom = `${(H - Math.min(...tops) + 6) / k}px`;
+    }
+    const p = radioSlot.getBoundingClientRect(), l = list.getBoundingClientRect(), mx = 30 * k + l.width * 0.05;
+    if (l.right + mx > p.left && l.left - mx < p.right && l.bottom + 8 > p.top) {
+      const need = H - p.top + 8;
+      if (need > (parseFloat(win.getComputedStyle(sheet).paddingBottom) || 0)) sheet.style.paddingBottom = `${need}px`;
+    }
+  }
   /* Leave out any place that would sit under the logo or the rows (a narrow window). Read once per draw and resize. */
   function fit() {
+    clearBand();
     /* A phone keeps its stickers tucked behind the rows on purpose; only the notepad's corner is kept clear there. */
     const narrow = win.innerWidth <= 620;
     if (!sideEls.length || (narrow && !note && !radioSlot)) { for (const d of sideEls) d.hidden = false; return; }
@@ -325,6 +350,9 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
   let fitTimer = 0;
   const onResize = () => { win.clearTimeout(fitTimer); fitTimer = win.setTimeout(() => { setScale(); fit(); }, 150); };
   win.addEventListener('resize', onResize);
+  /* The pill's own size changes (its stylesheet arriving after the mount, a title): the band is read again. */
+  const bandWatch = radioSlot && win.ResizeObserver ? new win.ResizeObserver(() => fit()) : null;
+  bandWatch?.observe(radioSlot);
 
   function draw() {
     model = rows();
@@ -596,6 +624,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
       stopRadio();   // the run's own radio, if it has one, is the only one from here
       win.clearInterval(holdTimer);
       win.removeEventListener('resize', onResize);
+      bandWatch?.disconnect();
       win.clearTimeout(flockTimer);
       grounded();
       doc.removeEventListener('visibilitychange', still);
