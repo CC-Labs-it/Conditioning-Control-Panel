@@ -827,14 +827,12 @@ namespace ConditioningControlPanel.Services
                 ActivateMod(BuiltInMods.CCPDefaultId);
             }
 
-            // Remove from disk
+            // Remove from disk. Row B265 b: a delete that met a held file (the active mod's sound or video) stopped
+            // halfway and left half a folder that loaded again at the next launch. The folder is now renamed into the
+            // staging folder as a reinstall does, then deleted there; when the rename is refused, a marker is written
+            // and the delete skipped, so the folder stays whole and the loader removes it later instead of loading it.
             if (!string.IsNullOrEmpty(mod.InstalledPath) && Directory.Exists(mod.InstalledPath))
-            {
-                try { Directory.Delete(mod.InstalledPath, recursive: true); } catch (Exception ex)
-                {
-                    _log?.Warning(ex, "Failed to delete mod folder for {ModId}", modId);
-                }
-            }
+                RetireModFolder(mod.InstalledPath, modId);
 
             _installedMods.Remove(modId);
             _log?.Information("Mod uninstalled: {ModId}", modId);
@@ -2295,6 +2293,50 @@ namespace ConditioningControlPanel.Services
                 _log?.Information("Mod install: the replaced folder {Path} still has locked files; the next install of this mod removes it", retired);
         }
 
+        /// <summary>Row B265 b: the file that marks a mod folder whose uninstall could not move it away. The loader never
+        /// loads a folder carrying it and tries to delete the folder instead.</summary>
+        internal const string UninstalledMarker = ".ccp-uninstalled";
+
+        /// <summary>Row B265 b: moves an uninstalled mod's folder into the staging folder (outside the loader's scan)
+        /// and deletes it there; when the move is refused, marks the folder and leaves it whole.</summary>
+        private void RetireModFolder(string installDir, string modId)
+        {
+            var stagingRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_modsFolder))!, "mods-staging");
+            var retired = Path.Combine(stagingRoot, Path.GetFileName(installDir) + "." + Guid.NewGuid().ToString("N")[..8] + RetiredSuffix);
+            try
+            {
+                Directory.CreateDirectory(stagingRoot);
+                Directory.Move(installDir, retired);
+            }
+            catch (Exception ex)
+            {
+                _log?.Warning(ex, "Mod uninstall: could not move the folder of {ModId} away; it is marked and removed at a later start", modId);
+                try { File.WriteAllText(Path.Combine(installDir, UninstalledMarker), modId); }
+                catch (Exception markEx) { _log?.Warning(markEx, "Mod uninstall: could not mark the folder of {ModId}", modId); }
+                return;
+            }
+            if (!TryDeleteTree(retired))
+                _log?.Information("Mod uninstall: the folder {Path} still has locked files; the next install of this mod removes it", retired);
+        }
+
+        /// <summary>Row B265 b: deletes a marked folder with the marker last, so a delete stopped by a held file never
+        /// leaves the rest unmarked (it would load again).</summary>
+        private static bool TryDeleteMarked(string dir)
+        {
+            var whole = true;
+            foreach (var entry in Directory.GetFileSystemEntries(dir))
+            {
+                if (string.Equals(Path.GetFileName(entry), UninstalledMarker, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
+                    else File.Delete(entry);
+                }
+                catch { whole = false; }
+            }
+            return whole && TryDeleteTree(dir);
+        }
+
         /// <summary>Best-effort recursive delete. False = locked/failed; the caller decides what to log.</summary>
         private static bool TryDeleteTree(string dir)
         {
@@ -2656,6 +2698,13 @@ namespace ConditioningControlPanel.Services
 
             foreach (var dir in Directory.GetDirectories(_modsFolder))
             {
+                // Row B265 b: an uninstall that could not move this folder away marked it; never load it, try the delete.
+                if (File.Exists(Path.Combine(dir, UninstalledMarker)))
+                {
+                    if (!TryDeleteMarked(dir)) _log?.Information("Mod folder {Path} is uninstalled but still locked; skipped", dir);
+                    continue;
+                }
+
                 var manifestPath = Path.Combine(dir, "mod.json");
                 if (!File.Exists(manifestPath)) continue;
 

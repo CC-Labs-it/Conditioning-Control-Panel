@@ -408,6 +408,45 @@ public sealed class ModServiceCoreTests
         Assert.Equal(1, forwarded);
     });
 
+    // Row B265 b: a folder an uninstall marked (it could not be moved away) is never loaded again, and the loader
+    // removes it.
+    [Fact]
+    public void A_marked_mod_folder_is_not_loaded_and_is_removed() => WithModService((mods, scratch) =>
+    {
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("marked-mod"), "a.txt")).GetAwaiter().GetResult().Success);
+        var dir = Path.Combine(Root, "mods", "marked-mod");
+        File.WriteAllText(Path.Combine(dir, ".ccp-uninstalled"), "marked-mod");
+        var next = new ModService();
+        Assert.False(next.InstalledMods.ContainsKey("marked-mod"));
+        Assert.False(Directory.Exists(dir));
+    });
+
+    // Row B265 b: uninstalling the active mod while one of its files is held (its sound playing) used to stop the delete
+    // halfway and leave half a folder that loaded again. On Windows the folder now stays whole and marked, and the next
+    // start removes it instead of loading it; Linux moves the folder away under an open file.
+    [Fact]
+    public void An_uninstall_that_meets_a_held_file_leaves_no_half_mod() => WithModService((mods, scratch) =>
+    {
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("held-mod"), "a.txt", "b.txt", "c.txt"))
+            .GetAwaiter().GetResult().Success);
+        var dir = Path.Combine(Root, "mods", "held-mod");
+        mods.ActivateMod("held-mod");
+        using (new FileStream(Path.Combine(dir, "b.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.True(mods.UninstallMod("held-mod"));
+            Assert.Equal(BuiltInMods.CCPDefaultId, mods.ActiveModId);
+            Assert.False(mods.InstalledMods.ContainsKey("held-mod"));
+            if (OperatingSystem.IsWindows())
+            {
+                foreach (var name in new[] { "mod.json", "a.txt", "b.txt", "c.txt", ".ccp-uninstalled" })
+                    Assert.True(File.Exists(Path.Combine(dir, name)), name);
+            }
+            else Assert.False(Directory.Exists(dir));
+        }
+        Assert.False(new ModService().InstalledMods.ContainsKey("held-mod"));
+        Assert.False(Directory.Exists(dir));
+    });
+
     [Fact]
     public void UninstallDeletesOnlyItsOwnFolder() => WithModService((mods, scratch) =>
     {
