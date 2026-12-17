@@ -159,7 +159,8 @@ public class RemoteHoldingsTests
     }
 
     // Row C13: a file that cannot be READ (held by another process here) is left for the next launch and changes
-    // nothing: not the wearer's Strict Lock, not spiral. Only a file read and not parsed fails open (theory above).
+    // nothing on disk. Only a file read and not parsed fails open (theory above). Row B146 (point 13) re-bases it: after
+    // three tries the new app runs with Strict Lock OFF in memory (not saved by the heal), spiral untouched.
     [Fact]
     public void A_hand_back_file_that_cannot_be_read_is_left_and_changes_nothing()
     {
@@ -173,11 +174,12 @@ public class RemoteHoldingsTests
         Assert.True(kit.Service.TrySaveImmediate());
         var saves = kit.Service.LastWrittenSaveSequence;
         using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-            Assert.Equal(0, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
-        Assert.True(kit.Service.Current.StrictLockEnabled);
+            Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.False(kit.Service.Current.StrictLockEnabled);   // row B146: fail-open in memory for this run
         Assert.False(kit.Service.Current.SpiralEnabled);
         Assert.Equal(saves, kit.Service.LastWrittenSaveSequence);
         Assert.True(File.Exists(path));
+        Assert.True(kit.Reload().StrictLockEnabled);          // nothing on disk moved
         // The next launch, with the file free again, hands spiral back as usual.
         kit.Relaunch();
         Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));

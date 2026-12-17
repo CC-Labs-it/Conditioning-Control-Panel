@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 
 namespace ConditioningControlPanel.Services.Remote
 {
@@ -19,6 +22,71 @@ namespace ConditioningControlPanel.Services.Remote
     {
         private static readonly object Gate = new();
         private static RemoteHoldings? _holdings;
+
+        /// <summary>Row B146 (H7, point 11): slots handed back (freed in memory at once) whose settings save has not
+        /// reached disk yet, each with the save number issued right after the member's value went back in memory. Every
+        /// record write writes them as STILL HELD until a save issued later reached disk, so a crash in between heals.</summary>
+        private static readonly Dictionary<RemoteHeld, Unconfirmed> _unconfirmed = new();
+
+        private sealed record Unconfirmed(RemoteHoldings.Slot Slot, SettingsService Service, long After);
+
+        /// <summary>Row B146 (point 13): the record could not be read at launch. For the rest of the run nothing writes
+        /// or deletes it and a controller's Strict Lock ON is refused; the first launch that can read it heals.</summary>
+        private static bool _unread;
+
+        /// <summary>For tests: the unread state; restore what you found.</summary>
+        internal static bool UnreadRecord { get { lock (Gate) return _unread; } set { lock (Gate) _unread = value; } }
+
+        /// <summary>For tests, a crash: the memory of a fresh process (nothing held, nothing unconfirmed, the record
+        /// readable), every file left as it is.</summary>
+        internal static void ForgetForTests() { lock (Gate) { _holdings = null; _unconfirmed.Clear(); _unread = false; } }
+
+        private static RemoteHoldings.Slot Copy(RemoteHoldings.Slot s) => new() { Own = s.Own, Written = s.Written, Last = s.Last };
+
+        /// <summary>Under <see cref="Gate"/>: the slots the controller holds now, copied before a hand-back frees them.</summary>
+        private static List<(RemoteHeld Field, RemoteHoldings.Slot Slot)> HeldNow(Func<RemoteHeld, bool> which) =>
+            _holdings == null ? new() : _holdings.Slots.Where(kv => kv.Value.Written && which(kv.Key)).Select(kv => (kv.Key, Copy(kv.Value))).ToList();
+
+        /// <summary>Under <see cref="Gate"/>, right after the member's values went back in memory: the handed-back slots
+        /// stay in the record until a save issued from now on reaches disk.</summary>
+        private static void KeepUnconfirmed(List<(RemoteHeld Field, RemoteHoldings.Slot Slot)> handedBack)
+        {
+            if (handedBack.Count == 0 || CoreSettings.Service is not { } settings) return;
+            var after = settings.IssuedSaveSequence;
+            foreach (var (field, slot) in handedBack) _unconfirmed[field] = new Unconfirmed(slot, settings, after);
+        }
+
+        /// <summary>
+        /// Under <see cref="Gate"/>: writes the record, the slots held in memory plus every unconfirmed hand-back as still
+        /// held, and hands the keeper of B144 a JSON snapshot of the record without them (point 12: taken here, under the
+        /// gate; the keeper never takes the gate), written in its place, or the record removed when nothing is held, by
+        /// the first save issued after the hand-back that reaches disk. True when the record reached disk.
+        /// </summary>
+        private static bool WriteRecordLocked()
+        {
+            if (_unread) return false;
+            var dir = Dir();
+            var current = CoreSettings.Service;
+            foreach (var field in _unconfirmed.Where(kv => !ReferenceEquals(kv.Value.Service, current)
+                         || kv.Value.Service.LastWrittenSaveSequence > kv.Value.After).Select(kv => kv.Key).ToList())
+                _unconfirmed.Remove(field);
+            if (_unconfirmed.Count == 0)
+            {
+                if (_holdings != null) return RemoteHoldings.Save(dir, _holdings);
+                RemoteHoldings.Clear(dir);
+                return true;
+            }
+            var onDisk = new RemoteHoldings { At = _holdings?.At ?? DateTime.UtcNow.Ticks };
+            if (_holdings != null) foreach (var kv in _holdings.Slots) onDisk.Slots[kv.Key] = Copy(kv.Value);
+            foreach (var kv in _unconfirmed)
+                if (!onDisk.Slots.TryGetValue(kv.Key, out var mine) || !mine.Written) onDisk.Slots[kv.Key] = Copy(kv.Value.Slot);
+            if (!RemoteHoldings.Save(dir, onDisk)) return false;
+            var path = Path.Combine(dir, RemoteHoldings.FileName);
+            var final = _holdings?.ToJson();
+            KeptRecord.RemoveAfterSave(path, current!, _unconfirmed.Values.Max(u => u.After),
+                final == null ? null : () => RemoteHoldings.WriteNow(path, final));
+            return true;
+        }
 
         /// <summary>Where remote_restore.json lives. Tests swap it.</summary>
         internal static Func<string> Dir = () => CorePaths.UserData;
@@ -63,20 +131,29 @@ namespace ConditioningControlPanel.Services.Remote
             {
                 _holdings = RemoteHoldings.Take(f => f == RemoteHeld.StrictLock ? StrictBefore(s) : RemoteHoldings.Read(s, f),
                     DateTime.UtcNow.Ticks);
-                RemoteHoldings.Save(Dir(), _holdings);
+                WriteRecordLocked();
             }
         }
 
-        /// <summary>Every controller write to a held setting comes here first, before the value lands.</summary>
-        public static void NoteWrite(RemoteHeld field, int after)
+        /// <summary>Every controller write to a held setting comes here first, before the value lands. Row B146: true
+        /// when the record reached disk. A Strict Lock ON whose record did not reach disk is rolled back here (H8) and the
+        /// caller refuses it; every other write lands as before (a switch-off always lands, H6).</summary>
+        public static bool NoteWrite(RemoteHeld field, int after)
         {
             var s = CoreSettings.Current;
             lock (Gate)
             {
-                if (_holdings == null) return;
+                if (_holdings == null) return true;
                 var before = field == RemoteHeld.StrictLock ? StrictBefore(s) : RemoteHoldings.Read(s, field);
+                var had = _holdings.Slots.TryGetValue(field, out var old) ? Copy(old) : null;
                 _holdings.NoteWrite(field, before, after);
-                RemoteHoldings.Save(Dir(), _holdings);
+                if (WriteRecordLocked()) return true;
+                if (field == RemoteHeld.StrictLock && after != 0)
+                {
+                    if (had == null) _holdings.Slots.Remove(field); else _holdings.Slots[field] = had;
+                    Serilog.Log.Warning("[RemoteControl] The hand-back record did not reach disk; the controller's Strict Lock is refused");
+                }
+                return false;
             }
         }
 
@@ -92,11 +169,15 @@ namespace ConditioningControlPanel.Services.Remote
                 if (_holdings != null && _holdings.Holds(RemoteHeld.StrictLock))
                 {
                     var ld = Lockdown;
+                    var held = HeldNow(f => f == RemoteHeld.StrictLock);
                     var back = _holdings.HandBackStrict(s.StrictLockEnabled, LockdownActive,
                         ld?.ForcedStrictLock == true, ld?.RecordedStrictLock == true);
-                    RemoteHoldings.Save(Dir(), _holdings);
-                    if (back.LockdownRecorded is bool recorded) ld?.CorrectRecordedStrictLock(recorded);
+                    // Row B146: the member's value live first, then the record (point 11: still held until a save of
+                    // that value reached disk); the save itself is the ordinary debounced one below.
                     if (back.Live is bool live) { s.StrictLockEnabled = live; changed = true; }
+                    if (back.LockdownRecorded is bool recorded) ld?.CorrectRecordedStrictLock(recorded);
+                    KeepUnconfirmed(held);
+                    WriteRecordLocked();
                 }
             }
             // A controller can never switch the panic key off on this head (RemoteCommandGate), so the only
@@ -124,8 +205,10 @@ namespace ConditioningControlPanel.Services.Remote
             lock (Gate)
             {
                 if (_holdings == null) return 0;
+                var held = HeldNow(f => f != RemoteHeld.StrictLock);
                 n = _holdings.HandBackAllButStrict(s);
-                RemoteHoldings.Save(Dir(), _holdings);
+                KeepUnconfirmed(held);
+                WriteRecordLocked();
             }
             if (!playerStopped && brainDrainBefore != s.BrainDrainEnabled)
             {
@@ -140,13 +223,14 @@ namespace ConditioningControlPanel.Services.Remote
             return n;
         }
 
-        /// <summary>The session is over: nothing is held any more and the recovery file goes.</summary>
+        /// <summary>The session is over: nothing is held any more and the recovery file goes. Row B146: a hand-back not
+        /// confirmed yet keeps the record (its slots only) until a later save reaches disk; an unread record is left.</summary>
         public static void Drop()
         {
             lock (Gate)
             {
                 _holdings = null;
-                RemoteHoldings.Clear(Dir());
+                WriteRecordLocked();
             }
         }
 
@@ -155,9 +239,19 @@ namespace ConditioningControlPanel.Services.Remote
         public static int HealOnLaunch()
         {
             // Row B144: the file goes with the first save after the heal that reaches disk, never before (KeptRecord).
-            return CoreSettings.Service is { } settings
-                ? RemoteHoldings.HealOnLaunch(Dir(), settings)
-                : RemoteHoldings.HealOnLaunch(Dir(), CoreSettings.Current);
+            if (CoreSettings.Service is not { } settings) return RemoteHoldings.HealOnLaunch(Dir(), CoreSettings.Current);
+            var healed = RemoteHoldings.HealForWearer(Dir(), settings);
+            lock (Gate)
+            {
+                // Row B146 (point 13): an unread record is left alone for the whole run.
+                _unread = healed.Unread;
+                // The healed slots are hand-backs like any other: a session started before the heal's values reached disk
+                // writes them as still held (point 11).
+                if (healed.HandedBack != null)
+                    foreach (var kv in healed.HandedBack.Slots.Where(kv => kv.Value.Written))
+                        _unconfirmed[kv.Key] = new Unconfirmed(Copy(kv.Value), settings, healed.After);
+            }
+            return healed.Count;
         }
     }
 }

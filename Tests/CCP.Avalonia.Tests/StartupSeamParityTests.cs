@@ -96,7 +96,7 @@ public sealed class StartupSeamParityTests
             // Seeded before the crash recovery, which flips the key back on at launch.
             var app = AppSource();
             var seed = app.IndexOf("LockdownService.PanicKeyUiSync = Views.Controls.AppSettings.DevicesSettingsSection.SyncNoPanicState;", StringComparison.Ordinal);
-            Assert.InRange(seed, 0, app.IndexOf("LockdownService.RecoverIfNeeded();", StringComparison.Ordinal));
+            Assert.InRange(seed, 0, app.IndexOf("LaunchSafetyRecovery.Run();", StringComparison.Ordinal));   // row B146
         }
         finally
         {

@@ -104,9 +104,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (asksStrict && !lockdown && !full) Serilog.Log.Information("Remote start_session: strict_lock dropped on tier {Tier}", relay.Tier);
             if (asksStrict && !lockdown && full && verdict != ConditioningControlPanel.Services.Leash.LeashRemoteVerdict.StripStrict)
             {
-                ConditioningControlPanel.Services.Remote.RemoteWearer.NoteWrite(ConditioningControlPanel.Services.Remote.RemoteHeld.StrictLock, 1);
-                s.StrictLockEnabled = true;
-                CoreSettings.Save();
+                // Row B146: Strict Lock goes on only when the hand-back record reached disk; the session runs either way.
+                if (ConditioningControlPanel.Services.Remote.RemoteWearer.NoteWrite(ConditioningControlPanel.Services.Remote.RemoteHeld.StrictLock, 1))
+                {
+                    s.StrictLockEnabled = true;
+                    CoreSettings.Save();
+                }
+                else Serilog.Log.Information("Remote start_session: strict_lock dropped, the hand-back record is not on disk");
             }
             return null;
         }

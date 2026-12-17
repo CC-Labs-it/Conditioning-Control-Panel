@@ -1,0 +1,286 @@
+using System;
+using System.IO;
+using System.Threading;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Remote;
+using Newtonsoft.Json.Linq;
+using Xunit;
+
+namespace CCP.Core.Tests;
+
+/// <summary>
+/// Row B146 (third read, points 11 to 13; holes H6, H7, H8): the remote hand-back record. A controller's Strict Lock ON
+/// lands only when the record reached disk; a hand-back frees the slot in memory at once and the record keeps it as
+/// still held until a save of the member's value reached disk; an unread record is left alone for the run. Every test
+/// ends with the next launch's view: a FRESH settings service over the same file.
+/// </summary>
+[Collection(SessionStatics.Name)]
+public sealed class RecoveryRuleRemoteTests : IDisposable
+{
+    private readonly RecoveryRuleKit _kit = new("ccp-recovery-remote-");
+    private readonly Func<SettingsService?>? _oldProvider = CoreSettings.ServiceProvider;
+    private readonly string? _oldPath = LockdownService.RecoveryPathForTests;
+    private readonly LockdownService? _oldCurrent = LockdownService.Current;
+    private readonly Func<string> _oldRemoteDir = RemoteWearer.Dir;
+    private readonly bool _oldUnread = RemoteWearer.UnreadRecord;
+    private readonly bool _oldFailWrites = RemoteHoldings.FailWritesForTests;
+
+    public RecoveryRuleRemoteTests()
+    {
+        CoreSettings.ServiceProvider = () => _kit.Service;
+        LockdownService.RecoveryPathForTests = _kit.PathOf("lockdown_recovery.json");
+        LockdownService.Current = null;
+        RemoteWearer.Dir = () => _kit.Dir;
+        RemoteWearer.ForgetForTests();
+        // A debounced save lands only where a test waits for it (WaitForDebouncedSave), never by the clock.
+        _kit.Service.SaveDebounceDueTimeMilliseconds = 600_000;
+    }
+
+    public void Dispose()
+    {
+        RemoteHoldings.FailWritesForTests = false;
+        RemoteWearer.Drop();
+        RemoteWearer.ForgetForTests();
+        RemoteWearer.UnreadRecord = _oldUnread;
+        RemoteHoldings.FailWritesForTests = _oldFailWrites;
+        RemoteWearer.Dir = _oldRemoteDir;
+        _kit.Service.SealForReset();   // no debounced save outlives the test
+        CoreSettings.ServiceProvider = _oldProvider;
+        LockdownService.RecoveryPathForTests = _oldPath;
+        LockdownService.Current = _oldCurrent;
+        _kit.Dispose();
+    }
+
+    private string Record => _kit.PathOf(RemoteHoldings.FileName);
+    private AppSettings S => _kit.Service.Current;
+
+    private static bool HeldOnDisk(string path, RemoteHeld field)
+    {
+        if (!File.Exists(path)) return false;
+        var slot = JObject.Parse(File.ReadAllText(path))["slots"]?[field.ToString()];
+        return slot?.Value<bool>("Written") == true;
+    }
+
+    /// <summary>The member's own Strict Lock OFF on disk; a Full controller's Strict Lock ON lands and is saved.</summary>
+    private void ControllerHoldsStrict()
+    {
+        (S.StrictLockEnabled, S.PanicKeyEnabled) = (false, true);
+        Assert.True(_kit.Service.TrySaveImmediate());
+        RemoteWearer.Take();
+        Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+        Assert.True(S.StrictLockEnabled);
+        Assert.True(_kit.Service.TrySaveImmediate());   // the controller's ON is on disk
+        Assert.True(HeldOnDisk(Record, RemoteHeld.StrictLock));
+    }
+
+    /// <summary>The app dies; the next launch runs the real launch sequence and its settings are read from disk.</summary>
+    private AppSettings CrashThenLaunch()
+    {
+        _kit.Crash();
+        RemoteWearer.ForgetForTests();
+        LaunchSafetyRecovery.Run();
+        return _kit.Reload();
+    }
+
+    /// <summary>Runs <paramref name="act"/> and waits until the debounced save it asked for has run.</summary>
+    private bool WaitForDebouncedSave(Action act)
+    {
+        using var done = new ManualResetEventSlim();
+        var saved = false;
+        _kit.Service.DebouncedSaveCompletedForTest = ok => { saved = ok; done.Set(); };
+        _kit.Service.SaveDebounceDueTimeMilliseconds = 1;
+        try
+        {
+            act();
+            Assert.True(done.Wait(TimeSpan.FromSeconds(10)), "the debounced save never ran");
+            return saved;
+        }
+        finally { (_kit.Service.DebouncedSaveCompletedForTest, _kit.Service.SaveDebounceDueTimeMilliseconds) = (null, 600_000); }
+    }
+
+    // Ordering 5: the controller leaves (no Lockdown); the slot is freed and the member's value is live, the save waits
+    // on the 500 ms debounce, and the app is killed in that window. The record still holds the slot, so the launch heals.
+    [Fact]
+    public void Ordering5_a_kill_before_the_leaves_save_still_heals_strict_lock()
+    {
+        ControllerHoldsStrict();
+        RemoteWearer.ReleaseSafetyState();             // the leave
+        Assert.False(S.StrictLockEnabled);              // live at once
+        Assert.Null(RemoteWearer.ControllerStrictLock()); // freed in memory at once (H7)
+        Assert.True(HeldOnDisk(Record, RemoteHeld.StrictLock));
+        var disk = CrashThenLaunch();
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.PanicKeyEnabled);
+        Assert.False(File.Exists(Record));
+    }
+
+    // Point 11: a record write after the hand-back (another controller command) still writes the freed slot as held.
+    [Fact]
+    public void Point11_a_record_write_after_a_hand_back_keeps_the_slot_held_until_the_save()
+    {
+        ControllerHoldsStrict();
+        RemoteWearer.ReleaseSafetyState();
+        Assert.True(RemoteWearer.NoteWrite(RemoteHeld.Spiral, 1));   // show_spiral's record write (no overlay host here)
+        S.SpiralEnabled = true;
+        Assert.True(HeldOnDisk(Record, RemoteHeld.StrictLock));
+        Assert.True(HeldOnDisk(Record, RemoteHeld.Spiral));
+        var disk = CrashThenLaunch();
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.PanicKeyEnabled);
+    }
+
+    // The ordinary path: the leave's debounced save reaches disk and the record is rewritten without the slot, while the
+    // session goes on; the session end then removes it.
+    [Fact]
+    public void A_hand_back_whose_save_reached_disk_leaves_the_record_without_the_slot()
+    {
+        ControllerHoldsStrict();
+        Assert.True(WaitForDebouncedSave(() => RemoteWearer.ReleaseSafetyState()));
+        Assert.True(File.Exists(Record));
+        Assert.False(HeldOnDisk(Record, RemoteHeld.StrictLock));
+        RemoteWearer.Drop();
+        Assert.False(File.Exists(Record));
+        var disk = _kit.Reload();
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.PanicKeyEnabled);
+    }
+
+    // Ordering 6: the session ends (or the app exits) with a controller's Strict Lock: the end hands back and drops the
+    // session before the debounced save, or the exit save fails. The record outlives the drop; the launch heals.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ordering6_a_session_end_or_exit_before_the_save_still_heals_strict_lock(bool exitSaveFails)
+    {
+        ControllerHoldsStrict();
+        RemoteWearer.HandBackAllButStrict();
+        RemoteWearer.ReleaseSafetyState();
+        RemoteWearer.Drop();
+        Assert.False(S.StrictLockEnabled);
+        Assert.True(HeldOnDisk(Record, RemoteHeld.StrictLock));
+        if (exitSaveFails)
+        {
+            _kit.FailSaves = true;
+            Assert.False(_kit.Service.TrySaveImmediate());
+            _kit.FailSaves = false;
+        }
+        var disk = CrashThenLaunch();
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.PanicKeyEnabled);
+        Assert.False(File.Exists(Record));
+    }
+
+    // Ordering 7 and H8: the record cannot be written; the controller's Strict Lock ON is refused (no new string: the
+    // command answers the existing "error"), the slot is rolled back, and nothing switched on reaches disk.
+    [Fact]
+    public void Ordering7_a_strict_lock_on_whose_record_did_not_reach_disk_is_refused()
+    {
+        (S.StrictLockEnabled, S.PanicKeyEnabled) = (false, true);
+        Assert.True(_kit.Service.TrySaveImmediate());
+        RemoteWearer.Take();
+        RemoteHoldings.FailWritesForTests = true;
+        Assert.Equal("error", RemoteCommands.Execute("enable_strict_lock", null));
+        Assert.False(S.StrictLockEnabled);
+        Assert.Null(RemoteWearer.ControllerStrictLock());   // H8: rolled back
+        Assert.Equal(0, RemoteWearer.OwnValue(RemoteHeld.StrictLock, 0));
+        RemoteHoldings.FailWritesForTests = false;
+        Assert.True(_kit.Service.TrySaveImmediate());
+        var disk = CrashThenLaunch();
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.PanicKeyEnabled);
+    }
+
+    // H6: a switch-off always lands, even when the record cannot be written.
+    [Fact]
+    public void H6_a_strict_lock_off_lands_when_the_record_cannot_be_written()
+    {
+        ControllerHoldsStrict();
+        RemoteHoldings.FailWritesForTests = true;
+        Assert.Null(RemoteCommands.Execute("disable_strict_lock", null));
+        Assert.False(S.StrictLockEnabled);
+        RemoteHoldings.FailWritesForTests = false;
+        Assert.True(_kit.Service.TrySaveImmediate());
+        var disk = CrashThenLaunch();
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.PanicKeyEnabled);
+    }
+
+    // H7: three hand-backs in one session (leave, session end, exit) with a choice by hand between them: the member's
+    // Strict Lock ON chosen after the leave survives the two later hand-backs, in memory and on disk.
+    [Fact]
+    public void H7_three_hand_backs_never_undo_a_choice_made_by_hand_between_them()
+    {
+        ControllerHoldsStrict();
+        RemoteWearer.ReleaseSafetyState();                 // 1: the leave
+        Assert.False(S.StrictLockEnabled);
+        Assert.True(WaitForDebouncedSave(() =>             // the member's own choice, saved by the ordinary save
+        {
+            S.StrictLockEnabled = true;
+            CoreSettings.Save();
+        }));
+        RemoteWearer.HandBackAllButStrict();               // 2: the session end
+        RemoteWearer.ReleaseSafetyState();
+        RemoteWearer.Drop();
+        RemoteWearer.HandBackAllButStrict();               // 3: the exit
+        RemoteWearer.ReleaseSafetyState();
+        RemoteWearer.Drop();
+        Assert.True(S.StrictLockEnabled);
+        Assert.True(_kit.Service.TrySaveImmediate());
+        Assert.False(File.Exists(Record));
+        var disk = CrashThenLaunch();
+        Assert.True(disk.StrictLockEnabled);
+        Assert.True(disk.PanicKeyEnabled);
+    }
+
+    // Point 13: a record that cannot be read at launch (held by another process through three tries). Strict Lock is
+    // OFF in memory for the run; a new session starts, writes nothing to the record and cannot switch Strict Lock on;
+    // the session's end leaves the record; the first launch that can read it heals as usual.
+    [Fact]
+    public void Point13_an_unread_record_is_left_alone_for_the_run_and_refuses_strict_lock_on()
+    {
+        ControllerHoldsStrict();                           // the app dies with the controller's ON on disk
+        _kit.Crash();
+        RemoteWearer.ForgetForTests();
+        var before = File.ReadAllBytes(Record);
+        using (new FileStream(Record, FileMode.Open, FileAccess.Read, FileShare.None))
+            LaunchSafetyRecovery.Run();
+        Assert.True(RemoteWearer.UnreadRecord);
+        Assert.False(S.StrictLockEnabled);                 // fail-open in memory for this run
+
+        RemoteWearer.Take();                               // a new session starts
+        Assert.Equal("error", RemoteCommands.Execute("enable_strict_lock", null));
+        Assert.False(S.StrictLockEnabled);
+        Assert.False(RemoteWearer.NoteWrite(RemoteHeld.Spiral, 1));  // show_spiral's record write: nothing written,
+        S.SpiralEnabled = true;                                      // and the spiral lands unrecorded as before
+        RemoteWearer.HandBackAllButStrict();
+        RemoteWearer.ReleaseSafetyState();
+        RemoteWearer.Drop();
+        Assert.Equal(before, File.ReadAllBytes(Record));   // nothing wrote or removed it
+        Assert.True(_kit.Service.TrySaveImmediate());
+
+        var disk = CrashThenLaunch();                      // the file is free again
+        Assert.False(RemoteWearer.UnreadRecord);
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.PanicKeyEnabled);
+        Assert.False(File.Exists(Record));
+    }
+
+    // The launch order: the Lockdown's recovery first, the remote heal after it. A Lockdown record an older build left
+    // (no flags) recorded the controller's ON as the member's own; the remote heal that follows takes it back. Run
+    // through the real launch sequence the app calls.
+    [Fact]
+    public void The_launch_runs_the_lockdown_recovery_before_the_remote_heal()
+    {
+        ControllerHoldsStrict();
+        S.PanicKeyEnabled = false;                         // a Lockdown held the panic key off
+        Assert.True(_kit.Service.TrySaveImmediate());
+        File.WriteAllText(_kit.PathOf("lockdown_recovery.json"), "{\"StrictLockEnabled\":true,\"PanicKeyEnabled\":true}");
+        var disk = CrashThenLaunch();
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.PanicKeyEnabled);
+        Assert.False(File.Exists(Record));
+        Assert.False(File.Exists(_kit.PathOf("lockdown_recovery.json")));
+    }
+}
