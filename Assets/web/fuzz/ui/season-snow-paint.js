@@ -86,8 +86,9 @@ function drawMaster(g, row, r) {
  *  Owner 2026-12-17 ("make the menu snow stronger too"): darker, and cast down and right as a soft shadow (INK_DROP). */
 export const INK_RIM = 'rgba(40,46,98,.9)';
 /** The menu sprite's baked shadow, as fractions of the sprite level: blur, then the drop right and down (the light is top
- *  left). Baked once into the atlas: never a blur or a filter per frame. */
-export const INK_DROP = Object.freeze({ blur: 1 / 9, x: 1 / 16, y: 1 / 12 });
+ *  left). The menu's flake is laid at `size` of its cell so its shadow ends inside the cell (a full-size flake's shadow was
+ *  cut square at the cell's edge, seen on a close flake). Baked once into the atlas: never a blur or a filter per frame. */
+export const INK_DROP = Object.freeze({ blur: 1 / 14, x: 1 / 18, y: 1 / 16, size: 0.78 });
 /** The atlas: ROWS sprites x 4 levels, built once per page. ink: the same sprites with a soft cool shadow baked in and the
  *  sprite laid twice over it, a filled flake rather than a pale ring (the main menu's pale paper, as the phone Shop sheet's
  *  caps take an ink line); the run's snow never asks for it. */
@@ -104,8 +105,11 @@ export function buildAtlas(doc, seed = 1201, { ink = false } = {}) {
       const L = LEVELS[l];
       if (ink) {
         g.shadowColor = INK_RIM; g.shadowBlur = L * INK_DROP.blur; g.shadowOffsetX = L * INK_DROP.x; g.shadowOffsetY = L * INK_DROP.y;
-        g.drawImage(master, 0, 0, 64, 64, LEVEL_X[l], row * ROW_H + 1, L, L);
+        const k = L * INK_DROP.size, o = (L - k) / 2;
+        g.drawImage(master, 0, 0, 64, 64, LEVEL_X[l] + o, row * ROW_H + 1 + o, k, k);
         g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetX = 0; g.shadowOffsetY = 0;
+        g.drawImage(master, 0, 0, 64, 64, LEVEL_X[l] + o, row * ROW_H + 1 + o, k, k);
+        continue;
       }
       g.drawImage(master, 0, 0, 64, 64, LEVEL_X[l], row * ROW_H + 1, L, L);
     }

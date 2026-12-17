@@ -231,7 +231,10 @@ test('the stronger menu snow: the menu-only numbers, the flake counts at both si
   assert.deepEqual({ ...MENU_BANDS }, { dust: 5, plane: 7, close: 6 });
   assert.equal(MENU_NEAR, 3.5);
   assert.equal(INK_RIM, 'rgba(40,46,98,.9)');
-  assert.deepEqual({ ...INK_DROP }, { blur: 1 / 9, x: 1 / 16, y: 1 / 12 });
+  assert.deepEqual({ ...INK_DROP }, { blur: 1 / 14, x: 1 / 18, y: 1 / 16, size: 0.78 });
+  /* the shadow ends inside its cell: the master's soft disc (radius 30 of 64) at INK_DROP.size, dropped and blurred */
+  const reach = 0.5 + (30 / 64) * INK_DROP.size + Math.max(INK_DROP.x, INK_DROP.y) + INK_DROP.blur;
+  assert.ok(reach <= 1, `the shadow reaches ${reach.toFixed(3)} of the cell`);
   const at = (W, H) => wantFor(W / MENU_SNOW_SCALE, H / MENU_SNOW_SCALE, 1, MENU_BANDS);
   assert.deepEqual(at(1280, 800), { dust: 207, plane: 270, close: 3 });
   assert.deepEqual(at(390, 844), { dust: 66, plane: 87, close: 1 });
