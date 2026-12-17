@@ -236,6 +236,8 @@ namespace ConditioningControlPanel.Services
         {
             if (!IsActive) return;
             Interlocked.Increment(ref _leaveGeneration); // cancel commands delayed past session end
+            // Row C14: first, so a stop still waiting on the UI is refused before the hand-back below runs.
+            Interlocked.Increment(ref _sessionGeneration);
             _loop?.Cancel();
             _loop = null;
             (IsActive, SessionCode, ConnectPin, Tier, ControllerIdle, _idleSince, _autoDisconnected) = (false, null, null, null, false, null, false);
@@ -243,7 +245,7 @@ namespace ConditioningControlPanel.Services
             (_pollBackedOff, _lastControllerCommand) = (false, DateTime.MinValue);
             (_lastOptInTags, _lastOptInStatus, _lastPushedScreenKey) = (null, null, null);
             Remote.RemoteScreenFeed.Close();   // WPF DetachScreenFeeds
-            Interlocked.Increment(ref _sessionGeneration);   // an opt-in still in flight must not list the next session
+            // The session generation moved at the top: an opt-in still in flight must not list the next session.
             // StopAsync and the poll loop land here off the UI thread, and the stops close windows: run
             // them on the UI like ControllerLeft, posted if a stalled UI cancels the Invoke.
             // The stop hands the wearer's own values back (RemoteCommands.StopEffects -> RemoteWearer); then the
@@ -292,7 +294,7 @@ namespace ConditioningControlPanel.Services
                 // Fetched before a panic or a leave: never runs after it, however late its dispatch lands. Noted
                 // BEFORE the controller state is applied, so a leave in this same poll makes these commands stale
                 // (review M1, row B22).
-                var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration);
+                var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration, Volatile.Read(ref _sessionGeneration));
                 var changed = ApplyControllerState(result["controller_connected"]?.Value<bool>() ?? false,
                                                    result["controller_idle"]?.Value<bool>() ?? false,
                                                    Remote.RemoteControllerName.Sanitize(result["controller_name"]?.Type == JTokenType.String ? result["controller_name"]!.ToString() : null));
@@ -406,6 +408,7 @@ namespace ConditioningControlPanel.Services
             if (!IsActive) return;
             _loop?.Cancel();
             Interlocked.Increment(ref _leaveGeneration);
+            Interlocked.Increment(ref _sessionGeneration);   // row C14: nothing queued runs after this hand-back
             // A looping remote pattern must not keep queueing levels through teardown (review Y2, row B26).
             try { RemoteCommands.RemoteHaptics.Stop(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] exit: remote haptic stop failed"); }
             Remote.RemoteWearer.HandBackAllButStrict();
@@ -424,7 +427,7 @@ namespace ConditioningControlPanel.Services
 
         private int _leaveGeneration;
 
-        private void RunCommand(string action, JObject? parameters, (int Leave, int Panic) gen)
+        private void RunCommand(string action, JObject? parameters, (int Leave, int Panic, int Session) gen)
         {
             (_lastStatus, _lastReason) = ("ok", null);
             _lastControllerCommand = Now();          // WPF NoteControllerActivity: every command, refused or not
@@ -438,10 +441,14 @@ namespace ConditioningControlPanel.Services
                 var onlyStops = RemoteCommandGate.OnlyStops(action);   // row C1: a stop outlives a leave or a panic
                 var (done, refused) = CoreDispatch.Invoke(() =>
                 {
+                    // Row C14: once the session ended (or the app began its exit) nothing from it runs, stops
+                    // included: the end already stopped everything and handed the member's values back, and a
+                    // late stop_brain_drain would save their own switch off with no record left to hand it back.
+                    if (gen.Session != Volatile.Read(ref _sessionGeneration)) return "the controller left";
                     if (!onlyStops && gen.Leave != Volatile.Read(ref _leaveGeneration)) return "the controller left";
                     if (!onlyStops && gen.Panic != RemoteCommands.PanicGeneration) return "stopped by panic";
                     bool StillCurrent() => gen.Leave == Volatile.Read(ref _leaveGeneration)
-                        && gen.Panic == RemoteCommands.PanicGeneration;
+                        && gen.Panic == RemoteCommands.PanicGeneration && gen.Session == Volatile.Read(ref _sessionGeneration);
                     try { return action == "resume_session" && ResumeSession is { } resume
                         ? resume(StillCurrent) : action == "start_session" && StartSession is { } start
                         ? start(parameters, StillCurrent, leashed) : _execute(action, parameters); }

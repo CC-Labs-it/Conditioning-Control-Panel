@@ -1430,6 +1430,47 @@ public sealed class RemoteRelayTests
         finally { CoreDispatch.InvokeProvider = saved; }
     });
 
+    // Row C14: a stop still waiting on the UI when the session ends (or the app exits) never runs after the hand-back:
+    // stop_brain_drain saves the switch, and with the wearer's record gone nothing would hand the member's own back.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_stop_waiting_on_the_ui_never_runs_after_the_session_end(bool exit) => WithSteppedHaptics((clock, sent) =>
+    {
+        var oldSettings = CoreSettings.ServiceProvider;
+        var savedHooks = (CoreDispatch.InvokeProvider, CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain);
+        var dir = Directory.CreateTempSubdirectory("ccp-remote-c14-").FullName;
+        var settings = new SettingsService(Path.Combine(dir, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        Func<object?>? parked = null;
+        var drainStops = 0;
+        try
+        {
+            settings.Current.BrainDrainEnabled = true;   // the member's own switch
+            (CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain) = (() => { }, () => drainStops++);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, _ => { }, f) { AutoPoll = false };
+            r.StartAsync("full").Wait();
+            Poll(f, "{\"controller_connected\":true}"); r.PollOnceAsync().Wait();
+            CoreDispatch.InvokeProvider = (fn, _) => { if (parked == null) { parked = fn; return (false, null); } return (true, fn()); };
+
+            Poll(f, Cmd("1", "stop_brain_drain")); r.PollOnceAsync().Wait();
+            Assert.NotNull(parked);
+            if (exit) r.ReleaseHoldingsForExit(); else r.StopAsync().Wait();
+
+            Assert.NotNull(parked!());   // refused
+            Assert.True(settings.Current.BrainDrainEnabled);
+            Assert.Equal(0, drainStops);
+        }
+        finally
+        {
+            (CoreDispatch.InvokeProvider, CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain) = savedHooks;
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            CoreSettings.ServiceProvider = oldSettings;
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    });
+
     // Row C1: the stop-class list holds only verbs that stop, lower, release or restore.
     [Fact]
     public void Only_stopping_verbs_are_stop_class()
