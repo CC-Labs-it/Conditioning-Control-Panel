@@ -262,7 +262,7 @@ public class LockdownService : IDisposable
             null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 
         Log.Information("Lockdown activated for {Duration} minutes", duration.TotalMinutes);
-        RaiseEach(LockdownActivated);   // row B219: each subscriber in its own try
+        RaiseEach(LockdownActivated, null, "an activation");   // row B219: each subscriber in its own try (row C66: its own words)
     }
 
     public void Deactivate()
@@ -331,13 +331,13 @@ public class LockdownService : IDisposable
     /// throws, and the quest credit (ccp-bugs #1388) subscribes after the Possession, dose and audio
     /// layers, so one bad teardown would silently cost the player the Lockdown quest.
     /// </summary>
-    internal static void RaiseEach(Action? handlers, Services.Diagnostics.IStopTrace? trace = null)
+    internal static void RaiseEach(Action? handlers, Services.Diagnostics.IStopTrace? trace = null, string kind = "a deactivation")
     {
         if (handlers == null) return;
         foreach (var d in handlers.GetInvocationList())
         {
             try { ((Action)d)(); }
-            catch (Exception ex) { Log.Warning("Lockdown: a deactivation handler failed: {Error}", ex.Message); }
+            catch (Exception ex) { Log.Warning("Lockdown: {Kind} handler failed: {Error}", kind, ex.Message); }
             trace?.Mark(Services.Diagnostics.CoreStopTrace.HandlerName(d));
         }
     }

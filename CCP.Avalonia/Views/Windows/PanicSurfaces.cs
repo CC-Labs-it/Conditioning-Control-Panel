@@ -266,7 +266,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             foreach (var call in calls)
             {
                 try { call(); }
-                catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: a step of the {Id} row failed", row); }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "Panic: a step of the {Id} row failed", row);
+                    // Row C66: the trace line the pass wrote for a failing row before B219 guarded its calls.
+                    try { Platform.VideoDiag.Log("PANIC", $"stop-all step '{row}' failed: {ex.Message}"); } catch { }
+                }
             }
         }
 
