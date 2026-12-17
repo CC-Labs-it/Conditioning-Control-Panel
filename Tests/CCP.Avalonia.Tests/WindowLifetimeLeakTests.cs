@@ -396,6 +396,38 @@ public sealed class WindowLifetimeLeakTests
             collect: true, timeout: TimeSpan.FromMilliseconds(800));
     });
 
+    // Row B67: a run launched in Offline Mode skips the door's server question; switching Offline Mode off asks again,
+    // once per switch, and switching it on (or a door already open) asks nothing.
+    [Fact]
+    public Task SwitchingOfflineModeOffAsksForTheJustDropDoorAgain() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var prev = MainShellWindow.JustDropAvailabilityCheck;
+        var calls = 0;
+        MainShellWindow.JustDropAvailabilityCheck = () => { Interlocked.Increment(ref calls); return Task.CompletedTask; };
+        var shell = NewShell(out var oldSettings);
+        var wasEnabled = ConditioningControlPanel.Services.JustDrop.JustDropService.ServerEnabledForTests;
+        try
+        {
+            ConditioningControlPanel.Services.JustDrop.JustDropService.SetServerEnabledForTests(false);
+            CoreSettings.Current.OfflineMode = true;
+            shell.SyncOfflineModeState();
+            await Task.Delay(200);
+            Assert.Equal(0, Volatile.Read(ref calls));
+            CoreSettings.Current.OfflineMode = false;
+            shell.SyncOfflineModeState();
+            for (var i = 0; i < 50 && Volatile.Read(ref calls) == 0; i++) await Task.Delay(20);
+            Assert.Equal(1, Volatile.Read(ref calls));
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.JustDrop.JustDropService.SetServerEnabledForTests(wasEnabled);
+            CoreSettings.Current.OfflineMode = false;
+            shell.Close();
+            MainShellWindow.JustDropAvailabilityCheck = prev;
+            CoreSettings.ServiceProvider = oldSettings;
+        }
+    });
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference OpenAndCloseShellWithJustDropCheck()
     {

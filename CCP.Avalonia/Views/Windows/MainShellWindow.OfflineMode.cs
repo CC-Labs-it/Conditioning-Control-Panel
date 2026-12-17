@@ -38,6 +38,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (isOffline && _billboardHost is { Deck.IsDirty: true, CurrentCard.Spec.Kind: Services.Billboard.BillboardCardKind.Live })
                 _billboardHost.Advance();
             UpdateOfflineModeUI(isOffline);
+            if (!isOffline) RecheckJustDropDoor();
+        }
+
+        /// <summary>Row B67: the Just Drop door's one server question is skipped while Offline Mode is on
+        /// (<c>JustDropService.RefreshAvailabilityAsync</c>), so a run launched offline never showed the door after Offline
+        /// Mode was switched off. Going online asks again, off the UI thread, when the door is not already open.</summary>
+        private static void RecheckJustDropDoor()
+        {
+            if (Services.JustDrop.JustDropService.DoorAvailable || JustDropAvailabilityCheck is not { } check) return;
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try { await check().ConfigureAwait(false); }
+                catch (Exception ex) { Log.Debug("JustDrop: availability re-check failed: {E}", ex.Message); }
+            });
         }
 
         /// <summary>WPF DisconnectNetworkServices: the profile-sync heartbeat stops (server pings).</summary>
