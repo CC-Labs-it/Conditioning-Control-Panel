@@ -11,8 +11,20 @@ public class SingleInstanceProcessTests
 {
     // WPF App.xaml.cs:2147-2154,4157-4217: kill this build, reclaim the mutex, answer relaunches.
     // The linked production gate runs in child apphosts. KillStale is never replaced.
-    [Fact]
-    public Task RealTakeoverKillsOnlyTheSameBuildAndProfile() => WithProbes(async (copyBuild, start, root) =>
+    // B251: the Windows installer installs the app as ConditioningControlPanel.exe; the takeover must work under that
+    // name too, and still spare another folder, another profile and an unidentified copy of the same name.
+    [Theory]
+    [InlineData("CCP.Avalonia")]
+    [InlineData("ConditioningControlPanel")]
+    public async Task RealTakeoverKillsOnlyTheSameBuildAndProfile(string exeName)
+    {
+        // Linux reads a process name from a 15-character kernel field and its launchers use the assembly name.
+        if (exeName != "CCP.Avalonia" && !OperatingSystem.IsWindows()) return;
+        await WithProbes(TakeoverKillsOnlyTheSameBuildAndProfile, exeName);
+    }
+
+    static async Task TakeoverKillsOnlyTheSameBuildAndProfile(Func<string, string?, string> copyBuild,
+        Func<string, string, string, string, Task<Process>> start, string root)
     {
         var build = copyBuild("build", null);
         var otherBuild = copyBuild("other-build", null);
@@ -34,7 +46,7 @@ public class SingleInstanceProcessTests
         var relaunch = await start(build, profile, "healthy", "ACKED");
         Assert.True(relaunch.WaitForExit(5000));
         Assert.False(takeover.HasExited); // The replacement owns the gate and answers the relaunch.
-    });
+    }
 
     // Preview 1216 on Linux: the new build unpacked beside a running 1215 handed its launch to the old copy and ended.
     [Theory]
@@ -60,12 +72,14 @@ public class SingleInstanceProcessTests
         });
     }
 
-    static async Task WithProbes(Func<Func<string, string?, string>, Func<string, string, string, string, Task<Process>>, string, Task> body)
+    static async Task WithProbes(Func<Func<string, string?, string>, Func<string, string, string, string, Task<Process>>, string, Task> body,
+        string exeName = "CCP.Avalonia")
     {
         var source = Path.Combine(AppContext.BaseDirectory, "SingleInstanceProbe");
         var root = Path.Combine(Path.GetTempPath(), "ccp-instance-" + Guid.NewGuid().ToString("N"));
         var children = new List<Process>();
-        var app = OperatingSystem.IsWindows() ? "CCP.Avalonia.exe" : "CCP.Avalonia";
+        var probe = OperatingSystem.IsWindows() ? "CCP.Avalonia.exe" : "CCP.Avalonia";
+        var app = OperatingSystem.IsWindows() ? exeName + ".exe" : exeName;
         Directory.CreateDirectory(root);
         string CopyBuild(string name, string? number)
         {
@@ -73,7 +87,9 @@ public class SingleInstanceProcessTests
             Directory.CreateDirectory(dir);
             foreach (var file in Directory.GetFiles(source))
             {
-                var dest = Path.Combine(dir, Path.GetFileName(file));
+                // The apphost is copied under the name under test, as the installer's DestName does.
+                var fileName = Path.GetFileName(file);
+                var dest = Path.Combine(dir, fileName == probe ? app : fileName);
                 File.Copy(file, dest);
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(dest, File.GetUnixFileMode(file));
             }
