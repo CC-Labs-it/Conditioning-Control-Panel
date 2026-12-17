@@ -101,16 +101,22 @@ test('a ray that gets to a door before its lit picture is drawn gets it next, st
   assert.equal(d.state().own.atOnce, 1);
 });
 
-test('a door picture that arrives draws that door again, a niche pick the row and the list, a device change the Y lines and back', () => {
+test('a door picture that arrives goes to its own quad (no art drawn again), a niche pick draws the row and the list, a device change the Y lines and back', () => {
   const { d, ups, run, presets } = setup();
   run(80);
   const draws0 = drawsOf(d);
+  const drawn0 = d.state().own.drawn;
   let n0 = ups.length;
-  d.setPictures([{ width: 400, height: 600, complete: true, naturalWidth: 400 }, null, null, null]);
+  // lane GIFDOORS: the picture is the Watch door's own quad's texture, sent once; the door's art is not drawn again
+  const src = { tex: new THREE.CanvasTexture({ width: 320, height: 240 }), aspect: 4 / 3 };
+  assert.equal(d.setPicture(0, src), true);
   run(10);
-  assert.equal(ups.length - n0, 2, 'the Watch door at rest and lit, nothing else');
+  assert.equal(ups.length - n0, 1, 'the picture\'s texture alone');
+  assert.equal(ups[ups.length - 1], src.tex);
+  assert.equal(d.state().own.drawn, drawn0, 'no door art drawn again');
+  assert.equal(d.pictures, 1);
   n0 = ups.length;
-  d.setPictures([null, null, null, null]);
+  assert.equal(d.setPicture(0, src), false, 'the same picture again changes nothing');
   run(5);
   assert.equal(ups.length - n0, 0, 'the same pictures again draw nothing');
   presets.pick('goon');

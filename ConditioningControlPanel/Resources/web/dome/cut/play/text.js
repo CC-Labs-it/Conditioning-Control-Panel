@@ -13,9 +13,14 @@
  * ==========================================================================*/
 
 import { drawText } from '../../../dtrh/engine/xr/ui/draw.js';
+import { TEACH_WORDS } from './teach.js';
 
-export const TOKENS = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', 'x', 'PERFECT']);
+// pass 20 (BUFF): the Rush's buff names, shown small at the hand as a Rush begins (play/buffFx.js drawName)
+export const TOKENS = Object.freeze(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', 'x', 'perfect', 'chain', 'pierce', 'stream', 'laser']);
 const ATLAS_W = 1024, ROW_H = 128, PX = 84;
+// pass 21 (TEACH): the prompts' words (play/teach.js), in the same atlas under the tokens, drawn smaller (they show
+// small at the hand) with the same share of glyph to cell, so a cell's height means the same on screen
+const ROW2_H = 80, PX2 = 52;
 
 const VERT = /* glsl */`
 attribute vec3 aPos;
@@ -51,22 +56,35 @@ function canvasOf(w, h) {
   return new OffscreenCanvas(w, h);
 }
 
-export function createText({ THREE, cap = 160, renderOrder = 42 }) {
-  // ---- the atlas: each token once, white, with the kit's shadow
+export function createText({ THREE, cap = 220, renderOrder = 42 }) {
+  // ---- the atlas: each token once, white, with the kit's shadow; first laid out (measured), then drawn
   const canvas = canvasOf(ATLAS_W, ROW_H * 3);
-  const g = canvas.getContext('2d');
+  let g = canvas.getContext('2d');
   const cells = {};
-  let x = 0, row = 0;
-  for (const t of TOKENS) {
-    g.font = `800 ${PX}px system-ui, "Segoe UI", sans-serif`;
-    const w = Math.ceil(g.measureText(t).width) + 24;
-    if (x + w > ATLAS_W) { x = 0; row++; }
-    drawText(g, t, x + w / 2, row * ROW_H + ROW_H / 2, { px: PX, weight: 800, color: '#ffffff', align: 'center',
-      glow: 'rgba(255, 255, 255, 0.55)', glowBlur: PX * 0.22, shadow: 'rgba(20, 0, 20, 0.9)' });
+  const placed = [];
+  let x = 0, y = 0, rowH = ROW_H;
+  const lay = (list, px, rh, pad) => {
+    if (x > 0) { x = 0; y += rowH; }
+    rowH = rh;
+    for (const t of list) {
+      if (placed.some((q) => q.t === t)) continue;
+      g.font = `800 ${px}px system-ui, "Segoe UI", sans-serif`;
+      const w = Math.ceil(g.measureText(t).width) + pad;
+      if (x + w > ATLAS_W) { x = 0; y += rh; }
+      placed.push({ t, x, y, w, px, rh, pad });
+      x += w;
+    }
+  };
+  lay(TOKENS, PX, ROW_H, 24);
+  lay(TEACH_WORDS, PX2, ROW2_H, 16);
+  const H = y + rowH;
+  if (canvas.height !== H) { canvas.height = H; g = canvas.getContext('2d'); }
+  for (const q of placed) {
+    drawText(g, q.t, q.x + q.w / 2, q.y + q.rh / 2, { px: q.px, weight: 800, color: '#ffffff', align: 'center',
+      glow: 'rgba(255, 255, 255, 0.55)', glowBlur: q.px * 0.22, shadow: 'rgba(20, 0, 20, 0.9)' });
     // uv rect (flipY on: v grows upward), and the glyph's advance as a share of its height
-    cells[t] = { u: x / ATLAS_W, v: 1 - (row + 1) * ROW_H / canvas.height, du: w / ATLAS_W, dv: ROW_H / canvas.height, aspect: w / ROW_H,
-      adv: (w - 24 + PX * 0.06) / ROW_H };
-    x += w;
+    cells[q.t] = { u: q.x / ATLAS_W, v: 1 - (q.y + q.rh) / H, du: q.w / ATLAS_W, dv: q.rh / H, aspect: q.w / q.rh,
+      adv: (q.w - q.pad + q.px * 0.06) / q.rh };
   }
   const tex = new THREE.CanvasTexture(canvas);
   if ('colorSpace' in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;

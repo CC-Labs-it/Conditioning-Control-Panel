@@ -15,9 +15,9 @@ import { pictureSpans, SCREENS, BREATH, FLOOR_EL_DEG, EDGE } from '../sync/heart
 const level = JSON.parse(readFileSync(fileURLToPath(new URL('../levels/113466.json', import.meta.url)), 'utf8'));
 const song = readSong(level);
 
-test('the test level is a cut-level/2 file that keeps every cut-level/1 field and adds the song', () => {
-  assert.equal(LEVEL_FORMAT, 'cut-level/2');
-  assert.equal(level.format, 'cut-level/2');
+test('the test level is a cut-level/3 file (pass 30) that keeps every cut-level/1 and /2 field and adds the song', () => {
+  assert.equal(LEVEL_FORMAT, 'cut-level/3');
+  assert.equal(level.format, 'cut-level/3');
   const read = checkLevel(level);
   assert.ok(read.ok, read.why);
   for (const k of ['format', 'id', 'duration', 'analysis', 'tuned', 'grid', 'beat', 'curves', 'plan']) assert.ok(k in level, k);
@@ -65,7 +65,8 @@ test('checkLevel still reads a cut-level/1 file and turns down a broken cut-leve
   delete v1.onsets; delete v1.drops; delete v1.builds; delete v1.marks;
   assert.ok(checkLevel(v1).ok);
   assert.ok(!readSong(v1).known);
-  assert.ok(!checkLevel({ ...level, format: 'cut-level/3' }).ok);
+  assert.ok(checkLevel({ ...level, format: 'cut-level/2' }).ok);   // pass 30: /3 is a superset, a /2 file still reads
+  assert.ok(!checkLevel({ ...level, format: 'cut-level/4' }).ok);
   assert.ok(!checkLevel({ ...level, onsets: { kick: [[2, 0.5], [1, 0.5]] } }).ok);
   assert.ok(!checkLevel({ ...level, onsets: { snare: [[1, 1.5]] } }).ok);
   assert.ok(!checkLevel({ ...level, builds: [{ t: 3 }] }).ok);
@@ -265,7 +266,7 @@ test('the live follower fills the new fields: hits queued per band, a drop after
 test('the picture dominates the seated view: a portrait video 54 degrees tall (round 10: a tenth under 60), breathing about one per cent', () => {
   const s = pictureSpans(360 / 640, 'far');
   const h = (2 * s.halfEl * 180) / Math.PI;
-  assert.ok(Math.abs(h - 54) < 0.5, 'tall ' + h);
+  assert.ok(Math.abs(h - 42.525) < 0.5, 'tall ' + h);   // pass 28: 5 % bigger than the 40.5 of pass 26   // pass 26 (the owner: "the video player for standup videos is too big"): three quarters of the 54 it was
   assert.ok(SCREENS.near.boxDeg[1] > SCREENS.far.boxDeg[1]);
   // a landscape video is held to a width that still sits inside the seated view
   const w = (2 * pictureSpans(16 / 9, 'far').halfAz * 180) / Math.PI;

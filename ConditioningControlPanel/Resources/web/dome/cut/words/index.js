@@ -40,7 +40,8 @@
  * only; it is off on the real page.
  * ==========================================================================*/
 
-import { planWords, planHandWords, cleanPool, wordStats, pointAt } from './plan.js';
+import { planWords, planHandWords, cleanPool, wordStats, pointAt, mergeTitleWords } from './plan.js';
+import { titleWords, titleOf } from './title.js';   // pass 30 (FRAMES): words from the video's title
 import { createWordCursor, wordPose, makePose, screenSpot, putLive, meltAt, goneAt, PATH } from './cursor.js';
 import { CCP_DEFAULT_POOL } from '../../air/words.js';
 import { heartDropDeg, heartFaceDeg } from '../haze/bus.js';
@@ -57,7 +58,7 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
 
   const st = { file: 'none', heard: 0, sure: 0, poolFrom: 'ccp-default', planned: 0, shown: 0, flown: 0, shot: 0, shotOnVideo: 0, shotFar: 0,
     passed: 0, riderCuts: 0, replans: 0, seeks: 0, draw: 'none', live: 0, liveMax: 0, firstFrames: 0, mode: 'plan', overdub: false, selfBroken: 0,
-    printed: 0, printSkipped: 0 };
+    printed: 0, printSkipped: 0, titleWords: 0, titlePlaced: 0 };
   const offs = [];
   let heard = [];
   let pool = CCP_DEFAULT_POOL.slice();
@@ -67,8 +68,19 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
   let dirty = true;
   let disposed = false;
   let trackNo = 0;
+  let titleNow = [];   // pass 30 (FRAMES): the title words of the last plan
   const cursor = createWordCursor();
   const live = cut.live && cut.live.words ? cut.live.words : null;
+  // pass 20 (lane STILL, contract ROUND 12): the words fly on the field's clock (equal to cut.time() but in a Stillness
+  // and its catch-up); a word the play lane marked in a hold is held, never melting nor leaving, until its pop
+  const fieldNow = () => (typeof cut.fieldTime === 'function' ? cut.fieldTime() : cut.time());
+  const isMarked = (w) => !!(typeof cut.marked === 'function' && cut.marked('word', String(w.id)));
+  /** The time a word is posed at: t, or held at `limit` (or where it was marked, if later) while it is marked. */
+  function heldT(r, t, limit) {
+    if (!isMarked(r.w)) { r.holdT = null; return t; }
+    if (r.holdT == null) r.holdT = t < limit ? limit : t;
+    return Math.min(t, r.holdT);
+  }
 
   function readPool(preset) {
     const list = cleanPool(preset && Array.isArray(preset.words) ? preset.words : []);
@@ -105,7 +117,7 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
   offs.push(cut.on('wordcut', (ev) => {
     const r = ev && recById.get(String(ev.id));
     if (!r || r.state !== 'live') return;
-    r.state = 'cut'; r.cutT = cut.time(); st.shot++;
+    r.state = 'cut'; r.cutT = fieldNow(); st.shot++;
     if (r.pose.phase === 'show') st.shotOnVideo++;
     if (r.pose.pos && Math.hypot(r.pose.pos.x, r.pose.pos.y, r.pose.pos.z) > 2) st.shotFar++;
     unlist(r);
@@ -114,7 +126,7 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
   // a carried word is cut with its card: the play lane's 'cut' names the word it carried
   offs.push(cut.on('cut', (ev) => {
     if (!ev || !ev.word) return;
-    const t = cut.time();
+    const t = fieldNow();
     for (const r of recs) {
       if (r.state !== 'live' || !r.w.card || r.w.text !== ev.word || t < r.w.flyAt - 0.2) continue;
       r.state = 'cut'; r.cutT = t; st.riderCuts++;
@@ -157,6 +169,7 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
     // round 5 (lane TAKE): while the owner records a take nothing is dealt; a hand-made level places exactly its
     // own words (the take's word presses) and no others
     let list;
+    titleNow = [];
     // round 8 (lane OVER): recording OVER a level (cut.overdub) places its words as in play; they break by themselves
     if (cut.recording && !cut.overdub) { list = []; st.mode = 'recording'; }
     // round 9 (STAGE): the shooter's own words are placed in no theater mode (the performance prints its own, below)
@@ -164,14 +177,26 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
     else if (cut.level && cut.level.hand) {
       list = planHandWords({ words: cut.level.handWords, grid: cut.grid, plan: cut.plan, duration: runLength() });
       st.mode = 'hand';
+      // pass 30 (FRAMES): a catalogue track level (never his own take) also flies the title's words where its own leave room
+      const fromTrack = !!(cut.level.handInfo && cut.level.handInfo.from === 'track');
+      const tw = fromTrack ? titleWords(titleOf(cut.track, cut.level), new Set(list.map((w) => w.text))) : [];
+      st.titleWords = tw.length; titleNow = tw;
+      if (tw.length) {
+        const extra = planWords({ heard: [], pool: [], extra: tw, grid: cut.grid, level: cut.level, plan: cut.plan, duration: runLength(), seed: cut.track ? cut.track.id : 0 });
+        list = mergeTitleWords(list, extra, cut.grid);
+      }
     } else {
-      list = planWords({ heard, pool, grid: cut.grid, level: cut.level, plan: cut.plan, duration: runLength(), seed: cut.track ? cut.track.id : 0 });
+      // pass 30 (FRAMES): the title's words join the pool behind the trigger words
+      const tw = titleWords(titleOf(cut.track, cut.level), new Set(cleanPool(pool)));
+      st.titleWords = tw.length; titleNow = tw;
+      list = planWords({ heard, pool, extra: tw, grid: cut.grid, level: cut.level, plan: cut.plan, duration: runLength(), seed: cut.track ? cut.track.id : 0 });
       st.mode = 'plan';
     }
+    st.titlePlaced = list.filter((w) => titleNow.includes(w.text)).length;
     st.overdub = !!(cut.overdub && cut.recording);
     st.replans++;
     st.planned = list.length;
-    const t = cut.time();
+    const t = fieldNow();
     cut.setWords(list);
     words = cut.words;
     const midRun = cut.phase === 'play';
@@ -251,9 +276,10 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
     }
   }
 
-  function soloFrame(r, t) {
+  function soloFrame(r, t0) {
     const w = r.w;
-    if (r.state === 'cut') { if (t - r.cutT >= PATH.cutFadeS || t < r.cutT) r.state = 'gone'; return; }
+    if (r.state === 'cut') { if (t0 - r.cutT >= PATH.cutFadeS || t0 < r.cutT) r.state = 'gone'; return; }
+    const t = heldT(r, t0, meltAt(w) - 1e-3);   // pass 20 (STILL): a marked word waits where it hangs for its pop
     const pose = wordPose(w, t, spotOn(r), r.pose);
     if (pose.phase === 'gone') { r.state = 'gone'; return; }
     if (pose.phase === 'hidden') return;
@@ -272,9 +298,10 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
     if (draw) draw.put(w.id, w.text, w.strong, pose, pose.opacity, 1, pose.phase === 'show');
   }
 
-  function riderFrame(r, t) {
+  function riderFrame(r, t0) {
     const w = r.w;
     if (r.state === 'cut') { r.state = 'gone'; return; }   // shot on the video, or its card's own shot carries it away
+    const t = t0 < w.flyAt ? heldT(r, t0, w.flyAt - 1e-3) : t0;   // pass 20 (STILL): marked on the video, it stays printed there
     if (t < w.flyAt) {
       const pose = wordPose(w, t, spotOn(r), r.pose);
       if (pose.phase === 'show') {
@@ -357,7 +384,7 @@ export async function mount({ THREE, field, dome, cut, boot, renderer, params })
     if (draw) draw.begin();
     if (cut.phase === 'play' && prints.length) printFrame(cut.time());
     if (playing) {
-      const t = cut.time();
+      const t = fieldNow();
       if (cursor.step(words, t, onShow, onFly) === -1) reseek(t);
       for (const r of recs) {
         if (r.state === 'gone' || t < r.w.showAt) { r.listed = false; continue; }

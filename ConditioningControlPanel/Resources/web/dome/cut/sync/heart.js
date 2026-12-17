@@ -54,6 +54,8 @@
  * room is turned or tilted, as the play window does.
  * ==========================================================================*/
 
+import { fitSpans, fitKey, isStandard } from './screenFit.js';   // lane DOME: the player's Session screen fit
+
 export const SCREEN_CHOICES = Object.freeze(['far', 'near', 'off']);
 export const SCREEN_DEFAULT = 'far';
 export const GLOW_CHOICES = Object.freeze(['soft', 'bright', 'off']);
@@ -104,25 +106,49 @@ export const PORTRAIT_DROP_DEG = 5;
  *  haze/bus.js and follows by itself. */
 export const SHRINK = 0.9;
 
+/** Pass 26 (the owner: "the video player for standup videos is too big"): a portrait picture is drawn at this share
+ *  again, in both spans, from its top down: its foot stays where it was and its middle comes lower (the drop grows by
+ *  half the height given up). Far portrait: 40.5 degrees tall and about 23 wide, from 14 down to 26.5 up. */
+export const PORTRAIT_SHRINK = 0.7875;   // pass 28 (the owner: "the screen is too small , make it about 5% bigger"): 0.75 before
+
+/** Pass 27 (the owner: "the width of the landscape videos smaller, make the whole video smaller if needed"): a landscape
+ *  picture (and a square or 4:3 one, any aspect of 1 or more) is drawn at this share again, in both spans, from its top
+ *  down as PORTRAIT_SHRINK does: its foot stays where it was. Far 16:9: 63 by about 35.4 degrees, 7.3 down to 28.1 up. */
+export const LANDSCAPE_SHRINK = 0.735;   // pass 28: 0.7 before, 5 % bigger with the portrait one
+
+/** Pass 27: the share a picture of this aspect is drawn at after SHRINK (PORTRAIT_SHRINK under 1, else LANDSCAPE_SHRINK). */
+export function shapeShrink(aspect) { const a = aspect > 0 ? aspect : 16 / 9; return a < 1 ? PORTRAIT_SHRINK : LANDSCAPE_SHRINK; }
+
 /** The picture's half spans (radians) for an aspect (w / h), fitted inside a choice's box and drawn at SHRINK of it, its middle (el) and how far
- *  that middle was lowered for a portrait picture (drop, radians, 0 for a landscape one). Pure. */
-export function pictureSpans(aspect, choice = SCREEN_DEFAULT) {
+ *  that middle was lowered (drop, radians: a portrait picture's PORTRAIT_DROP_DEG and, pass 26 and 27, half the height
+ *  either shape gave up to its own shrink k, shapeShrink by default; k 1 is the size before). Pure. */
+export function pictureSpans(aspect, choice = SCREEN_DEFAULT, k = null) {
   const s = SCREENS[choice] || SCREENS[SCREEN_DEFAULT];
   const a = aspect > 0 ? aspect : 16 / 9;
   let w = s.boxDeg[0], h = w / a;
   if (h > s.boxDeg[1]) { h = s.boxDeg[1]; w = h * a; }
   w *= SHRINK; h *= SHRINK;
-  const drop = a < 1 ? PORTRAIT_DROP_DEG : 0;
+  let drop = a < 1 ? PORTRAIT_DROP_DEG : 0;
+  const kk = Number.isFinite(k) && k > 0 ? k : shapeShrink(a);
+  { const h0 = h; w *= kk; h *= kk; drop += (h0 - h) / 2; }   // pass 26 and 27: shrunk from its top, so its foot stays where it was
   return { halfAz: (w / 2) * DEG, halfEl: (h / 2) * DEG, r: s.r, el: (s.elDeg - drop) * DEG, drop: drop * DEG };
 }
 
 /** The picture's face as the seat sees it, in degrees: { halfAz, halfEl, el (its middle), lo, hi (its foot and top),
  *  drop }. Pure (sync/plan.js spreads the targets over it). */
-export function faceDeg(aspect, choice = SCREEN_DEFAULT) {
-  const s = pictureSpans(aspect, choice);
+export function faceDeg(aspect, choice = SCREEN_DEFAULT, k = null) {
+  const s = pictureSpans(aspect, choice, k);
   const halfAz = s.halfAz / DEG, halfEl = s.halfEl / DEG, el = s.el / DEG;
   return { halfAz, halfEl, el, lo: el - halfEl, hi: el + halfEl, drop: s.drop / DEG };
 }
+
+/** Pass 26: the play field, in degrees as faceDeg. The targets keep spreading over the face a picture had before
+ *  PORTRAIT_SHRINK and (pass 27) LANDSCAPE_SHRINK, so a smaller player never crowds the level. */
+export function playFaceDeg(aspect, choice = SCREEN_DEFAULT) { return faceDeg(aspect, choice, 1); }
+
+/** Pass 27: the whole share a picture is drawn at against its box (SHRINK times its shape's own), from its half spans
+ *  (halfAz / halfEl is its aspect): what hud/ui.js footRiseDeg wants for the picture on the bus. */
+export function drawnShare(halfAz, halfEl) { return SHRINK * shapeShrink(halfEl > 0 ? halfAz / halfEl : 16 / 9); }
 
 /**
  * The picture's own alpha at a point of the patch, the JS mirror of the shader (tests): p = [x, y] in -1..1 over the
@@ -309,7 +335,11 @@ export function createHeart({ THREE, parent, tone = null, screen = SCREEN_DEFAUL
   let choice = SCREEN_CHOICES.includes(screen) ? screen : SCREEN_DEFAULT;
   let glowChoice = GLOW_CHOICES.includes(glow) ? glow : GLOW_DEFAULT;
   let spans = pictureSpans(16 / 9, choice === 'off' ? SCREEN_DEFAULT : choice);
+  let fit = null, fitK = '';      // lane DOME: the player's Session screen fit (screenFit.js), null in Play
   let tex = null, video = null, opacity = 0, clock = 0, frames = 0;
+  // pass 23 (lane PERF, the house's governor): the mip levels (the blur) rebuilt on every mipEvery-th video upload, 1 = all
+  let mipEvery = 1, ups = 0;
+  const onUp = (t) => { ups++; t.generateMipmaps = mipEvery <= 1 || ups % mipEvery === 0; };
 
   const U = {
     uVid: { value: blank }, uTime: { value: 0 }, uOpacity: { value: 0 }, uGlow: { value: 0.6 }, uSpill: { value: GLOWS[glowChoice] },
@@ -352,6 +382,7 @@ export function createHeart({ THREE, parent, tone = null, screen = SCREEN_DEFAUL
   function applySpans() {
     const aspect = video && video.videoWidth > 0 ? video.videoWidth / Math.max(1, video.videoHeight) : 16 / 9;
     spans = pictureSpans(aspect, choice === 'off' ? SCREEN_DEFAULT : choice);
+    if (fit) spans = fitSpans(spans, fit);
     U.uEl.value = spans.el; U.uHalfAz.value = spans.halfAz; U.uHalfEl.value = spans.halfEl; U.uR.value = spans.r;
   }
 
@@ -378,10 +409,23 @@ export function createHeart({ THREE, parent, tone = null, screen = SCREEN_DEFAUL
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.onUpdate = onUp;   // pass 23 (lane PERF): the governor's mip pacing (setMipEvery)
       U.uVid.value = tex; PU.uHasVid.value = 1;
       applySpans();
     },
     setScreen(v) { choice = SCREEN_CHOICES.includes(v) ? v : SCREEN_DEFAULT; applySpans(); },
+    /** Pass 23 (lane PERF): rebuild the video's mip levels on every n-th upload (1 = every one, today's). */
+    setMipEvery(n) { const k = Math.max(1, Math.min(4, Math.floor(Number(n) || 1))); if (k !== mipEvery) { mipEvery = k; if (tex && k === 1) tex.generateMipmaps = true; } },
+    get mipEvery() { return mipEvery; },
+    /** Lane DOME: the player's screen fit (screenFit.js: distance, size, tilt), or null for the standard screen.
+     *  Cheap to call every frame: the spans are worked out again only when the fit changes. */
+    setFit(f) {
+      const k = f && !isStandard(f) ? fitKey(f) : '';
+      if (k === fitK) return;
+      fitK = k; fit = k ? f : null;
+      applySpans();
+    },
+    get fit() { return fitK || 'standard'; },
     /** Round 9 (lane HOUSE): the drain's soften (0..1, already held under the cap) and the melt's warp (0..1). */
     setCue(soften, melt) { U.uSoften.value = Math.max(0, Math.min(1, Number(soften) || 0)); U.uMelt.value = Math.max(0, Math.min(1, Number(melt) || 0)); },
     get cue() { return { soften: U.uSoften.value, melt: U.uMelt.value }; },
@@ -411,7 +455,7 @@ export function createHeart({ THREE, parent, tone = null, screen = SCREEN_DEFAUL
       PU.uBass.value = Math.max(0, drive.fog - 0.8);
     },
     stats() {
-      return { screen: choice, glow: glowChoice, opacity: Math.round(opacity * 100) / 100, frames, shown: pic.visible,
+      return { screen: choice, fit: fitK || 'standard', glow: glowChoice, opacity: Math.round(opacity * 100) / 100, frames, shown: pic.visible,
         spansDeg: { w: Math.round((2 * spans.halfAz) / DEG), h: Math.round((2 * spans.halfEl) / DEG) }, r: spans.r,
         video: video ? { w: video.videoWidth, h: video.videoHeight } : null, puffs: PUFFS.count };
     },

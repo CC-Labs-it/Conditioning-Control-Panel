@@ -159,8 +159,8 @@ test('round 10: the difficulty is a runtime value, easy by default, and harder m
   cut.setDifficulty('hard'); cut.setDifficulty('hard'); cut.setDifficulty('nonsense'); cut.setDifficulty('medium');
   assert.deepEqual(seen, ['hard', 'easy', 'medium']);
   assert.deepEqual([...DIFFICULTIES], ['easy', 'medium', 'hard']);
-  assert.equal(DIFFICULTY.easy.targets, 1);
-  assert.ok(DIFFICULTY.medium.targets > 1 && DIFFICULTY.hard.targets > DIFFICULTY.medium.targets);
+  assert.ok(DIFFICULTY.easy.targets >= 2, 'pass 25: easy deals at least twice the level own count');
+  assert.ok(DIFFICULTY.medium.targets > DIFFICULTY.easy.targets && DIFFICULTY.hard.targets > DIFFICULTY.medium.targets);
   assert.ok(DIFFICULTY.hard.perBar > DIFFICULTY.medium.perBar && DIFFICULTY.medium.perBar > DIFFICULTY.easy.perBar);
   assert.ok(DIFFICULTY.hard.approach < DIFFICULTY.medium.approach && DIFFICULTY.medium.approach < 1);
 });

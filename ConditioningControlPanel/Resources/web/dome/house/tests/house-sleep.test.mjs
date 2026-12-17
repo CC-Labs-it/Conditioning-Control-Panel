@@ -220,3 +220,25 @@ test('the cut mode sleeps and wakes on one mount: the stream lane tears down asl
   h.dispose();
   assert.equal(xr.count('frame'), 0);
 });
+
+test('pass 22: the house pause hushes the cut\'s scoreboard on real time, also while the lanes\' frames are held', async () => {
+  const xr = fakeXr();
+  const dome = createDome();
+  const house = createHouse();
+  const field = new THREE.Group();
+  const calls = [];
+  const lane = { async mount() { return { api: { hush(dt, on) { calls.push([dt, on]); } }, frame() {}, dispose() {} }; } };
+  const h = await mountCutMode({ THREE, renderer: fakeRenderer(), scene: field, world: field, field, xr, dome, media: {}, boot: {}, shell: {}, audio: null, house,
+    knob: pickerKnob('play', { difficulty: 'easy' }), lanes: ['hud'], importLane: async () => lane });
+  h.frame(0.02);
+  assert.deepEqual(calls.pop(), [0.02, false]);
+  house.pause('card');
+  h.frame(0.02);
+  assert.deepEqual(calls.pop(), [0.02, true], 'the hush runs while the room is held');
+  house.resume('card');
+  h.frame(0.02);
+  assert.deepEqual(calls.pop(), [0.02, false]);
+  h.sleep(); const n = calls.length; h.frame(0.02);
+  assert.equal(calls.length, n, 'nothing asleep');
+  h.dispose();
+});

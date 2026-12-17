@@ -39,6 +39,14 @@ const smooth = (x) => { const u = clamp01(x); return u * u * (3 - 2 * u); };
  */
 export const SCORE = Object.freeze({ bubble: 15, card: 20, word: 30, beatMul: 2, comboStep: 2, comboCap: 25 });
 const BASE = { pop: SCORE.bubble, cut: SCORE.card, word: SCORE.word };
+/**
+ * Pass 25 (lane TARGETS): the special cards pay more (owner: "they also get more points for special targets"). A
+ * barred card pays a plain card's points for EACH bar (barredBar times a card a hit, so three cards in all, and each
+ * bar is a hit for the streak); a wild card pays `wild` times a card. Both ride the multiplier like any hit.
+ */
+export const SPECIAL = Object.freeze({ barredBar: 1, wild: 2.5 });
+/** What one hit on a card of that variant is worth, as a multiple of a plain card's hit. */
+export function specialMul(variant) { return variant === 'wild' ? SPECIAL.wild : variant === 'barred' ? SPECIAL.barredBar : 1; }
 
 /** The points one hit earns. kind 'pop' (a bubble) | 'cut' (a card) | 'word'; combo is the combo after the hit. */
 export function pointsFor(kind, onBeat, combo) {
@@ -307,7 +315,29 @@ export function cleanEntry(e) {
     edge = { cutAt: Math.max(Number(list[0].cutAt), popAt + 1), az: clamp(Number(list[0].az) || 0, -PLAY.strikeAzDeg, PLAY.strikeAzDeg),
       el: clamp(Number(list[0].el) || 0, PLAY.strikeElDeg[0], PLAY.strikeElDeg[1]) };
   }
-  return { type, kind, at, popAt, az, el, cards, edge, aimed: !!aim };
+  // pass 30 (lane CHOREO, round 3): the figure a target belongs to (a whole number 1 to 255, shared by one figure's
+  // targets; sync/choreo.js), else none: a target without one flies as before
+  const fig = Number.isInteger(e.fig) && e.fig >= 1 && e.fig <= 255 ? e.fig : 0;
+  return fig ? { type, kind, at, popAt, az, el, cards, edge, aimed: !!aim, fig } : { type, kind, at, popAt, az, el, cards, edge, aimed: !!aim };
+}
+
+/**
+ * Pass 30 (lane CHOREO, round 3): ONE bow for every card of one figure, so the figure flies in as a formation instead
+ * of each card bowing its own way (the owner: the levels read as random). The sign and size come from the figure's
+ * number and the level's salt (figureSalt), never from a random call: the same level always flies the same. Metres,
+ * signed, the size within today's 0.4 to 0.8 of FLIGHT.bowM.
+ */
+export function figureBow(fig, salt) {
+  let h = Math.imul((fig | 0) ^ 0x5bd1e995, 0x27d4eb2d) ^ (salt | 0);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h ^= h >>> 13;
+  return ((h & 1) ? 1 : -1) * FLIGHT.bowM * (0.4 + 0.4 * (((h >>> 8) & 0xffff) / 0xffff));
+}
+/** A level's salt for figureBow: a small hash of its id (a string or a number). */
+export function figureSalt(id) {
+  const s = id == null ? '' : typeof id === 'string' ? id : String(id);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return h | 0;
 }
 
 // ---------------------------------------------------------------- the lane's own plan (no level)
@@ -346,7 +376,24 @@ export function firstOwnBeat(grid, t) {
  * smaller with a small overshoot. A lone card floats: CARD_TRAVEL is how long it takes from its kick to the edge.
  */
 export const FLIGHT = Object.freeze({ bowM: 0.32, liftM: 0.2, spinRad: Math.PI * 0.55, birthS: 0.22, ease: 2 });
-export const CARD_TRAVEL = Object.freeze({ beats: 6, leastS: 2.4 });
+export const CARD_TRAVEL = Object.freeze({ beats: 11, leastS: 4.3 });   // pass 25 (LEVELS): about 30 % slower (was 6 beats, 2.4 s); pass 27 (FLIGHT): about 40 % longer (was 8 beats, 3.1 s)
+
+/**
+ * Pass 32 (PLAY; the owner: "lets also make the cards overall bigger by 10 % (the targets)"): every flying card
+ * target (plain, barred, wild, and a card a flash bubble threw) is drawn this much larger, and its hit area, its bars,
+ * its glow and its cut halves with it (all read the card's scale). The small cards inside a flash bubble, the
+ * bubbles and every texture are unchanged.
+ */
+export const CARD_GROW = 1.1;
+/**
+ * Pass 32 (PLAY): two cards can wait on one spot at the edge; each card is pushed (layer % steps) * stepM metres along
+ * its own ray from the player, away from the eye, so two cards on one spot sit on two surfaces. The aim point and the
+ * hit area move by no more than that. Join of pass 32: one step of 1 mm for every picture layer (the pool holds 22),
+ * not four steps of 2 mm, so no two live cards share a push; the largest push is 31 mm, which shrinks a near card by under 5 %.
+ */
+export const NUDGE = Object.freeze({ stepM: 0.001, steps: 32 });
+/** The push (metres) for a card on picture layer `layer`. */
+export function nudgeM(layer) { const l = Math.abs(Math.floor(Number(layer) || 0)); return (l % NUDGE.steps) * NUDGE.stepM; }
 
 /** When a lone card ripening on popAt reaches the edge: on the beat CARD_TRAVEL.beats after its kick, or the first after that leastS on. */
 export function travelEnd(grid, popAt) {
@@ -449,7 +496,7 @@ export function aimR(r) { return Math.max(AIM.minR, Number(r) || 0); }
  * the degrees between the ray and the ball's edge (a hit while gap <= aimCone of the distance), point where the shot
  * lands on the target (the entry point, or the ball's point nearest the ray). Pure; out is optional scratch.
  */
-export function aimBall(o, d, c, R, out = null) {
+export function aimBall(o, d, c, R, out = null, wide = 1) {   // pass 20 (BUFF): wide scales the cone (the multiplier's step, a pierce)
   const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
   const b = ox * d.x + oy * d.y + oz * d.z;
   const cc = ox * ox + oy * oy + oz * oz - R * R;
@@ -468,7 +515,7 @@ export function aimBall(o, d, c, R, out = null) {
   const L = Math.sqrt(ox * ox + oy * oy + oz * oz);
   const cx = oy * d.z - oz * d.y, cy = oz * d.x - ox * d.z, cz = ox * d.y - oy * d.x;
   const gap = (Math.atan2(Math.sqrt(cx * cx + cy * cy + cz * cz), along) - Math.asin(Math.min(1, R / L))) / DEG;
-  if (gap > aimCone(L)) return null;
+  if (gap > aimCone(L) * wide) return null;
   // the ball's point nearest the ray: from the centre toward the ray's nearest point, R out
   const px = o.x + d.x * along - c.x, py = o.y + d.y * along - c.y, pz = o.z + d.z * along - c.z;
   const pl = Math.hypot(px, py, pz) || 1;
@@ -482,20 +529,20 @@ export function aimBall(o, d, c, R, out = null) {
  * its plane inside the box grown by the cone at that distance (a real hit when inside the box itself); seen edge on,
  * or behind the ray, the box counts as a ball of its half diagonal. Answers null or { s, gap, point } as aimBall.
  */
-export function aimBox(o, d, c, r, u, hw, hh, out = null) {
+export function aimBox(o, d, c, r, u, hw, hh, out = null, wide = 1) {
   const res = out || { s: 0, gap: 0, point: { x: 0, y: 0, z: 0 } };
   const nx = r.y * u.z - r.z * u.y, ny = r.z * u.x - r.x * u.z, nz = r.x * u.y - r.y * u.x;
   const dn = d.x * nx + d.y * ny + d.z * nz;
   const diag = Math.max(AIM.minR, Math.hypot(hw, hh));
-  if (Math.abs(dn) < 0.2) return aimBall(o, d, c, diag, res);
+  if (Math.abs(dn) < 0.2) return aimBall(o, d, c, diag, res, wide);
   const s = ((c.x - o.x) * nx + (c.y - o.y) * ny + (c.z - o.z) * nz) / dn;
-  if (!(s > 0)) return aimBall(o, d, c, diag, res);
+  if (!(s > 0)) return aimBall(o, d, c, diag, res, wide);
   const px = o.x + d.x * s - c.x, py = o.y + d.y * s - c.y, pz = o.z + d.z * s - c.z;
   const lx = px * r.x + py * r.y + pz * r.z, ly = px * u.x + py * u.y + pz * u.z;
   const ex = Math.max(0, Math.abs(lx) - Math.max(hw, AIM.minR * 0.6)), ey = Math.max(0, Math.abs(ly) - Math.max(hh, AIM.minR * 0.6));
   const miss = Math.hypot(ex, ey);
   const gap = miss > 0 ? Math.atan2(miss, s) / DEG : 0;
-  if (gap > aimCone(s)) return null;
+  if (gap > aimCone(s) * wide) return null;
   // the point on the target: the ray's meeting point, held inside the box
   const qx = clamp(lx, -hw, hw), qy = clamp(ly, -hh, hh);
   res.s = s; res.gap = gap;
@@ -601,10 +648,22 @@ export function shakeAmp(kind, onBeat, choice = 'soft', low = false) {
   const a = (kind === 'pop' ? SHAKE.popM : SHAKE.cutM) * (onBeat ? SHAKE.beatMul : 1) * k;
   return Math.min(SHAKE.maxM * Math.max(1, k), a);
 }
+/**
+ * Pass 29 (the owner: "lets add some screenshake for when the cards or bubble hit us"): the jolt when a target reaches
+ * the player unshot. About three times a shot's jolt and twice as long, so it reads as being hit; the video screen moves
+ * SHAKE.screenK times as much again (a card: about 0.7 degrees at 5 m). As every jolt it moves the field, the room and
+ * the video, never the camera or the rig; none at low motion or with the shake option off.
+ */
+export const STRUCK = Object.freeze({ cardM: 0.010, bubbleM: 0.007, lifeS: 0.32, maxM: 0.02, downK: 0.45 });
+export function struckAmp(by, choice = 'soft', low = false) {
+  if (low) return 0;
+  const k = SHAKE_SIZE[choice] != null ? SHAKE_SIZE[choice] : 1;
+  return Math.min(STRUCK.maxM, (by === 'card' ? STRUCK.cardM : STRUCK.bubbleM) * k);
+}
 /** The jolt's shape over its life: out and back once with a small rebound, zero at 0 and at the end. */
-export function shakeAt(age) {
-  if (!(age > 0) || age >= SHAKE.lifeS) return 0;
-  const u = age / SHAKE.lifeS;
+export function shakeAt(age, life = SHAKE.lifeS) {
+  if (!(age > 0) || !(life > 0) || age >= life) return 0;
+  const u = age / life;
   return Math.sin(u * Math.PI * 2.5) * (1 - u) * (1 - u);
 }
 

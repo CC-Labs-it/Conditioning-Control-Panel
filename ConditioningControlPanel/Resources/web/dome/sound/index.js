@@ -99,7 +99,7 @@ export async function mount({ THREE, world, xr, dome } = {}) {
   option('snap', OPTIONS.snap, SNAP_DEFAULT);   // wave 2 (lane B): the subliminal's snap
   option('window', AWAY_CHOICES, AWAY_DEFAULT, { label: 'sound under a window' });   // wave 8: dip, keep or mute the dome under a Quest window
 
-  const ctx = new AC();
+  const ctx = new AC({ latencyHint: 'playback' });   // preview bug 44: the larger buffer, so passthrough never chops the mix
   const mixer = createMixer({ ctx });
   // wave 8: while a Quest window has focus (core/host.js 'away') the whole mix dips, keeps or mutes, per `window`
   let awayNow = false;

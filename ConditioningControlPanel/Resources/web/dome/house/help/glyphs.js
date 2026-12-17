@@ -11,11 +11,21 @@
 import { fontStr } from '../../../dtrh/engine/xr/warren/index.js';
 
 const DARK = '#1a1206';
+
+/** A rounded bar's path (the Space bar). */
+function roundBar(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r); c.lineTo(x + w, y + h - r);
+  c.quadraticCurveTo(x + w, y + h, x + w - r, y + h); c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+  c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath();
+}
 const DIM = 'rgba(255, 255, 255, 0.5)';
 
 /** g = { name, key?, dir? } (device.js glyphOf). hot brightens the glow. */
 export function drawGlyph(c, g, x, y, s, color, { hot = false, glow = true } = {}) {
-  const X = (u) => x + u * s, Y = (v) => y + v * s;
+  // pass 22: the left hand's grip is the right one's mirror (dir 'l')
+  const flip = g.name === 'grip' && g.dir === 'l';
+  const X = (u) => x + (flip ? 1 - u : u) * s, Y = (v) => y + v * s;
   const ink = (col, w = 0.07) => { c.fillStyle = col; c.strokeStyle = col; c.lineWidth = Math.max(2, s * w); };
   const disc = (u, v, r, fill = true) => { c.beginPath(); c.arc(X(u), Y(v), r * s, 0, Math.PI * 2); c.closePath(); if (fill) c.fill(); else c.stroke(); };
   const line = (...p) => { c.beginPath(); c.moveTo(X(p[0]), Y(p[1])); for (let i = 2; i < p.length; i += 2) c.lineTo(X(p[i]), Y(p[i + 1])); c.stroke(); };
@@ -55,6 +65,23 @@ export function drawGlyph(c, g, x, y, s, color, { hot = false, glow = true } = {
     const u = 0.34, v = 0.34, r = 0.22;
     disc(u, v, r);
     if (g.key) letter(g.key, u, v, s * r * 1.5);
+  } else if (g.name === 'grip') {               // pass 22: the trigger's grip from the side, dim, with the grip on the handle lit
+    c.shadowBlur = 0; ink(DIM, 0.2); line(0.14, 0.26, 0.86, 0.26); line(0.3, 0.3, 0.2, 0.86);
+    ink(DIM, 0.05); curve([0.46, 0.42, 0.56, 0.42, 0.68, 0.42, 0.68, 0.7, 0.44, 0.8, 0.54, 0.62, 0.46, 0.42], false);
+    ink(color, 0.15); if (glow) c.shadowBlur = s * 0.3;
+    line(0.4, 0.5, 0.31, 0.84);
+  } else if (g.name === 'swing') {              // pass 22: a beam from the hand, with two fading copies behind the swing
+    c.shadowBlur = 0;
+    for (const [u, a] of [[0.52, 0.25], [0.7, 0.5]]) { c.globalAlpha = a; ink(color, 0.05); line(0.16, 0.86, u, 0.12 + (0.7 - u) * 0.35); }
+    c.globalAlpha = 1; ink(color, 0.09); if (glow) c.shadowBlur = s * 0.3;
+    line(0.16, 0.86, 0.88, 0.2); disc(0.16, 0.86, 0.08);
+    c.shadowBlur = 0; ink(color, 0.04);
+    c.beginPath(); c.arc(X(0.16), Y(0.86), s * 0.56, -Math.PI * 0.42, -Math.PI * 0.16); c.stroke();
+    head(0.66, 0.4, 0.7, 0.7);
+  } else if (g.name === 'spacebar') {           // pass 22: the flat page's Space bar, a long key
+    roundBar(c, X(0.04), Y(0.36), s * 0.92, s * 0.3, s * 0.1);
+    c.fill();
+    c.shadowBlur = 0; c.fillStyle = DARK; c.fillRect(X(0.3), Y(0.52), s * 0.4, s * 0.05);
   } else {                                      // a plain line: a four pointed spark
     curve([0.5, 0.14, 0.5, 0.5, 0.86, 0.5, 0.5, 0.5, 0.5, 0.86, 0.5, 0.5, 0.14, 0.5, 0.5, 0.5, 0.5, 0.14], true);
   }

@@ -41,7 +41,7 @@ async function setup({ values = {}, mode = 'play' } = {}) {
   cut.setTrack({ id: 'x', duration: 60, capS: null });
   cut.setPlan([{ at: 1.58, popAt: 2 }, { at: 3.58, popAt: 4 }]);
   const switches = fakeSwitches(values);
-  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches }, params: new URLSearchParams('') });
+  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches }, params: new URLSearchParams('board=off') });   // pass 22: today's hud
   return { h, cut, field, switches };
 }
 const visibleDraws = (field) => { let n = 0; field.traverse((o) => { if (o.isMesh && o.visible) { let p = o, vis = true; while (p) { if (!p.visible) vis = false; p = p.parent; } if (vis) n++; } }); return n; };
@@ -87,7 +87,13 @@ test('a theater run opens no streak and leaves no hit mark; play keeps both', as
     const told = [];
     cut.on('rush', (e) => told.push(e));
     cut.setPhase('play');
-    for (let c = 1; c <= 30; c++) { cut.score.combo = c; cut.score.score += 10; cut.emit('score', cut.score); cut.tick(1 / 30); h.frame(1 / 30); }
+    // pass 20 (lane ROOM): the streak follows the round 12 Rush now, which hits on the beat start (and the combo still
+    // moves, for the old rule's sake); off the beat, so the gold diamond below is the only one
+    for (let c = 1; c <= 30; c++) {
+      cut.score.combo = c; cut.score.score += 10; cut.emit('score', cut.score);
+      cut.emit('pop', { id: 'p' + c, onBeat: false, by: 'ray' });
+      cut.tick(1 / 30); h.frame(1 / 30);
+    }
     cut.emit('shot', { t: cut.time(), hit: { type: 'bubble', id: 'b' } });
     cut.emit('pop', { onBeat: true });
     h.frame(1 / 30);

@@ -390,6 +390,13 @@ export function createSeamFlow({ max = SEAMS.max, seed = 7, cut = null, centreY 
     lastStrike = flow.now;
     return strikeOf('strike', Math.max(SEAMS.strikeMin, strength), frontAz, SEAMS.frontDeg, 1.15 * (0.6 + 0.4 * mk) * Math.min(1.25, 0.75 + 0.25 * amount));
   };
+  /** Pass 20 (lane ROOM): one small forking bolt now, whatever the gap since the last (a phrase's answer). */
+  flow.fork = (strength = 0.7, frontAz = 0, amount = 1) => {
+    if (!graph) return 0;
+    lastFront = frontAz;
+    lastFork = flow.now;
+    return strikeOf('fork', Math.max(SEAMS.forkMin, strength), frontAz, SEAMS.frontDeg, (0.75 + 0.25 * mk) * Math.min(1.3, 0.7 + 0.3 * amount));
+  };
   let lastFront = 0;
   const _trickle = flow.trickle, _pulse = flow.pulse, _kick = flow.kick;
   flow.trickle = (s, f = 0, a) => { lastFront = f; return _trickle(s, f, a); };

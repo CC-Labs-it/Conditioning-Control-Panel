@@ -26,8 +26,9 @@ import { motionK } from '../../core/motion.js';
 export const AIR_FAMILIES = Object.freeze(['floor', 'mist', 'dust', 'breath']);
 
 /**
- * createAir({ THREE, world, xr, dome, switches, palette, activeCamera }) -> { frame(dt, drive), setPalette(pal, instant),
- *   stats(), dispose(), parts }
+ * createAir({ THREE, world, xr, dome, switches, palette, activeCamera }) -> { frame(dt, drive, rate), setPalette(pal, instant),
+ *   stats(), dispose(), parts }. rate (pass 20, lane ROOM): the Stillness slows the motes, the mist and the floor's turn
+ *   through their motion share, while their colours still ease on real time, so the cool tone crosses in its own time
  */
 export function createAir({ THREE, world, xr, dome, switches, palette, activeCamera = null }) {
   const off = (name) => !!(switches && switches.familyOff && switches.familyOff(name));
@@ -47,12 +48,13 @@ export function createAir({ THREE, world, xr, dome, switches, palette, activeCam
 
   return {
     parts: p,
-    frame(dt, drive) {
+    frame(dt, drive, rate = 1) {
       const step = Math.max(0, Math.min(0.1, Number(dt) || 0));
-      clock += step;
+      const slow = Math.max(0, Math.min(1, rate));
+      clock += step * slow;
       const cam = activeCamera ? activeCamera() : (xr && xr.head);
       if (cam && cam.getWorldPosition) { cam.getWorldPosition(head); world.worldToLocal(head); } else head.set(0, 1.2, 0);
-      s.depth = dome.depth; s.dim = dome.dim; s.t = clock; s.motion = motionK();
+      s.depth = dome.depth; s.dim = dome.dim; s.t = clock; s.motion = motionK() * slow;
       s.pulse = Math.min(1, drive.beat * 1.4);
       if (p.floor) {
         p.floor.update(step, s);

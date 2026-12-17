@@ -100,7 +100,7 @@ export function startLabels(rec) {
     also: Array.isArray(r.also) ? r.also.slice(0, 4).map(label) : [], afterPressMs: Number.isFinite(r.afterPressMs) ? r.afterPressMs : null };
 }
 
-export function createFrameLog({ flags, boot, state, help = () => null, post = null, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) } = {}) {
+export function createFrameLog({ flags, boot, state, help = () => null, governor = () => null, post = null, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) } = {}) {
   const on = !!(flags && flags.frames && boot);
   const send = post || ((body) => fetch(FRAMELOG.path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true, cache: 'no-store' }).then((r) => r.status));
   const pose = createPoseCheck();
@@ -112,7 +112,7 @@ export function createFrameLog({ flags, boot, state, help = () => null, post = n
     const st = state();
     const turn = boot.turnState();
     const out = { v: 1, t: flags.label, seq: seq++, upS: Math.round((now() - t0) / 100) / 10, key: bucketKey(st), xr: boot.xrInfo(), gpuTimer: gpu,
-      buckets: boot.framesDrain(), pose: pose.drain(),
+      buckets: boot.framesDrain(), pose: pose.drain(), gov: governor(),   // pass 23 (lane PERF): the governor's rung and steps
       help: { draws: lastDraws == null ? draws : draws - lastDraws, devices: devices - lastDevices, lit: Number(h.lit) || 0, hot: h.hot !== false, grey: h.grey !== false },
       room: { speed: Math.round((Number(st.speed) || 0) * 100) / 100, yawDeg: Math.round(turn.yaw * 1800 / Math.PI) / 10, by: turn.by || null, motion: turn.motion || null } };
     lastDraws = draws; lastDevices = devices;

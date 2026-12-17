@@ -7,7 +7,7 @@
  * and its blurb. A ray press on a cell is the one press that chooses: onPick
  * gets the pack id. Laid out for six packs (two columns of three), one column
  * up to three; the cell height follows the longest blurb (wrapped, at most
- * three lines, never under the kit's 1.1 degree text floor). The pack in force
+ * four lines since preview bug 11, never under the kit's 1.1 degree text floor). The pack in force
  * wears the Warren's picked-segment look, so a reopened card shows what is set.
  *
  * Built by game/xrWarren.js, which is loaded only on the web page with the
@@ -29,7 +29,9 @@ export function nicheGrid(n) {
   return { cols, rows: Math.max(1, Math.ceil(count / cols)) };
 }
 
-const MAX_BLURB_LINES = 3;
+// preview bug 11 (ccp-bugs #1878): every blurb takes three lines at most in the PC's fonts; a fourth is kept for a
+// headset browser whose font runs wider, where the third line used to be cut (the cell follows the longest blurb)
+export const MAX_BLURB_LINES = 4;
 
 /**
  * createNicheCard({ THREE, kit, WR, packs, currentId?, onPick, createCanvas?, width? })

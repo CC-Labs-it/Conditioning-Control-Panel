@@ -64,25 +64,31 @@ import { createAudio } from '../cut/core/audio.js';
 import { createGripHold } from '../cut/stream/flow.js';
 import { createFlatPointer } from '../cut/stream/pointer.js';
 import { createHouse, COPY } from './contract.js';
-import { createMoments, pickerKnob, screenAfterGo, LOBBY, GRIPS_S } from './flow.js';
+import { createMoments, pickerKnob, screenAfterGo, LOBBY, GRIPS_S, gripsGoHome } from './flow.js';
 import { installHush } from './hush.js';
 import { createPauseClock, createPointerKeeper } from './still.js';
 import { createKeeper } from './keeper.js';
 import { mountDoors } from './doors.js';
+import { createDoorPictures } from './doorPics.js';
 import { yLineFor } from './yline.js';
 import { mountDrift } from './drift.js';
 import { mountCutMode } from './cutMode.js';
-import { createRemote } from './remote.js';
+import { STILL } from '../cut/core/contract.js';
+import { createRemote, openedFromSearch, searchWithoutIntent } from './remote.js';
 import { installListen, enterButton, createSentLine } from './listen.js';
 import { tearFlags, createFrameLog } from './framelog.js';
 import { warmRayLine } from './warm.js';
 import { createHum } from './hum.js';
 import { createMine } from '../core/mine.js';
+import { fitStore, withFitRows } from '../cut/sync/screenFit.js';   // lane DOME: the Session screen's rows in the options menu
 import { createMenuShots } from './menuShots.js';
 import { createBridge, pairFromSearch, searchWithoutPair, okFromSearch, BRIDGE } from '../core/bridge.js';
-import { installBridgeDoor } from './bridgeDoor.js';
+import { installBridgeDoor, BRIDGE_COPY } from './bridgeDoor.js';
+import { followOwn } from './ownLate.js';
 import { createLinkFlow, PAIR } from './link.js';
 import { mountLinkPanel } from './linkPanel.js';
+import { levelTileStep, tileRateFull } from './tileRate.js';
+import { createGovernor, govKnob, rungEffects } from './governor.js';
 
 /** dome.focus while the gaze turn is parked (the doors, a Session, Play): pinned, so core/boot.js turns by gaze no more. */
 /** Lane PAGE: how long the page waits at load for the CCP app's bridge before the room goes on without it. */
@@ -115,6 +121,22 @@ async function main() {
   const b = await boot({ canvas });
   mark('boot');
   const { THREE, renderer, scene, world, xr, dome, switches, kit } = b;
+  // lane LINK (2026-12-11, Mort's report): the Enter button is live from boot (session.js), but on the website the page
+  // only knows whether the CCP app is there once the lobby below is up and the website first answered. A press before
+  // that entered VR with no bridge, and inside VR the one-time steps cannot run, so a Session then read "need the CCP
+  // app". Until house/bridgeDoor.js takes the press, it waits here, with the lobby's own line.
+  const earlyHold = domeHost().base === 'kit' ? null : (() => {
+    const box = document.getElementById('bridge-door') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'bridge-door' }));
+    box.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:60;box-sizing:border-box;width:min(560px,calc(100vw - 32px));'
+      + 'padding:12px 16px;border-radius:8px;text-align:center;color:rgb(255,236,244);background:rgba(10,4,14,.72);border:1px solid rgba(255,255,255,.22);font:15px system-ui,sans-serif';
+    box.textContent = BRIDGE_COPY.trying;
+    const hold = (e) => { const t = e && e.target; if (t && (t.id === 'enter-vr' || (t.closest && t.closest('#enter-vr')))) { e.stopImmediatePropagation(); e.preventDefault(); } };
+    document.addEventListener('click', hold, true);
+    return { off: () => document.removeEventListener('click', hold, true) };
+  })();
+  // the pick the lobby opened this page for (its id in the address), read once; the address is cleaned at once
+  const openedId = openedFromSearch(location.search);
+  if (openedId) { try { history.replaceState(history.state, '', location.pathname + searchWithoutIntent(location.search) + location.hash); } catch (e) { /* ignore */ } }
   const dbg = { error: null, helped: null, swaps: 0, mounts: { drift: 0, cut: 0 } };
   // lane TEAR: the kit's test switches and its headset frame log (framelog.js); all off on the website
   const tear = tearFlags(typeof location !== 'undefined' ? location.search : '', { site: domeHost().base === 'site' });
@@ -170,6 +192,7 @@ async function main() {
   // lane HSUX: ?bridgeok=1 is the bridge's accept page sending the player back by itself (the certificate is accepted)
   const backFromPc = okFromSearch(location.search);
   const q0 = new URLSearchParams(location.search);
+  const tileFull = tileRateFull(location.search);   // pass 23 (lane PERF): ?tilerate=full keeps the tiles at 30 in a level
   if (q0.has(BRIDGE.urlParam) || q0.has(BRIDGE.okParam)) {
     const fromAddr = pairFromSearch(location.search, { loopback });
     if (fromAddr) bridge.set(fromAddr, 'address');
@@ -180,11 +203,14 @@ async function main() {
   // lane HSUX: the lobby takes the Enter press while a pick waits on the CCP app (house/bridgeDoor.js); listen comes later
   let listenRef = null;
   const bridgeDoor = installBridgeDoor({ bridge, base: domeHost().base, xr, storage: store, pick: () => (listenRef ? listenRef.pending : null) });
+  if (earlyHold) earlyHold.off();   // lane LINK: the lobby holds the press from here (it waits on the website's first answer)
+  domeHost().setBlocked(() => bridgeDoor.blocked());   // preview bug 2: the in-VR load card's Windows line
   if (backFromPc) bridgeDoor.returned();
   window.addEventListener('pageshow', (e) => { if (e && e.persisted) bridgeDoor.back(); });
 
   // ---- the room, once: the niche preset, the media, the shell and the dealer ----
   let presets = null;
+  const wordsOnAtStart = bridge.on;   // lane OWNLATE: whether the words below are read through the CCP app's bridge
   try { presets = await installPresets({ dome, switches }); } catch (e) { dbg.error = 'presets: ' + (e && e.message); }
   dome.on('preset', (p) => {
     if (!p || !p.palette) return;
@@ -254,7 +280,9 @@ async function main() {
 
   // ---- the doors' screens ----
   let screen = 'doors';
-  const refuse = (fn) => (...a) => { if (blocked()) { dbg.refused = (dbg.refused || 0) + 1; return; } fn(...a); };
+  // lane LINK: on the flat page no door is taken while the page still waits on the website's first answer about the CCP app
+  // preview bug 25: and a door pressed on the flat page goes through the lobby like the Enter VR press (the one-time steps)
+  const refuse = (fn) => (...a) => { if (blocked() || (!xr.presenting && (bridgeDoor.waiting() || bridgeDoor.door()))) { dbg.refused = (dbg.refused || 0) + 1; return; } fn(...a); };
   const doors = mountDoors({ THREE, kit, xr, field, yLine, presets, upload: tear.old ? null : (t) => renderer.initTexture(t), on: {
     door: refuse((name) => { if (name === 'watch') setScreen('watch'); else if (name === 'play') openPicker('play'); }),
     watch: refuse((name) => { if (name === 'drift') enterDrift(); else if (name === 'session') openPicker('session'); }),
@@ -283,41 +311,40 @@ async function main() {
   const flat = createFlatPointer({ THREE, canvas: renderer.domElement, camera: () => b.activeCamera(), xr, panels: () => [...doors.panels(), ...linkCard.panels()] });
   dome.on('preset', () => doors.refresh());
 
-  // the doors' pictures: four real stills from the pool, credited while a screen shows a Scrolller one; lane MINE: from
-  // what the player's pictures pick lets through (Scrolller, the player's own, or both), dealt again on a pick
-  const doorRemote = [false, false, false, false];
-  const doorPictures = function pictures() {
-    const stills = media.items.filter((it) => it.kind === 'still');
-    if (!stills.length) return;
-    const imgs = [null, null, null, null];
-    doorRemote.fill(false);
-    const at = Math.floor(Math.random() * stills.length);
-    for (let i = 0; i < 4; i++) {
-      const it = stills[(at + i * 7) % stills.length];
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.decoding = 'async';
-      img.onload = () => { imgs[i] = img; doorRemote[i] = !!it.remote; doors.setPictures(imgs); credit(); };
-      img.src = it.url;
-    }
-  };
-  doorPictures();
-  dome.on('pictures', () => { try { doorPictures(); } catch (e) { /* the doors keep their pictures */ } });
+  // the doors' pictures: four from the pool, credited while a screen shows a Scrolller one; lane MINE: from what the
+  // player's pictures pick lets through (Scrolller, the player's own, or both), dealt again on a pick; lane GIFDOORS:
+  // GIFs that play and stills, each on its door's own quad, a screen's two never the same while another exists
+  const doorPics = createDoorPictures({ media, doors, onChange: () => credit() });
+  doorPics.deal();
+  dome.on('pictures', () => { try { doorPics.deal(); } catch (e) { /* the doors keep their pictures */ } });
 
   if (helpMod && typeof helpMod.mountHelp === 'function') {
     try {
       help = await helpMod.mountHelp({ THREE, kit, house, dome, field, xr, boot: b, tear: { hot: !tear.old, grey: tear.grey },
-        mine: createMine({ media, presets }) }); dbg.helped = 'mounted';
+        mine: withFitRows(createMine({ media, presets }), fitStore()) }); dbg.helped = 'mounted';
       if (help.addCard) help.addCard('stop', { card: COPY.remote.stop, foot: COPY.remote.stop.foot });   // lane LISTEN: the PC's stop
     }
     catch (e) { help = null; dbg.helped = 'threw: ' + String(e && e.message || e).slice(0, 80); console.error('[house] help failed to mount', e); }
   }
   if (presets) presets.start();
+  // ---- lane OWNLATE: the player's own pictures and words when the CCP app's bridge comes on after the load ----
+  // (./ownLate.js) On the website the bridge mostly turns on at the Enter press or after the trust step, after the
+  // manifest and the words were read: each change to on asks the PC once, each drop takes the PC's pictures away.
+  let ownLate = null;
+  if (domeHost().base === 'site') {
+    ownLate = followOwn({ bridge, media, presets, wordsOnAtStart,
+      onPictures: () => {
+        // a dome that had no picture at the load (no Scrolller consent on the site) is dealt now
+        if (!dealer && shell.tiles && media.items.length) { dfeed.append(media.items); wire(shell.tiles); }
+      },
+      onOffer: () => { if (help && typeof help.refreshOptions === 'function') help.refreshOptions(); } });
+    ownLate.check();
+  }
   let away = null;
   try { away = installAwayLine({ THREE, kit, xr, dome }); } catch (e) { away = null; }
 
   // ---- the places ----
-  const moments = createMoments({ moment: (name) => house.moment(name) });
+  const moments = createMoments({ moment: (name) => house.moment(name), seen: (id) => house.seen(id) });
   let awake = null;          // 'drift' | 'cut' | null (the doors)
   let gen = 0;
   let selfGo = false;
@@ -330,7 +357,7 @@ async function main() {
   }
   function lobby(on) { b.setHold(on ? LOBBY.hold : 0, false, LOBBY.key); }
   function credit() {
-    const want = (screen === 'doors' || screen === 'watch') && doors.pictures > 0 && doorRemote.some(Boolean);
+    const want = (screen === 'doors' || screen === 'watch') && doors.pictures > 0 && doorPics.remote;
     if (want) sourceCredit.hold('house:doors'); else sourceCredit.drop('house:doors');
   }
   function setScreen(s) {
@@ -455,12 +482,14 @@ async function main() {
     } });
   listenRef = listen;
   // lane HSUX: the pick that waited on the Enter button while the player accepted the PC's certificate comes back
-  { const kept = bridgeDoor.takePick(); if (kept) listen.onIntent(kept, { first: false }); }
+  // preview bug 2: else the pick that waited on the Enter button when the page loaded again (listen.js ARMED)
+  { const kept = bridgeDoor.takePick(); if (kept) listen.onIntent(kept, { first: false }); else listen.restore(); }
   // lane LOBBY2: the account's live bridge rides on every intent answer, so the PC is found with no send at all
-  remote = createRemote({ storage: store, onIntent: (it, o) => listen.onIntent(it, o),
+  remote = createRemote({ storage: store, opened: openedId, onIntent: (it, o) => listen.onIntent(it, o),
     onBridge: (br, o) => { bridgeDoor.live(br, o); },
     // lane LINKDOOR: signed out (a 401) puts "Link with the CCP app" over the doors; linked, a quiet mark
     onStatus: (st) => {
+      if (st !== 'unknown') bridgeDoor.heard();   // lane LINK: the website answered
       doors.setLink(st === 'signed-out' ? 'offer' : st === 'linked' ? 'linked' : st === 'unknown' && linkFlow.view().phase === 'linked' ? 'linked' : null);
       if (st === 'signed-out') linkFlow.reset();
       else if (st === 'linked' && linkFlow.view().phase !== 'linked') { linkFlow.forget(); if (screen === 'link') setScreen('doors'); }
@@ -470,6 +499,7 @@ async function main() {
   xr.on('start', () => remote.nudge());
   xr.on('end', () => remote.nudge());
   remote.start();
+  bridgeDoor.listening();   // lane LINK: the press waits on the first answer from now, a few seconds at most
 
   // both grips held in a mode: back to the doors (never while the room is held)
   const grips = { left: false, right: false, hold: createGripHold(GRIPS_S) };
@@ -479,7 +509,7 @@ async function main() {
   setScreen('doors');
 
   // lane TEAR: the frame log (numbers to the kit while a session presents) and its pose check, drawn-frame matrices
-  const flog = createFrameLog({ flags: tear, boot: b, help: () => (help ? help.stats() : null),
+  const flog = createFrameLog({ flags: tear, boot: b, help: () => (help ? help.stats() : null), governor: () => (gov ? gov.state() : null),   // pass 23 (lane PERF)
     state: () => ({ where: house.where, screen, paused: house.paused, options: house.options, card: help ? help.card : null, speed: still.rate() }) });
   // lane PCVR: a failed VR start goes home as its own line (it never presents, so no frame line would carry it)
   if (flog.on && typeof b.onStartRecord === 'function') b.onStartRecord((rec) => { if (rec) flog.startError(rec); });
@@ -498,6 +528,22 @@ async function main() {
     };
   }
 
+  // pass 23 (lane PERF): the frame governor, on in the headset (it reads only presenting frames), gov=off leaves it out
+  const govK = govKnob(location.search);
+  const gov = govK.off ? null : createGovernor({ pin: govK.pin });
+  let govHz = 72, govHzAt = -1, govFov = false, govMip = 1;
+  function govFrame(dt, presenting) {
+    if (!gov) return null;
+    const game = awake === 'cut' && modes.cut ? modes.cut.cut : null;
+    const inLevel = presenting && !!game && house.where === 'play' && game.mode === 'play' && game.phase === 'play';
+    const eligible = inLevel && !house.paused && !(game.still && game.still.on) && !(help && help.card);
+    if (presenting && (govHzAt < 0 || (govHzAt += dt) > 1)) { govHzAt = 0; try { const r = b.xrInfo().rate; if (r > 0) govHz = r; } catch (e) { /* keep */ } }
+    const rung = gov.frame(dt * 1000, govHz, eligible);
+    const eff = inLevel ? rungEffects(rung) : rungEffects(0);
+    if (eff.foveate !== govFov) { govFov = eff.foveate; try { if (eff.foveate && b.renderer.xr.setFoveation) b.renderer.xr.setFoveation(1); } catch (e) { /* ignore */ } }
+    if (eff.mipEvery !== govMip) { govMip = eff.mipEvery; try { const s = modes.cut && modes.cut.api && modes.cut.api.sync; if (s && s.setMipEvery) s.setMipEvery(govMip); } catch (e) { /* ignore */ } }
+    return eff;
+  }
   b.onFrame((dt, presenting) => {
     flog.frame(dt, presenting);
     // lane TEAR: a held room is never turned by the gaze (the card and the menu stand in the rig, the room must not slide behind them)
@@ -510,11 +556,21 @@ async function main() {
     const run = house.paused ? 0 : dt;
     // lane SMOOTH: the room's speed (1 runs, 0 still), the sound and the video pictures eased with it
     const speed = still.frame();
+    // pass 23 (lane PERF): the frame governor (house/governor.js) reads this frame's period and, in a level, applies its rung
+    const govEff = govFrame(dt, presenting);
     if (fill.allTiles == null && dealer && shell.tiles && ((dealer.counts && dealer.counts.dealt) || 0) >= shell.tiles.tiles.length) mark('allTiles');
     if (speed > 0) {
-      if (dealer) dealer.frame(dt * speed, depthNorm(dome.depth));
-      shell.frame(dt * speed);
+      // pass 20 (director): in a Stillness the room slows with the play field and catches up after the release, as on
+      // the cut page (dome/cut/main.js); at rest the rate is 1 and nothing changes
+      const game = awake === 'cut' && modes.cut ? modes.cut.cut : null;
+      const roomK = game && game.still && game.still.rate > 0 ? Math.min(STILL.roomMax, game.still.rate) : 1;
+      // pass 23 (lane PERF): the room's live tile clips upload 15 a second while a Play level runs (house/tileRate.js)
+      if (dealer && dealer.setLiveStep) dealer.setLiveStep(govEff && govEff.tileStepS ? govEff.tileStepS : levelTileStep({ awake, where: house.where, phase: game && game.phase, mode: game && game.mode, paused: house.paused, full: tileFull }));
+      if (dealer && dealer.setLiveHeld) dealer.setLiveHeld(!!(govEff && govEff.tilesHeld));
+      if (dealer) dealer.frame(dt * speed * roomK, depthNorm(dome.depth));
+      shell.frame(dt * speed * roomK);
     }
+    doorPics.frame(dt, speed);
     doors.frame(dt);
     linkCard.frame(dt);
     if (house.where === 'doors') moments.doors(run, { screen, filled: fill.allTiles != null });
@@ -524,7 +580,11 @@ async function main() {
       if (awake === 'drift' && house.where === 'drift') moments.drift(run, { bubbles: m.bubbles() });
       else if (house.where === 'session' || house.where === 'play') moments.run(run);
     }
-    if (house.where !== 'doors' && !house.paused && grips.hold.step(dt, grips.left, grips.right)) toDoors();
+    // pass 22 (lane CARDS): a card up in a run keeps the next power-up card POWER.gapS of running time away
+    if (help && help.card && (house.where === 'session' || house.where === 'play')) moments.card();
+    // pass 22 (director): never while a level plays, where each grip starts a power-up (flow.js gripsGoHome)
+    if (gripsGoHome(house.where) && !house.paused && grips.hold.step(dt, grips.left, grips.right)) toDoors();
+    else if (!gripsGoHome(house.where)) grips.hold.step(0, false, false);
     // the controllers' rays while the room is held: the session's own lines, at full speed (the owner: "the lasers got stuck")
     pointers.frame(presenting && house.paused);
     hum.frame(dt);
@@ -540,7 +600,7 @@ async function main() {
   window.addEventListener('pagehide', () => {
     try { dfeed.flush(); } catch (e) { /* ignore */ }
     remote.stop();
-    for (const h of [modes.drift, modes.cut, doors, linkCard, linkFlow, away, help, listen, sent, bridgeDoor]) { try { if (h && h.dispose) h.dispose(); } catch (e) { /* ignore */ } }
+    for (const h of [modes.drift, modes.cut, doorPics, doors, linkCard, linkFlow, away, help, listen, sent, bridgeDoor, ownLate]) { try { if (h && h.dispose) h.dispose(); } catch (e) { /* ignore */ } }
     flat.dispose();
     audio.dispose();
     hum.dispose();
@@ -574,16 +634,16 @@ async function main() {
       return {
         presenting: !!xr.presenting, where: house.where, screen, awake, paused: house.paused, holders: holding.holders(), options: house.options,
         session: house.session, difficulty: house.difficulty, swaps: dbg.swaps, mounts: { ...dbg.mounts }, refused: dbg.refused || 0,
-        doors: doors.state(), menuShots: menuShots.stats(), moments: moments.stats(), hush: hush.stats(), hum: hum.stats(), still: still.stats(), pointers: pointers.stats(), keeper: keeper.stats(), help: dbg.helped, error: dbg.error,
+        doors: doors.state(), doorPics: doorPics.stats(), menuShots: menuShots.stats(), moments: moments.stats(), hush: hush.stats(), hum: hum.stats(), still: still.stats(), pointers: pointers.stats(), keeper: keeper.stats(), help: dbg.helped, error: dbg.error,
         preset: dome.preset ? dome.preset.id : null, needCard: presets ? presets.needCard : null,
         drift: modes.drift ? modes.drift.stats() : null, cut: modes.cut ? modes.cut.stats() : null,
         gpu: { textures: mem.textures | 0, geometries: mem.geometries | 0 }, video: media.stats ? { live: media.video ? media.video.live : null, max: media.maxDecoders } : null,
         fill: { ...fill }, hold: +b.holdLevel.toFixed(3), holds: b.holds(), depth: +dome.depth.toFixed(3),
         turn: { gaze: b.turnState().gazeOk, parked: dome.focus === TURN_PARK }, grips: +grips.hold.held.toFixed(2),
         tiles: shell.tiles ? shell.tiles.tiles.length : 0, dealt: dealer && dealer.counts ? dealer.counts.dealt : 0,
-        seen: ['c1', 'c2', 'c3', 'c4'].filter((id) => house.seen(id)),
+        seen: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'].filter((id) => house.seen(id)),
         remote: remote.stats(), listen: listen.stats(), sent: sent ? sent.state() : null,
-        host: domeHost().mode, bridge: bridge.stats(), bridgeDoor: bridgeDoor.state(),
+        host: domeHost().mode, bridge: bridge.stats(), bridgeDoor: bridgeDoor.state(), ownLate: ownLate ? ownLate.stats() : null,
         link: { band: doors.link, flow: linkFlow.stats(), card: linkCard.state() },
         tear: { ...tear, log: flog.stats() },
         // lane MINE: the pictures and words picks, counts only (never a phrase, a file name or an address)
@@ -592,6 +652,7 @@ async function main() {
           return { pictures: p ? p.value : null, own: p ? p.own : null, remote: p ? p.remote : null, app: p ? p.appSource : null, words: w ? w.value : null, ownWords: w ? w.own : null,
             items: media.items.length, ownShown: media.items.filter((it) => !it.remote).length, turns: d ? d.pictures : null, onDome: d ? d.wantedOnDome : null, fullMs: d ? d.fullMs : null };
         } catch (e) { return null; } })(),
+        screenFit: fitStore().stats(),   // lane DOME
         motion: b.motion ? b.motion.level : null, enter: (() => { const e = document.getElementById('enter-vr'); return e ? e.textContent : null; })(),
       };
     },

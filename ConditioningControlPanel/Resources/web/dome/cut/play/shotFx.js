@@ -161,8 +161,16 @@ export const FEEL = Object.freeze({
   textPopS: 0.13,        // the swell's length, s
   textPop: 0.25,         // how far it swells past its size at the top (was 0.4)
   textPopBeat: 0.4,      // on the beat (was 0.6)
+  // ---- pass 20 (lane BUFF): the shot in a Rush, by the Rush look's strength 0..1 (eased in and out, thinned at its end)
+  rushWhite: 0.3,        // white gold: the gold mixed this far toward white, for the glow and the trail
+  rushTrail: 1.25,       // the trail this many times as long on the clock (a uniform: every trail in the air)
+  pierceHead: 1.6,       // a pierce shot's head this many times as wide...
+  pierceSpread: 1.5,     // ...and its trail this much wider off the line...
+  pierceLife: 0.65,      // ...and each trail grain this long a life (it flies on to the farthest target: the fill stays)
+  streamSize: 0.62,      // a stream dart this size of a shot...
+  streamSpeed: 1.6,      // ...and this many times as quick
   // ---- pools
-  shots: 8,
+  shots: 12,
 });
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : (v === v ? v : 0));
@@ -186,6 +194,27 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }`;
+
+/**
+ * Pass 23 (lane FLAIR): a spark's shape and life. A spark (a mote that flies: it has drag) starts a little big and
+ * pale, shrinks and cools into its own colour as it dies, and drags a short tail behind it while it is young and
+ * fast, so it reads as a streak of light, never a flat dot. A glow that swells in place (no drag) is drawn as it
+ * was. No white: pale, as pass 16 asked. The tail is left out when the sprite layer is nearly full.
+ */
+export const SPARK = Object.freeze({ big: 1.25, small: 0.5, pale: 0.6, paleU: 0.3, cool: 0.45, tailS: 0.024, tailMin: 0.3, tailU: 0.6, tailA: 0.45, tailSize: 0.7, room: 0.8 });
+export function sparkDot(sprites, p, a, pale) {
+  if (!(a > 0.003)) return;
+  if (!(p.drag > 0)) { sprites.dot(p.x, p.y, p.z, p.size, p.cr, p.cg, p.cb, a); return; }
+  const u = p.life > 0 ? clamp01(p.age / p.life) : 1;
+  const w = u < SPARK.paleU ? SPARK.pale * (1 - u / SPARK.paleU) : 0, c = 1 - SPARK.cool * u;
+  const r = (p.cr + (pale[0] - p.cr) * w) * c, g = (p.cg + (pale[1] - p.cg) * w) * c, b = (p.cb + (pale[2] - p.cb) * w) * c;
+  const sz = p.size * (SPARK.big + (SPARK.small - SPARK.big) * u);
+  sprites.dot(p.x, p.y, p.z, sz, r, g, b, a);
+  if (u < SPARK.tailU && !(sprites.count >= sprites.cap * SPARK.room)) {
+    const sp = Math.hypot(p.vx, p.vy, p.vz);
+    if (sp > SPARK.tailMin) sprites.dot(p.x - p.vx * SPARK.tailS, p.y - p.vy * SPARK.tailS, p.z - p.vz * SPARK.tailS, sz * SPARK.tailSize, r, g, b, a * SPARK.tailA);
+  }
+}
 
 /** The streak's share 0..1 for a combo (full at FEEL.streakFull hits in a row). */
 export function streakK(combo) { return clamp01((Number(combo) || 0) / FEEL.streakFull); }
@@ -244,8 +273,9 @@ export function createShots({ mote, rand = Math.random, C, THREE = null }) {
   const recs = [];
   for (let i = 0; i < FEEL.shots; i++) {
     recs.push({ live: false, seq: 0, o: V(), p: V(), d: V(), len: 0, flight: 1, age: 0, life: 0, hit: false, beat: false,
-      size: 1, alpha: 1, shedN: 0, shed: 0, next: 0, low: false, gc: [0, 0, 0], cc: [0, 0, 0], hc: [0, 0, 0] });
+      size: 1, alpha: 1, shedN: 0, shed: 0, next: 0, low: false, gc: [0, 0, 0], cc: [0, 0, 0], hc: [0, 0, 0], head: 1, spread: 1, grain: 1, quiet: false });
   }
+  let tailK = 1;   // pass 20 (BUFF): the trail's length on the clock, 1 at rest, FEEL.rushTrail in a full Rush (setRush)
   const trail = createTrail({ THREE, cap: FEEL.trailCap, drag: FEEL.trailDrag, shrink: FEEL.trailShrink, hot: FEEL.trailHot, glow: FEEL.trailGlow,
     tail: FEEL.trailLifeS, fall: FEEL.trailFall });
   const tc = [0, 0, 0];
@@ -278,10 +308,15 @@ export function createShots({ mote, rand = Math.random, C, THREE = null }) {
     k.d.x = dx / L; k.d.y = dy / L; k.d.z = dz / L;
   }
 
-  function fire(o, p, { hit = false, beat = false, streak = 0, low = false, flight = 0 } = {}) {
+  /** Pass 20 (BUFF): rush 0..1 the Rush look now, kind its buff ('chain' | 'pierce' | 'stream'), auto a Stream shot. */
+  function fire(o, p, { hit = false, beat = false, streak = 0, low = false, flight = 0, rush = 0, kind = null, auto = false } = {}) {
     let k = recs.find((q) => !q.live);
     if (!k) k = recs.reduce((m, q) => (q.age > m.age ? q : m));
     k.live = true; k.age = 0; k.hit = !!hit; k.beat = !!beat; k.low = !!low; k.seq = ++seq;
+    const rk = clamp01(rush);
+    k.quiet = !!auto; k.head = kind === 'pierce' ? 1 + (FEEL.pierceHead - 1) * rk : 1; k.spread = kind === 'pierce' ? 1 + (FEEL.pierceSpread - 1) * rk : 1;
+    k.grain = kind === 'pierce' ? 1 + (FEEL.pierceLife - 1) * rk : 1;
+    if (!(flight > 0) && kind === 'stream' && rk > 0) flight = flightTime(Math.hypot(p.x - o.x, p.y - o.y, p.z - o.z)) / (1 + (FEEL.streamSpeed - 1) * rk);
     k.fresh = true;   // drawn at the hand in the frame of its press, aged from the next
     k.o.x = o.x; k.o.y = o.y; k.o.z = o.z; k.p.x = p.x; k.p.y = p.y; k.p.z = p.z;
     setLine(k);
@@ -294,13 +329,16 @@ export function createShots({ mote, rand = Math.random, C, THREE = null }) {
     k.next = 0;
     shotLook(k.hit, k.beat, streak, look);
     k.size = look.size; k.alpha = look.alpha; k.shedN = look.shed; k.shed = 0;
+    if (kind === 'stream' && rk > 0) k.size *= 1 + (FEEL.streamSize - 1) * rk;   // pass 20: a smaller, quicker dart
     // the glow: the room's accent, hotter with the streak, gold on the beat; the core: white, warm on the beat; the head
     // a bright tint of the glow
     if (k.beat) { mix(k.gc, C.gold, C.gold, 0); mix(k.cc, C.gold, C.white, 0.55); }
     else { mix(k.gc, C.accent, C.hot, 0.6 * clamp01(streak)); mix(k.cc, C.white, C.white, 0); }
-    mix(k.hc, k.gc, C.white, k.hit ? 0.12 : 0.04);
+    // pass 20 (BUFF): in a Rush the shot turns white gold, as far as the Rush look is in
+    if (rk > 0) { mix(tc, C.gold, C.white, FEEL.rushWhite); mix(k.gc, k.gc, tc, rk); mix(k.cc, k.cc, C.white, rk); }
+    mix(k.hc, k.gc, C.white, (k.hit ? 0.12 : 0.04) + 0.25 * rk);
     // sparks out of the hand, forward in a cone
-    const n = low ? Math.ceil(FEEL.muzzleSparks / 2) : FEEL.muzzleSparks;
+    const n = low || k.quiet ? Math.ceil(FEEL.muzzleSparks / 2) : FEEL.muzzleSparks;   // pass 20: a Stream shot's muzzle is quiet
     for (let q = 0; q < n; q++) {
       const sp = FEEL.muzzleSparkMps * (0.6 + 0.8 * rand());
       const jx = (rand() - 0.5) * 0.9, jy = (rand() - 0.5) * 0.9 + 0.15, jz = (rand() - 0.5) * 0.9;
@@ -353,11 +391,11 @@ export function createShots({ mote, rand = Math.random, C, THREE = null }) {
       let jx = rand() - 0.5, jy = rand() - 0.5, jz = rand() - 0.5;
       const dot = jx * k.d.x + jy * k.d.y + jz * k.d.z;
       jx -= dot * k.d.x; jy -= dot * k.d.y; jz -= dot * k.d.z;
-      const jl = Math.hypot(jx, jy, jz) || 1, off = FEEL.trailSpread * headRadius(de) * sz * Math.sqrt(rand()) / jl;
+      const jl = Math.hypot(jx, jy, jz) || 1, off = FEEL.trailSpread * k.spread * headRadius(de) * sz * Math.sqrt(rand()) / jl;
       x += jx * off; y += jy * off; z += jz * off;
       const dv = FEEL.trailDrift * r0 * (0.3 + 0.7 * rand());
       const glint = rand() < FEEL.trailGlint ? (k.low ? 2 : 1) : 0;
-      const life = trailLife(rand(), glint);
+      const life = trailLife(rand(), glint) * tailK * k.grain;   // pass 20: longer in a Rush (setRush), shorter on a pierce
       hueTurn(k.gc, (rand() - 0.5) * 2 * FEEL.trailHue, tc);
       const ago = Math.max(0, k.age - k.flight * Math.pow(Math.min(1, s / k.len), inv));
       trail.emit(x, y, z, (rand() - 0.5) * 2 * dv, (rand() - 0.5) * 2 * dv, (rand() - 0.5) * 2 * dv, life,
@@ -384,6 +422,18 @@ export function createShots({ mote, rand = Math.random, C, THREE = null }) {
     trail.flush();
   }
 
+  /**
+   * Pass 24 (STILL): put a shot's head at `age` (the play lane's own pace for a marked shot), shedding its trail and
+   * motes along what it passed, as step does. Never past its flight (it lands by the play lane's word).
+   */
+  function walk(k, age, eye) {
+    if (!k || !k.live || !(k.flight > 0)) return;
+    const before = along(k.age / k.flight) * k.len;
+    k.age = Math.max(0, Math.min(k.flight * 0.999, Number(age) || 0));
+    const now = along(k.age / k.flight) * k.len;
+    if (now > before && before < k.len) { shedTrail(k, before, now, eye); shedAlong(k, before, now, eye); }
+  }
+
   /** Draw the shots as they are now (and age them by dt first when it is given). */
   function draw(sprites, eye, dt = 0) {
     if (dt > 0) step(dt, eye);
@@ -402,7 +452,7 @@ export function createShots({ mote, rand = Math.random, C, THREE = null }) {
       if (k.age < k.flight + 0.03) {
         const x = k.o.x + k.d.x * h, y = k.o.y + k.d.y * h, z = k.o.z + k.d.z * h;
         const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
-        const r = headRadius(d) * Math.min(1.4, k.size) * (k.hit ? 1 : 0.85) * (flying ? 1 : 0.7);
+        const r = headRadius(d) * Math.min(1.4, k.size) * (k.hit ? 1 : 0.85) * (flying ? 1 : 0.7) * k.head;
         const far = clamp01((d - FEEL.haloNearM) / 0.6);
         if (far > 0.1) sprites.dot(x, y, z, r * FEEL.haloK, k.gc[0], k.gc[1], k.gc[2], FEEL.haloA * far * Math.min(1, k.alpha) * fade);
         if (mesh && hn < FEEL.shots) {
@@ -416,9 +466,9 @@ export function createShots({ mote, rand = Math.random, C, THREE = null }) {
       // the muzzle: a small colour puff at the hand, with a white core unless the visuals are gentle
       if (k.age < FEEL.muzzleS) {
         const u = k.age / FEEL.muzzleS;
-        const ga = k.low ? 0.4 * Math.sin(Math.PI * u) : 0.7 * (1 - u);
+        const ga = (k.low ? 0.4 * Math.sin(Math.PI * u) : 0.7 * (1 - u)) * (k.quiet ? 0.5 : 1);
         sprites.dot(k.o.x, k.o.y, k.o.z, FEEL.muzzleGlow * (0.7 + 0.5 * u) * Math.min(1.15, k.size), k.gc[0], k.gc[1], k.gc[2], ga * Math.min(1, k.alpha));
-        if (!k.low) sprites.dot(k.o.x, k.o.y, k.o.z, FEEL.muzzleCore * (0.6 + 0.8 * u) * Math.min(1.15, k.size), k.cc[0], k.cc[1], k.cc[2], 0.9 * (1 - u) * (1 - u) * Math.min(1, k.alpha));
+        if (!k.low && !k.quiet) sprites.dot(k.o.x, k.o.y, k.o.z, FEEL.muzzleCore * (0.6 + 0.8 * u) * Math.min(1.15, k.size), k.cc[0], k.cc[1], k.cc[2], 0.9 * (1 - u) * (1 - u) * Math.min(1, k.alpha));
       }
     }
     if (mesh) {
@@ -430,8 +480,16 @@ export function createShots({ mote, rand = Math.random, C, THREE = null }) {
     return n;
   }
 
+  /** Pass 20 (BUFF): the Rush look now (0..1): every trail in the air runs as long as FEEL.rushTrail at 1 (one uniform). */
+  function setRush(k) {
+    const v = 1 + (FEEL.rushTrail - 1) * clamp01(k);
+    if (v === tailK) return;
+    tailK = v;
+    trail.setTail(FEEL.trailLifeS * tailK);
+  }
+
   return {
-    fire, aim, step, draw, mesh, trail, trailMesh: trail.mesh,
+    fire, aim, step, walk, draw, mesh, trail, trailMesh: trail.mesh, setRush,
     live: () => recs.reduce((m, k) => m + (k.live ? 1 : 0), 0),
     /** For a probe: the shots in the air now, numbers only. */
     now: () => recs.filter((k) => k.live).map((k) => ({ age: Math.round(k.age * 1000) / 1000, len: Math.round(k.len * 1000) / 1000, hit: k.hit, beat: k.beat,

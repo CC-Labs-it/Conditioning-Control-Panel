@@ -38,7 +38,7 @@
  * ==========================================================================*/
 
 import * as uiKit from '../../../dtrh/engine/xr/ui/index.js';
-import { CARD_IDS, CARD_FOR_MOMENT, OPTIONS_BUTTON, helpCardFor } from '../contract.js';
+import { CARD_IDS, SEEN_IDS, RECAP_ID, CARD_FOR_MOMENT, OPTIONS_BUTTON, helpCardFor } from '../contract.js';
 import { yLine as bareYLine, yLineHeight, drawYLine, measureYLine, refreshYLines, HELP_LOOK, Y_DEG } from './look.js';
 import { detectDevice, setDevice, device, sigOf } from './device.js';
 import { buildCardPanel } from './cards.js';
@@ -126,6 +126,15 @@ export function mountHelp({
 
   // ---- placing --------------------------------------------------------------------------------------------------
   let hudParent = null;
+  /** Pass 32 (lane SHOW): where the chip sits now: HOUSE's own place, else Play's (clear of the waveform), else the
+   *  mode's (the doors, Drift, a Session). */
+  const chipPlaceOf = () => { const P = PLACE[mode()]; return S.chipPlace || (house.where === 'play' && P.chipPlay) || P.chip; };
+  function placeChipNow() {
+    const at = chipPlaceOf();
+    chip.panel.placeAt(at);
+    if (mode() === 'flat') chip.panel.mesh.rotation.set(0, 0, 0);
+    S.chipAt = at;
+  }
   function placeHud() {
     const m = mode();
     const parent = m === 'vr' ? (xr.headLocked || xr.head) : flatCam();
@@ -134,7 +143,7 @@ export function mountHelp({
     // on the flat page the pill and the chip lie flat on the screen, as a page's own corner would
     const flatten = (p) => { if (m === 'flat') p.mesh.rotation.set(0, 0, 0); };
     if (pill) { pill.panel.placeAt(P.pill); flatten(pill.panel); if (pill.panel.mesh.parent !== parent) parent.add(pill.panel.mesh); }
-    if (chip) { chip.panel.placeAt(S.chipPlace || P.chip); flatten(chip.panel); if (chip.panel.mesh.parent !== parent) parent.add(chip.panel.mesh); }
+    if (chip) { placeChipNow(); if (chip.panel.mesh.parent !== parent) parent.add(chip.panel.mesh); }
     const greyParent = m === 'vr' ? xr.head : flatCam();
     if (grey && greyParent && grey.mesh.parent !== greyParent) greyParent.add(grey.mesh);
     hudParent = parent;
@@ -204,7 +213,7 @@ export function mountHelp({
     return c;
   }
   function showCard(id, why) {
-    if (!CARD_IDS.includes(id) && !extra.has(id)) return false;
+    if (!SEEN_IDS.includes(id) && id !== RECAP_ID && !extra.has(id)) return false;   // pass 22: the power-up cards and the recap too
     if (S.card === id) return true;
     house.pause('card');                    // held for the new card first, so a replaced card never lets the room run
     if (S.card) closeCard('replaced');
@@ -306,7 +315,9 @@ export function mountHelp({
     if (key === 'help') { showCard(helpCardFor(house.where, house.session), 'help'); closeOptions('row', { thenPending: false }); return; }
     if (key === 'menu') { closeOptions('row', { thenPending: false }); try { openDomeMenu(); } catch (e) { /* the menu is the dome's */ } return; }
     if (key === 'doors') { closeOptions('row', { thenPending: false }); S.pending = null; house.go('doors'); return; }
-    if (key === 'exit') { closeOptions('row', { thenPending: false }); S.pending = null; house.exit(); }
+    if (key === 'exit') { closeOptions('row', { thenPending: false }); S.pending = null; house.exit(); return; }
+    // lane DOME: any other row is a provider's plain row (the Session screen's reset): it applies, the menu stays open
+    if (mine && typeof mine.pick === 'function') { try { mine.pick(key); } catch (e) { /* the provider's own fault */ } if (S.options) optionsPanel(); }
   }
 
   // ---- the device the player holds (lane ONBOARD) ----
@@ -376,6 +387,15 @@ export function mountHelp({
   }
   if (dome && typeof dome.on === 'function') offs.push(dome.on('button', onButton));
   else if (xr && typeof xr.on === 'function') offs.push(xr.on('button', onButton));
+  // lane OWNLATE: what the pictures and words rows offer can move while the menu is open (the CCP app's bridge came on
+  // or went, house/ownLate.js): the open menu is drawn again with the new rows, as a device change does above
+  function refreshOpenOptions() {
+    if (!S.options) return false;
+    const before = opts;
+    const o = optionsPanel();
+    if (o && o !== before) { put(o.panel, 'options'); if (presenting()) o.panel.bindRays(xr); }
+    return true;
+  }
 
   function onKey(e) {
     if (!e || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -434,7 +454,10 @@ export function mountHelp({
     if (grey) grey.set(useGrey ? smooth(S.a.grey) : 0);
     if (pill) { pill.panel.setOpacity(smooth(ease('pill', house.paused ? 1 : 0, step))); if (pill.panel.mesh.visible) show(pill, ms); }
     if (chip) {
-      const a = ease('chip', chipWanted() ? 1 : 0, step);
+      // pass 32 (lane SHOW): a new place (Play's, or back) is taken while the chip is faded out, never as a jump in view
+      const moving = chipPlaceOf() !== S.chipAt;
+      const a = ease('chip', chipWanted() && !moving ? 1 : 0, step);
+      if (moving && a <= 0) placeChipNow();
       chip.panel.setOpacity(smooth(a));
       const bind = presenting() && a > 0.5;
       if (bind !== chipBound) { if (bind) chip.panel.bindRays(xr); else chip.panel.unbindRays(); chipBound = bind; }
@@ -507,9 +530,12 @@ export function mountHelp({
     panels: livePanels,
     get card() { return S.card; },
     get optionsOpen() { return S.options; },
+    /** Lane OWNLATE: the open options menu drawn again when its rows' offers moved (nothing when it is closed). */
+    refreshOptions: () => { try { return refreshOpenOptions(); } catch (e) { return false; } },
     get pending() { return S.pending ? S.pending.id : null; },
     stats: () => ({
       card: S.card, cardWhy: S.cardWhy, options: S.options, pending: S.pending ? S.pending.id : null, chip: chipWanted(),
+      chipAt: S.chipAt ? { az: S.chipAt.az, el: S.chipAt.el, distanceM: S.chipAt.distanceM } : null,   // pass 32 (lane SHOW)
       alpha: Object.fromEntries(Object.entries(S.a).map(([k, v]) => [k, Math.round(v * 100) / 100])),
       paused: house.paused, where: house.where, mode: mode(), field: !!field, ...counts,
       optionRows: optsKeys || null, device: sigOf(device()),

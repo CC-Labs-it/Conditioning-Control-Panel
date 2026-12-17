@@ -33,7 +33,7 @@ export const TARGET = Object.freeze({
   // 0.36 to 0.42 m is about 10 degrees across at four metres, as wide as a card's height at half size there.
   bubbleR: Object.freeze([0.36, 0.42]),
   flareS: 0.34,            // a shot bubble's own ghost swells and flares this long (when the play lane stops drawing it)
-  flareSwell: 0.4,         // it grows by this much while it goes
+  flareSwell: 0.15,        // it grows by this much while it goes (pass 24, BUBBLE: was 0.4, a ghost that read as a big ring)
   flareBright: 1.9,        // its film tint is lifted this far in its kind's colour
   flourishS: 0.42,         // a card thrown by a flash bubble flips in and settles over this long
   flourishFrom: 0.6,       // its size as it leaves (a share of the play lane's), overshooting to flourishPeak
@@ -49,13 +49,13 @@ export const TARGET = Object.freeze({
 export function burstPlan(kind, onBeat, m = 1) {
   const mk = m > 0 ? Math.min(1, m) : 0;
   const k = onBeat ? 1.5 : 1;
-  const base = { subliminal: 16, spiral: 24, glitch: 22, flash: 26 }[kind] || 18;
+  const base = { subliminal: 10, spiral: 14, glitch: 13, flash: 15 }[kind] || 11;   // pass 23 (BUBBLE): fewer motes, the droplets and the ring carry the pop
   return {
     kind: KIND_ROW[kind] ? kind : 'flash',
-    motes: Math.min(48, Math.round(base * k * mk)),
+    motes: Math.min(28, Math.round(base * k * mk)),
     rings: onBeat ? 2 : 1,
     gold: !!onBeat,
-    bloom: (kind === 'flash' ? 1.35 : 1) * (onBeat ? 1.25 : 1),
+    bloom: Math.min(1, (kind === 'flash' ? 0.9 : 0.8) * (onBeat ? 1.15 : 1)),   // pass 23: never past the bubble's own size
     life: kind === 'subliminal' ? 1.1 : kind === 'glitch' ? 0.32 : 0.6,
     pattern: kind === 'spiral' ? 'arms' : kind === 'glitch' ? 'streaks' : kind === 'subliminal' ? 'rise' : 'star',
   };

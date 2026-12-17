@@ -182,7 +182,7 @@ test('watch, mounted: nothing is dealt at all; a click shoots nothing; then play
   s.cut.setPhase('play');
   const t0 = s.cut.time();
   s.cut.setPlan(PLAN.map((e) => ({ ...e, at: e.at + t0, popAt: e.popAt + t0 })));
-  await frames(s, h, 9);
+  await frames(s, h, 11);   // pass 27: the card floats about 40 % longer
   assert.equal(s.events.spawn.length, 2, 'play deals the plan again');
   assert.equal(s.events.miss.length, 1, 'and an unshot card is a miss again');
   h.dispose();

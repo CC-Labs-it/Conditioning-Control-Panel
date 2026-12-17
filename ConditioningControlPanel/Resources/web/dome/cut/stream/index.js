@@ -47,6 +47,12 @@
  * Lane PICKER (2026-12-10): the house's picker lists every level, a page of six (flow.js PAGE) at a time, shortest
  * first; the arrows beside the cards and the stick (dome 'stick', up or down, from either hand) turn the page, which is
  * kept between visits and moves to the page of the video a run played (a pick from the CCP app too).
+ *
+ * Pass 30 (lane LIVE, stream/livelevel.js): a card whose video has no level yet (no catalogue track, no level file)
+ * waits for the kit server's build of one (/__cut/level/<id>.json) on the loading card, which then names the real
+ * step and fills its bar; the run starts when the level is ready, or after LIVE_WAIT.maxS or a failed build on the
+ * live plan (the built level is used from the next play). The house's picker shows the videos sent from the PC's
+ * /send page first (/__cut/sent.json, asked again every LIVE_WAIT.sentPollMs while the picker shows).
  * ==========================================================================*/
 
 import * as kit from '../../../dtrh/engine/xr/ui/index.js';
@@ -68,6 +74,7 @@ import { createPickHot } from '../score/pickHot.js';
 import { WORDS as SCORE_WORDS, playedLabel } from '../score/look.js';
 // lane PAGE (the CCP home bridge): the routes come from the host seam (the kit's, the static levels, the PC's video)
 import { domeHost } from '../../core/webhost.js';
+import { waitForLevel, sentFirst, sentKey, LIVE_WAIT, WAIT_COPY, lineHoldLeft } from './livelevel.js';   // pass 30 (lane LIVE); pass 31 lineHoldLeft
 
 export const LAYOUT = Object.freeze({
   pick: { el: 2, d: 1.45 },
@@ -117,6 +124,7 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     video: null, audio: null, clock: null, capS: null, countLeft: 0, endedBy: null, waitStart: false,
     span: null,   // round 14 (lane POOL-B): the run's { startS, lenS, stretch } (stream/stretch.js runOf), null between runs
     all: [], page: 0,   // lane PICKER: the house's every level as cards, and the page shown (kept between visits)
+    sent: [], sentKey: '', levelId: null,   // pass 30 (lane LIVE): the videos sent from the PC, the picked video with no level
     m: {},   // measurements of the current run (ms, numbers only)
     history: [],
   };
@@ -218,6 +226,21 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     } catch (e) { S.tracks = []; }
   }
   function useTracks() { return S.tracks.length > 0; }
+  // pass 30 (lane LIVE): the videos sent from the PC's /send page (the kit server only), newest first
+  const kitHere = () => { try { return domeHost().mode === 'kit'; } catch (e) { return false; } };
+  async function loadSent() {
+    if (!house || !kitHere()) return false;
+    try {
+      const r = await fetch('/__cut/sent.json', { cache: 'no-store' });
+      const j = r.ok ? await r.json() : null;
+      const list = j && Array.isArray(j.videos) ? j.videos : [];
+      const key = sentKey(list);
+      if (key === S.sentKey) return false;
+      const newest = list.length && (!S.sent.length || String(S.sent[0].id) !== String(list[0].id));
+      S.sent = list; S.sentKey = key;
+      return newest ? 'newest' : true;
+    } catch (e) { return false; }
+  }
 
   // lane PICKER: the house's picker is a page of every level; its posters are kept by id, so a page shown before shows
   // its pictures at once, and the ones that land later reach the picker together
@@ -260,7 +283,7 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
   function roll() {
     if (house) {
       // every level (round 14: a session on one with no Deeper show plays it plain), the page kept where it was
-      S.all = allLevels(S.tracks, S.pool || []).map((v) => cardOf(v));
+      S.all = sentFirst(S.sent, allLevels(S.tracks, S.pool || [])).map((v) => cardOf(v));   // pass 30: the sent videos first
       S.page = clampPage(S.page, S.all.length);
       S.cards = pageOf(S.all, S.page);
       return;
@@ -311,6 +334,7 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     // lane PICKER: back at the picker after the run, the page holding this video (a pick from the CCP app too)
     if (house) { const p = pageOfId(S.all, v.id); if (p >= 0) S.page = p; }
     S.runMode = cut.recording ? null : runModeFor(S.mode, v);
+    S.levelId = v.track || cut.recording ? null : String(v.id);   // pass 30 (lane LIVE): no catalogue level: maybe a built one
     S.knob = levelKnobFor(v, { recording: !!cut.recording, over: !!cut.overdub, mode: S.runMode || S.mode });
     setLevelKnob(params, S.knob);
     if (house && typeof house.onPick === 'function') {
@@ -364,11 +388,25 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     show(load.panel);
     const fail = (why) => { if (run !== S.run) return; m.failed = why; load.set({ failed: true, line: why }); };
     let info;
+    let lineAt = null;   // pass 31 (lane HOUSE): when the late or failed line showed, so it stays readable
     // lane PAGE: on the site the video comes from the CCP app on the PC (the bridge); with none connected, say so
     await routes.ready();
     if (run !== S.run) return;
+    // pass 30 (lane LIVE): a video with no level yet waits here for the kit's build (the card names the step)
+    if (S.levelId && by !== 'address' && kitHere()) {
+      const w = await waitForLevel({ id: S.levelId, alive: () => run === S.run, startedAt: Date.now(), onState: (x) => {
+        if (run !== S.run) return;
+        m.levelStep = x.step; m.levelShare = x.share;
+        load.set({ heading: x.state === 'building' ? WAIT_COPY.heading : '', line: x.line, progress: x.share });
+      } });
+      if (run !== S.run) return;
+      m.level = w.state; m.levelMs = w.ms;
+      if (w.state === 'ready' || w.state === 'none') load.set({ heading: '', line: COPY.fetching, progress: 0 });
+      else { load.set({ heading: '', progress: 0 }); lineAt = performance.now(); }   // late or failed: the line says the run follows the live beat
+    }
     const resolveUrl = routes.resolve(target);
-    if (!resolveUrl) { m.needApp = true; return fail(COPY.needApp); }
+    // preview bug 2: when the website says the CCP app runs, the line names the Windows network in place of "open CCP"
+    if (!resolveUrl) { m.needApp = true; m.blocked = typeof routes.blocked === 'function' && routes.blocked(); return fail(m.blocked ? COPY.blocked : COPY.needApp); }
     try {
       const r = await fetch(resolveUrl, { cache: 'no-store', headers: routes.headers() });
       info = await r.json();
@@ -379,7 +417,8 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     if (run !== S.run) return;
     m.resolvedMs = Math.round(performance.now() - m.pickAt);
     S.title = info.title || S.title;
-    load.set({ title: S.title, line: COPY.buffering });
+    // pass 31 (lane HOUSE): a late or failed line is kept while the first seconds fill (the bar still shows them)
+    load.set(lineAt == null ? { title: S.title, line: COPY.buffering } : { title: S.title });
 
     const v = document.createElement('video');
     v.crossOrigin = 'anonymous';
@@ -426,6 +465,9 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     if (run !== S.run) return;
     if (!ok) return fail(COPY.failed);
     m.readyMs = Math.round(performance.now() - m.pickAt);
+    // pass 31 (lane HOUSE): the late or failed line stays up LIVE_WAIT.lineHoldMs before the countdown takes the card
+    const holdMs = lineHoldLeft(lineAt, performance.now());
+    if (holdMs > 0) { m.lineHoldMs = holdMs; await new Promise((r) => setTimeout(r, holdMs)); if (run !== S.run) return; }
     const videoS = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : info.duration;
     // round 14 (lane POOL-B): the run's own length: the whole video, or the stretch its level is (cut.track.stretch says
     // where it sits in the video; the duration, the cap and the clock are the stretch's own)
@@ -473,6 +515,7 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
 
   function finish(by) {
     if (cut.phase !== 'play') return;
+    if (typeof cut.settle === 'function') cut.settle();   // pass 32 (PLAY): a running hold's marks pop and pay before the score is read
     const v = S.video;
     S.endedBy = by;
     if (v) { try { v.pause(); } catch (e) { /* ignore */ } }
@@ -547,9 +590,22 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
   // ---------------------------------------------------------------- start ----
   await loadPool();
   await loadTracks();
+  await loadSent();
   S.mode = modeInForce(S.mode, showCount(S.tracks));
-  if (ask.v) start(ask.v, ask.len === undefined ? (recallLen(storage) === undefined ? DEFAULT_LEN : recallLen(storage)) : ask.len, '', 'address');
+  if (ask.v) { S.levelId = null; start(ask.v, ask.len === undefined ? (recallLen(storage) === undefined ? DEFAULT_LEN : recallLen(storage)) : ask.len, '', 'address'); }
   else { cut.setPhase('pick'); showPick(true); }
+  // pass 30 (lane LIVE): a video sent from the PC while the picker shows becomes its first card (the first page shown)
+  let sentTimer = null;
+  if (house && kitHere()) {
+    sentTimer = setInterval(async () => {
+      if (cut.phase !== 'pick' || !shown.get(pick.panel).want) return;
+      const changed = await loadSent();
+      if (!changed || cut.phase !== 'pick' || !shown.get(pick.panel).want) return;
+      if (changed === 'newest') S.page = 0;
+      roll();
+      showPick(false);
+    }, LIVE_WAIT.sentPollMs);
+  }
 
   // pass 15 (lane SCORE): the end card shown now, the results card or the plain one
   const endCard = () => (shown.get(result.panel).want ? result : done);
@@ -585,6 +641,8 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
         // lane PICKER: the house picker's page, how many pages and levels, stick turns, posters on the page shown
         paging: house ? { page: S.page, pages: pageCount(S.all.length), levels: S.all.length, sticks: S.sticks || 0, shown: S.cards.length,
           posters: pick.state.posters.filter(Boolean).length, kept: posters.size } : null,
+        // pass 30 (lane LIVE): the sent videos, the first card's id, the picked video's level wait (m.level, m.levelMs)
+        sent: S.sent.map((x) => ({ id: String(x.id), state: x.state || null })), first: S.all.length ? String(S.all[0].id) : null, levelId: S.levelId,
       };
     },
     /** Lane PICKER, probes: turn the house picker's page by step (an arrow's press, as the trigger would); the page now. */
@@ -667,7 +725,7 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
     api.playId = (id) => {
       const want = String(id == null ? '' : id);
       const list = S.tracks.length ? trackCards(S.tracks, S.pool || [], [], Math.random, Infinity) : (S.pool || []);
-      const v = list.find((c) => c && String(c.id) === want);
+      const v = list.find((c) => c && String(c.id) === want) || S.all.find((c) => c && String(c.id) === want);   // pass 30: a sent video too
       if (!want || !v) return false;
       pickVideo(v, 'remote');
       return true;
@@ -681,6 +739,7 @@ export async function mount({ THREE, renderer, scene, field, xr, cut, boot, para
       for (const off of offs) { try { off(); } catch (e) { /* ignore */ } }
       tally.dispose();
       if (posterTimer) { clearTimeout(posterTimer); posterTimer = null; }
+      if (sentTimer) { clearInterval(sentTimer); sentTimer = null; }
       posters.clear();
       teardown();
       flat.dispose();

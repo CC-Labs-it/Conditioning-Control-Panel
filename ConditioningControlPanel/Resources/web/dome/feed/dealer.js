@@ -99,8 +99,19 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
   const slots = [];
   const posters = new Map();      // asset id -> { promise, value, refs }
   const prefetched = new Map();   // surfaceKey -> promise of content
+  // lane quest2: the sharp swaps prepared for the watched tile (surfaceKeys); a swap only acts on the watched tile,
+  // so they are released when the gaze moves on (each glance used to leave two 1024 px stills behind until a page turn)
+  let focusPre = [];
   let tiles = null, n = 0;
   let focused = -1, warm = -1;
+  // pass 23 (lane PERF): the most a live tile's clip reaches its texture, in seconds between uploads (30 a second by
+  // default); the house asks for fewer while a Play level runs (house/main.js LEVEL_TILES), setLiveStep(null) restores
+  let liveStepS = 1 / 30;
+  // pass 23 (lane PERF, the governor's rung): held, the live clips stop reaching their textures and their videos pause
+  // (the decoders rest); let go, each paused one plays again from where it stood
+  let liveHeld = false;
+  const heldVids = new Set();
+  const tickLive = (h) => { if (!liveHeld) { h.tick(liveStepS); return; } const v = h.video; if (v && !v.paused) { try { v.pause(); } catch (e) { /* ignore */ } heldVids.add(v); } };
   let gazeAz = 0, gazeEl = 0;
   let dealClock = 0, prefetchAt = -1, disposed = false, bookRetryAt = 0;
   // wave 5: slotRetries = deals whose poster waited out its decoder and were dealt again with the SAME item (never
@@ -380,25 +391,37 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
     counts.swaps++;
     deal(i, cut, { dur: DEAL.swapFadeS, slide: dir === 'back' ? -1 : 1 });
     // load what the next swap either way would deal, before the stick moves again
+    prepareSwaps(i);
+    return cut;
+  }
+
+  /** The sharp next and back of tile i, ready for the stick; kept while i is the watched tile. */
+  function prepareSwaps(i) {
     for (const d of ['next', 'back']) {
       const p = dfeed.peek(i, d);
       if (p && !prefetched.has(p.surfaceKey)) { const pr = prepare(p, true, i); pr.then(warmUp, () => {}); prefetched.set(p.surfaceKey, pr); }
+      if (p && i === focused && !focusPre.includes(p.surfaceKey)) focusPre.push(p.surfaceKey);
     }
-    return cut;
+  }
+  /** Lane quest2: the gaze left the tile; the swaps prepared for it that no swap took are released. */
+  function dropSwaps() {
+    for (const key of focusPre) {
+      const pr = prefetched.get(key);
+      if (pr) { prefetched.delete(key); pr.then(release, () => {}); }
+    }
+    focusPre = [];
   }
 
   function setFocused(i) {
     if (i === focused) return;
+    dropSwaps();
     focused = i;
     clipCounts.focusAt = i >= 0 ? now() : -1;
     clipCounts.movingAt = -1;
     clipCounts.watchedMoving = false;
     if (i >= 0) {
       sharpen(i);
-      for (const d of ['next', 'back']) {
-        const p = dfeed.peek(i, d);
-        if (p && !prefetched.has(p.surfaceKey)) { const pr = prepare(p, true, i); pr.then(warmUp, () => {}); prefetched.set(p.surfaceKey, pr); }
-      }
+      prepareSwaps(i);
     }
   }
 
@@ -528,7 +551,7 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
       if (claim) { claim.slot = meltFor; claim.handle.go(); clipCounts.claims++; }
     }
     if (claim) {
-      claim.handle.tick(1 / 30);
+      tickLive(claim.handle);
       if (claim.slot === focused && claim.handle.tex && !slots[focused].loading) meltIn(focused);
     }
     if (readyRoom) { if (!deck.ready && !deck.makeReady(onDome())) short++; }
@@ -550,7 +573,7 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
       if ((i === focused || i === warm) && !c.live.through && isClipContent(c)) { c.live.playThrough(); clipCounts.through++; }
       // polish round: a resting tile's clip reaches its texture small (media.js LIVE_CAP), the watched one whole
       if (c.live.cap) c.live.cap(i === focused || i === warm ? 0 : LIVE_CAP.rest);
-      c.live.tick(1 / 30);
+      tickLive(c.live);
       const lt = c.live.tex;
       const shown = tiles.current(i);
       if (lt && shown !== lt) {
@@ -914,6 +937,15 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
   return {
     bind, deal, dealPage, turnPage, swap, setFocused, frame, sharpen,
     setWarm(i) { warm = i; },
+    /** Pass 23 (lane PERF): seconds between a live tile's uploads at most; null or a bad value is 30 a second. */
+    setLiveStep(s) { const v = Number(s); liveStepS = s != null && v >= 1 / 60 && v <= 1 ? v : 1 / 30; },
+    get liveStep() { return liveStepS; },
+    /** Pass 23 (lane PERF): hold the live clips (paused, no uploads) or let them go (they play on). */
+    setLiveHeld(on) {
+      const h = !!on; if (h === liveHeld) return; liveHeld = h;
+      if (!h) { for (const v of heldVids) { try { const q = v.play(); if (q && q.catch) q.catch(() => {}); } catch (e) { /* ignore */ } } heldVids.clear(); }
+    },
+    get liveHeld() { return liveHeld; },
     setGaze(az, el) { gazeAz = az; gazeEl = el; },
     slot: (i) => slots[i],
     /** The live element of slot i, or null (the watched tile's `media` in dome.focus). */

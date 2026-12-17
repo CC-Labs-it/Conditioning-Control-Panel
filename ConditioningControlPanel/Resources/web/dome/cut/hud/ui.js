@@ -54,6 +54,12 @@ export const LAYOUT = Object.freeze({
   rushSinkDeg: 1.2,               // how far it sinks in the streak mode
   rushFade: 0.55,                 // and how much fainter it gets
   aheadS: 8,                      // a drop this near ahead glows on its mark
+  chargeGap: 1.05, chargeR: 0.5,  // pass 20 (lane ROOM): the Stillness charge arc's radius (degrees)
+  // pass 22 (lane READY): the Stillness mark sits at the waveform's lower left end, where the eyes already are (the
+  // left grip's side); the same place mirrored at the lower right end (x = -markX) is kept free for the right grip's
+  // power-up mark, which is not built yet
+  markX: -18.1, markY: -2.6,
+  totalY: 2.4, totalDeg: 2.1,     // pass 20 (lane ROOM): the set's total, above the waveform's middle, under the picture
 });
 
 const DEG = Math.PI / 180;
@@ -80,6 +86,7 @@ void main() {
 const FRAG = /* glsl */`
 uniform vec2 uSize;
 uniform float uAlpha, uFill, uFull, uProg, uKick, uBeat, uAhead, uSongOn, uMeterOn;
+uniform vec4 uCharge;   // pass 20 (lane ROOM): the Stillness charge 0..1, ready 0..1, shown 0..1; pass 22: the breath 0..1
 uniform vec4 uSec[${MAX_MARKS}];
 uniform float uSecN;
 uniform vec3 uTrack, uAcc, uHot, uPale, uGold, uSecond, uInk;
@@ -122,6 +129,23 @@ void main() {
   over(warm, halo * 0.55);
   over(uTrack, mIn * 0.24);
   over(fc, mIn * fx * notch * (0.85 + 0.15 * uKick));
+
+  // ---- pass 20 (lane ROOM): the Stillness charge, a small arc, filling clockwise from the top; pass 22 (lane READY):
+  // beside the waveform's lower left end, and when ready a soft glow that breathes with the hand's ring (one swell a bar)
+  float cOn = uCharge.z * uMeterOn;
+  if (cOn > 0.001) {
+    vec2 cq = p - vec2(${LAYOUT.markX.toFixed(2)}, ${LAYOUT.markY.toFixed(2)});
+    float br = uCharge.y * uCharge.w;
+    float cr = length(cq), cd = abs(cr - ${LAYOUT.chargeR.toFixed(2)} * (1.0 + 0.08 * br)) - 0.07;
+    float ring = inside(cd, 0.04) * cOn;
+    float ang = fract(atan(cq.x, cq.y) / 6.2831853 + 1.0);
+    float filled = 1.0 - smoothstep(uCharge.x - 0.012, uCharge.x + 0.012, ang);
+    vec3 cc = mix(uAcc, uPale, uCharge.y);
+    over(uInk, cOn * exp(-max(cd, 0.0) / 0.3) * 0.3);
+    over(uTrack, ring * 0.22);
+    over(cc, ring * filled * (0.75 + 0.25 * uCharge.y));
+    over(cc, cOn * uCharge.y * exp(-max(cd, 0.0) / (0.25 + 0.1 * br)) * (1.0 - ring) * 0.35 * (0.7 + 0.6 * uCharge.w));
+  }
 
   // ---- the song line: played brighter, sections along it, the head where the clock is
   if (uSongOn > 0.5) {
@@ -201,6 +225,12 @@ export function placeFacing(obj, azDeg, elDeg, d) {
  * The instrument's pieces as boxes in its own degrees, { wave, score, meter, song } each { x0, x1, y0, y1 }: what
  * a test checks for overlaps and for staying inside the strip and under the video. Pure.
  */
+/** Pass 22: the Stillness mark's box (side -1, its place) and the free place mirrored (side 1), degrees. Pure. */
+export function markBox(side = -1, L = LAYOUT) {
+  const r = L.chargeR + 0.07 + 0.08 * L.chargeR, x = side < 0 ? L.markX : -L.markX;
+  return { x0: x - r, x1: x + r, y0: L.markY - r, y1: L.markY + r };
+}
+
 export function layoutBoxes(L = LAYOUT, waveHalfH = 2.3, scoreW = 5.2) {
   const sw = (L.scoreDeg * scoreW) / 2.6;   // the number's own width at most (seven characters), not its panel's
   return {
@@ -238,6 +268,7 @@ export function createUi({ THREE, kit, parent, createCanvas, renderOrder = 60 })
     uL1: { value: new THREE.Vector4(L.meterX, L.meterY, L.meterHalf, L.meterR) },
     uL2: { value: new THREE.Vector4(L.songY, L.songHalf, L.songR, L.tickH) },
     uL3: { value: new THREE.Vector4(L.headR, L.dropR, 0, 0) },
+    uCharge: { value: new THREE.Vector4() },   // pass 20 (lane ROOM); pass 22: w the breath
   };
   const stripGeo = new THREE.PlaneGeometry(L.wDeg * mpd, L.hDeg * mpd);
   const stripMat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, depthTest: true });
@@ -264,6 +295,34 @@ export function createUi({ THREE, kit, parent, createCanvas, renderOrder = 60 })
   } }));
   const scoreWidget = panel.widgets[0];
   scoreWidget.hit = () => null;
+
+  // ---- pass 20 (lane ROOM): the set's total after a Stillness (one draw while it shows, none otherwise)
+  const tpx = kit.textPx(L.totalDeg);
+  const TW = Math.round(tpx * 4.4), TH = Math.round(tpx * 1.5);
+  const tpanel = kit.createPanel({ THREE, createCanvas, width: TW, height: TH, background: null, name: 'cut-hud-total', overlay: false, maxHz: 24 });
+  tpanel.mesh.renderOrder = renderOrder + 1;
+  tpanel.mesh.position.set(0, L.totalY * mpd, 0.004);
+  tpanel.mesh.scale.setScalar(kit.scaleForDistance(L.dist));
+  tpanel.mesh.visible = false;
+  group.add(tpanel.mesh);
+  const tst = { drawn: -1, alpha: 0 };
+  tpanel.add(kit.paint({ x: 0, y: 0, w: TW, h: TH, key: '', draw: (c) => {
+    kit.drawText(c, '+' + scoreText(tst.drawn), TW / 2, TH / 2, { px: tpx, weight: 700, color: kit.COLORS.hudText, align: 'center',
+      glow: rgba('#ffd27a', 0.85), glowBlur: tpx * 0.2, maxW: TW - 8 });
+  } }));
+  const totalWidget = tpanel.widgets[0];
+  totalWidget.hit = () => null;
+  /** The set's total (a number) at alpha 0..1 (hud/index.js, sync/room.js createSetTotal); null or 0 hides it. */
+  function total(n, alpha) {
+    const a = n != null && st.choice !== 'off' ? Math.max(0, Math.min(1, alpha || 0)) : 0;
+    tst.alpha = a;
+    tpanel.mesh.visible = a > 0.003;
+    if (!tpanel.mesh.visible) return;
+    const k = Math.max(0, Math.floor(n));
+    if (k !== tst.drawn) { tst.drawn = k; totalWidget.set({ key: 't' + k }); }
+    tpanel.update(nowMs());
+    tpanel.material.opacity = a;
+  }
 
   function setPalette(pal) {
     if (!pal) return;
@@ -301,12 +360,14 @@ export function createUi({ THREE, kit, parent, createCanvas, renderOrder = 60 })
       st.pulse = Math.max(0, st.pulse - dt / 0.35);
     }
     const n = Math.round(st.shown);
-    if (n !== st.drawn || v.full !== st.drawnGold) {
+    // pass 31 (lane HUD): a quiet foot (the board's, or a theater run) never shows the number, so its canvas is not
+    // redrawn either (it was, up to 24 a second through every count-up); the first frame it shows again draws it
+    if (!v.quiet && (n !== st.drawn || v.full !== st.drawnGold)) {
       if (n > st.drawn && st.drawn >= 0) st.pulse = 1;
       st.drawn = n; st.drawnGold = v.full;
       scoreWidget.set({ key: n + (v.full ? 'g' : '') + st.glow });
     }
-    panel.update(nowMs());   // the redraw budget only (maxHz), never gameplay timing
+    if (!v.quiet) panel.update(nowMs());   // the redraw budget only (maxHz), never gameplay timing
     panel.material.opacity = alpha;
     // round 9 (lane HOUSE): the quiet hud of a theater run: no score (its draw is skipped) and no streak meter
     panel.mesh.visible = !v.quiet;
@@ -316,6 +377,7 @@ export function createUi({ THREE, kit, parent, createCanvas, renderOrder = 60 })
     U.uAlpha.value = alpha;
     U.uFill.value = v.fill; U.uFull.value = v.full ? 1 : 0; U.uProg.value = v.progress;
     U.uKick.value = v.kick; U.uBeat.value = v.beat; U.uAhead.value = v.ahead; U.uSongOn.value = v.songOn ? 1 : 0;
+    U.uCharge.value.set(v.charge || 0, v.ready || 0, v.chargeOn || 0, v.breath || 0);   // pass 20 (lane ROOM); pass 22: the breath
     if (v.marks) {
       const arr = U.uSec.value;
       for (let i = 0; i < MAX_MARKS; i++) arr[i].set(v.marks[i * 4], v.marks[i * 4 + 1], v.marks[i * 4 + 2], v.marks[i * 4 + 3]);
@@ -324,9 +386,10 @@ export function createUi({ THREE, kit, parent, createCanvas, renderOrder = 60 })
   }
 
   return {
-    group, own, strip, panel, frame, place, setDrop, setPalette, setChoice,
+    group, own, strip, panel, tpanel, frame, place, setDrop, setPalette, setChoice, total,
     get choice() { return st.choice; },
-    stats() { return { choice: st.choice, visible: own.visible, shown: st.drawn, draws: own.visible ? 1 + (panel.mesh.visible ? 1 : 0) : 0, panelDraws: panel.draws, quiet: U.uMeterOn.value === 0 }; },
-    dispose() { parent.remove(group); stripGeo.dispose(); stripMat.dispose(); panel.dispose(); },
+    stats() { return { choice: st.choice, visible: own.visible, shown: st.drawn, draws: own.visible ? 1 + (panel.mesh.visible ? 1 : 0) : 0, panelDraws: panel.draws, quiet: U.uMeterOn.value === 0,
+      total: tpanel.mesh.visible ? tst.drawn : null, charge: +U.uCharge.value.x.toFixed(3) }; },
+    dispose() { parent.remove(group); stripGeo.dispose(); stripMat.dispose(); panel.dispose(); tpanel.dispose(); },
   };
 }

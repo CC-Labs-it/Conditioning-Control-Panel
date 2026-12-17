@@ -45,7 +45,8 @@ test('the stream and sync lanes ask the host seam for every cut route', () => {
   const stream = code(read('stream/index.js'));
   for (const lit of ["'/__cut/resolve", "'/__cut/pool.json'", "'/__cut/tracks.json'", '`/__cut/poster/']) assert.ok(!stream.includes(lit), 'no literal ' + lit);
   assert.ok(/const routes = domeHost\(\)\.cut;/.test(stream));
-  assert.ok(/const resolveUrl = routes\.resolve\(target\);\s*if \(!resolveUrl\) \{ m\.needApp = true; return fail\(COPY\.needApp\); \}/.test(stream), 'no video route: the card says the CCP app is needed');
+  // preview bug 2: with the website saying the CCP app runs and its PC not answering, the card names the Windows network
+  assert.ok(/const resolveUrl = routes\.resolve\(target\);[\s\S]{0,200}if \(!resolveUrl\) \{ m\.needApp = true; m\.blocked = typeof routes\.blocked === 'function' && routes\.blocked\(\); return fail\(m\.blocked \? COPY\.blocked : COPY\.needApp\); \}/.test(stream), 'no video route: the card says the CCP app is needed');
   assert.ok(/info\.media = routes\.media\(info\.media\);/.test(stream), 'the video address is the seam\'s, never the answer\'s as is');
   const sync = code(read('sync/index.js'));
   assert.ok(/const trackUrl = \(id\) => domeHost\(\)\.cut\.track\(id\);/.test(sync));

@@ -44,6 +44,11 @@
  * draws no target kicks; the song line stays. The waveform starts soft in
  * every theater mode, one flip of `wave` away from the owner's own pick.
  *
+ * Pass 27 (lane STREAK): THE STREAK BAR (hud/streakBar.js, two draws) under
+ * the picture's foot, with the board: twelve cells toward the next Rush, the
+ * streak's number standing on it as 3D digits; it takes the place of the
+ * board's streak tile, and the waveform sinks under it (waveSinkDeg).
+ *
  * Options: `ui` full | small | off (default full), `wave` off | soft | bright
  * (default bright), `rush` soft | strong | off (default soft; off also keeps
  * cut.rush closed, so nothing else reacts).
@@ -59,20 +64,33 @@ import { lowShare } from '../../core/motion.js';
 import { STREAK, createStreak, rushLevelOf, meterOf, settle, ease } from './streak.js';
 import { MAX_MARKS, songLength, songMarks, packMarks, progressOf } from './song.js';
 import { createUi, UI_CHOICES, UI_DEFAULT, UI_SCALE, LAYOUT, footRiseDeg } from './ui.js';
-import { SHRINK } from '../sync/heart.js';   // round 10 (lane LEVELS): the picture is drawn at this share of its box
+import { SHRINK, drawnShare } from '../sync/heart.js';   // round 10 (lane LEVELS): the picture is drawn at this share of its box
 import { createRush, RUSH_CHOICES, RUSH_DEFAULT } from './rush.js';
 import { WAVE, WAVE_CHOICES, WAVE_DEFAULT, createKicks, createTargets, kicksAhead, curvesAhead, hitEnv, sectionAt, hueKeys, neon, createLagEstimate } from './wave.js';
 import { createWaveLook, PARTICLES } from './waveLook.js';
-import { heartDropDeg, heartFaceDeg, hazeBus } from '../haze/bus.js';
+import { heartDropDeg, hazeBus } from '../haze/bus.js';
+import { barAt, breathOf } from '../play/readyFx.js';   // pass 22 (lane READY): the Stillness mark breathes with the hand's ring
+const _bar = { bar: 0, phase: 0 };
 import { createCorner } from './corner.js';   // round 8 (lane FAR): the quiet score at the video's top left corner
 import { tonePalette } from '../sync/tone.js';
 import { createQuietChoice, quietWave, QUIET, hudParts } from './quiet.js';   // round 9 (lane HOUSE): the quiet hud
+import { RUSH } from '../core/contract.js';
+import { roomRate, createLadder, createSetTotal, holdLights, ramp, boardKnob, boardDev } from '../sync/room.js';   // pass 20 (lane ROOM); pass 22 (SCORE): the knobs
+import { createBoard } from './board.js';   // pass 22 (lane SCORE): the scoreboard over the video
+import { createRails } from './rails.js';   // pass 23 (lane HUD): the charge rails on the picture's sides
+import { createCorners, cornersLive, cornerKnobs } from './corners.js';   // pass 24 (lane CUES): the head-locked corner glows
+import { createChimes } from '../play/sound.js';   // pass 24 (lane CUES): the ready chimes
+import { ROOM } from '../../core/state.js';   // pass 25 (lane CUES): the floor the bars stand over
+import { createStreakBar, waveSinkDeg } from './streakBar.js';   // pass 27 (lane STREAK): the streak bar under the picture's foot
+import { createRushWord } from './rushWord.js';   // pass 32 (lane SHOW): the Rush's word on the picture's top border
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const GOLD = '#ffd27a';
+/** Pass 20 (lane ROOM): a phrase's flourish along the waveform: how long it runs out to the ends, how bright (guesses). */
+export const FLOURISH = Object.freeze({ s: 0.9, amp: 0.9 });
 const DEG_R = Math.PI / 180;
 
-export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
+export async function mount({ THREE, renderer, field, scene, world = null, xr, dome, cut, boot, params }) {
   const host = field || scene;
   const switches = boot && boot.switches;
   const canvasFn = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -83,6 +101,39 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
   const rush = createRush({ THREE, field: host });
   const corner = createCorner({ THREE, kit, parent: host, createCanvas: canvasFn });
   const offs = [];
+  // pass 22 (lane SCORE): THE BOARD over the top band of the video. With it on (the default) it takes the place of the
+  // corner score, the foot's score, streak meter, charge arc and set total, and the waveform's four lights; board=off
+  // builds nothing and the hud is the one of pass 21 exactly.
+  const board = boardKnob(q) !== 'off' ? createBoard({ THREE, kit, parent: host, createCanvas: canvasFn }) : null;
+  // pass 23 (lane HUD): the charge rails on the picture's sides, the ready signs he sees without looking (one draw)
+  const rails = board ? createRails({ THREE, parent: host }) : null;
+  const railView = { show: 0, face: null, r: 5, cut, t: 0, low: 0, tone: null, world, floorY: ROOM.floorY };   // pass 25: the floor's cut
+  // pass 27 (lane STREAK): the streak bar under the picture's foot (two draws), with the board; it takes the place of
+  // the board's streak tile. board=off builds nothing
+  const sbar = board ? createStreakBar({ THREE, kit, parent: host, createCanvas: canvasFn }) : null;
+  const sview = { show: 0, size: 1, face: null, r: 5, cut, t: 0, low: 0, tone: null, world, floorY: ROOM.floorY, dev: null };
+  const sdev = { n: null, full: false };
+  // pass 32 (lane SHOW; the owner: "make the rush visible with a text above the video (the top border, pretty big)"):
+  // "rush" and the buff's name inside the picture's top border while a Rush runs (one draw), with the board
+  const rword = board ? createRushWord({ THREE, kit, parent: host, createCanvas: canvasFn }) : null;
+  const rwView = { on: false, name: null, face: null, r: 5, size: 1, low: 0, tone: null };
+  // pass 27 (lane CHAIN): hud/boardFlames.js mounts here with one line, when it lands
+  // pass 24 (lane CUES): blue lower left while the slow-mo is ready, orange lower right while the Laser is, riding with
+  // the head (xr.head: on the flat page nothing draws there); one quiet recorded chime at each moment of ready
+  const corners = createCorners({ THREE, parent: (xr && xr.head) || null, place: cornerKnobs(q) });   // pass 25: cornerdeg=, cornergain=
+  const chimes = createChimes({ cut });
+  const cues = { chimes: 0, hushes: 0 };
+  const bdev = { x: 0, lost: false, rush: false, s: null, slow: 1 };
+  for (const w of boardDev(q)) {
+    if (w === 'slowready') bdev.slow = 0.125;   // third pass: the sockets' opening ring at an eighth of its speed, for stills
+    else if (/^x[1-8]$/.test(w)) bdev.x = Number(w.slice(1));
+    else if (w === 'lost') bdev.lost = true;
+    else if (w === 'rush') bdev.rush = true;
+    else if (/^s[0-9]+$/.test(w)) bdev.s = Number(w.slice(1));
+  }
+  if (bdev.s != null || bdev.rush) { sdev.n = bdev.s != null ? bdev.s : 12; sdev.full = bdev.rush; sview.dev = sdev; }   // pass 27: boarddev=s5 | rush hold the bar too
+  const B = { shown: false };
+  const boardShown = () => !!board && cut.flowOn && !cut.theater && !cut.recording;
 
   let uiChoice = UI_DEFAULT, rushChoice = RUSH_DEFAULT, waveChoice = WAVE_DEFAULT;
   const waveQuiet = createQuietChoice({ quiet: QUIET.wave, when: quietWave });   // round 9 (lane HOUSE)
@@ -134,7 +185,7 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
   const forced = dev.level != null ? Math.max(0, Math.min(1, num(dev.level, 0))) : null;
   if (dev.count != null) streak.state.count = Math.max(0, Math.floor(num(dev.count, 0)));
   const lvl = { x: 0, v: 0 };
-  const S = { footRise: 0, show: 0, fill: 0, target: 0, kick: 0, beatSheen: 0, phaseSeen: false, events: 0, marks: new Float32Array(MAX_MARKS * 4), markN: 0, markList: [], len: 0, lenKey: '' };
+  const S = { footRise: 0, sink: 0, sinkUsed: 0, show: 0, fill: 0, target: 0, kick: 0, beatSheen: 0, phaseSeen: false, events: 0, marks: new Float32Array(MAX_MARKS * 4), markN: 0, markList: [], len: 0, lenKey: '' };
 
   function tell(on, level) { S.events++; cut.emit('rush', { on, level }); }
   function closeRush() {
@@ -143,6 +194,7 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
   }
   function onScore(s) {
     if (cut.theater) return;   // round 9 (lane HOUSE): no streak in a theater run
+    if (cut.flowOn) return;    // pass 20 (lane ROOM): with the round 12 rules the mode follows 'buff' (below)
     const ev = streak.score(s);
     if (!ev || rushChoice === 'off') return;
     if (ev.kind === 'begin') { cut.rush.on = true; cut.rush.since = cut.time(); tell(true, ev.level); }
@@ -152,6 +204,45 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
   offs.push(cut.on('score', onScore));
   offs.push(cut.on('beat', (b) => { if (cut.phase === 'play' && rushChoice !== 'off') rush.beat(!!(b && b.downbeat)); }));
   offs.push(cut.on('phase', (p) => { if (p !== 'play') closeRush(); }));
+  // pass 20 (lane ROOM): THE RUSH. With the round 12 rules (cut.flowOn) the mode opens on 'buff' on and closes softly
+  // on 'buff' off; hits in the Rush deepen it every STREAK.stepCuts, as the old streak did. flow=off keeps the old rule.
+  const R = { hits: 0, step: 0 };
+  offs.push(cut.on('buff', (e) => {
+    if (!e || !cut.flowOn) return;
+    if (e.on && rushChoice !== 'off' && !cut.theater) {
+      R.hits = 0; R.step = 1;
+      if (!cut.rush.on) { cut.rush.on = true; cut.rush.since = cut.time(); }
+      tell(true, rushLevelOf(1));
+    } else if (!e.on) { R.step = 0; if (cut.rush.on) { cut.rush.on = false; tell(false, 0); } }
+  }));
+  const onRushHit = (e) => {
+    if (!cut.flowOn || !cut.buff.on || !cut.rush.on || !e || e.by === 'beat' || e.by === 'gaze' || e.by === 'edge') return;
+    R.hits++;
+    const step = Math.min(STREAK.levels.length, 1 + Math.floor(R.hits / STREAK.stepCuts));
+    if (step > R.step) { R.step = step; tell(true, rushLevelOf(step)); }
+  };
+  for (const ev of ['pop', 'cut', 'wordcut']) offs.push(cut.on(ev, onRushHit));
+
+  // ---------------------------------------------------------------- the Stillness and the phrase (pass 20) ----
+  // the waveform holds to a line with four lights while the field stands still, the set's total shows after its
+  // release, and a phrase runs a flourish out along the band
+  const total = createSetTotal();
+  const lightsWant = new Float32Array(4), lightsNow = new Float32Array(4);
+  const P20 = { hold: 0, flourAge: 9, totals: 0, phrases: 0 };
+  offs.push(cut.on('release', () => total.release(cut.score ? cut.score.score : 0)));
+  offs.push(cut.on('markpop', (e) => total.markpop(!!(e && e.last))));
+  offs.push(cut.on('still', (e) => { if (e && !e.on && e.cancelled) total.cancel(); }));
+  offs.push(cut.on('phrase', () => { if (cut.phase === 'play' && !cut.theater) { P20.flourAge = 0; P20.phrases++; } }));
+  const ladder = createLadder();
+  if (board) {
+    offs.push(cut.on('beat', (b) => { if (cut.phase === 'play') board.beat(cut.time(), !!(b && b.downbeat)); }));
+    offs.push(cut.on('mult', (e) => { if (e && e.dir === 'up' && boardShown() && cut.phase === 'play') { board.stepUp(); P20.flourAge = 0; } }));
+    offs.push(cut.on('streak', (e) => { if (e && e.dir === 'lost' && boardShown()) { board.lost(e.was, cut.mult ? cut.mult.x : 1, cut.time()); if (sbar) sbar.lost(e.was); } }));
+    for (const ev of ['pop', 'cut', 'wordcut']) offs.push(cut.on(ev, (e) => { if (e && e.by !== 'edge' && e.by !== 'beat' && e.by !== 'gaze') board.hit(!!e.onBeat); }));
+    offs.push(cut.on('release', (e) => { if (e && e.n > 0) board.release(); }));
+    offs.push(cut.on('markpop', (e) => board.markpop(!!(e && e.last))));
+    offs.push(cut.on('still', (e) => { if (e && !e.on) board.cancel(); }));
+  }
 
   // ---------------------------------------------------------------- song ----
   function remark() {
@@ -199,9 +290,20 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
   offs.push(cut.on('tap', (p) => { if (p && Number.isFinite(p.t)) { const j = cut.judge(p.t); mark(j.err, j.onBeat); } }));
 
   // ---------------------------------------------------------------- frame ---
+  // pass 31 (lane HUD): the picture's face as haze/bus.js heartFaceDeg says it (null before the light shell has said),
+  // into one object of this mount's, so the frame allocates nothing
+  const _face = { halfAz: 0, halfEl: 0, el: 0, lo: 0, hi: 0 };
+  function faceNow() {
+    const h = hazeBus.heart;
+    if (!h.set) return null;
+    _face.halfAz = h.halfAz / DEG_R; _face.halfEl = h.halfEl / DEG_R; _face.el = h.el / DEG_R;
+    _face.lo = _face.el - _face.halfEl; _face.hi = _face.el + _face.halfEl;
+    return _face;
+  }
   const view = { show: 0, score: 0, fill: 0, full: false, progress: 0, songOn: false, marks: S.marks, markN: 0, ahead: 0.05, kick: 0, beat: 0, rush: 0, quiet: false };
   const rview = { level: 0, kick: 0, low: 0 };
   const cview = { show: 0, size: 1, score: 0, face: null, r: 5, tone: null };
+  const bview = { show: 0, size: 1, score: 0, t: 0, face: null, r: 5, tone: null, low: 0, rate: 1, cut, dev: bdev };   // pass 22
   const wview = { show: 0, songT: 0, kicks: W.packed, kickN: 0, curves: W.curves, hit: 0, bloom: 0, perfect: 0, marks: W.marks, low: 0, morph: 0 };
 
   function frameWave(dt, t, playing, low) {
@@ -242,6 +344,16 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
 
     wview.show = S.show; wview.songT = tE; wview.kickN = W.kickN; wview.hit = W.hit; wview.bloom = W.bloom;
     wview.perfect = W.perfect * W.perfect * (3 - 2 * W.perfect); wview.low = low; wview.morph = W.morph;
+    // pass 20 (lane ROOM): the held line and its four lights in a Stillness (each change over 0.3 s at least), the
+    // multiplier's warmth (steps 2 and 3), and a phrase's flourish running out along the band over FLOURISH.s
+    P20.hold = ramp(P20.hold, cut.still.on ? 1 : 0, dt, 0.3, 0.45);
+    holdLights(cut.still.on, cut.still.left, lightsWant);
+    for (let i = 0; i < 4; i++) lightsNow[i] = ramp(lightsNow[i], lightsWant[i], dt, 0.3, 0.3);
+    ladder.step(dt, cut.mult ? cut.mult.x : 1);
+    P20.flourAge += dt > 0 ? dt : 0;
+    const fu = P20.flourAge / FLOURISH.s;
+    wview.hold = P20.hold; wview.lights = B.shown ? null : lightsNow; wview.warm = ladder.wave;   // pass 22: the lights moved to the board
+    wview.flourPos = Math.min(1, fu); wview.flourAmp = fu < 1 ? FLOURISH.amp * Math.min(1, P20.flourAge / 0.3) * (1 - fu) * (1 - 0.5 * low) : 0;
     wave.frame(dt, wview);
   }
 
@@ -255,12 +367,17 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
     S.show = ease(S.show, playing ? 1 : 0, dt, 0.25);
     // the mode's level: the step's level, settled (a rise of about 0.9 s, a fall of about 1.8 s), or the dev hold
     const open = rushChoice !== 'off' && (forced != null ? forced > 0 : cut.rush.on);
-    const target = rushChoice === 'off' ? 0 : forced != null ? forced : cut.rush.on ? rushLevelOf(streak.state.step) : 0;
+    // pass 20 (lane ROOM): with the rules the level is the Rush's step, thinning over its last two bars so its end is
+    // no surprise
+    const flowRush = cut.flowOn && forced == null;
+    const thin = flowRush && cut.buff.on ? 0.5 + 0.5 * Math.max(0, Math.min(1, (cut.buff.left * RUSH.bars) / 2)) : 1;
+    const target = rushChoice === 'off' ? 0 : forced != null ? forced : cut.rush.on ? rushLevelOf(flowRush ? R.step : streak.state.step) * thin : 0;
     settle(lvl, playing || forced != null ? target : 0, dt, STREAK.riseS, STREAK.fallS);
     if (forced != null && !cut.rush.on && forced > 0) { cut.rush.on = true; cut.rush.since = t; }
     cut.rush.level = lvl.x;
     // the meter: charges with each hit, drains softly on a break, full while the mode is open
-    S.target = forced != null && forced > 0 ? 1 : meterOf(streak.state.count);
+    // pass 20 (lane ROOM): with the rules the meter counts cut.buff.count of RUSH.hits and drains with the Rush's time
+    S.target = forced != null && forced > 0 ? 1 : flowRush ? (cut.buff.on ? cut.buff.left : Math.min(1, cut.buff.count / RUSH.hits)) : meterOf(streak.state.count);
     S.fill = ease(S.fill, S.target, dt, S.target > S.fill ? STREAK.meterRiseS / 3 : STREAK.drainS / 3);
     const e = cut.energy || {};
     S.kick = Math.max(0, Math.min(1, e.kick || 0));
@@ -268,15 +385,16 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
     // one, else the grid's own
     if ((e.beatPhase || 0) > 0) S.phaseSeen = true;
     S.beatSheen = S.phaseSeen ? (e.beatPhase || 0) : beatAt(cut.grid, t).phase;
-    if (`${songLength(cut.track, cut.level)}|${S.markN}` !== S.lenKey) remark();
+    if (songLength(cut.track, cut.level) !== S.len) remark();   // pass 31: compared as a number (it was a new string a frame)
 
     // round 6 (lane TUNE): a portrait video hangs lower; the instrument at its foot and the streak's vanishing point
     // come down with it (haze/bus.js, written by the sync lane's light shell)
     const drop = heartDropDeg();
     // round 10 (lane LEVELS): the picture is drawn a tenth smaller about its middle, so its foot rose; the instrument
     // rises as much and keeps its place under the foot (the streak's vanishing point is the picture's middle: unmoved)
-    S.footRise = footRiseDeg(hazeBus.heart.halfEl / DEG_R, SHRINK);
-    ui.setDrop(drop - S.footRise); rush.setDrop(drop);
+    S.footRise = footRiseDeg(hazeBus.heart.halfEl / DEG_R, drop > 0 ? drawnShare(hazeBus.heart.halfAz, hazeBus.heart.halfEl) : SHRINK);   // pass 26: a portrait picture is smaller again; pass 27: a landscape one too
+    S.sinkUsed = S.sink;
+    ui.setDrop(drop - S.footRise + S.sinkUsed); rush.setDrop(drop);   // pass 27 (STREAK): the waveform sinks under the streak bar
     ui.place(lvl.x, S.kick * (1 - 0.5 * low));
     view.show = S.show;
     view.score = (cut.score && cut.score.score) || 0;
@@ -291,28 +409,102 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
     view.rush = lvl.x;
     view.score = parts.score ? view.score : 0;
     view.quiet = !parts.score;
+    // pass 22 (lane SCORE): with the board the foot keeps only its song line (no score, no meter, no charge arc)
+    B.shown = boardShown();
+    if (B.shown) view.quiet = true;
     if (!parts.meter) view.fill = 0;
+    // pass 20 (lane ROOM): the Stillness charge by the meter (only with the rules on, in play)
+    view.chargeOn = cut.flowOn && parts.meter && !cut.recording ? 1 : 0;
+    view.charge = cut.still.on || cut.still.catching ? 0 : cut.still.charge;
+    view.ready = cut.still.ready ? 1 : 0;
+    view.breath = cut.still.ready && !cut.still.on ? breathOf(barAt(cut.grid, t, _bar).phase, low > 0.5) : 0;   // pass 22 (READY): with the hand's ring
     ui.frame(dt, view);
+    const tot = total.frame(dt, cut.score ? cut.score.score : 0);
+    if (tot) P20.totals = total.stats.shown;
+    ui.total(tot && parts.score && !B.shown ? tot.total : null, tot ? tot.alpha * S.show : 0);
     // round 8 (lane FAR): the quiet score at the video's top left corner, where the picture hangs now; never while
     // the owner records a take (nothing is scored then)
-    cview.show = cut.recording || !parts.corner ? 0 : S.show;
+    cview.show = cut.recording || !parts.corner || B.shown ? 0 : S.show;
     cview.size = UI_SCALE[uiChoice] || 0;
     cview.score = view.score;
-    cview.face = heartFaceDeg();
+    cview.face = faceNow();   // pass 31: heartFaceDeg's numbers, written in place (it answered a new object a frame)
     cview.r = hazeBus.heart.r;
     cview.tone = cut.tone;
+    cview.mult = cut.flowOn ? cut.mult : null;   // pass 20 (lane ROOM): "x3" beside the number
     corner.frame(dt, cview);
+    if (board) {
+      bview.show = B.shown ? S.show : 0; bview.size = UI_SCALE[uiChoice] || 0; bview.score = (cut.score && cut.score.score) || 0;
+      bview.t = t; bview.face = cview.face; bview.r = cview.r; bview.tone = cut.tone; bview.low = low; bview.rate = roomRate(cut);
+      board.frame(dt, bview);
+    }
+    if (rails) {   // pass 23 (lane HUD): with the board, while a level plays
+      railView.show = B.shown && cut.phase === 'play' ? S.show : 0; railView.face = cview.face; railView.r = cview.r;
+      railView.t = t; railView.low = low; railView.tone = cut.tone;
+      rails.frame(dt, railView);
+    }
+    if (sbar) {   // pass 27 (lane STREAK): the streak bar, with the board, while a level plays
+      sview.show = B.shown && playing ? S.show : 0; sview.size = UI_SCALE[uiChoice] || 0; sview.face = cview.face; sview.r = cview.r;
+      sview.t = t; sview.low = low; sview.tone = cut.tone; sview.slow = bdev.slow;
+      sbar.frame(dt, sview);
+      // the waveform's tallest peak (1.9 of its half height) stays under the bar's foot, its song line over the floor
+      const sp = sbar.place(), mid = LAYOUT.el - (drop - S.footRise), st = sbar.floorNear();
+      const sink = sbar.group.visible && Number.isFinite(sp.bottom) ? waveSinkDeg(sp.bottom, mid + 1.9 * WAVE.halfH, mid + LAYOUT.songY - 0.5, st) : 0;
+      S.sink = ease(S.sink, sink, dt, 0.25);
+    }
+    if (rword) {   // pass 32 (lane SHOW): the Rush's word, while a Rush runs in a level (the board's dev rush holds it too)
+      const buffOn = !!(cut.buff && cut.buff.on);
+      rwView.on = B.shown && playing && (buffOn || (!cut.flowOn && !!cut.rush.on) || (forced != null && forced > 0) || bdev.rush);
+      rwView.name = buffOn ? cut.buff.kind : bdev.rush ? 'chain' : null;
+      rwView.face = cview.face; rwView.r = cview.r; rwView.size = UI_SCALE[uiChoice] || 0; rwView.low = low; rwView.tone = cut.tone;
+      rword.frame(dt, rwView);
+    }
+    {   // pass 24 (lane CUES): the corner glows and their chimes (the moment of ready is the glow's own)
+      // pass 33 (lane GLOW): lit while ready and while in use; the in-use breath keeps its own slow clock (corners.js)
+      const lowC = low > 0.5;
+      const m = corners.frame(dt, cut, cornersLive(cut), lowC);
+      if (playing) chimes.warm();   // the bus is made on the first gesture: the chimes decode as soon as it runs
+      if (m & 1 && chimes.play('slow')) cues.chimes++;
+      if (m & 2 && chimes.play('laser')) cues.chimes++;
+    }
     frameWave(dt, t, playing, low);
 
     rview.level = lvl.x;
     rview.kick = S.kick;
     rview.low = low;
-    rush.frame(dt, rview);
+    rush.frame(dt * roomRate(cut), rview);   // pass 20 (lane ROOM): the speed streaks slow with the field in a Stillness
   }
 
+  // pass 20 (lane ROOM): the mode's three draws and the set's total are hidden at rest, so main.js's warmScene skips
+  // them; compile them here once, so the first Rush and the first total never stall a frame
+  let warmed = 0;
+  function warmHidden() {
+    if (!renderer || !renderer.compile || !boot || !boot.activeCamera) return;
+    const hidden = [rush.lines, rush.rim, rush.rings, ui.tpanel.mesh, ...(board ? [board.group, board.plate, board.text] : []), ...(rails ? [rails.mesh] : []), ...(sbar ? [sbar.group, sbar.bar, sbar.digits] : []), ...(rword ? [rword.group, rword.mesh] : [])];   // pass 23 (HUD): the rails; pass 27: the streak bar; pass 32: the Rush's word
+    const was = hidden.map((m) => m.visible);
+    try { for (const m of hidden) m.visible = true; renderer.compile(host, boot.activeCamera(), scene || null); warmed++; } catch (e) { /* compiled on first use */ }
+    hidden.forEach((m, i) => { m.visible = was[i]; });
+    if (corners.mesh) {   // pass 24 (CUES): the corner glows hang on the head, outside the field: compiled on their own
+      const cv = corners.mesh.visible;
+      try { corners.mesh.visible = true; renderer.compile(corners.mesh, boot.activeCamera(), scene || null); } catch (e) { /* compiled on first use */ }
+      corners.mesh.visible = cv;
+    }
+    try { chimes.warm(); } catch (e) { /* decoded once the bus runs */ }
+  }
+  warmHidden();
+  if (xr && xr.on) { const off = xr.on('start', warmHidden); if (typeof off === 'function') offs.push(off); }
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const liveMarks = () => { let n = 0; for (let i = 0; i < WAVE.marks; i++) if (W.marks[i * 4 + 1] > 0) n++; return n; };
   const api = {
+    /** pass 22 (lane SCORE): the house is paused (its pill sits over the board's total): the board fades out over 0.3 s
+     *  and back on resume. The house calls this every frame with real time, also while the lanes' frames are held. */
+    hush(dt, on) {
+      if (board) board.hush(dt, on);
+      if (rword) rword.hush(dt, on);   // pass 32 (lane SHOW): the Rush's word fades with the board
+      // pass 24 (CUES): a card or the Y menu: the corners fade out on real time and a chime still sounding stops
+      if (corners.hush(dt, on)) { chimes.hush(); cues.hushes++; }
+    },
+    /** Pass 24 (lane CUES): the corner glows and the chimes, numbers only. */
+    cues: () => ({ corners: corners.stats(), chimes: chimes.stats(), played: cues.chimes, hushes: cues.hushes }),
     state() {
       return {
         ui: uiChoice, rush: rushChoice, wave: waveChoice, waveShown, quiet: !!cut.theater, footRise: +S.footRise.toFixed(2), streak: { count: streak.state.count, step: streak.state.step, on: streak.state.on },
@@ -323,13 +515,15 @@ export async function mount({ THREE, field, scene, dome, cut, boot, params }) {
           targets: W.targets.n, curves: W.fromLevel ? 'level' : 'live', lagMs: Math.round(W.lag.s * 1000), lagReads: W.lag.count,
           hit: r3(W.hit), bloom: r3(W.bloom), perfects: W.perfects, marks: liveMarks(), shots: W.shots, arrivals: W.arrivals, section: W.sec.kind,
         },
-        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats() },
+        look: { ui: ui.stats(), wave: wave.stats(), rush: rush.stats(), corner: corner.stats(), board: board ? board.stats() : null, rails: rails ? rails.stats() : null, corners: corners.stats(), streakBar: sbar ? sbar.stats() : null, rushWord: rword ? rword.stats() : null, waveSink: Math.round(S.sinkUsed * 1000) / 1000 },   // pass 23 (HUD): rails; pass 24 (CUES): corners
+        room: { hold: r3(P20.hold), lights: Array.from(lightsNow, r3), warm: r3(ladder.wave), totals: P20.totals, phrases: P20.phrases,
+          rushStep: R.step, rushHits: R.hits, compiled: warmed },
       };
     },
   };
 
   return {
     api, frame,
-    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); },
+    dispose() { for (const off of offs) { try { off(); } catch (e) { /* ignore */ } } wave.dispose(); ui.dispose(); rush.dispose(); corner.dispose(); if (board) board.dispose(); if (rails) rails.dispose(); if (sbar) sbar.dispose(); if (rword) rword.dispose(); corners.dispose(); chimes.dispose(); },
   };
 }

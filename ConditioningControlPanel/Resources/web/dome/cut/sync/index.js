@@ -51,6 +51,10 @@
  * warp, sync/heart.js setCue), and a pink band of CUE.pink.washS or longer
  * holds the room's tone on the pink pair for the band (sync/tone.js hold),
  * crossing over its ramp, back to the section's pair over two beats after it.
+ * Pass 30 (lane LIVE): a video with neither a level file nor a kit track level
+ * loads the kit's level built for it on demand (/__cut/level/<id>.json,
+ * liveLevelUrl); while that builds (202) the run deals the live plan, and the
+ * built level is used from the next play. stats().live says which.
  * window.__cut.lanes.sync is the probe's window: numbers and states only.
  * ==========================================================================*/
 
@@ -63,8 +67,11 @@ import { readSong, songEnergyAt, createSongEvents } from './song.js';
 import { createLag } from './lag.js';
 import { chooseLevel, gridFor, showFor } from './hand.js';
 import { createToneRoom, seedOf, PINK_WHEEL } from './tone.js';
+import { STILL_CROSS, roomRate } from './room.js';   // pass 20 (lane ROOM): the Stillness's room
 import { planToDeal, dealStats } from './deal.js';   // round 10 (lane LEVELS): the places nearer the middle, the difficulties
-import { faceDeg } from './heart.js';
+import { forcedVariant } from '../core/variants.js';   // pass 25 (lane LEVELS): the variant= switch, honoured in the deal too
+import { playFaceDeg } from './heart.js';
+import { fitStore, tiltFace } from './screenFit.js';   // pass 22 (lane READY): the seated default and the player's tilt
 import { stretchFits } from '../stream/stretch.js';   // round 14 (lane POOL-B): a level that is one stretch of a longer video
 import { domeHost } from '../../core/webhost.js';   // lane PAGE: the levels' routes (the kit's, or static files)
 /** Round 9 (lane HOUSE): a long pink band leans the room's tone to the pink pair by its strength times lean (a band of
@@ -74,6 +81,9 @@ export const PINK = Object.freeze({ lean: 2 });
 export const ENERGY_MODES = Object.freeze(['auto', 'file', 'live']);
 /** The room with no track at all: a calm level, the kick on the stand-in grid. */
 export const IDLE = Object.freeze({ level: 0.35, bass: 0.3, mid: 0.3, high: 0.25 });
+/** Pass 31 (LEVELS): a grid with no sections reads this one empty list, so a frame allocates none (and the tone room
+ *  keeps its sequence: a new array every frame made it start again). */
+const NO_SECTIONS = Object.freeze([]);
 
 const levelUrl = (id) => new URL('../levels/' + encodeURIComponent(id) + '.json', import.meta.url).href;
 /** The kit server's newest hand level of a video (serve-cut.mjs, lane TAKE); lane PAGE: none beside a site. */
@@ -81,6 +91,9 @@ const handUrl = (id) => domeHost().cut.hand(id);
 /** Round 6 (lane TRACKS): the level made from the video's catalogue track: the kit server's, or (lane PAGE) the static
  *  file beside the page on any other host (core/webhost.js cutRoutes). */
 const trackUrl = (id) => domeHost().cut.track(id);
+/** Pass 30 (lane LIVE): the kit server's level built on demand for any HypnoTube video (serve-cut.mjs); none beside a
+ *  site or the CCP app's bridge (the production home of the build is not decided). */
+export const liveLevelUrl = (id) => (/^\d{1,9}$/.test(String(id)) && domeHost().mode === 'kit' ? '/__cut/level/' + encodeURIComponent(id) + '.json' : null);
 
 export async function mount({ THREE, renderer, scene, world, field, xr, dome, media, cut, boot, shell, params }) {
   const q = params || new URLSearchParams('');
@@ -88,7 +101,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   const useFile = q.get('level') !== 'off';
   const wantHand = q.get('hand') === '1';
   const st = { level: 'none', levelWhy: null, source: 'idle', liveGrid: 0, loads: 0, look: 'none', lookWhy: null,
-    events: { onset: 0, section: 0, drop: 0 }, seeks: 0, hand: wantHand ? 'waiting' : 'off', handWhy: null };
+    events: { onset: 0, section: 0, drop: 0 }, seeks: 0, hand: wantHand ? 'waiting' : 'off', handWhy: null, live: 'off' };
   const offs = [];
   let level = null, song = null, songEvents = null, tap = null, follower = null, trackNo = 0, disposed = false;
   const fileE = { level: 0, kick: 0, bass: 0, mid: 0, high: 0 };
@@ -121,13 +134,32 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   }));
   const letGo = () => { cues.endAll(); washes.clear(); toneRoom.hold(-1); };
   offs.push(cut.on('show', letGo));
-  offs.push(cut.on('phase', (p) => { if (p !== 'play') letGo(); }));
+  offs.push(cut.on('phase', (p) => { if (p !== 'play') { letGo(); unstill(); } }));
+  // pass 20 (lane ROOM): the Stillness. The room drains to one cool tone and the song goes under a muffle on the
+  // squeeze; the room's own tone and the clear song come back on the release (or a cancel)
+  st.still = { holds: 0, releases: 0, cancels: 0 };
+  let muffled = false;
+  function unstill() {
+    toneRoom.still(false, STILL_CROSS.outS);
+    if (muffled && cut.audio && cut.audio.setMuffle) cut.audio.setMuffle(0, 0.15);
+    muffled = false;
+  }
+  offs.push(cut.on('still', (e) => {
+    if (!e) return;
+    if (e.on) {
+      st.still.holds++;
+      toneRoom.still(true, STILL_CROSS.inS);
+      if (cut.audio && cut.audio.setMuffle) { cut.audio.setMuffle(1); muffled = true; }
+    } else if (e.cancelled) { st.still.cancels++; unstill(); }
+    else unstill();
+  }));
+  offs.push(cut.on('release', () => { st.still.releases++; unstill(); }));
 
   function dropTap() { if (tap) { tap.dispose(); tap = null; } follower = null; }
 
   async function onTrack(track) {
     const mine = ++trackNo;
-    level = null; song = null; songEvents = null; prevEye = null; st.level = 'none'; st.levelWhy = null; st.liveGrid = 0; st.handWhy = null;
+    level = null; song = null; songEvents = null; prevEye = null; st.level = 'none'; st.levelWhy = null; st.liveGrid = 0; st.handWhy = null; st.live = 'off';
     const wantTrack = q.get('level') === 'track';   // round 6: read per track (the picker sets it before each start)
     // round 8 (lane OVER): hand=1 is read per track too, since the picker now sets it for a video with his take on it
     const wantHand = q.get('hand') === '1' && !wantTrack;
@@ -174,6 +206,23 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
         if (hand && !stretchFits(hand, track)) { hand = null; st.handWhy = 'another stretch of the video'; }
       } catch (e) { if (mine !== trackNo || disposed) return; st.handWhy = String(e && e.message || e); }
     }
+    // pass 30 (lane LIVE): a video with neither a level file nor a kit track level gets the kit's level built for it
+    // (/__cut/level/<id>.json); while that is still building (202) or failed, the run deals the live plan as before
+    if (!analysed && !hand) {
+      const url = liveLevelUrl(String(track.id));
+      if (url) {
+        try {
+          const r = await fetch(url, { cache: 'no-store' });
+          if (mine !== trackNo || disposed) return;
+          if (r.status === 200) {
+            const read = checkLevel(await r.json());
+            if (mine !== trackNo || disposed) return;
+            if (read.ok && stretchFits(read.level, track)) { analysed = read.level; why = null; st.live = 'loaded'; }
+            else st.live = 'bad: ' + (read.ok ? 'another stretch of the video' : read.why);
+          } else st.live = r.status === 202 ? 'building' : 'none (' + r.status + ')';
+        } catch (e) { if (mine !== trackNo || disposed) return; st.live = 'none: ' + String(e && e.message || e).slice(0, 60); }
+      }
+    } else st.live = 'off';
     let pick = chooseLevel({ analysed, hand, want: wantLevel, id: String(track.id) });
     if (pick.source === 'hand') {
       const chk = checkLevel(pick.level);
@@ -209,7 +258,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const aspect = v && v.videoWidth > 0 ? v.videoWidth / Math.max(1, v.videoHeight) : 9 / 16;
     let choice = 'far';
     try { if (look && look.heart && look.heart.stats().screen === 'near') choice = 'near'; } catch (e) { /* the look is optional */ }
-    return faceDeg(aspect, choice);
+    return tiltFace(playFaceDeg(aspect, choice), fitStore().get());   // pass 22: the spread follows the screen's tilt (the seated default)
   }
   const runLen = () => (cut.track ? (cut.track.capS > 0 ? cut.track.capS : cut.track.duration) : null);
   function liveKey() {
@@ -220,11 +269,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
   function deal() {
     if (disposed) return;
     const face = faceNow();
-    const key = [trackNo, level ? String(level.id) : '-', face.halfAz.toFixed(2), face.el.toFixed(2), cut.mode, cut.recording ? 1 : 0, cut.difficulty, liveKey()].join('|');
+    const forced = forcedVariant('?' + q.toString());
+    const key = [trackNo, level ? String(level.id) : '-', face.halfAz.toFixed(2), face.el.toFixed(2), cut.mode, cut.recording ? 1 : 0, cut.difficulty, liveKey(), forced || ''].join('|');
     if (key === dealKey) return;
     dealKey = key;
     const r = planToDeal({ level, mode: cut.mode, recording: !!cut.recording, difficulty: cut.difficulty, grid: cut.grid, face, runLen: runLen(),
-      id: cut.track && cut.track.id != null ? String(cut.track.id) : 'free' });
+      id: cut.track && cut.track.id != null ? String(cut.track.id) : 'free', forced });
     st.deal.deals++;
     st.deal.source = r.source; st.deal.difficulty = cut.difficulty;
     if (!level && r.plan == null) {
@@ -312,21 +362,21 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const per = cut.grid.beatsPerBar || 4;
     E.beatPhase = b.phase;
     E.barPhase = b.n >= 0 ? ((b.n % per) + b.phase) / per : b.phase;
-    E.section = level && (!level.gridless || (cut.grid.sections || []).length) ? section.energy : (live && F ? F.section : 0);
+    E.section = level && (!level.gridless || (cut.grid.sections || NO_SECTIONS).length) ? section.energy : (live && F ? F.section : 0);
   }
 
   /** 'onset', 'section' and 'drop' as the eye clock crosses them; nothing across a seek or outside play. */
   function writeEvents(tE) {
     if (cut.phase !== 'play') { prevEye = null; return; }
     if (prevEye != null && (tE < prevEye - 0.05 || tE - prevEye > 0.5)) st.seeks++;
-    if (songEvents && prevEye != null) songEvents.step(prevEye, tE, cut.grid.sections || [], emit);
+    if (songEvents && prevEye != null) songEvents.step(prevEye, tE, cut.grid.sections || NO_SECTIONS, emit);
     else if ((!level || level.gridless) && follower) {
       // the live fallback: the follower's hits as it hears them, a drop as it notices one
       follower.takeHits((h) => emit('onset', { band: h.band, t: h.t, strength: Math.round(h.strength * 100) / 100 }));
       const d = follower.energy.drop;
       if (d > 0.95 && liveDropWas <= 0.95) emit('drop', { t: tE, strength: 1 });
       liveDropWas = d;
-      const sec = cut.grid.sections || [];
+      const sec = cut.grid.sections || NO_SECTIONS;
       if (sec.length && section.index !== liveSection && section.index >= 0 && prevEye != null) {
         const s = sec[section.index];
         emit('section', { index: section.index, kind: s.kind, energy: Number.isFinite(s.energy) ? s.energy : 0.5, t: s.t });
@@ -340,10 +390,16 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
    * Round 6 (lane TONE): the tone of the section in force at the eye time, a fade over two beats from the one before;
    * 'tone' when a new one begins. The same level gives the same tones (seeded by its id; a track level by its own).
    */
+  // pass 31 (LEVELS): the tone's seed is made once a level or a track, never in a frame
+  let toneFor = undefined, toneTrack = undefined, toneSeed = 0;
   function writeTone(tE) {
-    const id = level ? String(level.id) + (level.handInfo && level.handInfo.from === 'track' ? ':track' : level.hand ? ':hand' : '')
-      : cut.track && cut.track.id != null ? String(cut.track.id) : 'free';
-    toneRoom.setSections(cut.grid.sections || [], seedOf(id));
+    if (level !== toneFor || cut.track !== toneTrack) {
+      toneFor = level; toneTrack = cut.track;
+      const id = level ? String(level.id) + (level.handInfo && level.handInfo.from === 'track' ? ':track' : level.hand ? ':hand' : '')
+        : cut.track && cut.track.id != null ? String(cut.track.id) : 'free';
+      toneSeed = seedOf(id);
+    }
+    toneRoom.setSections(cut.grid.sections || NO_SECTIONS, toneSeed);
     const b = beatAt(cut.grid, tE);
     const beatS = b.prev != null && b.next != null ? b.next - b.prev : 60 / (cut.grid.bpm || 100);
     const ev = toneRoom.step(section.index, tE, beatS);
@@ -356,7 +412,7 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     lag.frame(dt);
     const t = cut.time();
     const tE = t - lag.s;
-    sectionState(cut.grid.sections || [], tE, section);
+    sectionState(cut.grid.sections || NO_SECTIONS, tE, section);
     writeEnergy(t, tE, dt);
     writeEvents(tE);
     if (toneOn) writeTone(tE);
@@ -366,10 +422,12 @@ export async function mount({ THREE, renderer, scene, world, field, xr, dome, me
     const warp = cues.level('melt');
     st.cues.soften = Math.round(soften * 1000) / 1000; st.cues.warp = Math.round(warp * 1000) / 1000;
     if (look && look.heart && look.heart.setCue) look.heart.setCue(soften, warp);
-    if (look) look.frame(dt, tE, section, level);
+    if (look) look.frame(dt, tE, section, level, roomRate(cut));
   }
 
   const api = {
+    /** Pass 23 (lane PERF, the house's governor): the video's mip levels rebuilt on every n-th upload (1 = all). */
+    setMipEvery(n) { try { if (look && look.heart && look.heart.setMipEvery) look.heart.setMipEvery(n); } catch (e) { /* the look is optional */ } },
     /** Numbers and states for the probe. */
     stats() {
       return {

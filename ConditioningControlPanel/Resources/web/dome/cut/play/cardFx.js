@@ -31,6 +31,7 @@ import { createParticlePool, envelope } from '../../../dtrh/engine/xr/field/fxPo
 import { JUICE, hitPlan, seamGlow } from './cardJuice.js';
 import { burstPlan } from './targetLook.js';
 import { ASPECT } from './targetShatter.js';
+import { sparkDot } from './shotFx.js';   // pass 23 (FLAIR)
 
 export const FX = Object.freeze({ sprites: 1100, parts: 640, aura: 32, rings: 24, seams: 24, renderOrder: 11, auraOrder: 9 });
 
@@ -171,6 +172,7 @@ export function createCardFx({ THREE }) {
         crack(px + f.x * 0.004, py + f.y * 0.004, pz + f.z * 0.004, x1 + f.x * 0.004, y1 + f.y * 0.004, z1 + f.z * 0.004, plan.crackW * (hh / 0.21), plan.gold, view);
       }
     }
+    if (h.seam) return plan;   // pass 22 (BLADE): a laser cut is one seam of light along the stroke, no hit flash
     const R = hh * plan.ringR;
     ring(px, py, pz, R * 0.12, R, (0.01 * (hh / 0.21) + 0.003) * view, 0.45, hot, plan.gold ? 0.62 : 0.46);
     if (plan.rings > 1) ring(px, py, pz, R * 0.3, R * 1.6, (0.007 * (hh / 0.21) + 0.002) * view, 0.62, C.gold, 0.36, 0.07);
@@ -237,14 +239,15 @@ export function createCardFx({ THREE }) {
     // the face flares in its colour: a bloom on the middle, then the ring from the hit point
     // (sized to the bubble, never a wash: in the first stills a bloom of 1.3 film radii at 0.5 read as a white flash)
     am(x, y, z, 0, 0.02, 0, R * 0.85 * plan.bloom, kc, plan.kind === 'flash' ? 0.3 : 0.26, 0.42, 1, 0, 1);
-    ring(px, py, pz, R * 0.25, R * 2.1, 0.012 * far, 0.48, plan.gold ? C.gold : kc, 0.6);
-    if (plan.rings > 1) ring(x, y, z, R * 0.9, R * 3.0, 0.009 * far, 0.66, C.gold, 0.42, 0.07);
+    // pass 24 (director, the bubble lane's request): a 3D bubble asks for no ring here (b.noRing), its own fine pop ring is enough
+    if (!b.noRing) ring(px, py, pz, R * 0.25, R * 2.1, 0.012 * far, 0.48, plan.gold ? C.gold : kc, 0.6);
+    if (plan.rings > 1 && !b.noRing) ring(x, y, z, R * 0.9, R * 3.0, 0.009 * far, 0.66, C.gold, 0.42, 0.07);
     const gold = plan.gold;
     const pick = (i) => (gold && i % 3 === 0 ? C.gold : i % 4 === 1 ? C.warm : kl);
     const n = plan.motes;
     if (plan.pattern === 'rise') {
       // the whisper: a soft second ring, and motes that drift up slowly, long and quiet
-      ring(x, y, z, R * 0.6, R * 1.6, 0.006 * far, 0.9, kl, 0.4, 0.12);
+      if (!b.noRing) ring(x, y, z, R * 0.6, R * 1.6, 0.006 * far, 0.9, kl, 0.4, 0.12);
       for (let i = 0; i < n; i++) {
         const a = rand() * Math.PI * 2, rr = R * (0.4 + 0.7 * rand());
         const ox = rx * Math.cos(a) * rr + ux * Math.sin(a) * rr, oy = uy * Math.sin(a) * rr, oz = rz * Math.cos(a) * rr + uz * Math.sin(a) * rr;
@@ -356,7 +359,7 @@ export function createCardFx({ THREE }) {
     for (const p of parts.parts) {
       if (!p.live) continue;
       const a = p.a * envelope(p.env, p.age / p.life);
-      sprites.dot(p.x, p.y, p.z, p.size, p.cr, p.cg, p.cb, a);
+      sparkDot(sprites, p, a, C.pale || C.accent);   // pass 23 (FLAIR): size and colour over its life, a tail while it flies
     }
     const n = sprites.end();
     if (n > st.peakSprites) st.peakSprites = n;
@@ -369,7 +372,13 @@ export function createCardFx({ THREE }) {
   return {
     meshes: [aura, sprites.mesh], aura, sprites, parts, C,
     attach, setPalette, begin, end, hit, puff, burst, flourish, mote, ring, dot, putAura, rand,
-    stats: () => ({ ...st, kinds: { ...kindsSeen }, sprites: sprites.count, auraNow: na, partsLive: parts.live }),
+    /** Pass 31 (FX, review): the run is over, every mote, ring and crack goes now (nothing of Play draws on). */
+    clear() {
+      for (const p of parts.parts) p.live = false;
+      for (const k of rings) k.live = false;
+      for (const k of seams) k.live = false;
+    },
+    stats:() => ({ ...st, kinds: { ...kindsSeen }, sprites: sprites.count, auraNow: na, partsLive: parts.live }),
     dispose() {
       for (const m of [aura, sprites.mesh]) if (m.parent) m.parent.remove(m);
       ag.dispose(); quad.dispose(); amat.dispose(); sprites.dispose();

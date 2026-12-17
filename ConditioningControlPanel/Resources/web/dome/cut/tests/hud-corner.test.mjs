@@ -37,7 +37,7 @@ async function setup(values = {}) {
   const cut = createCut();
   cut.setGrid(makeGrid({ bpm: 120 }));
   cut.setTrack({ id: 'x', duration: 60, capS: null });
-  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches: fakeSwitches(values) }, params: new URLSearchParams('') });
+  const h = await mount({ THREE, field, scene: field, dome, cut, boot: { switches: fakeSwitches(values) }, params: new URLSearchParams('board=off') });   // pass 22: today's hud (the board takes the corner's place)
   return { h, cut, field };
 }
 /** What the light shell writes for a picture of this aspect (sync/lights.js setHeart, from sync/heart.js). */
@@ -61,7 +61,7 @@ test('the place: just outside the top left corner of a portrait and of a landsca
   }
   const portrait = cornerPlace(faceDeg(9 / 16), 5, 9, 3), landscape = cornerPlace(faceDeg(16 / 9), 5, 9, 3);
   assert.ok(landscape.right < portrait.right - 20, 'a landscape picture\'s corner is far out to the left: ' + landscape.right + ' against ' + portrait.right);
-  assert.ok(Math.abs(portrait.top - landscape.top) < 8);
+  assert.ok(portrait.top < landscape.top && landscape.top - portrait.top < 18);   // pass 26: the smaller portrait picture's top is lower
   // a portrait picture hangs lowered (sync/heart.js PORTRAIT_DROP_DEG): its corner comes down with it
   assert.ok(Math.abs(portrait.top - faceDeg(9 / 16).hi) < 1);
   // no heart yet: the default picture's corner

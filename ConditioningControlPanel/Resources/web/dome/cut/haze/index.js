@@ -52,6 +52,9 @@ import { motionK } from '../../core/motion.js';
 import { fullPalette } from '../../air/tones.js';
 import { toneRole } from '../sync/tone.js';
 import { createCueBank, pinkIsWash, CUE } from './cue.js';   // round 9 (lane HOUSE)
+import { roomRate, createLadder } from '../sync/room.js';   // pass 20 (lane ROOM)
+/** Pass 20 (lane ROOM): the steam's light at the multiplier's top step, as a share of a full haptic glow (a guess). */
+export const STEAM_LIGHT = 0.45;
 
 export async function mount({ THREE, field, cut, boot, shell, dome, params }) {
   const switches = boot && boot.switches;
@@ -117,11 +120,15 @@ export async function mount({ THREE, field, cut, boot, shell, dome, params }) {
   offs.push(cut.on('show', () => cues.endAll()));
   offs.push(cut.on('phase', (p) => { if (p !== 'play') cues.endAll(); }));
   const room = { pink: 0, swell: 0, glow: 0 };
+  const ladder = createLadder();   // pass 20 (lane ROOM)
   if (dome && dome.on) offs.push(dome.on('preset', (p) => { if (!toneHeld) paint(p || dome.preset); }));
 
+  // pass 31 (lane PERF): the writer and the light's options made once, not a closure and an object every frame
+  let k = 0;
+  const put = (x, y, z, r) => { parts[k * 4] = x; parts[k * 4 + 1] = y; parts[k * 4 + 2] = z; parts[k * 4 + 3] = r; k++; };
+  const lightIn = { motion: 1, choice: lightsChoice, playing: false, sectionKind: null };
   function fillParts() {
-    let k = 0;
-    const put = (x, y, z, r) => { parts[k * 4] = x; parts[k * 4 + 1] = y; parts[k * 4 + 2] = z; parts[k * 4 + 3] = r; k++; };
+    k = 0;
     const live = cut.live;
     if (live && live.blades) {
       for (let i = 0; i < live.blades.length && k < 3; i++) {
@@ -140,16 +147,21 @@ export async function mount({ THREE, field, cut, boot, shell, dome, params }) {
   }
 
   function frame(dt) {
-    const step = Math.max(0, Math.min(0.1, dt || 0));
+    // pass 20 (lane ROOM): the steam, its light and the shafts slow with the field in a Stillness
+    const real = Math.max(0, Math.min(0.1, dt || 0));
+    const step = real * roomRate(cut);
     clock += step;
     const motion = motionK();
     cues.step(step);
     const wash = cues.level('pinkWash'), pulse = cues.level('pinkPulse');
     room.pink = Math.max(CUE.pink.tintLong * wash, CUE.pink.tintPulse * pulse);
     room.swell = CUE.pink.swell * Math.max(wash, 0.4 * pulse);
-    room.glow = cues.level('haptic');
+    // pass 20 (lane ROOM): the multiplier's top step makes the steam catch light (the haptic glow's own path)
+    ladder.step(real, cut.mult ? cut.mult.x : 1);
+    room.glow = Math.max(cues.level('haptic'), STEAM_LIGHT * ladder.steam);
     play.room(room);
-    const L = play.step(step, cut.energy, { motion, choice: lightsChoice, playing: cut.phase === 'play', sectionKind: st.section });
+    lightIn.motion = motion; lightIn.choice = lightsChoice; lightIn.playing = cut.phase === 'play'; lightIn.sectionKind = st.section;
+    const L = play.step(step, cut.energy, lightIn);
     heartPoint(hazeBus.heart, heartP);
     followTone();
     fillParts();
@@ -173,7 +185,7 @@ export async function mount({ THREE, field, cut, boot, shell, dome, params }) {
         light: { pulses: L.pulseAge.filter((a, i) => a < PULSE.life && L.pulseAmp[i] > 0).length, bright: r(L.bright), dark: r(L.dark),
           warm: r(L.warm), glint: r(L.glint), sector: r(L.sector), gather: r(L.gather), bloom: r(L.bloom), heat: r(L.heat),
           breath: r(L.breath), k: r(L.k), pink: r(L.pink), swell: r(L.swell), glow: r(L.glow) },
-        cues: { ...st.cues, live: cues.count },
+        cues: { ...st.cues, live: cues.count }, steamLight: r(ladder.steam),
       };
     },
     get light() { return play.L; },

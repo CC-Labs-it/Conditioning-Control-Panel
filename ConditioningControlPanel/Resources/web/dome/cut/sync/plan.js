@@ -62,7 +62,7 @@
  * ==========================================================================*/
 
 import { PLAY, beatTime, makeGrid } from '../core/contract.js';
-import { faceDeg } from './heart.js';
+import { playFaceDeg } from './heart.js';
 
 export const PLAN = Object.freeze({
   openBars: 2,            // nothing starts in the first bars
@@ -71,14 +71,14 @@ export const PLAN = Object.freeze({
   azDeg: 30,              // targets appear within this of straight ahead (PLAY allows 42)
   elDeg: [2, 22],         // and between these heights (PLAY allows -8..28)
   panClear: 0.35,         // a sound this far to one side picks the target's side
-  cardTravelBeats: 5,     // a lone card floats from its kick to the edge in at least this many beats (play/rules.js CARD_TRAVEL),
-  cardTravelS: 2.4,       // never faster than this, arriving on a backbeat (a snare: it ripened on a kick)
+  cardTravelBeats: 10,    // a lone card floats from its kick to the edge in at least this many beats (play/rules.js CARD_TRAVEL),
+  cardTravelS: 4.3,       // never faster than this, arriving on a backbeat (a snare: it ripened on a kick); pass 25: 5 beats and 2.4 s before, about 30 % slower; pass 27: 7 beats and 3.1 s before, about 40 % longer
   cardEdgeS: 0.95,        // then waits and dissolves this long (play/rules.js EDGE_S)
   landBeats: 4,           // a card may wait this many beats more to land on a snare
 });
 /** Beats between two targets at each density, and how many may be in the air at once. */
 export const GAP = Object.freeze({ float: 16, sparse: 8, steady: 4, dense: 2 });
-export const AIR = Object.freeze({ float: 2, sparse: 2, steady: 3, dense: 4 });
+export const AIR = Object.freeze({ float: 3, sparse: 3, steady: 4, dense: 5 });   // pass 27 (FLIGHT): about 40 % more, as the targets fly about 40 % longer (was 2, 2, 3, 4)
 export const DENSITY_OF = Object.freeze({ intro: 'sparse', build: 'steady', drop: 'dense', break: 'sparse', float: 'float', outro: 'rest' });
 export const KINDS = Object.freeze(['subliminal', 'spiral', 'glitch', 'flash']);
 export const KICK_NEAR_S = 0.07;      // a kick this near a beat of the grid is on it (the judge allows 0.09)
@@ -109,7 +109,7 @@ export function seedOf(text) {
 // ---------------------------------------------------------------- round 6: the spread over the video's face
 /** The face a plan is made for when nothing says otherwise: a portrait video on the far screen (the HypnoTube pool's
  *  usual shape, the test video's), lowered as sync/heart.js lowers it: about 34 degrees wide, 17 down to 43 up. */
-export const FACE_DEFAULT = Object.freeze(faceDeg(9 / 16, 'far'));
+export const FACE_DEFAULT = Object.freeze(playFaceDeg(9 / 16, 'far'));
 /**
  * insetAz, insetEl: a target's middle stays this far inside the face's rim (degrees: a far bubble is about 5 across,
  * so it never hangs half off the picture). floorEl: never lower than this (at 4 m the floor hides what is under about

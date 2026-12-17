@@ -32,8 +32,13 @@
 import { COPY } from '../contract.js';
 
 /** One colour per control, the same on every card, the Y line, the options menu and the chip. */
-export const INK = Object.freeze({ options: '#ffe14d', trigger: '#5ee6ff', stick: '#8dff9d', look: '#c8a8ff', info: '#ffb3d9' });
-const HUE = Object.freeze({ look: 'look', aim: 'look', trigger: 'trigger', stickLR: 'stick', stickUD: 'stick', options: 'options' });
+// pass 22 (lane CARDS): still is the Stillness's grip, a warm amber nearer the charge ring's gold than the options
+// yellow; laser is the Laser's grip and swing, a coral red (the beam itself takes the niche's second colour, which no
+// card can follow, so this is a fixed stand-in for the owner to judge)
+export const INK = Object.freeze({ options: '#ffe14d', trigger: '#5ee6ff', stick: '#8dff9d', look: '#c8a8ff', info: '#ffb3d9',
+  still: '#4d94ff', laser: '#ff7a1f' });   // pass 24 (director): the ready colours of the game, blue for the slow-mo and orange for the Laser
+const HUE = Object.freeze({ look: 'look', aim: 'look', trigger: 'trigger', stickLR: 'stick', stickUD: 'stick', options: 'options',
+  gripL: 'still', gripR: 'laser', swing: 'laser' });
 export const colorOf = (control) => INK[HUE[control] || 'info'];
 
 const LETTERS = /^(meta-quest-touch|oculus-touch|pico-4|pico-neo3|htc-vive-focus-3|htc-vive-cosmos|hp-mixed-reality)/;
@@ -77,7 +82,8 @@ export function phraseOf(control, d = current) {
   let s;
   if (control === 'options') s = d.kind === 'desk' ? t.desk : d.key ? t.letter : d.button ? t.button : d.kind === 'hands' || d.kind === 'gaze' ? t[d.kind] : t.none;
   else if (control === 'stickLR' || control === 'stickUD') s = d.stick ? t[d.stick] : null;
-  else s = t[d.kind] || t.any;
+  // pass 22: a device column set to null means the device has no such control (the grips on hands and gaze)
+  else s = Object.prototype.hasOwnProperty.call(t, d.kind) ? t[d.kind] : t.any;
   return s == null ? null : s.replace('{key}', d.key);
 }
 /** A rule's words as runs for wrapRuns ({} filled, [word] bold in the control's colour); null leaves the rule out. */
@@ -96,5 +102,9 @@ export function glyphOf(control, d = current) {
   if (control === 'trigger') return { name: d.kind === 'hands' || d.kind === 'gaze' ? 'pinch' : d.kind === 'desk' ? 'mouse' : 'trigger' };
   if (control === 'stickLR' || control === 'stickUD') return { name: 'stick', dir: control === 'stickLR' ? 'lr' : 'ud' };
   if (control === 'options') return d.button && d.kind !== 'desk' ? { name: 'pad', key: d.key } : { name: 'key', key: d.key };
+  // pass 22 (lane CARDS): the grip on the handle (mirrored for the left hand); the flat page's Space bar and F key
+  if (control === 'gripL') return d.kind === 'desk' ? { name: 'spacebar' } : { name: 'grip', dir: 'l' };
+  if (control === 'gripR') return d.kind === 'desk' ? { name: 'key', key: 'F' } : { name: 'grip', dir: 'r' };
+  if (control === 'swing') return { name: 'swing' };
   return { name: 'spark' };
 }

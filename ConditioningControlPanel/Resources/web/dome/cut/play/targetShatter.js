@@ -159,6 +159,11 @@ export function shardPlan(hx, hy, wedges, rand, m, out) {
   // (a hit near a corner): it is dropped, so it costs nothing. The pad is wide because collapsing the card onto a
   // box moves the line between the picture's rim and the frame's inner edge (sampled with different vertices) right
   // at the box's edge, which can open a sliver a millimetre or two wide there: the piece stays clear of it.
+  return fitBoxes(out, used, hx, hy);
+}
+
+/** The padded boxes of the `used` pieces of a card hit at (hx, hy) (shardPlan's, shared with slicePlan); answers how many are kept. */
+function fitBoxes(out, used, hx, hy) {
   for (let q = 0; q < used; q++) { const p = out[q]; p.bx0 = 9; p.by0 = 9; p.bx1 = -9; p.by1 = -9; }
   const ja = SHATTER.jagA * 0.5, jr = SHATTER.jagR * 0.5;
   const FX2 = GRID_X * 2, FY2 = GRID_Y * 2, fx2 = 2 / FX2, fy2 = 2 / FY2;
@@ -190,6 +195,36 @@ export function shardPlan(hx, hy, wedges, rand, m, out) {
   }
   for (let i = kept; i < out.length; i++) out[i].live = false;
   return kept;
+}
+
+/**
+ * Pass 22 (lane BLADE): a laser cut. The card parts in TWO along the stroke through face point (hx, hy) at angle ang
+ * (radians, in the face's true proportion, as the wedges): two half-turn wedges with no ring split, each thrown
+ * sideways off the line and away from the player, with a slow tumble. Fills out, answers how many pieces (2, fewer
+ * when a half lies off the card).
+ */
+export function slicePlan(hx, hy, ang, rand, m, out) {
+  hx = Math.max(-0.98, Math.min(0.98, hx)); hy = Math.max(-0.98, Math.min(0.98, hy));
+  const mk = Math.min(1, Math.max(0, m));
+  let a0 = (Number(ang) || 0) % TAU; if (a0 < 0) a0 += TAU;
+  let used = 0;
+  for (let w = 0; w < 2 && used < out.length; w++) {
+    const p = out[used++];
+    p.live = true; p.wedge = w;
+    p.a0 = (a0 + w * Math.PI) % TAU; p.w = Math.PI;
+    p.r0 = 0; p.r1 = 99; p.inner = false;
+    const mid = p.a0 + Math.PI / 2;
+    p.dx = Math.cos(mid); p.dy = Math.sin(mid);
+    p.gx = hx + p.dx * 0.5 / ASPECT; p.gy = hy + p.dy * 0.5;
+    p.area = 2 * ASPECT;
+    p.out = SHATTER.outK * 0.55 * (0.9 + 0.2 * rand()) * mk;
+    p.away = SHATTER.awayMps * (0.9 + 0.2 * rand()) * (0.5 + 0.5 * mk);
+    p.ax = -p.dy; p.ay = p.dx; p.az = (rand() - 0.5) * 0.3;
+    const al = Math.hypot(p.ax, p.ay, p.az) || 1; p.ax /= al; p.ay /= al; p.az /= al;
+    p.spin = (SHATTER.spin[0] * 0.5) * (w === 0 ? 1 : -1) * mk;
+    p.seed = rand();
+  }
+  return fitBoxes(out, used, hx, hy);
 }
 
 /** Whether face point (X, Y) lies in piece p of a card hit at (hx, hy), without the jag (the JS side's own test). */

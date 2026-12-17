@@ -28,7 +28,7 @@
  * answered, or a page with nothing to link to). setLink(state) changes it on its own quad, never a redraw of the screen.
  *
  * mountDoors({ THREE, kit, xr, field, canvasFn, yLine, presets, on }) -> { show(screen),
- *   screen, frame(dt), setPictures(images), refresh(), setLink(state), panels(), where(what, i), dispose() }
+ *   screen, frame(dt), setPicture(i, src), refresh(), setLink(state), panels(), where(what, i), dispose() }
  * on = { door(name), watch(name), backToDoors(), niche(id), nicheOpen(), link() }.
  * yLine(panel, x, y, w, h) draws the Y line (the help lane's helper, or the house's stand-in).
  * ==========================================================================*/
@@ -56,6 +56,10 @@ export const PLACE = Object.freeze({
   ringS: 0.9,
   renderOrder: 1012,
 });
+
+/** Lane GIFDOORS: a door's picture quad: just under the door's art quads (ownquads.js sits at +0.5 and z 0.0003), its
+ *  outline mask's long side in pixels. */
+export const PICQ = Object.freeze({ order: 0.25, z: 0.00015, maskPx: 256 });
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (u) => { const x = clamp01(u); return x * x * (3 - 2 * x); };
@@ -100,12 +104,11 @@ function shapePath(c, x, y, w, h, arch, r) {
 }
 
 export function mountDoors({ THREE, kit, xr, field, canvasFn = null, yLine = null, presets = null, on = {}, renderOrder = PLACE.renderOrder, upload = null } = {}) {
-  const { createPanel, button, paint, textPx, CSS_PX, drawText, fontOf, imageReady } = kit;
+  const { createPanel, button, paint, textPx, CSS_PX, drawText, fontOf } = kit;
   const mk = canvasFn || ((w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
   const root = new THREE.Group();
   root.name = 'house-doors';
   field.add(root);
-  const pics = [null, null, null, null];   // doors: watch, play; watch: drift, session
   const hoverT = new Map();                // a door or card button -> 0..1 of its look line
   const call = (fn, ...a) => { if (typeof fn === 'function') { try { fn(...a); } catch (e) { /* a handler never breaks the panel */ } } };
   const clear = { bg: 'rgba(0, 0, 0, 0)', ring: 'rgba(0, 0, 0, 0)', hoverBg: 'rgba(0, 0, 0, 0)', hoverRing: 'rgba(0, 0, 0, 0)' };
@@ -153,23 +156,26 @@ export function mountDoors({ THREE, kit, xr, field, canvasFn = null, yLine = nul
     return (c, hot) => {
       const yy = y;
       const r = arch ? 26 : 38;
-      c.save();
-      // the glow and the edge
-      c.shadowColor = hot ? LOOK.violetGlow : 'rgba(0, 0, 0, 0)';
-      c.shadowBlur = hot ? 60 : 0;
-      shapePath(c, x, yy, w, h, arch, r);
-      c.fillStyle = 'rgba(20, 12, 34, 1)';
-      c.fill();
-      c.restore();
+      // the glow round a lit door (lane GIFDOORS: the inside is left clear, the door's picture is its own quad behind
+      // this one, picQuad below, so a picture that arrives or a GIF that plays never draws this art again)
+      if (hot) {
+        c.save();
+        c.shadowColor = LOOK.violetGlow;
+        c.shadowBlur = 60;
+        shapePath(c, x, yy, w, h, arch, r);
+        c.fillStyle = 'rgba(20, 12, 34, 1)';
+        c.fill();
+        c.restore();
+        c.save();
+        c.globalCompositeOperation = 'destination-out';
+        shapePath(c, x, yy, w, h, arch, r);
+        c.fillStyle = '#000';
+        c.fill();
+        c.restore();
+      }
       c.save();
       shapePath(c, x, yy, w, h, arch, r);
       c.clip();
-      const img = pics[pic];
-      if (imageReady(img)) {
-        const iw = img.naturalWidth || img.width || 1, ih = img.naturalHeight || img.height || 1;
-        const s = Math.max(w / iw, h / ih), sw = w / s, sh = h / s;
-        c.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, yy, w, h);
-      }
       const g = c.createLinearGradient(0, yy, 0, yy + h);
       g.addColorStop(0, 'rgba(14, 8, 26, 0)');
       g.addColorStop(0.4, 'rgba(14, 8, 26, 0)');
@@ -202,6 +208,8 @@ export function mountDoors({ THREE, kit, xr, field, canvasFn = null, yLine = nul
     };
   }
   const doorItems = [];   // by picture: the Watch door, the Play door, the Drift card, the session card
+  const picQuads = [];    // lane GIFDOORS: the same four, each picture's own quad (picQuad below)
+  const counts = { pictureSets: 0 };
   function addDoor(panel, { x, y, w, h, arch, pic, name, line, onPress }) {
     const b = panel.add(button({ x, y, w, h, label: '', radius: 0, ...clear, onPress }));
     const look = lookBar(panel);
@@ -211,7 +219,101 @@ export function mountDoors({ THREE, kit, xr, field, canvasFn = null, yLine = nul
     bars.set(b, look);
     doorItems[pic] = own.add(panel, { x, y, w, h, pad: 64, lift: LIFT, hot: () => !!(b.state.hover || b.state.pressed),
       art: doorArt({ x, y, w, h, arch, pic, name, line, bar }) });
+    picQuads[pic] = picQuad(panel, { x, y, w, h, arch, r: arch ? 26 : 38, item: doorItems[pic] });
     return { b };
+  }
+
+  // ---- lane GIFDOORS: each door's picture on a quad of its own, inside the door's frame, behind its art ----
+  // The owner's headset showed the same spiral on both doors: they took stills only. A door now wears a playing GIF
+  // or a still (house/doorPics.js picks and loads them); the GIF's frames go to this quad's texture alone, never into
+  // the door's art or the screen's canvas (a panel redraw every frame brought the menu tearing back). The quad is
+  // clipped to the door's outline by a small mask (alphaMap) drawn once per outline, sits just under the door's art
+  // quads (the art's shade, words and edge lie over it) and rises with the lit door.
+  const masks = new Map();
+  function maskOf(arch, w, h, r) {
+    const key = arch + ':' + w + 'x' + h;
+    if (masks.has(key)) return masks.get(key);
+    const k = PICQ.maskPx / Math.max(w, h);
+    const cw = Math.max(2, Math.round(w * k)), ch = Math.max(2, Math.round(h * k));
+    const c = mk(cw, ch);
+    const g = c.getContext('2d');
+    // opaque black round a white outline: the alpha map reads one colour channel, so the edge's softness is in it
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, cw, ch);
+    g.save();
+    if (g.scale) g.scale(cw / w, ch / h);
+    shapePath(g, 0, 0, w, h, arch, r);
+    g.fillStyle = '#fff';
+    g.fill();
+    g.restore();
+    const tex = new THREE.CanvasTexture(c);
+    tex.generateMipmaps = false;
+    if (THREE.LinearFilter != null) { tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; }
+    masks.set(key, tex);
+    // not sent ahead: the doors show on the flat page from the load, so this small mask is on the GPU long before a headset
+    return tex;
+  }
+  // the picture a door shows before its own arrives: the door's dark fill, as the art used to paint it
+  let blank = null;
+  function blankTex() {
+    if (blank) return blank;
+    const c = mk(2, 2);
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgb(20, 12, 34)';
+    g.fillRect(0, 0, 2, 2);
+    blank = new THREE.CanvasTexture(c);
+    if (THREE.SRGBColorSpace) blank.colorSpace = THREE.SRGBColorSpace;
+    blank.generateMipmaps = false;
+    return blank;
+  }
+  function picQuad(panel, { x, y, w, h, arch, r, item }) {
+    const kx = panel.widthM / panel.width;
+    const mat = new THREE.MeshBasicMaterial({ map: blankTex(), alphaMap: maskOf(arch, w, h, r), transparent: true, depthWrite: false,
+      depthTest: !!(panel.material && panel.material.depthTest), toneMapped: false, opacity: panel.opacity });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w * kx, h * kx), mat);
+    mesh.name = 'house-door-picture';
+    const x0 = ((x + w / 2) / panel.width - 0.5) * panel.widthM, y0 = (0.5 - (y + h / 2) / panel.height) * panel.heightM;
+    mesh.position.set(x0, y0, PICQ.z);
+    mesh.renderOrder = (panel.mesh.renderOrder || 0) + PICQ.order;
+    mesh.raycast = () => {};
+    mesh.visible = false;
+    panel.mesh.add(mesh);
+    return { panel, mesh, mat, w, h, item, x0, y0, lift: LIFT * kx, src: null };
+  }
+  /** The window of a picture's texture that covers the door (the art's old cover fit), as repeat and offset. */
+  function cover(q, src) {
+    const tex = src.tex;
+    const win = Array.isArray(src.crop) && src.crop.length === 4 ? src.crop : [0, 0, 1, 1];
+    const a = Number(src.innerAspect || src.aspect) || 1, A = q.w / q.h;
+    let rx = win[2], ry = win[3], ox = win[0], oy = win[1];
+    if (a > A) { const k = A / a; ox += (rx - rx * k) / 2; rx *= k; } else { const k = a / A; oy += (ry - ry * k) / 2; ry *= k; }
+    if (tex.repeat && typeof tex.repeat.set === 'function') tex.repeat.set(rx, ry);
+    if (tex.offset && typeof tex.offset.set === 'function') tex.offset.set(ox, oy);
+    return [ox, oy, rx, ry];
+  }
+  function setPicture(i, src) {
+    const q = picQuads[i];
+    if (!q) return false;
+    const next = src && src.tex ? src : null;
+    if (next === q.src) return false;
+    q.src = next;
+    q.window = next ? cover(q, next) : null;
+    q.mat.map = next ? next.tex : blankTex();
+    if (next && upload) { try { upload(next.tex); } catch (e) { /* uploaded on first use */ } }
+    counts.pictureSets++;
+    return true;
+  }
+  function placePictures() {
+    for (const q of picQuads) {
+      if (!q) continue;
+      const rest = q.item && q.item.pics[0], lit = q.item && q.item.pics[1];
+      // shown once its door's art is (never a picture without its frame); risen with the lit door
+      q.mesh.visible = !!(rest && rest.ready);
+      const up = lit && lit.mesh.visible ? q.lift : 0;
+      if (q.mesh.position.y !== q.y0 + up) q.mesh.position.set(q.x0, q.y0 + up, PICQ.z);
+      const op = q.panel.opacity;
+      if (q.mat.opacity !== op) q.mat.opacity = op;
+    }
   }
 
   // ---- the doors screen ----
@@ -409,6 +511,7 @@ export function mountDoors({ THREE, kit, xr, field, canvasFn = null, yLine = nul
     // lane DOORS: the screens' pictures and their items' quads, drawn and sent to the GPU here, before render() begins,
     // a few a frame (ownquads.js); a door that lights shows its own lit quad, never a redraw of the screen
     own.frame(now, (p) => shown.get(p).want || p.mesh.visible);
+    placePictures();
   }
 
   function widgetOf(what, i) {
@@ -424,9 +527,15 @@ export function mountDoors({ THREE, kit, xr, field, canvasFn = null, yLine = nul
     show,
     get screen() { return screen; },
     frame,
-    /** Four pictures: the Watch door, the Play door, the Drift card, the session card (decoded images). */
-    setPictures(imgs) { for (let i = 0; i < 4; i++) if (imgs && imgs[i] && imgs[i] !== pics[i]) { pics[i] = imgs[i]; own.stale(doorItems[i]); } },
-    get pictures() { return pics.filter(Boolean).length; },
+    /** Lane GIFDOORS: picture i (0 the Watch door, 1 the Play door, 2 the Drift card, 3 the session card) wears src,
+     *  { tex, aspect, crop?, innerAspect? } (a still or a GIF of feed/media.js), or null for the door's dark fill. Only
+     *  that door's picture quad changes: no art is drawn again. The caller owns src (and disposes it). */
+    setPicture,
+    /** Which screen picture i is on: 'doors' or 'watch'. */
+    screenOf: (i) => (i < 2 ? 'doors' : 'watch'),
+    get pictures() { return picQuads.filter((q) => q && q.src).length; },
+    /** Probes and tests: each picture quad as it stands. */
+    pictureQuads: () => picQuads.map((q) => ({ mesh: q.mesh, src: q.src, window: q.window, visible: q.mesh.visible })),
     /** The niche in force changed: the row and the list follow it. */
     refresh() { own.stale([rowItem, ...cells.map((c) => c.item)]); },
     /** Lane LINKDOOR: the band over the doors: 'offer' (the link button), 'linked' (the quiet mark) or null. */
@@ -435,13 +544,18 @@ export function mountDoors({ THREE, kit, xr, field, canvasFn = null, yLine = nul
     panels: () => all.filter((p) => shown.get(p).want),
     /** Probes: a widget's centre in the panel's local metres, for where() in main.js. */
     widget: widgetOf,
-    state: () => ({ screen, alpha: Object.fromEntries(all.map((p) => [p.name, +shown.get(p).a.toFixed(2)])), pictures: pics.filter(Boolean).length,
-      niche: presets && presets.preset ? presets.preset.id : null, yLine: !!(doorsY || watchY || nicheY), own: own.stats(), link: linkState }),
+    state: () => ({ screen, alpha: Object.fromEntries(all.map((p) => [p.name, +shown.get(p).a.toFixed(2)])), pictures: picQuads.filter((q) => q && q.src).length,
+      niche: presets && presets.preset ? presets.preset.id : null, yLine: !!(doorsY || watchY || nicheY), own: own.stats(), link: linkState,
+      pictureSets: counts.pictureSets }),
     /** Probes and tests: how far each look bar is filled (0..1) and whether it shows. */
     looks: () => looked.map((b) => ({ t: +(hoverT.get(b) || 0).toFixed(3), shown: !!(bars.get(b) && bars.get(b).mesh.visible) })),
     dispose() {
       for (const bar of bars.values()) bar.dispose();
       own.dispose();
+      for (const q of picQuads) { if (!q) continue; if (q.mesh.parent) q.mesh.parent.remove(q.mesh); q.mesh.geometry.dispose(); q.mat.dispose(); }
+      for (const t of masks.values()) t.dispose();
+      masks.clear();
+      if (blank) { blank.dispose(); blank = null; }
       for (const p of all) p.dispose();
       if (root.parent) root.parent.remove(root);
     },

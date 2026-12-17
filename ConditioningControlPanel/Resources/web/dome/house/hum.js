@@ -26,6 +26,9 @@
  *   cut       stop() (the CCP app's stop or panic) and the page leaving VR:
  *             u is 0 at once (a HUM.cutS ramp, no click); the context is
  *             suspended after leaving VR and resumed on the next start
+ *   away      a Quest window or passthrough over the dome (preview bug 44):
+ *             cut the same way, the context suspended until the session is
+ *             visible again, then resumed and the envelope brings it back
  * The hum's context connects to its destination through the hush (hush.js
  * patches that door), so the pause's own duck holds it as well.
  *
@@ -77,7 +80,7 @@ export function createHum({ hush = null, xr = null, house = null, dome = null, l
   setTimer = (fn, ms) => setTimeout(fn, ms), now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) } = {}) {
   const env = createHumEnvelope(h);
   let ctx = null, out = null, meter = null, buf = null, away = false, others = { playing: 0, rms: 0 }, sent = -1;
-  const counts = { resumes: 0, cuts: 0, suspends: 0, ducks: 0 };
+  const counts = { resumes: 0, cuts: 0, suspends: 0, ducks: 0, awaySuspends: 0, awayResumes: 0 };
   let ducking = false;
   let lastMs = null;   // the envelope runs on real time: a slow frame (or a capped dt) never stretches the fades
   const offs = [];
@@ -132,7 +135,21 @@ export function createHum({ hush = null, xr = null, house = null, dome = null, l
       setTimer(() => { if (ctx && !(xr && xr.presenting) && ctx.state === 'running') { counts.suspends++; try { const p = ctx.suspend(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* fine */ } } }, Math.round(h.cutS * 1000) + 150);
     }));
   }
-  if (dome && typeof dome.on === 'function') offs.push(dome.on('away', (c) => { away = !!(c && c.away); }));
+  // preview bug 44 (owner's pick, 13 Dec): while a Quest window or passthrough has the session the hum is silent
+  // anyway, so its context is suspended after the cut ramp (one less context running then) and woken on return;
+  // the envelope brings the hum back the usual way. Nothing else is paused or suspended here.
+  if (dome && typeof dome.on === 'function') offs.push(dome.on('away', (c) => {
+    const was = away;
+    away = !!(c && c.away);
+    if (away && !was) {
+      env.cut();
+      send(0, h.cutS);
+      setTimer(() => { if (away && ctx && ctx.state === 'running') { counts.awaySuspends++; try { const p = ctx.suspend(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* fine */ } } }, Math.round(h.cutS * 1000) + 150);
+    } else if (!away && was && ctx && ctx.state === 'suspended' && xr && xr.presenting) {
+      counts.awayResumes++;
+      try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* waits for the next gesture or session */ }
+    }
+  }));
 
   return {
     resume,

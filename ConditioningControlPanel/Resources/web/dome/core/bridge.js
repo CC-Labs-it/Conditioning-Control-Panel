@@ -158,6 +158,14 @@ export function mergeManifest(site, pc) {
 export const STATES = Object.freeze(['none', 'paired', 'trying', 'on', 'unreached', 'refused', 'wrong']);
 
 /**
+ * Preview bug 2 (12 Dec, ccp-bugs #1861, owner's pick A): the one sentence the page adds when the website says the
+ * account's CCP app is running, the headset trusts the PC's certificate, and the PC still does not answer. A failed
+ * fetch cannot say why, but in that state the usual cause is Windows marking the home Wi-Fi Public, so the firewall
+ * drops the headset. Shown on the flat page (house/bridgeDoor.js) and on the in-VR load card (cut/stream/panels.js).
+ */
+export const BLOCKED_LINE = 'The CCP app is running on your PC, so Windows on the PC is probably blocking the headset: set the Wi-Fi network to Private in the Windows Settings of the PC, or allow the CCP app through Windows Firewall.';
+
+/**
  * createBridge({ fetchFn, storage, permissions, now, loopback, timeoutMs })
  *   -> { state, pair, on, set(raw, from), connect({ pressed }), mayTryAlone(), url(path, query), owns(url),
  *        fetchJson(path, query), manifest(), acceptUrl(returnUrl), forget(), onChange(fn), stats() }

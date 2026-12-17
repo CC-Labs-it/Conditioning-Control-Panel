@@ -19,21 +19,26 @@ import { wordPose, screenSpot, makePose } from '../words/cursor.js';
 const DEG = Math.PI / 180;
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-test('a portrait picture comes down PORTRAIT_DROP_DEG, a landscape or square one stays where it was', () => {
+test('a portrait picture comes down PORTRAIT_DROP_DEG, a landscape or square one only by what its own shrink gave up (pass 27)', () => {
   assert.equal(PORTRAIT_DROP_DEG, 5);
   for (const choice of ['far', 'near']) {
     const port = pictureSpans(360 / 640, choice), land = pictureSpans(16 / 9, choice), sq = pictureSpans(1, choice);
-    assert.ok(Math.abs(port.el / DEG - (SCREENS[choice].elDeg - 5)) < 1e-9, choice + ' portrait middle ' + port.el / DEG);
-    assert.ok(Math.abs(port.drop / DEG - 5) < 1e-9);
-    assert.ok(Math.abs(land.el / DEG - SCREENS[choice].elDeg) < 1e-9, choice + ' landscape stays');
-    assert.equal(land.drop, 0);
-    assert.ok(Math.abs(sq.el / DEG - SCREENS[choice].elDeg) < 1e-9);
+    const more = SCREENS[choice].boxDeg[1] * 0.9 * (1 - 0.7875) / 2;   // pass 28: 0.7875 of its height (0.75 in pass 26)   // pass 26: shrunk to three quarters from its top, so its middle comes down half of what it gave up
+    assert.ok(Math.abs(port.el / DEG - (SCREENS[choice].elDeg - 5 - more)) < 1e-9, choice + ' portrait middle ' + port.el / DEG);
+    assert.ok(Math.abs(port.drop / DEG - 5 - more) < 1e-9);
+    // pass 27: a landscape or square picture is shrunk to 0.7 from its top: its foot stays, its middle comes down half of
+    // what it gave up (and nothing of the portrait drop)
+    const LK = 0.735;   // pass 28: 0.7 before
+    const landH = 2 * land.halfEl / DEG / LK, sqH = 2 * sq.halfEl / DEG / LK;
+    assert.ok(Math.abs(land.el / DEG - (SCREENS[choice].elDeg - landH * (1 - LK) / 2)) < 1e-9, choice + ' landscape foot stays');
+    assert.ok(Math.abs(land.drop / DEG - landH * (1 - LK) / 2) < 1e-9);
+    assert.ok(Math.abs(sq.el / DEG - (SCREENS[choice].elDeg - sqH * (1 - LK) / 2)) < 1e-9);
     // its size is the box's at SHRINK (round 10): the drop only moves its place
     const before = 2 * port.halfEl / DEG;
-    assert.ok(Math.abs(before - SCREENS[choice].boxDeg[1] * 0.9) < 0.5);
+    assert.ok(Math.abs(before - SCREENS[choice].boxDeg[1] * 0.9 * 0.7875) < 0.5);
   }
   const f = faceDeg(9 / 16, 'far');
-  assert.ok(Math.abs(f.el - 13) < 1e-9 && Math.abs(f.lo + 14) < 1e-9 && Math.abs(f.hi - 40) < 1e-9 && Math.abs(f.drop - 5) < 1e-9);
+  assert.ok(Math.abs(f.el - 7.2625) < 1e-9 && Math.abs(f.lo + 14) < 1e-9 && Math.abs(f.hi - 28.525) < 1e-9 && Math.abs(f.drop - 10.7375) < 1e-9);   // pass 28
 });
 
 test('the light shell hands the drop on (haze/bus.js), and nothing is lowered before a video is known', () => {
@@ -47,9 +52,9 @@ test('the light shell hands the drop on (haze/bus.js), and nothing is lowered be
     assert.match(lights, /h\.drop = Number\.isFinite\(drop\) \? drop : 0;/);
     const p = pictureSpans(360 / 640, 'far');
     Object.assign(hazeBus.heart, { el: p.el, halfAz: p.halfAz, halfEl: p.halfEl, r: p.r, drop: p.drop, set: true });
-    assert.ok(Math.abs(heartDropDeg() - 5) < 1e-9);
+    assert.ok(Math.abs(heartDropDeg() - 10.7375) < 1e-9);   // pass 28: 11.75 before the 5 % larger picture
     const f = heartFaceDeg();
-    assert.ok(Math.abs(f.el - 13) < 1e-9 && Math.abs(f.lo + 14) < 1e-9);
+    assert.ok(Math.abs(f.el - 7.2625) < 1e-9 && Math.abs(f.lo + 14) < 1e-9);   // pass 28: 6.25 before
   } finally { Object.assign(hazeBus.heart, save); }
 });
 
@@ -125,13 +130,14 @@ test('the hud at the video\'s foot comes down with a portrait picture, and stays
     Object.assign(hazeBus.heart, { drop: 0, set: true });
     run(0.2);
     const g = field.getObjectByName('cut-hud');
-    const flat = elOf(g);
-    Object.assign(hazeBus.heart, { drop: 5 * DEG });
+    const sunk = () => elOf(g) + h.api.state().look.waveSink;   // pass 27 (lane STREAK): less the waveform's sink under the streak bar
+    const flat = sunk();
+    Object.assign(hazeBus.heart, { drop: 10.7375 * DEG, halfEl: 21.2625 * DEG });   // pass 26: the far portrait picture as it hangs now (the same foot as before)
     run(0.2);
-    assert.ok(Math.abs(flat - elOf(g) - 5) < 0.05, 'lowered by ' + (flat - elOf(g)));
-    Object.assign(hazeBus.heart, { drop: 0 });
+    assert.ok(Math.abs(flat - sunk() - 5) < 0.05, 'lowered by ' + (flat - sunk()));
+    Object.assign(hazeBus.heart, { drop: 0, halfEl: 27 * DEG });
     run(0.2);
-    assert.ok(Math.abs(elOf(g) - flat) < 0.05, 'back where it was');
+    assert.ok(Math.abs(sunk() - flat) < 0.05, 'back where it was');
     h.dispose();
   } finally { Object.assign(hazeBus.heart, save); }
 });

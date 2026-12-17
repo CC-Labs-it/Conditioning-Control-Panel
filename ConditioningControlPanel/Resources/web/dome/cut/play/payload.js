@@ -94,6 +94,7 @@ export function createPayload({ THREE, renderer = null, scene = null, world = nu
   for (const k of KINDS) st.played[k] = 0;
   let lastT = -1e9;
   let fx = null, disposed = false;
+  const tickIn = { quiet: false, motion: 1 };   // pass 31: what the frame hands fx.tick, reused
   let readPreset = (p) => ({ id: 'trance', palette: null, words: [], veil: null, raw: p });
   function build(make, read) {
     if (disposed || !make || !xr || !xr.rig || !xr.head) return;
@@ -411,7 +412,7 @@ export function createPayload({ THREE, renderer = null, scene = null, world = nu
         ends.glitch = -1;
         if (fx.source) { fx.source.send('holdEnd', { kind: 'braindrain' }); fx.source.send('glitchEnd', {}); }
       }
-      fx.tick(step, { quiet: false, motion: motionK() });
+      tickIn.motion = motionK(); fx.tick(step, tickIn);   // pass 31: one options object for the mount, none a frame
       scaleDrawn();
       washFrame(step);   // round 11: the held heads up picture, under its cap
     } catch (e) { if (!st.failed) st.failed = String(e && e.message || e); }

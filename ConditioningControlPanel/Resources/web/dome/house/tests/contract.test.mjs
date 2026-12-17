@@ -85,7 +85,7 @@ test('the help card follows the place, and the options button is Y on the left h
   assert.equal(helpCardFor('drift'), 'c2');
   assert.equal(helpCardFor('session', 'deeper'), 'c3');
   assert.equal(helpCardFor('session', 'plain'), 'c1');
-  assert.equal(helpCardFor('play'), 'c4');
+  assert.equal(helpCardFor('play'), 'recap');   // pass 22 (CARDS): the recap card in Play
   assert.equal(helpCardFor('doors'), 'c1');
   assert.deepEqual({ ...OPTIONS_BUTTON }, { hand: 'left', name: 'b' });
 });

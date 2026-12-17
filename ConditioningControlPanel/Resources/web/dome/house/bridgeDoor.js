@@ -40,14 +40,15 @@
  * Every line in BRIDGE_COPY is a PROPOSAL waiting on the owner's words.
  * ==========================================================================*/
 
-import { searchWithoutPair } from '../core/bridge.js';
+import { searchWithoutPair, BLOCKED_LINE } from '../core/bridge.js';
 import { readIntent } from './remote.js';
 import { certStepsOf, currentBrowser, PC_NOTE } from './browser.js';
 
 /** PROPOSAL (lanes HSUX and LOBBY2, waiting on the owner): the flat page's words for the CCP app on the PC. */
 export const BRIDGE_COPY = Object.freeze({
   // lane LOBBY2: with no pick the account's live bridge decides (none, found, home, lostHome, deniedHome)
-  none: 'Open the CCP app on your PC to watch sessions and play levels in VR. Drift works without the CCP app: press the Enter VR button at the bottom of this page.',
+  // lane LINK (2026-12-11): what to do in plain words, the CCP app, its VR page and the same Wi-Fi
+  none: 'To watch sessions and play levels in VR, open the CCP app on your PC, go to its VR page, and keep the PC and this headset on the same Wi-Fi. Drift works without the CCP app: press the Enter VR button at the bottom of this page.',
   found: 'The CCP app is open on your PC. Press the Enter VR button at the bottom of this page to connect this headset to the CCP app, with one or two questions the first time.',
   home: 'The headset is connected to the CCP app on your PC. Press the Enter VR button at the bottom of this page, then pick a session or a level inside VR.',
   lostHome: 'The headset cannot find the CCP app on your PC, so check that the headset and the PC are on the same Wi-Fi. Drift works without the CCP app: press the Enter VR button at the bottom of this page.',
@@ -59,7 +60,9 @@ export const BRIDGE_COPY = Object.freeze({
   denied: 'The headset browser is not allowed to find devices on your network, so it cannot reach the CCP app on your PC. Allow local network access for this site in the browser settings, then press the Enter VR button again.',
   refused: 'The CCP app on your PC was restarted, so the headset needs the video again. On your PC, press Play in VR on the video once more.',
   wrong: 'Something other than the CCP app answered at the address of your PC. On your PC, press Play in VR on the video once more.',
-  nopair: 'The headset has no address for the CCP app on your PC yet. On your PC, press Play in VR on the video once more.',
+  // preview bug 2 (owner's pick A): the website says the CCP app runs, the certificate is trusted, the PC does not answer
+  blocked: BLOCKED_LINE,
+  nopair: 'The headset cannot find the CCP app on your PC yet. Keep the CCP app open on your PC on its VR page, with the PC and this headset on the same Wi-Fi, and this page finds it by itself.',
   // {who}: 'the headset', or 'the browser' when the page runs on the PC itself; {steps}: browser.js CERT_STEPS
   ask: Object.freeze({
     title: 'One time only: let {who} find your PC',
@@ -73,11 +76,18 @@ export const BRIDGE_COPY = Object.freeze({
   }),
 });
 
+/** Preview bug 2: the lost line with a pick, when the website says the CCP app runs (the open-the-app sentence gives way). */
+export const LOST_BLOCKED = 'The headset cannot find the CCP app on your PC. ' + BLOCKED_LINE + ' Then press the Enter VR button again.';
+
 /** Lane HSUX: how long the page trusts that this headset accepted a PC's certificate, the pick's trip, the quiet retry. */
 export const LOBBY = Object.freeze({
   trustKey: 'vr-bridge:trusted', askedKey: 'vr-bridge:asked', pickKey: 'vr-bridge:pick',
   trustMs: 3 * 24 * 3600 * 1000,   // after this a failed connect goes through the certificate card again (harmless if still trusted)
   pickMs: 10 * 60 * 1000,          // the server keeps an intent 10 minutes
+  // lane LINK: the Enter button and the doors wait for the website's first answer about the CCP app (linkWaitMs after the
+  // page starts listening, linkCapMs after the load at most), so nobody enters VR before the page knows whether the PC is there
+  linkWaitMs: 5000,
+  linkCapMs: 15000,
   retryMs: 8000,                   // a quiet check while a pick waits and the PC did not answer (only where the browser allows it)
 });
 
@@ -101,14 +111,17 @@ export function cardFor(id, browser = null) {
  *   s = { base, presenting, pick, bridge (core/bridge.js state), perm (granted | prompt | denied | unknown: the browser has
  *         no Local Network Access permission, so no card for it), asked, trusted, step (null | 'ask' | 'cert'), browser,
  *         live (lane LOBBY2: the account's live bridge on the intent poll: 'unknown' before the first answer, 'none', 'known';
- *         lane LINKDOOR: 'unlinked' when the website answered 401, the link button over the doors says it all) }
+ *         lane LINKDOOR: 'unlinked' when the website answered 401, the link button over the doors says it all),
+ *         waiting (lane LINK: true until the website's first answer, at most LOBBY.linkWaitMs after the poll starts) }
  *   -> { line: text | null, card: { id, title, body, button } | null,
  *        gate: 'enter' (session.js enters VR) | 'ask' (the first card) | 'connect' (a fetch on the press)
  *              | 'wait' (a check runs: the press does nothing) | 'hold' (the PC must send again) | 'card' (a card is up) }
  */
-export function lobbyView({ base = 'site', presenting = false, pick = null, bridge = 'none', perm = 'unknown', asked = false, trusted = false, step = null, browser = null, live = 'unknown' } = {}) {
+export function lobbyView({ base = 'site', presenting = false, pick = null, bridge = 'none', perm = 'unknown', asked = false, trusted = false, step = null, browser = null, live = 'unknown', waiting = false } = {}) {
   if (presenting) return { line: null, card: null, gate: 'enter' };
   const v = (line, gate) => ({ line, card: null, gate });
+  // lane LINK: the website has not answered yet whether the CCP app runs: the press waits (a few seconds at most)
+  if (waiting && base !== 'kit') return v(BRIDGE_COPY.trying, 'wait');
   if (!wantsBridge(pick, base, live)) {
     // a Drift pick, the kit, or no pick with no CCP app running for the account (lane LOBBY2: the one plain line)
     if (pick || base === 'kit') return v(null, 'enter');
@@ -129,7 +142,7 @@ export function lobbyView({ base = 'site', presenting = false, pick = null, brid
       default:
         if (perm === 'denied') return v(BRIDGE_COPY.deniedHome, 'enter');
         if (!asked && perm === 'prompt') return v(BRIDGE_COPY.found, 'ask');
-        if (bridge === 'unreached' && trusted) return v(BRIDGE_COPY.lostHome, 'enter');
+        if (bridge === 'unreached' && trusted) return v(BRIDGE_COPY.lostHome + ' ' + BRIDGE_COPY.blocked, 'enter');   // live is known here
         return v(BRIDGE_COPY.found, 'connect');
     }
   }
@@ -142,6 +155,8 @@ export function lobbyView({ base = 'site', presenting = false, pick = null, brid
     default:   // paired (not tried yet) or unreached
       if (perm === 'denied') return v(BRIDGE_COPY.denied, 'connect');
       if (!asked && perm === 'prompt') return v(BRIDGE_COPY.sent, 'ask');   // only where the browser has that question
+      // preview bug 2: with the website saying the CCP app runs, the line names the Windows network in place of "open the app"
+      if (bridge === 'unreached' && trusted && live === 'known') return v(LOST_BLOCKED, 'connect');
       if (bridge === 'unreached' && trusted) return v(BRIDGE_COPY.lost, 'connect');
       return v(BRIDGE_COPY.sent, 'connect');
   }
@@ -183,6 +198,15 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
   let step = null, perm = 'unknown';
   let live = 'unknown';   // lane LOBBY2: the account's live bridge on the intent poll: unknown, none, known
   let asked = false;
+  // lane LINK: the website's first answer about the CCP app; until it comes (or the wait runs out) the press waits
+  let heard = base === 'kit';
+  let waitEnd = now() + LOBBY.linkCapMs, waitT = null;
+  const waiting = () => !heard && now() < waitEnd;
+  const armWait = () => {
+    if (!win || typeof win.setTimeout !== 'function') return;
+    if (waitT != null) { try { win.clearTimeout(waitT); } catch (e) { /* ignore */ } }
+    waitT = heard ? null : win.setTimeout(() => { waitT = null; render(); }, Math.max(0, waitEnd - now()) + 20);
+  };
   try { asked = !!(storage && storage.getItem(LOBBY.askedKey) === '1'); } catch (e) { asked = false; }
 
   const trustedMap = () => { const m = readJson(storage, LOBBY.trustKey); return m && typeof m === 'object' ? m : {}; };
@@ -198,7 +222,7 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
   const setAsked = () => { asked = true; try { if (storage) storage.setItem(LOBBY.askedKey, '1'); } catch (e) { /* private mode */ } };
   const curPick = () => { try { return pick() || null; } catch (e) { return null; } };
   const presenting = () => !!(xr && xr.presenting);
-  const view = () => lobbyView({ base, presenting: presenting(), pick: curPick(), bridge: bridge.state, perm, asked, trusted: trusted(), step, browser, live });
+  const view = () => lobbyView({ base, presenting: presenting(), pick: curPick(), bridge: bridge.state, perm, asked, trusted: trusted(), step, browser, live, waiting: waiting() });
 
   let box = null, line = null, card = null, cardTitle = null, cardBody = null, cardB = null, enterB = null;
   const onEnterClick = (e) => {
@@ -280,6 +304,7 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
   if (doc && win && typeof win.setInterval === 'function') timer = win.setInterval(() => { quiet(); }, LOBBY.retryMs);
   readPerm();
   render();
+  armWait();
 
   const api = {
     async offer(raw) {
@@ -298,6 +323,7 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
      */
     async live(raw, { dead = null } = {}) {
       st.lives++;
+      heard = true;
       if (raw) {
         live = 'known';
         if (!bridge.set(raw, 'live')) { render(); return bridge.state; }
@@ -312,6 +338,12 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
       render();
       return bridge.state;
     },
+    /** Lane LINK: the remote started asking the website: the wait ends LOBBY.linkWaitMs from now at the latest. */
+    listening() { if (heard) return; waitEnd = Math.min(waitEnd, now() + LOBBY.linkWaitMs); armWait(); render(); },
+    /** Lane LINK: the website answered (linked, signed out or no routes): the press and the doors go on. */
+    heard() { if (heard) return; heard = true; armWait(); render(); },
+    /** Lane LINK: true while the page waits on the website's first answer (the doors refuse presses on the flat page). */
+    waiting,
     /** The Enter button's press: true when the lobby took it (session.js must not enter VR), false to let it through. */
     press() {
       const v = view();
@@ -322,6 +354,16 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
         case 'wait': case 'hold': case 'card': st.repeats++; render(); return true;
         default: st.entered++; return false;
       }
+    },
+    /**
+     * Preview bug 25: a door pressed on the flat page, before VR. While the lobby wants a step (the Allow card, the
+     * fetch, the certificate card, a wait), the door press does what the Enter VR press would do and the door does not
+     * answer (true); once the press would enter VR, the door answers as before (false). Inside VR: always false.
+     */
+    door() {
+      if (presenting() || view().gate === 'enter') return false;
+      st.doors = (st.doors || 0) + 1;
+      return api.press();
     },
     /** The card's one button. */
     cardPress() {
@@ -358,11 +400,14 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
     },
     render,
     view,
-    state: () => ({ ...st, step, perm, asked, live, browser: browser ? browser.id : null, trusted: trusted(), box: box ? !box.hidden : null, line: line ? line.textContent : null,
+    /** Preview bug 2: the website says the CCP app runs, the certificate is trusted, and the PC does not answer. */
+    blocked: () => live === 'known' && bridge.state === 'unreached' && trusted(),
+    state: () => ({ ...st, step, perm, asked, live, waiting: waiting(), browser: browser ? browser.id : null, trusted: trusted(), box: box ? !box.hidden : null, line: line ? line.textContent : null,
       cardShown: card ? !card.hidden : null }),
     dispose() {
       for (const o of offs) { try { o(); } catch (e) { /* ignore */ } }
       if (timer != null && win) { try { win.clearInterval(timer); } catch (e) { /* ignore */ } }
+      if (waitT != null && win) { try { win.clearTimeout(waitT); } catch (e) { /* ignore */ } }
       if (doc && typeof doc.removeEventListener === 'function') doc.removeEventListener('click', onEnterClick, true);
       for (const el of [box, card]) if (el && el.parentNode) el.parentNode.removeChild(el);
     },
