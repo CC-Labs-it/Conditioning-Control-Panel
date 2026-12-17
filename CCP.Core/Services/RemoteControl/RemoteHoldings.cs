@@ -156,22 +156,29 @@ namespace ConditioningControlPanel.Services.Remote
 
         public static void Save(string dir, RemoteHoldings h)
         {
-            try
+            var path = Path.Combine(dir, FileName);
+            // The snapshot is taken here, by the caller's thread (under RemoteWearer's gate where it holds one); the write
+            // runs under the record lock and moves the record's generation (row B144).
+            var json = h.ToJson();
+            KeptRecord.Write(path, () =>
             {
-                var path = Path.Combine(dir, FileName);
-                var tmp = path + ".tmp";
-                // Flushed to the device before the move (review HB3), as the Lockdown file is: a power cut must
-                // not leave an empty hand-back file.
-                using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-                using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
+                try
                 {
-                    writer.Write(h.ToJson());
-                    writer.Flush();
-                    stream.Flush(flushToDisk: true);
+                    var tmp = path + ".tmp";
+                    // Flushed to the device before the move (review HB3), as the Lockdown file is: a power cut must
+                    // not leave an empty hand-back file.
+                    using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                    using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
+                    {
+                        writer.Write(json);
+                        writer.Flush();
+                        stream.Flush(flushToDisk: true);
+                    }
+                    File.Move(tmp, path, overwrite: true);
+                    return true;
                 }
-                File.Move(tmp, path, overwrite: true);
-            }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Could not write {File}", FileName); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Could not write {File}", FileName); return false; }
+            });
         }
 
         public static void Clear(string dir)
@@ -182,19 +189,23 @@ namespace ConditioningControlPanel.Services.Remote
 
         /// <summary>Launch, after Lockdown's own recovery: a file left behind means the app died with a
         /// controller's values in the settings. Hands every field back by the same rule. Returns how many
-        /// fields it wrote. With <paramref name="saveNow"/>, healed values are saved before the file goes
-        /// (review HB3), and the file never outlives this launch (row C11): <see cref="SaveThenDelete"/>.</summary>
-        public static int HealOnLaunch(string dir, AppSettings? current, Func<bool>? saveNow = null)
-            => HealOnLaunch(dir, current, saveNow, out _);
+        /// fields it wrote. With no settings service to save through (the old head, which saves after this), the
+        /// file goes at once, as before.</summary>
+        public static int HealOnLaunch(string dir, AppSettings? current) => Heal(dir, current, null);
 
-        /// <summary><see cref="HealOnLaunch(string, AppSettings?, Func{bool}?)"/>; <paramref name="deleted"/>
-        /// completes once the file is gone (at once unless the first save failed).</summary>
-        internal static int HealOnLaunch(string dir, AppSettings? current, Func<bool>? saveNow, out Task deleted)
+        /// <summary>
+        /// <see cref="HealOnLaunch(string, AppSettings?)"/> against a settings service (the new app). Row B144: the
+        /// healed values are put back in memory, the file is handed to <see cref="KeptRecord"/> and the save is tried;
+        /// the file goes with the first save issued after the heal that reaches disk, never on a timer (a kept record
+        /// is never laid over later choices, because any later choice that reached disk is such a save).
+        /// </summary>
+        internal static int HealOnLaunch(string dir, SettingsService settings) => Heal(dir, settings.Current, settings);
+
+        private static int Heal(string dir, AppSettings? current, SettingsService? settings)
         {
-            deleted = Task.CompletedTask;
             var path = Path.Combine(dir, FileName);
             if (current == null || !File.Exists(path)) return 0;
-            var notHere = false;   // the file is deleted later (SaveThenDelete) or left for the next launch (C13)
+            var notHere = false;   // the file is handed to KeptRecord, or left for the next launch (C13)
             try
             {
                 // Row C13: a file that cannot be READ (a sharing lock, an antivirus scan, access denied) is left for the next
@@ -229,10 +240,12 @@ namespace ConditioningControlPanel.Services.Remote
                     }
                 }
                 Serilog.Log.Information("[RemoteControl] The last remote session did not end cleanly; handed back {Count} of the wearer's settings", n);
-                if (n > 0 && saveNow != null)
+                if (n > 0 && settings != null)
                 {
                     notHere = true;
-                    deleted = SaveThenDelete(saveNow, () => Clear(dir), FileName);
+                    KeptRecord.RemoveAfterSave(path, settings, settings.IssuedSaveSequence);   // armed before the save
+                    if (!settings.TrySaveImmediate())
+                        Serilog.Log.Warning("[RemoteControl] The healed settings did not reach disk; {File} is kept until a save does", FileName);
                 }
                 return n;
             }
@@ -242,41 +255,6 @@ namespace ConditioningControlPanel.Services.Remote
                 return 0;
             }
             finally { if (!notHere) Clear(dir); }
-        }
-
-        /// <summary>Runs an immediate settings save; a throw counts as a failed save.</summary>
-        internal static bool SavedNow(Func<bool> saveNow)
-        {
-            try { return saveNow(); }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Immediate settings save failed"); return false; }
-        }
-
-        /// <summary>How long a launch heal waits between its save tries (row C11). Tests shorten it.</summary>
-        internal static TimeSpan HealRetryGap = TimeSpan.FromMilliseconds(250);
-
-        /// <summary>
-        /// Row C11: a launch heal's record never outlives the launch that healed it. The healed values are saved at
-        /// once; when that save fails, two more tries follow <see cref="HealRetryGap"/> apart on the thread pool (the
-        /// Avalonia launch heals run on the UI thread inside the async start-up, so nothing waits there), and then
-        /// <paramref name="delete"/> runs whatever happened, with a Warning when no try reached disk. A kept record
-        /// was laid over every cloud backup and applied again at the next launch over values chosen since. The
-        /// healed values stay in memory for the ordinary save. The task completes once <paramref name="delete"/> ran.
-        /// </summary>
-        internal static Task SaveThenDelete(Func<bool> saveNow, Action delete, string record)
-        {
-            if (SavedNow(saveNow)) { delete(); return Task.CompletedTask; }
-            return Task.Run(async () =>
-            {
-                var saved = false;
-                for (var attempt = 0; attempt < 2 && !saved; attempt++)
-                {
-                    await Task.Delay(HealRetryGap).ConfigureAwait(false);
-                    saved = SavedNow(saveNow);
-                }
-                delete();
-                if (!saved)
-                    Serilog.Log.Warning("Launch heal: the healed settings did not reach disk after three tries; {Record} is deleted anyway", record);
-            });
         }
     }
 }

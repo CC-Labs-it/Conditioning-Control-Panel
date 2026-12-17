@@ -138,8 +138,10 @@ namespace ConditioningControlPanel.Services.Remote
         /// controller's values in the settings. Saves when anything moved; returns the count.</summary>
         public static int HealOnLaunch()
         {
-            // Saved at once before the file goes (review HB3); it never outlives this launch (row C11).
-            return RemoteHoldings.HealOnLaunch(Dir(), CoreSettings.Current, () => CoreSettings.TrySaveImmediate());
+            // Row B144: the file goes with the first save after the heal that reaches disk, never before (KeptRecord).
+            return CoreSettings.Service is { } settings
+                ? RemoteHoldings.HealOnLaunch(Dir(), settings)
+                : RemoteHoldings.HealOnLaunch(Dir(), CoreSettings.Current);
         }
     }
 }

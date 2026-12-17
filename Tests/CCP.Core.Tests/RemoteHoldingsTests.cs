@@ -137,29 +137,25 @@ public class RemoteHoldingsTests
         finally { Directory.Delete(dir, true); }
     }
 
-    // Review finding HB3 (row B43, owner call 41): an unreadable hand-back file fails open, as Lockdown's does.
+    // Review finding HB3 (row B43, owner call 41): an unreadable hand-back file fails open, as Lockdown's does. Row
+    // B144: the fail-open value is saved and the file goes with that save; the reload from disk proves it.
     [Theory]
     [InlineData("{not json")]
     [InlineData("")]
     [InlineData("null")]
     public void An_unreadable_hand_back_file_switches_strict_lock_off(string content)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "ccp-remote-holdings-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var path = Path.Combine(dir, RemoteHoldings.FileName);
-            File.WriteAllText(path, content);
-            var onDisk = new AppSettings { StrictLockEnabled = true, SpiralEnabled = true, PanicKeyEnabled = true };
-            var saves = 0;
-            Assert.Equal(1, RemoteHoldings.HealOnLaunch(dir, onDisk, () => { saves++; return true; }));
-            Assert.False(onDisk.StrictLockEnabled);
-            Assert.True(onDisk.SpiralEnabled);       // nothing else is guessed at
-            Assert.True(onDisk.PanicKeyEnabled);
-            Assert.Equal(1, saves);
-            Assert.False(File.Exists(path));
-        }
-        finally { Directory.Delete(dir, true); }
+        using var kit = new global::CCP.Core.Tests.RecoveryRuleKit("ccp-remote-holdings-");
+        var path = kit.PathOf(RemoteHoldings.FileName);
+        (kit.Service.Current.StrictLockEnabled, kit.Service.Current.SpiralEnabled, kit.Service.Current.PanicKeyEnabled) = (true, true, true);
+        Assert.True(kit.Service.TrySaveImmediate());
+        File.WriteAllText(path, content);
+        Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        var disk = kit.Reload();
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.SpiralEnabled);       // nothing else is guessed at
+        Assert.True(disk.PanicKeyEnabled);
+        Assert.False(File.Exists(path));
     }
 
     // Row C13: a file that cannot be READ (held by another process here) is left for the next launch and changes
@@ -167,93 +163,85 @@ public class RemoteHoldingsTests
     [Fact]
     public void A_hand_back_file_that_cannot_be_read_is_left_and_changes_nothing()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "ccp-remote-holdings-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var s = new AppSettings { SpiralEnabled = true };
-            var h = TakeFrom(s);
-            ControllerWrites(h, s, RemoteHeld.Spiral, 0);
-            RemoteHoldings.Save(dir, h);
-            var path = Path.Combine(dir, RemoteHoldings.FileName);
-            var onDisk = new AppSettings { StrictLockEnabled = true, SpiralEnabled = false, PanicKeyEnabled = true };
-            var saves = 0;
-            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-                Assert.Equal(0, RemoteHoldings.HealOnLaunch(dir, onDisk, () => { saves++; return true; }));
-            Assert.True(onDisk.StrictLockEnabled);
-            Assert.False(onDisk.SpiralEnabled);
-            Assert.Equal(0, saves);
-            Assert.True(File.Exists(path));
-            // The next launch, with the file free again, hands spiral back as usual.
-            Assert.Equal(1, RemoteHoldings.HealOnLaunch(dir, onDisk, () => { saves++; return true; }));
-            Assert.True(onDisk.SpiralEnabled);
-            Assert.True(onDisk.StrictLockEnabled);
-            Assert.False(File.Exists(path));
-        }
-        finally { Directory.Delete(dir, true); }
+        using var kit = new global::CCP.Core.Tests.RecoveryRuleKit("ccp-remote-holdings-");
+        var s = new AppSettings { SpiralEnabled = true };
+        var h = TakeFrom(s);
+        ControllerWrites(h, s, RemoteHeld.Spiral, 0);
+        RemoteHoldings.Save(kit.Dir, h);
+        var path = kit.PathOf(RemoteHoldings.FileName);
+        (kit.Service.Current.StrictLockEnabled, kit.Service.Current.SpiralEnabled, kit.Service.Current.PanicKeyEnabled) = (true, false, true);
+        Assert.True(kit.Service.TrySaveImmediate());
+        var saves = kit.Service.LastWrittenSaveSequence;
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Equal(0, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.True(kit.Service.Current.StrictLockEnabled);
+        Assert.False(kit.Service.Current.SpiralEnabled);
+        Assert.Equal(saves, kit.Service.LastWrittenSaveSequence);
+        Assert.True(File.Exists(path));
+        // The next launch, with the file free again, hands spiral back as usual.
+        kit.Relaunch();
+        Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        var disk = kit.Reload();
+        Assert.True(disk.SpiralEnabled);
+        Assert.True(disk.StrictLockEnabled);
+        Assert.False(File.Exists(path));
     }
 
-    // Review finding HB3 (row B43): the healed values are saved before the file goes. Row C11: a failed save is
-    // tried twice more and the file goes either way, so it never outlives the launch that healed it.
-    [Theory]
-    [InlineData("saved")]
-    [InlineData("refused")]
-    [InlineData("threw")]
-    public void The_launch_heal_saves_before_it_deletes_the_file(string save)
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "ccp-remote-holdings-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var path = Path.Combine(dir, RemoteHoldings.FileName);
-            var s = new AppSettings { SpiralEnabled = true };
-            var h = TakeFrom(s);
-            ControllerWrites(h, s, RemoteHeld.Spiral, 0);
-            RemoteHoldings.Save(dir, h);
-            Assert.False(File.Exists(path + ".tmp"));
-
-            var onDisk = new AppSettings { SpiralEnabled = false };
-            var fileAtSave = false;
-            Assert.Equal(1, RemoteHoldings.HealOnLaunch(dir, onDisk, () =>
-            {
-                fileAtSave |= File.Exists(path);
-                Assert.True(onDisk.SpiralEnabled);   // the healed value is what gets saved
-                return save == "saved" ? true : save == "refused" ? false : throw new IOException("disk full");
-            }, out var deleted));
-            Assert.True(fileAtSave);
-            Assert.True(deleted.Wait(TimeSpan.FromSeconds(10)));
-            Assert.False(File.Exists(path));
-        }
-        finally { Directory.Delete(dir, true); }
-    }
-
-    // Row C11: a save that fails once then works keeps nothing; one that always fails deletes the file and warns.
+    // Review finding HB3 (row B43): the healed values are saved at once. Row B144 replaces row C11's timer: the file
+    // goes only with a save issued after the heal that reached disk, and stays for the next launch while none did.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_failed_heal_save_is_tried_twice_more_and_the_file_goes_either_way(bool alwaysFails)
+    public void The_launch_heal_keeps_the_file_until_a_save_reached_disk(bool saveFails)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "ccp-remote-holdings-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var sink = new global::CCP.Core.Tests.SessionJournalHealOrderTests.WarningSink();
-        var previous = Serilog.Log.Logger;
-        using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
-        Serilog.Log.Logger = logger;
-        try
-        {
-            var path = Path.Combine(dir, RemoteHoldings.FileName);
-            var s = new AppSettings { SpiralEnabled = true };
-            var h = TakeFrom(s);
-            ControllerWrites(h, s, RemoteHeld.Spiral, 0);
-            RemoteHoldings.Save(dir, h);
-            var saves = 0;
-            Assert.Equal(1, RemoteHoldings.HealOnLaunch(dir, new AppSettings { SpiralEnabled = false },
-                () => ++saves > 1 && !alwaysFails, out var deleted));
-            Assert.True(deleted.Wait(TimeSpan.FromSeconds(10)));
-            Assert.Equal(alwaysFails ? 3 : 2, saves);
-            Assert.False(File.Exists(path));
-            Assert.Equal(alwaysFails, sink.Lines.Any(l => l.Contains("after three tries") && l.Contains(RemoteHoldings.FileName)));
-        }
-        finally { Serilog.Log.Logger = previous; Directory.Delete(dir, true); }
+        using var kit = new global::CCP.Core.Tests.RecoveryRuleKit("ccp-remote-holdings-");
+        var path = kit.PathOf(RemoteHoldings.FileName);
+        var s = new AppSettings { SpiralEnabled = true };
+        var h = TakeFrom(s);
+        ControllerWrites(h, s, RemoteHeld.Spiral, 0);
+        RemoteHoldings.Save(kit.Dir, h);
+        Assert.False(File.Exists(path + ".tmp"));
+        kit.Service.Current.SpiralEnabled = false;   // the controller's value, on disk when the app died
+        Assert.True(kit.Service.TrySaveImmediate());
+
+        kit.FailSaves = saveFails;
+        Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.True(kit.Service.Current.SpiralEnabled);   // live in memory at once, either way
+        Assert.Equal(saveFails, File.Exists(path));
+        Assert.Equal(!saveFails, kit.Reload().SpiralEnabled);
+
+        // The first later save that reaches disk lets the file go.
+        kit.FailSaves = false;
+        Assert.True(kit.Service.TrySaveImmediate());
+        Assert.False(File.Exists(path));
+        Assert.True(kit.Reload().SpiralEnabled);
+    }
+
+    // Row B144: with no save reaching disk the file outlives the launch, and the next launch heals from it again.
+    [Fact]
+    public void A_heal_whose_saves_never_reach_disk_heals_again_at_the_next_launch()
+    {
+        using var kit = new global::CCP.Core.Tests.RecoveryRuleKit("ccp-remote-holdings-");
+        var path = kit.PathOf(RemoteHoldings.FileName);
+        var s = new AppSettings { StrictLockEnabled = false };
+        var h = TakeFrom(s);
+        ControllerWrites(h, s, RemoteHeld.StrictLock, 1);
+        RemoteHoldings.Save(kit.Dir, h);
+        kit.Service.Current.StrictLockEnabled = true;   // the controller's Strict Lock, on disk
+        Assert.True(kit.Service.TrySaveImmediate());
+
+        kit.FailSaves = true;
+        Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.False(kit.Service.Current.StrictLockEnabled);
+        Assert.False(kit.Service.TrySaveImmediate());   // ordinary saves keep failing all run
+        Assert.True(File.Exists(path));
+        Assert.True(kit.Reload().StrictLockEnabled);
+
+        // Crash. The next launch:
+        kit.FailSaves = false;
+        kit.Relaunch();
+        Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.False(File.Exists(path));
+        Assert.False(kit.Reload().StrictLockEnabled);
     }
 }

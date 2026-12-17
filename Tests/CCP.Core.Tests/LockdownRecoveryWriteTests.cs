@@ -17,7 +17,9 @@ public sealed class LockdownRecoveryWriteTests
     public void AFailedRecoveryWriteLeavesThePanicKeyAndStrictLockAlone(bool strictOwn)
     {
         var (oldProvider, oldLockdown) = (CoreSettings.ServiceProvider, LockdownService.Current);
-        var service = new SettingsService();
+        // Row C29: a settings file of this test's own, never the shared sandbox file (it left Strict Lock on there).
+        using var kit = new RecoveryRuleKit("ccp-lockdown-write-");
+        var service = kit.Service;
         CoreSettings.ServiceProvider = () => service;
         var s = service.Current;
         var ld = LockdownService.Current = new LockdownService { RecoveryWriter = (_, _) => false };
@@ -46,7 +48,9 @@ public sealed class LockdownRecoveryWriteTests
     public void AWrittenRecoveryFileStillLetsTheLockdownBorrow()
     {
         var (oldProvider, oldLockdown) = (CoreSettings.ServiceProvider, LockdownService.Current);
-        var service = new SettingsService();
+        // Row C29: a settings file of this test's own, never the shared sandbox file (it left Strict Lock on there).
+        using var kit = new RecoveryRuleKit("ccp-lockdown-write-");
+        var service = kit.Service;
         CoreSettings.ServiceProvider = () => service;
         var s = service.Current;
         var ld = LockdownService.Current = new LockdownService { RecoveryWriter = (_, _) => true };
@@ -76,7 +80,9 @@ public sealed class LockdownRecoveryWriteTests
     public void TheStrictHoldFollowsWhatTheLockdownReallyForced(bool written)
     {
         var (oldProvider, oldLockdown) = (CoreSettings.ServiceProvider, LockdownService.Current);
-        var service = new SettingsService();
+        // Row C29: a settings file of this test's own, never the shared sandbox file (it left Strict Lock on there).
+        using var kit = new RecoveryRuleKit("ccp-lockdown-write-");
+        var service = kit.Service;
         CoreSettings.ServiceProvider = () => service;
         var s = service.Current;
         var ld = LockdownService.Current = new LockdownService { RecoveryWriter = (_, _) => written };

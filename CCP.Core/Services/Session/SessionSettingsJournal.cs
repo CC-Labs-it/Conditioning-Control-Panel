@@ -134,14 +134,20 @@ namespace ConditioningControlPanel.Services
 
         private static void WriteFile(string dir, string name, string json)
         {
-            try
+            var path = Path.Combine(dir, name);
+            // Under the record lock, and a write that landed moves the journal's generation (row B144), so a launch
+            // heal's removal still armed for an older journal never deletes this one.
+            KeptRecord.Write(path, () =>
             {
-                var path = Path.Combine(dir, name);
-                var tmp = path + ".tmp";
-                File.WriteAllText(tmp, json);
-                File.Move(tmp, path, overwrite: true);
-            }
-            catch (Exception ex) { Log.Warning(ex, "[Session] Could not write {Journal}", name); }
+                try
+                {
+                    var tmp = path + ".tmp";
+                    File.WriteAllText(tmp, json);
+                    File.Move(tmp, path, overwrite: true);
+                    return true;
+                }
+                catch (Exception ex) { Log.Warning(ex, "[Session] Could not write {Journal}", name); return false; }
+            });
         }
 
         private static void ClearFile(string dir, string name)
@@ -210,17 +216,19 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>Launch: a journal left behind means a session or a ramp never stopped cleanly.
         /// Put the user's own values back, newest journal first, and delete them. True when
-        /// anything was healed. With <paramref name="saveNow"/>, healed values are saved before the journals are
-        /// deleted (review HB3), and a journal never outlives this launch (row C11): a kept one was laid over every
-        /// cloud backup and applied again at the next launch (<see cref="Remote.RemoteHoldings.SaveThenDelete"/>).</summary>
-        public static bool HealOnLaunch(string dir, AppSettings? current, Func<bool>? saveNow = null)
-            => HealOnLaunch(dir, current, saveNow, out _);
+        /// anything was healed. With no settings service to save through (the old head, which saves after this),
+        /// the journals go at once, as before.</summary>
+        public static bool HealOnLaunch(string dir, AppSettings? current) => Heal(dir, current, null);
 
-        /// <summary><see cref="HealOnLaunch(string, AppSettings?, Func{bool}?)"/>; <paramref name="deleted"/>
-        /// completes once the journals are gone (at once unless the first save failed).</summary>
-        internal static bool HealOnLaunch(string dir, AppSettings? current, Func<bool>? saveNow, out System.Threading.Tasks.Task deleted)
+        /// <summary><see cref="HealOnLaunch(string, AppSettings?)"/> against a settings service (the new app). Row
+        /// B144: the healed values are put back in memory, the journals are handed to <see cref="KeptRecord"/> and the
+        /// save is tried; they go with the first save issued after the heal that reaches disk, never on a timer, so a
+        /// kept journal is never applied again over values chosen since (any choice that reached disk is such a save).
+        /// A journal that cannot be read or parsed is still deleted at once, as before.</summary>
+        public static bool HealOnLaunch(string dir, SettingsService settings) => Heal(dir, settings.Current, settings);
+
+        private static bool Heal(string dir, AppSettings? current, SettingsService? settings)
         {
-            deleted = System.Threading.Tasks.Task.CompletedTask;
             if (current == null) return false;
             var found = new List<(string Name, JObject Json, long At)>();
             foreach (var name in new[] { FileName, RampFileName })
@@ -237,7 +245,7 @@ namespace ConditioningControlPanel.Services
                     Log.Warning(ex, "[Session] {Journal} could not be read; left as is", name);
                     ClearFile(dir, name);
                 }
-                if (saveNow == null) ClearFile(dir, name);
+                if (settings == null) ClearFile(dir, name);
             }
 
             var healed = 0;
@@ -253,11 +261,17 @@ namespace ConditioningControlPanel.Services
                 }
                 catch (Exception ex) { Log.Warning(ex, "[Session] {Journal} could not be applied", j.Name); }
             }
-            if (saveNow != null)
+            if (settings != null)
             {
-                void ClearFound() { foreach (var j in found) ClearFile(dir, j.Name); }
-                if (healed > 0) deleted = Remote.RemoteHoldings.SaveThenDelete(saveNow, ClearFound, "the session journal");
-                else ClearFound();
+                if (healed > 0)
+                {
+                    // Armed before the save is tried (row B144), with the number issued once the values are back.
+                    var after = settings.IssuedSaveSequence;
+                    foreach (var j in found) KeptRecord.RemoveAfterSave(Path.Combine(dir, j.Name), settings, after);
+                    if (!settings.TrySaveImmediate())
+                        Log.Warning("[Session] The healed settings did not reach disk; the journals are kept until a save does");
+                }
+                else foreach (var j in found) ClearFile(dir, j.Name);
             }
             return healed > 0;
         }
