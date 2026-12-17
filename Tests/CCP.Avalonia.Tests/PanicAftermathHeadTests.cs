@@ -69,9 +69,9 @@ public sealed class PanicAftermathHeadTests
         (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
         LockCardWindow.ShowOnAllMonitors("good girl", 1, strictMode: true);
         var restored = 0;
-        var oldRestore = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds;
+        var oldRestore = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound;
         ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
-        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds = () => restored++;
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = _ => restored++;
         try
         {
             ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueuePressForTest();
@@ -83,7 +83,7 @@ public sealed class PanicAftermathHeadTests
         }
         finally
         {
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds = oldRestore;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = oldRestore;
             ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
         }
     });
@@ -98,7 +98,7 @@ public sealed class PanicAftermathHeadTests
         (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
         Assert.False(LockCardWindow.IsAnyOpen());
         var restored = 0;
-        var oldRestore = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds;
+        var oldRestore = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound;
         var oldAchievements = global::ConditioningControlPanel.Avalonia.App.Achievements;
         var running = typeof(CoreEngine).GetField("_running", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         // An achievement engine whose count throws: its progress is gone. The store's file is never created.
@@ -106,7 +106,7 @@ public sealed class PanicAftermathHeadTests
             new ConditioningControlPanel.Services.AchievementStore(Path.Combine(Path.GetTempPath(), "ccp-c48-" + Guid.NewGuid().ToString("N"), "achievements.json")));
         typeof(ConditioningControlPanel.Services.AchievementEngine).GetProperty("Progress")!.SetValue(broken, null);
         ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
-        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds = () => restored++;
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = _ => restored++;
         try
         {
             global::ConditioningControlPanel.Avalonia.App.Achievements = broken;
@@ -122,7 +122,7 @@ public sealed class PanicAftermathHeadTests
         {
             running.SetValue(null, false);
             global::ConditioningControlPanel.Avalonia.App.Achievements = oldAchievements;
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds = oldRestore;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = oldRestore;
             ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
         }
     });

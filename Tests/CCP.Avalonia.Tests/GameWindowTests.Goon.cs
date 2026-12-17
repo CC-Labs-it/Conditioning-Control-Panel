@@ -367,7 +367,8 @@ public sealed partial class GameWindowTests
                 new HapticsTabView().FindControl<Button>("BtnHapticPanic")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 break;
             case "watchdog":
-                System.Threading.Tasks.Task.Run(PanicWatchdog.Teardown).Wait();
+                try { System.Threading.Tasks.Task.Run(PanicWatchdog.Teardown).Wait(); }
+                finally { PanicWatchdog.ResetPressStateForTest(); }   // row C49: no press state leaks to a later test
                 PanicAftermath.EndQuiet();
                 break;
             case "remote": RemoteStopPass.Post(); Dispatcher.UIThread.RunJobs(); break;
@@ -446,7 +447,8 @@ public sealed partial class GameWindowTests
 
             if (route == "watchdog")
             {
-                System.Threading.Tasks.Task.Run(PanicWatchdog.Teardown).Wait();
+                try { System.Threading.Tasks.Task.Run(PanicWatchdog.Teardown).Wait(); }
+                finally { PanicWatchdog.ResetPressStateForTest(); }   // row C49: no press state leaks to a later test
                 PanicAftermath.EndQuiet();
             }
             else

@@ -165,9 +165,9 @@ public sealed class PanicLeftoversTests
     public void TheFallbacksMuteNeverOutlivesAPressThatStoppedNothing(char path)
     {
         var log = new System.Collections.Generic.List<string>();
-        var (oldRestore, oldPost) = (PanicWatchdog.RestoreSounds, PanicWatchdog.PostRecovery);
+        var (oldRestore, oldPost) = (PanicWatchdog.RestoreSound, PanicWatchdog.PostRecovery);
         PanicWatchdog.ResetPressStateForTest();
-        PanicWatchdog.RestoreSounds = () => log.Add("restore");
+        PanicWatchdog.RestoreSound = _ => log.Add("restore");
         PanicWatchdog.PostRecovery = a => a();
         try
         {
@@ -188,10 +188,113 @@ public sealed class PanicLeftoversTests
         }
         finally
         {
-            (PanicWatchdog.RestoreSounds, PanicWatchdog.PostRecovery) = (oldRestore, oldPost);
+            (PanicWatchdog.RestoreSound, PanicWatchdog.PostRecovery) = (oldRestore, oldPost);
             PanicWatchdog.ResetPressStateForTest();
         }
     }
+
+    /// <summary>Row C49: the seams of the fallback's mutes, with every restore logged by its sound.</summary>
+    private static void WithPressState(Action<System.Collections.Generic.List<string>> body)
+    {
+        var log = new System.Collections.Generic.List<string>();
+        var (oldRestore, oldPost) = (PanicWatchdog.RestoreSound, PanicWatchdog.PostRecovery);
+        PanicWatchdog.ResetPressStateForTest();
+        PanicWatchdog.RestoreSound = sound => { lock (log) log.Add("restore " + sound); };
+        PanicWatchdog.PostRecovery = a => a();
+        try { body(log); }
+        finally
+        {
+            (PanicWatchdog.RestoreSound, PanicWatchdog.PostRecovery) = (oldRestore, oldPost);
+            PanicWatchdog.ResetPressStateForTest();
+        }
+    }
+
+    /// <summary>Row C49 (1): press N settled WITH a stop, and then N's fallback mute landed. A later press that stops
+    /// nothing never puts that mute back: when N's own radio stop failed, the mute is the only silence left.</summary>
+    [Fact]
+    public void AMuteAfterAPressThatStoppedEverything_IsNotUndoneByTheNextPress() => WithPressState(log =>
+    {
+        var n = PanicWatchdog.QueuePressForTest();
+        PanicWatchdog.RunAsPressForTest(n, () => PanicWatchdog.SettlePress(true));
+        PanicWatchdog.MuteForTest(() => log.Add("mute"), n, PanicWatchdog.PanicSound.Radio);
+        var next = PanicWatchdog.QueuePressForTest();
+        PanicWatchdog.RunAsPressForTest(next, () => PanicWatchdog.SettlePress(false));
+        Assert.Equal(new[] { "mute" }, log);
+    });
+
+    /// <summary>Row C49 (2): N's mute landed, then N+1 was queued before N's handler ran. N settles with a stop and
+    /// N+1 with nothing stopped: N+1 never undoes N's mute.</summary>
+    [Fact]
+    public void ANewerPressThatStopsNothing_NeverUndoesAnOlderPressesMute() => WithPressState(log =>
+    {
+        var n = PanicWatchdog.QueuePressForTest();
+        PanicWatchdog.MuteForTest(() => log.Add("mute"), n, PanicWatchdog.PanicSound.Video);
+        var next = PanicWatchdog.QueuePressForTest();
+        PanicWatchdog.RunAsPressForTest(n, () => PanicWatchdog.SettlePress(true));
+        PanicWatchdog.RunAsPressForTest(next, () => PanicWatchdog.SettlePress(false));
+        Assert.Equal(new[] { "mute" }, log);
+    });
+
+    /// <summary>Row C49 (3), row C50: N's radio mute is still inside the player (held on a gate) when N settles with
+    /// nothing stopped. The radio is put back only after the mute returned, and exactly once.</summary>
+    [Fact]
+    public void ARestoreWaitsForItsOwnMuteToReturn() => WithPressState(log =>
+    {
+        using var entered = new ManualResetEventSlim();
+        using var gate = new ManualResetEventSlim();
+        var n = PanicWatchdog.QueuePressForTest();
+        var muter = new Thread(() => PanicWatchdog.MuteForTest(() => { entered.Set(); gate.Wait(TimeSpan.FromSeconds(20)); lock (log) log.Add("mute"); },
+            n, PanicWatchdog.PanicSound.Radio)) { IsBackground = true };
+        muter.Start();
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(10)), "the mute never started");
+        PanicWatchdog.RunAsPressForTest(n, () => PanicWatchdog.SettlePress(false));
+        lock (log) Assert.Empty(log);
+        gate.Set();
+        Assert.True(muter.Join(TimeSpan.FromSeconds(10)), "the mute never returned");
+        Assert.Equal(new[] { "mute", "restore Radio" }, log);
+    });
+
+    /// <summary>Row C50: N's radio mute landed, and N+1's radio mute is still inside the player when N settles with
+    /// nothing stopped: N puts nothing back, and N+1's landed mute is left to N+1.</summary>
+    [Fact]
+    public void ARestoreNeverRunsBesideAnotherPressesMuteOfTheSameSound() => WithPressState(log =>
+    {
+        using var entered = new ManualResetEventSlim();
+        using var gate = new ManualResetEventSlim();
+        var n = PanicWatchdog.QueuePressForTest();
+        PanicWatchdog.MuteForTest(() => log.Add("mute"), n, PanicWatchdog.PanicSound.Radio);
+        var next = PanicWatchdog.QueuePressForTest();
+        var muter = new Thread(() => PanicWatchdog.MuteForTest(() => { entered.Set(); gate.Wait(TimeSpan.FromSeconds(20)); lock (log) log.Add("mute"); },
+            next, PanicWatchdog.PanicSound.Radio)) { IsBackground = true };
+        muter.Start();
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(10)), "the second mute never started");
+        PanicWatchdog.RunAsPressForTest(n, () => PanicWatchdog.SettlePress(false));
+        gate.Set();
+        Assert.True(muter.Join(TimeSpan.FromSeconds(10)), "the second mute never returned");
+        Assert.Equal(new[] { "mute", "mute" }, log);
+        PanicWatchdog.RunAsPressForTest(next, () => PanicWatchdog.SettlePress(false));
+        Assert.Equal(new[] { "mute", "mute", "restore Radio" }, log);
+    });
+
+    /// <summary>Row C49 (4): a teardown that answers to no press (here the real teardown run directly, as the Lockdown
+    /// fail-safe's own run is) mutes, and no later press that stops nothing undoes it.</summary>
+    [Fact]
+    public Task AMuteWithNoPress_IsNeverUndone() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var restored = 0;
+        var oldRestore = PanicWatchdog.RestoreSound;
+        PanicWatchdog.RestoreSound = _ => Interlocked.Increment(ref restored);
+        try
+        {
+            await RunRealTeardownAsync(() =>
+            {
+                var press = PanicWatchdog.QueuePressForTest();
+                PanicWatchdog.RunAsPressForTest(press, () => PanicWatchdog.SettlePress(false));
+            });
+        }
+        finally { PanicWatchdog.RestoreSound = oldRestore; }
+        Assert.Equal(0, Volatile.Read(ref restored));
+    });
 
     [Fact]
     public async Task WatchdogLeavesAThrownHandlerAlone()
