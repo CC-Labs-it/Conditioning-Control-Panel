@@ -608,7 +608,9 @@ internal sealed class KeywordAudioRuntime
                         break;
                     case HighlightAction: KeywordHighlightOverlay.Show(words); break;
                     case VisualEffectAction visual:
-                        (Visual ?? FireVisual)(visual.Effect, first.Keyword);
+                        if (visual.Effect == KeywordVisualEffect.ImageFlash && ConditioningControlPanel.Services.UI.DndGuard.ShouldSuppressFlashes())
+                            ConditioningControlPanel.Services.UI.DndGuard.LogSuppressionThrottled("keyword flash");
+                        else (Visual ?? FireVisual)(visual.Effect, first.Keyword);
                         if (legacy) KeywordHighlightOverlay.Show(words);
                         break;
                     case HapticAction haptic: Haptic(first.Keyword, haptic.Intensity); break;

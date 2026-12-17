@@ -97,10 +97,12 @@ public sealed class FlashPayload : EffectPayload
     internal static int AmbientFlashDurationMs(int flashDurationSeconds)
         => Math.Clamp(flashDurationSeconds, 1, 30) * 1000;
 
-    internal (int Amount, int DurationMs, int Size) ResolveBurst(Models.AppSettings? settings)
+    internal (int Amount, int DurationMs, int Size) ResolveBurst(Models.AppSettings? settings, Random? random = null)
     {
         if (settings != null && (Ambient || UseFlashSettings))
-            return (settings.SimultaneousImages, AmbientFlashDurationMs(settings.FlashDuration), settings.ImageScale);
+            return (Models.AppSettings.RollFlashImageCount(settings.SimultaneousImagesRandom,
+                settings.SimultaneousImagesMin, settings.SimultaneousImages, random ?? Random.Shared),
+                AmbientFlashDurationMs(settings.FlashDuration), settings.ImageScale);
         return (Scale(1, 3), (int)(Scale(900, 2000) * GlobalDurationMult * DurationMult), Scale(68, 143));
     }
 

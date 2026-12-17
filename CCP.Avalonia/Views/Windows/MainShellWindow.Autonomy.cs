@@ -201,6 +201,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void PerformAutonomy(AutonomyActionType a, bool announced = false)
         {
             if (!Autonomy.IsEnabled) return;   // stopped while the post was queued
+            // Skip the selected action here so the scheduler cannot substitute a different effect.
+            if ((a == AutonomyActionType.Flash && ConditioningControlPanel.Services.UI.DndGuard.ShouldSuppressFlashes())
+                || (a == AutonomyActionType.Video && ConditioningControlPanel.Services.UI.DndGuard.ShouldSuppressVideos()))
+            {
+                ConditioningControlPanel.Services.UI.DndGuard.LogSuppressionThrottled($"Takeover {a}");
+                return;
+            }
             var previousAutonomy = CompanionCore.AutonomyActionInProgress;
             CompanionCore.AutonomyActionInProgress = () => Autonomy.IsEnabled;
             try

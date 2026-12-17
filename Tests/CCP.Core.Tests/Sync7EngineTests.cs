@@ -63,6 +63,12 @@ public class Sync7EngineTests
         var settings = new AppSettings { SimultaneousImages = 12, FlashDuration = 7, ImageScale = 150 };
         var payload = new FlashPayload { Ambient = ambient, UseFlashSettings = !ambient, Strength = 0 };
         Assert.Equal((12, 7000, 150), payload.ResolveBurst(settings));
+        settings.SimultaneousImagesMin = 2;
+        settings.SimultaneousImagesRandom = true;
+        var expected = new Random(1445);
+        var actual = new Random(1445);
+        for (var i = 0; i < 10; i++)
+            Assert.Equal((expected.Next(2, 13), 7000, 150), payload.ResolveBurst(settings, actual));
     }
 
     [Theory]
