@@ -43,10 +43,6 @@ internal sealed class VlcVolumePump
         }
     }
 
-    /// <summary>Row B88: the panic fallback's video step, for a frozen window thread. Each pump's level goes to 0
-    /// through its own ordered worker, exactly as the video's mute button does (LibVLC player volume, never the
-    /// Windows mixer); the lists are copied under their locks and no native call is made on the caller's thread.
-    /// Returns how many players were registered.</summary>
     /// <summary>Row C35: whether any pump is alive (only the video overlay builds them), so the restore after a panic
     /// fallback never builds the overlay to push a level nobody plays.</summary>
     internal static bool AnyLive
@@ -54,6 +50,10 @@ internal sealed class VlcVolumePump
         get { lock (LiveGate) { foreach (var w in Live) if (w.TryGetTarget(out _)) return true; return false; } }
     }
 
+    /// <summary>Row B88: the panic fallback's video step, for a frozen window thread. Each pump's level goes to 0
+    /// through its own ordered worker, exactly as the video's mute button does (LibVLC player volume, never the
+    /// Windows mixer); the lists are copied under their locks and no native call is made on the caller's thread.
+    /// Returns how many players were registered.</summary>
     internal static int SilenceAllForPanic()
     {
         var pumps = new List<VlcVolumePump>();

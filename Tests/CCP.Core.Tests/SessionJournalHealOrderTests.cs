@@ -80,14 +80,4 @@ public sealed class SessionJournalHealOrderTests
         Assert.False(SessionSettingsJournal.HealOnLaunch(kit.Dir, kit.Service));
         Assert.False(File.Exists(path));
     }
-
-    internal sealed class WarningSink : Serilog.Core.ILogEventSink
-    {
-        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _lines = new();
-        public System.Collections.Generic.IEnumerable<string> Lines => _lines;
-        public void Emit(Serilog.Events.LogEvent e)
-        {
-            if (e.Level == Serilog.Events.LogEventLevel.Warning) _lines.Enqueue(e.RenderMessage());
-        }
-    }
 }
