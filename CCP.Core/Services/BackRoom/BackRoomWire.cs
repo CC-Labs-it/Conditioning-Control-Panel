@@ -39,7 +39,7 @@ public static class BackRoomWire
     // WPF BackRoomHostService.cs:95-110 SettingsFrameProperties: the settings whose change pushes a full settings frame.
     public static readonly HashSet<string> SettingsFrameProperties = new(StringComparer.Ordinal)
     {
-        nameof(AppSettings.MotionLevel), nameof(AppSettings.BackRoomFxIntensity),
+        nameof(AppSettings.MotionLevel), nameof(AppSettings.GentleVisuals), nameof(AppSettings.BackRoomFxIntensity),
         nameof(AppSettings.BackRoomTunnel), nameof(AppSettings.BackRoomMelt), nameof(AppSettings.BackRoomInvertLook),
         nameof(AppSettings.BackRoomMediaSource), nameof(AppSettings.BackRoomMediaSubs), nameof(AppSettings.BackRoomMediaSubsOff),
         nameof(AppSettings.BackRoomSubVolume), nameof(AppSettings.BackRoomSfxVolume), nameof(AppSettings.BackRoomMusicVolume),

@@ -849,6 +849,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 // Assigned BEFORE Source: the gate is read at navigation time and a Source set
                 // first can start navigating before the predicate is in place.
                 BrowserPreview.AllowNavigation = DeeperPreview.IsAllowedPreviewHost;
+                _ = BrowserPreview.SetEngineMutedAsync(false);
                 BrowserPreview.Source = uri;
                 _browserNavigated = true;
                 _browserPollDisabled = false;
@@ -1033,6 +1034,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             // analysis - the same shape the player's local-video fence uses.
             var pinnedFile = full;
             BrowserPreview.AllowNavigation = u => u.IsFile && DeeperPreview.PathsEqual(u.LocalPath, pinnedFile);
+            _ = BrowserPreview.SetEngineMutedAsync(false);
             BrowserPreview.Source = new Uri(full);
             _browserNavigated = true;
             _browserPollDisabled = false;
@@ -1175,12 +1177,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 ed.HoverTimeTip.IsVisible = false;
                 if (ed._isPreviewFullscreen || ed._previewFullscreenWindow != null) ed.ExitPreviewFullscreen();
                 var localVideo = ed._browserNavigated && ed.BrowserPreview.Source?.IsFile == true;
+                if (ed._browserNavigated) _ = ed.BrowserPreview.SetEngineMutedAsync(true);
                 if (localVideo)
                 {
                     ed._panicStoppedLocalVideo = ed.BrowserPreview.Source!.LocalPath;
                     ed._panicStoppedVideoTime = ed._currentSeconds;
-                    ed.StopBrowserPreview();
                 }
+                if (ed._browserNavigated) ed.StopBrowserPreview();
                 if (ed._localAudio == null && !localVideo) continue;
                 try { ed._localAudio?.Pause(); }
                 catch (Exception ex) { Log.Warning(ex, "DeeperEditor: panic pause failed"); ed.DisposeLocalAudio(); }

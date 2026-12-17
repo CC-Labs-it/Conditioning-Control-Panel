@@ -251,7 +251,7 @@ internal sealed partial class GameWindow
             or nameof(AppSettings.BackRoomMediaSubs) or nameof(AppSettings.BackRoomMediaSubsOff)
             or nameof(AppSettings.RemoteMediaConsented) or nameof(AppSettings.FypOnlineConsented))
             Dispatcher.UIThread.Post(DisposeBreakoutMedia);
-        if (e.PropertyName is nameof(AppSettings.MotionLevel) or nameof(AppSettings.BackRoomFxIntensity)
+        if (e.PropertyName is nameof(AppSettings.MotionLevel) or nameof(AppSettings.GentleVisuals) or nameof(AppSettings.BackRoomFxIntensity)
             or nameof(AppSettings.BackRoomTunnel) or nameof(AppSettings.BackRoomMelt)
             or nameof(AppSettings.BackRoomInvertLook) or nameof(AppSettings.BackRoomMediaSource)
             or nameof(AppSettings.BackRoomMediaSubs) or nameof(AppSettings.BackRoomMediaSubsOff)

@@ -1319,7 +1319,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_drone != null) _drone.Volume = 0;
             Interlocked.Exchange(ref _surrenderDuckLease, null)?.Dispose();
-            Volatile.Write(ref _surrenderDuckLease, CoreAudio.AcquireDuck(95, isAlive: () => !_closed && Volatile.Read(ref _surrenderDuckLease) != null));
+            if (CoreSettings.Current.AudioDuckingEnabled)
+                Volatile.Write(ref _surrenderDuckLease, CoreAudio.AcquireDuck(95, isAlive: () => !_closed && Volatile.Read(ref _surrenderDuckLease) != null));
 
             // Stop timers
             _loadingDotsTimer.Stop();

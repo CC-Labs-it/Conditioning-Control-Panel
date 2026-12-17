@@ -101,7 +101,7 @@ internal static class ChaosNarrator
     }
 
     // WPF ChaosNarrator.cs:125-137: duck once per speaking window; a later duck by someone else owns the restore.
-    private static void BeginDuckLocked() { if (_duckLease != null) return; _duckLease = CoreAudio.AcquireDuck(DuckStrength, isAlive: () => IsPlaying || _cardHoldingDuck); }
+    private static void BeginDuckLocked() { if (_duckLease != null || !CoreSettings.Current.AudioDuckingEnabled) return; _duckLease = CoreAudio.AcquireDuck(DuckStrength, isAlive: () => IsPlaying || _cardHoldingDuck); }
     private static void EndDuckLocked() { var lease = _duckLease; _duckLease = null; lease?.Dispose(); }
 
     /// <summary>WPF ChaosNarrator.cs:167-179: user assets then bundled, narrator/{key}.(mp3|wav).</summary>

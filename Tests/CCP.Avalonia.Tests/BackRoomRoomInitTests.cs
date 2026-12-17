@@ -137,13 +137,13 @@ public sealed class BackRoomRoomInitTests
     }
 
     [Fact]
-    public void TheFrameAndRepoolPropertySetsAreWpfs()
+    public void TheFrameIncludesGentleVisualsWithoutRepooling()
     {
         Assert.Equal(new[]
         {
             "BackRoomFxIntensity", "BackRoomInvertLook", "BackRoomMediaSource", "BackRoomMediaSubs", "BackRoomMediaSubsOff",
             "BackRoomMelt", "BackRoomMusicVolume", "BackRoomSfxVolume", "BackRoomSubVolume", "BackRoomTunnel",
-            "BreakoutMusicVolume", "BreakoutSfxVolume", "BreakoutSubVolume", "MediaSource", "MotionLevel", "RemoteMediaRatio",
+            "BreakoutMusicVolume", "BreakoutSfxVolume", "BreakoutSubVolume", "GentleVisuals", "MediaSource", "MotionLevel", "RemoteMediaRatio",
         }, BackRoomWire.SettingsFrameProperties.OrderBy(x => x, StringComparer.Ordinal));
         Assert.Equal(new[]
         {
