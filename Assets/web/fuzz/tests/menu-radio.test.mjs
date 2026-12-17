@@ -44,18 +44,22 @@ async function loadPlayer() {
 
 /* ---- the kit as the radio sees it: streams with an element, arm, needsGesture, the mixer ---- */
 function fakeKit({ allow = true, armed = false, muted = false } = {}) {
-  const streams = [], kit = { armed, arms: 0, mixer: createMixer(), streams };
+  /* requests: what a browser fetches for the radio's files, a file opened without preload 'none' at once, any other on play */
+  const streams = [], kit = { armed, arms: 0, mixer: createMixer(), streams, requests: 0 };
   kit.needsGesture = !armed;
   kit.arm = () => { kit.arms++; kit.armed = true; kit.needsGesture = false; return true; };
   kit.stream = (url, opts) => {
     kit.mixer.register(opts.source, opts.sourceLabel);
+    let fetched = opts.preload !== 'none';
+    if (fetched) kit.requests++;
+    const fetch = () => { if (!fetched) { fetched = true; kit.requests++; } };
     const el = Object.assign(new EventTarget(), {
       paused: true, muted, volume: muted ? 0 : 0.25, probes: 0,
-      play() { el.probes++; if (!allow && !kit.armed) return Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })); el.paused = false; return Promise.resolve(); },
+      play() { el.probes++; fetch(); if (!allow && !kit.armed) return Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })); el.paused = false; return Promise.resolve(); },
       pause() { el.paused = true; },
     });
     const s = { url, opts, el, wanted: false, dead: false,
-      play() { s.wanted = true; if (kit.armed) el.paused = false; }, pause() { s.wanted = false; el.paused = true; },
+      play() { s.wanted = true; if (kit.armed) { fetch(); el.paused = false; } }, pause() { s.wanted = false; el.paused = true; },
       stop() { s.dead = true; el.paused = true; }, get playing() { return !el.paused; } };
     streams.push(s);
     return s;
@@ -154,6 +158,27 @@ test('a remembered pause: next time the menu radio waits paused and nothing is t
   assert.equal(m.kit.streams[0].el.probes, 0);
   assert.equal(m.kit.arms, 0);
   m.h.stop();
+});
+
+test('a saved pause fetches nothing: the file opens with preload none, and the first play press makes the one request', async () => {
+  const m = await mounted({ extras: { menuRadio: false } });
+  assert.equal(m.kit.streams.length, 1);
+  assert.equal(m.kit.streams[0].opts.preload, 'none');
+  assert.equal(m.kit.requests, 0, 'no audio request at mount');
+  assert.equal(m.h.player.playing, false, 'the title and station still show, paused');
+  m.kit.arm();
+  m.btn('.fm-toggle').onclick();
+  assert.equal(m.h.player.playing, true);
+  assert.equal(m.kit.requests, 1, 'one request on the first play press');
+  m.btn('.fm-next').onclick();
+  assert.equal(m.kit.streams.at(-1).opts.preload, 'metadata', 'once played, the next file opens as before');
+  m.h.stop();
+  /* a page that refused sound is not a saved pause: the file is opened as before, ready for a press */
+  const r = await mounted({ kit: fakeKit({ allow: false }) });
+  assert.equal(r.kit.streams[0].opts.preload, 'metadata');
+  r.h.stop();
+  /* and the kit hands 'none' to the element (audio/kit.js stream) */
+  assert.match(code('../audio/kit.js'), /el\.preload = preload === 'auto' \|\| preload === 'none' \? preload : 'metadata';/);
 });
 
 test('a muted game or radio level proves nothing: shown paused, no arm (the mute is the kit\'s, as in game)', async () => {

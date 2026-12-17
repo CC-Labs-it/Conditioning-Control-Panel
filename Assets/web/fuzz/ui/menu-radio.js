@@ -69,8 +69,12 @@ export function menuRadio({ audio, caps = {}, niche = null, extras = {}, save = 
           niche, season, base: LOFI_BASE, ...fmMedia(caps),
           art: false, start: index, autoplay: false,
           onIntent: (on) => { decided = true; playing = on; extras[MENU_RADIO_KEY] = on; save(); },
+          /* A saved pause (the player's own last press on the menu paused it) fetches nothing: the file is opened with
+           * preload none, so no audio request is made until a play press. A page that refused sound keeps 'metadata', as the
+           * player may press play at once. */
           openStream: (url) => {
-            const s = audio.stream(url, { bus: 'podcast', autoplay: false, source: RADIO_SOURCE, sourceLabel: label });
+            const preload = extras[MENU_RADIO_KEY] === false ? 'none' : 'metadata';
+            const s = audio.stream(url, { bus: 'podcast', autoplay: false, preload, source: RADIO_SOURCE, sourceLabel: label });
             current = s;
             if (!decided) Promise.resolve().then(() => tryStart(s));
             return s;
