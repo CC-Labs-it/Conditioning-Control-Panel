@@ -40,8 +40,14 @@ if (args[0] == "racing" && OperatingSystem.IsWindows())
     };
 }
 var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+// Row C89: a healthy copy prints SHOWN for every request it shows, so a test can tell which copy a relaunch reached.
 using var instance = SingleInstance.Claim(SingleInstance.SandboxSuffix(),
-    _ => args[0] is "wedged" or "frozen" ? never.Task : Task.CompletedTask);
+    _ => args[0] is "wedged" or "frozen" ? never.Task : Shown());
+Task Shown()
+{
+    if (args[0] == "healthy") Console.WriteLine("SHOWN");
+    return Task.CompletedTask;
+}
 if (instance == null) { Console.WriteLine("ACKED"); return; }
 instance.EndStartupPhase();
 Console.WriteLine("READY");

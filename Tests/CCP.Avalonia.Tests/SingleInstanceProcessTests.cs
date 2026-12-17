@@ -86,6 +86,7 @@ public class SingleInstanceProcessTests
     // C79 (case B of the HOTFIX-P second read): a hung copy that cannot be ended, here one running from another build
     // folder on the same profile. The first relaunch still starts beside it, without the mutex, as it always did; every
     // relaunch after it ran as one more copy without the mutex. Now those exit with 0 and one copy stays beside it.
+    // Row C89 (P1): and each of them was handed to that copy, which showed it; before, the copy never listened.
     [Fact]
     public async Task RelaunchesBesideAHungCopyThatCannotBeEndedLeaveOneCopy()
     {
@@ -102,10 +103,77 @@ public class SingleInstanceProcessTests
             Assert.Equal(0, second.ExitCode);
             Assert.True(third.WaitForExit(5000));
             Assert.Equal(0, third.ExitCode);
+            Assert.Equal("SHOWN", await NextLine(first));
+            Assert.Equal("SHOWN", await NextLine(first));
             Assert.False(first.HasExited);
             Assert.False(hung.HasExited);
         });
     }
+
+    // Row C89 (P2): the copy without the mutex ended from outside (here the test ends its own child): the next relaunch
+    // takes the marker it held and runs as that copy, and a further relaunch is handed to it and shown.
+    [Fact]
+    public async Task AnEndedCopyWithoutTheMutexLetsTheNextRelaunchRun()
+    {
+        await WithProbes(async (copyBuild, start, root) =>
+        {
+            var build = copyBuild("build", null);
+            var otherBuild = copyBuild("other-build", null);
+            var profile = Path.Combine(root, "profile-a");
+            var hung = await start(otherBuild, profile, "wedged", "READY");
+            var first = await start(build, profile, "healthy", "READY");
+            first.Kill();
+            Assert.True(first.WaitForExit(5000));
+            var next = await start(build, profile, "healthy", "READY");
+            var further = await start(build, profile, "healthy", "ACKED");
+            Assert.True(further.WaitForExit(5000));
+            Assert.Equal(0, further.ExitCode);
+            Assert.Equal("SHOWN", await NextLine(next));
+            Assert.False(next.HasExited);
+            Assert.False(hung.HasExited);
+        });
+    }
+
+    // Row C89 (P3): a copy without the mutex that does not answer is ended by the next relaunch, with the takeover's own
+    // proof (same executable, same path, its tagged profile marker); the hung original and the relaunch stay.
+    [Fact]
+    public async Task AHungCopyWithoutTheMutexIsEndedByTheNextRelaunch()
+    {
+        await WithProbes(async (copyBuild, start, root) =>
+        {
+            var build = copyBuild("build", null);
+            var otherBuild = copyBuild("other-build", null);
+            var profile = Path.Combine(root, "profile-a");
+            var hung = await start(otherBuild, profile, "wedged", "READY");
+            var unowned = await start(build, profile, "wedged", "READY");   // runs without the mutex, never answers
+            var next = await start(build, profile, "healthy", "READY");
+            Assert.True(unowned.WaitForExit(5000));
+            Assert.False(hung.HasExited);
+            Assert.False(next.HasExited);
+        });
+    }
+
+    // Row C89 (P4): a copy without the mutex from ANOTHER folder is never ended: the relaunch runs beside it, and the
+    // copy and the hung original stay.
+    [Fact]
+    public async Task ACopyWithoutTheMutexFromAnotherFolderIsNeverEnded()
+    {
+        await WithProbes(async (copyBuild, start, root) =>
+        {
+            var build = copyBuild("build", null);
+            var otherBuild = copyBuild("other-build", null);
+            var unownedBuild = copyBuild("unowned-build", null);
+            var profile = Path.Combine(root, "profile-a");
+            var hung = await start(otherBuild, profile, "wedged", "READY");
+            var unowned = await start(unownedBuild, profile, "wedged", "READY");
+            var next = await start(build, profile, "healthy", "READY");
+            Assert.False(unowned.HasExited);
+            Assert.False(hung.HasExited);
+            Assert.False(next.HasExited);
+        });
+    }
+
+    static Task<string?> NextLine(Process probe) => probe.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(20));
 
     // Preview 1216 on Linux: the new build unpacked beside a running 1215 handed its launch to the old copy and ended.
     [Theory]
