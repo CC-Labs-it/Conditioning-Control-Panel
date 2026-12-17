@@ -77,12 +77,25 @@ namespace ConditioningControlPanel.Services
             Serilog.Log.Information("[RemoteControl] Easy: remote strength now x{Factor}", next);
             // Row C94: an overlay write that throws (a settings subscriber) never keeps the toy at the stronger level: the
             // remote haptic replays at the new factor and the changed event goes out; the error travels on after them.
+            // Row C104: each write has its own try, so one that throws (its value has usually landed) never skips the other
+            // write, the repaint or the save; it counts as changed, and the first error is rethrown after the finally.
             var s = CoreSettings.Current;
             var changed = false;
+            Exception? first = null;
             try
             {
-                if (EasedSpiral.Rescale(s.SpiralOpacity, s.SpiralEnabled, next) is int sv) { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.SpiralOpacity, sv); s.SpiralOpacity = sv; changed = true; }
-                if (EasedPink.Rescale(s.PinkFilterOpacity, s.PinkFilterEnabled, next) is int pv) { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.PinkOpacity, pv); s.PinkFilterOpacity = pv; changed = true; }
+                if (EasedSpiral.Rescale(s.SpiralOpacity, s.SpiralEnabled, next) is int sv)
+                {
+                    changed = true;
+                    try { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.SpiralOpacity, sv); s.SpiralOpacity = sv; }
+                    catch (Exception ex) { first ??= ex; }
+                }
+                if (EasedPink.Rescale(s.PinkFilterOpacity, s.PinkFilterEnabled, next) is int pv)
+                {
+                    changed = true;
+                    try { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.PinkOpacity, pv); s.PinkFilterOpacity = pv; }
+                    catch (Exception ex) { first ??= ex; }
+                }
                 if (changed)
                 {
                     try { RefreshOverlays?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Easy refresh failed"); }
@@ -94,6 +107,7 @@ namespace ConditioningControlPanel.Services
                 RemoteHaptics.Rescale();
                 EasyChanged?.Invoke(null, EventArgs.Empty);
             }
+            if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
         }
 
         /// <summary>WPF ResetV2SessionState: session end, after the wearer's values were handed back.</summary>

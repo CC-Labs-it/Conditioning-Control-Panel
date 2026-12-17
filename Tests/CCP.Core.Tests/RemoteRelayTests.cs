@@ -522,6 +522,87 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C107 (with C93): a throw that comes AFTER the forced stop's toy stop (here a spiral subscriber in the hand-back, the
+    // value has landed) leaves the remote toy stopped and the panic counter moved once, and the member's Strict Lock,
+    // spiral and panic key come back. Both routes, as the test above.
+    [Theory]
+    [InlineData(false)]   // the wearer's Stop
+    [InlineData(true)]    // the controller's trigger_panic
+    public async Task Forced_stop_that_throws_after_its_toy_stop_leaves_the_toy_stopped_and_the_counter_moved(bool controllerPanic)
+    {
+        var (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSync, oldStopSession, oldChaster, oldHaptics) = (CoreSettings.ServiceProvider,
+            LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider, CoreDispatch.PostProvider,
+            LockdownService.PanicKeyUiSync, RemoteCommands.StopSession,
+            ConditioningControlPanel.Services.Safety.PanicChasterHold.Service, RemoteCommands.RemoteHaptics);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        LockdownService.Current = null;
+        var s = settings.Current;
+        int throws = 0, releases = 0;
+        var posted = new List<Action>();
+        RemoteCommands.RefreshOverlays = () => { };
+        RemoteCommands.StopSession = () => { };
+        ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => null;
+        var levels = new List<double>();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, new PopQuizSchedulerTests.FakeClock())
+        { Sink = steps => { levels.Add(steps[0].Pulse.Intensity); return null; } };
+        System.ComponentModel.PropertyChangedEventHandler throwOnSpiral = (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppSettings.SpiralEnabled) && throws++ == 0) throw new InvalidOperationException("stand-in subscriber");
+        };
+        try
+        {
+            (s.PanicKeyEnabled, s.StrictLockEnabled, s.SpiralEnabled) = (true, false, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+            Assert.Null(RemoteCommands.Execute("show_spiral", null));
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.True(s.StrictLockEnabled && s.SpiralEnabled);
+            var generation = RemoteCommands.PanicGeneration;
+            LockdownService.PanicKeyUiSync = () => releases++;
+            CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
+            CoreDispatch.PostProvider = a => { posted.Add(a); a(); };
+            s.PropertyChanged += throwOnSpiral;
+            if (controllerPanic)
+            {
+                Poll(f, Cmd("2", "trigger_panic"));
+                await r.PollOnceAsync();
+                var status = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["last_executed"]!;
+                Assert.Equal("fail", (string?)status["status"]);
+                Assert.Equal("error", (string?)status["reason"]);
+            }
+            else
+            {
+                Assert.True(await r.SendSignalAsync("stop"));
+                Assert.Empty(posted);
+                Assert.Equal(1, f.Seen.Count(x => x.Path == "/v2/remote/emote" && (string?)x.Body["text"] == "stop"));
+            }
+            Assert.Equal(1, throws);   // the throw came in the hand-back, after the toy stop
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.Equal(generation + 1, RemoteCommands.PanicGeneration);
+            Assert.False(s.StrictLockEnabled);
+            Assert.False(s.SpiralEnabled);
+            Assert.True(s.PanicKeyEnabled);
+            Assert.Equal(1, releases);
+        }
+        finally
+        {
+            s.PropertyChanged -= throwOnSpiral;
+            RemoteCommands.RemoteHaptics.Stop();
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            RemoteCommands.ReleaseOverlayStop();
+            (CoreSettings.ServiceProvider, LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider,
+                CoreDispatch.PostProvider, LockdownService.PanicKeyUiSync, RemoteCommands.StopSession,
+                ConditioningControlPanel.Services.Safety.PanicChasterHold.Service, RemoteCommands.RemoteHaptics)
+                = (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSync, oldStopSession, oldChaster, oldHaptics);
+        }
+    }
+
     // WPF RemoteControlService.V2.cs:87 ApplyEasy: a showing spiral and a controller-set pink halve, the remote
     // haptic replays at half, a later ask is eased, the floor is 0.25; session end hands the wearer's own back.
     [Fact]
@@ -620,6 +701,72 @@ public sealed class RemoteRelayTests
         finally
         {
             s.PropertyChanged -= throwOnSpiral;
+            RemoteCommands.EasyChanged -= onEased;
+            RemoteCommands.RemoteHaptics.Stop();
+            RemoteCommands.ResetEasy();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            RemoteCommands.StopOverlays(); RemoteCommands.ReleaseOverlayStop();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+                CoreDispatch.InvokeProvider, CoreDispatch.PostProvider) = old;
+        }
+    }
+
+    // Row C104: Easy whose spiral or pink opacity write throws once (a settings subscriber; the value has landed) still eases
+    // the other overlay and repaints once; the toy replays at half and the changed event goes out once. Easy is applied
+    // once (x0.5) and nothing is posted again.
+    [Theory]
+    [InlineData(nameof(AppSettings.SpiralOpacity))]
+    [InlineData(nameof(AppSettings.PinkFilterOpacity))]
+    public void Easy_signal_with_a_throwing_overlay_write_still_eases_and_repaints_both_overlays(string throwsOn)
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+            CoreDispatch.InvokeProvider, CoreDispatch.PostProvider);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var repaints = 0;
+        RemoteCommands.RefreshOverlays = () => repaints++;
+        var levels = new List<double>();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, new PopQuizSchedulerTests.FakeClock())
+        { Sink = steps => { levels.Add(steps[0].Pulse.Intensity); return null; } };
+        RemoteCommands.ResetEasy();
+        var s = settings.Current;
+        int throws = 0, eased = 0;
+        var posted = new List<Action>();
+        System.ComponentModel.PropertyChangedEventHandler throwOnce = (_, e) =>
+        {
+            if (e.PropertyName == throwsOn && throws++ == 0) throw new InvalidOperationException("stand-in subscriber");
+        };
+        EventHandler onEased = (_, _) => eased++;
+        try
+        {
+            (s.SpiralEnabled, s.SpiralOpacity, s.PinkFilterEnabled, s.PinkFilterOpacity) = (true, 60, false, 10);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute,
+                _ => ConditioningControlPanel.Services.Remote.RemoteWearer.HandBackAllButStrict(), f) { AutoPoll = false };
+            r.StartAsync("full").Wait();
+            Poll(f, Cmd("1", "set_pink_opacity", "{\"value\":40}")); r.PollOnceAsync().Wait();
+            Poll(f, Cmd("2", "haptic_level", "{\"level\":80,\"ms\":3000}")); r.PollOnceAsync().Wait();
+            var full = levels.Last();
+            Assert.Equal(40, s.PinkFilterOpacity);
+            CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
+            CoreDispatch.PostProvider = a => { posted.Add(a); a(); };
+            repaints = 0;
+            s.PropertyChanged += throwOnce;
+            RemoteCommands.EasyChanged += onEased;
+
+            Assert.True(r.SendSignalAsync("easy").Result);
+            Assert.Equal(1, throws);
+            Assert.Empty(posted);
+            Assert.Equal(0.5, RemoteCommands.EasyFactor);
+            Assert.Equal((30, 20), (s.SpiralOpacity, s.PinkFilterOpacity));
+            Assert.Equal(1, repaints);
+            Assert.Equal(full / 2, levels.Last(), 3);
+            Assert.Equal(1, eased);
+            Assert.Equal("easy", (string?)f.Seen.Last().Body["text"]);
+        }
+        finally
+        {
+            s.PropertyChanged -= throwOnce;
             RemoteCommands.EasyChanged -= onEased;
             RemoteCommands.RemoteHaptics.Stop();
             RemoteCommands.ResetEasy();
