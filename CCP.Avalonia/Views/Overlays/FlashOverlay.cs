@@ -212,7 +212,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (delivery != null) burstCount = Math.Clamp(burstCount, 1, 20);   // WPF FlashService.cs:856: the lead plus the rest
                 // Test seam: a replaced loader both selects and decodes. A bubble's picture always decodes its own face.
                 var customLoad = delivery == null && !ReferenceEquals(LoadPicturesAsync, DefaultLoadPicturesAsync);
-                var selection = customLoad || delivery != null ? default : await Task.Run(() => look != null ? (Files: FlashFiles(s), Picks: DistinctPicks(burstCount, s)) : SelectPictures(burstCount, s));
+                var selection = customLoad || delivery != null ? default : await Task.Run(() => look != null ? (Files: new List<string>(), Picks: DistinctPicks(burstCount, s)) : SelectPictures(burstCount, s));
                 if (generation != _generation || _closed || owner?.IsCancellationRequested == true) return;
                 if (delivery == null && !customLoad && (selection.Picks.Count == 0 || targets.Length == 0))
                 {
@@ -1305,7 +1305,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var result = new List<(Bitmap, PixelRect, string, Screen)>(count);
             var leadTried = false;
             if (targets.Length == 0 || cancellationToken.IsCancellationRequested) return result;
-            files ??= FlashFiles(s);
             // Pre-announce picks decode first; unreadable ones are replaced as in WPF LoadImagesUntilAsync.
             var pending = new Queue<(string Path, RemoteFlashItem? Remote)>(picks ?? new());
 
@@ -1323,7 +1322,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     var leadClip = leadParts is { Length: > 2 } ? leadParts[2] : null;
                     var leadUrl = leadParts is { Length: > 3 } ? leadParts[3] : null;
                     (string Path, RemoteFlashItem? Remote)? candidate = leadParts != null ? (leadParts[Math.Min(1, leadParts.Length - 1)], null)
-                        : pending.Count > 0 ? pending.Dequeue() : fixedPool ? null : DrawPicture(files, s);   // an authored burst is never topped up (WPF :1125)
+                        : pending.Count > 0 ? pending.Dequeue() : fixedPool ? null : DrawPicture(files ??= FlashFiles(s), s);   // an authored burst is never topped up (WPF :1125)
                     if (candidate is not { } chosen) break;
                     var (path, remote) = chosen;
                     try

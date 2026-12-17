@@ -769,11 +769,17 @@ public sealed class BubbleOverlayTests
                 // the exact radius, negative screen origin and mixed DPI conversion.
                 for (var y = 0; y < bounds.Height; y++)
                     for (var x = 0; x < bounds.Width; x++)
-                        Assert.Equal(b.Contains((left + x) / scale, (top + y) / scale),
-                            Win32Overlay.Hits(w.Rects, w.InputRectCount, x, y));
+                    {
+                        var hit = b.Contains((left + x) / scale, (top + y) / scale);
+                        Assert.Equal(hit, Win32Overlay.Hits(w.Rects, w.InputRectCount, x, y));
+                        Assert.Equal(hit, w.HitsPixel(x, y));
+                    }
+                Assert.False(w.HitsPixel(-1, 0));
+                Assert.False(w.HitsPixel(bounds.Width, bounds.Height - 1));
                 b.Popping = true;
                 w.Sync();
                 Assert.False(Win32Overlay.Hits(w.Rects, w.InputRectCount, 70, 70));
+                Assert.False(w.HitsPixel(70, 70));
             }
             finally { BubbleOverlay.Field.Bubbles.Clear(); w.Close(); }
             return Task.CompletedTask;
@@ -811,6 +817,8 @@ public sealed class BubbleOverlayTests
                 w.Sync();
                 Assert.False(Win32Overlay.Hits(w.Rects, w.InputRectCount, x, y));
                 Assert.True(Win32Overlay.Hits(w.Rects, w.InputRectCount, otherX, y));
+                Assert.False(w.HitsPixel(x, y));
+                Assert.True(w.HitsPixel(otherX, y));
                 Assert.Null(BubbleOverlay.Field.HitTest(0, claimed.CenterX, claimed.CenterY));
                 BubbleOverlay.Field.Bubbles.Remove(other);
                 w.Sync();
@@ -818,6 +826,7 @@ public sealed class BubbleOverlayTests
                 claimed.ReleaseAvatarClaim();
                 w.Sync();
                 Assert.True(Win32Overlay.Hits(w.Rects, w.InputRectCount, x, y));
+                Assert.True(w.HitsPixel(x, y));
                 Assert.Same(claimed, BubbleOverlay.Field.HitTest(0, claimed.CenterX, claimed.CenterY));
             }
             finally { BubbleOverlay.Field.Bubbles.Clear(); w.Close(); }

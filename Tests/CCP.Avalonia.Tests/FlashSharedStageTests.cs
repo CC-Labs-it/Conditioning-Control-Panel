@@ -258,6 +258,69 @@ public sealed class FlashSharedStageTests
             Assert.False(st.IsVisible);
         }));
 
+    [Fact]
+    public void Moving_the_slot_keeps_layout_and_input_in_sync_and_a_raise_keeps_its_visuals() =>
+        AvaloniaTestDispatcher.Run(() => WithStage((_, stage) =>
+        {
+            CoreSettings.Current.FlashClickable = true;
+            Assert.True(ShowOne(clickable: true));
+            var (w, rect) = FlashOverlay.Active[^1];
+            Assert.True(ShowOne(clickable: true));
+            var host = Assert.IsAssignableFrom<Window>(stage());
+            var canvas = Assert.IsType<Grid>(host.Content);
+            var slot = Assert.IsType<StageInputSlot>(w.StageSlot);
+            host.UpdateLayout();
+            var before = slot.TranslatePoint(default, canvas)!.Value;
+            var input = w.StageInputRect(rect)!.Value;
+            var detached = false;
+            slot.DetachedFromVisualTree += (_, _) => detached = true;
+            w.Position = new PixelPoint(w.Position.X + 73, w.Position.Y - 19);
+            Assert.True(slot.IsMeasureValid && canvas.IsMeasureValid);
+            var after = slot.TranslatePoint(default, canvas)!.Value;
+            Assert.Equal(73 / w.DesktopScaling, after.X - before.X, 6);
+            Assert.Equal(-19 / w.DesktopScaling, after.Y - before.Y, 6);
+            var moved = w.StageInputRect(rect)!.Value;
+            Assert.Equal(new PixelPoint(input.X + 73, input.Y - 19), moved.Position);
+            w.BringToFront();
+            Assert.Same(slot, canvas.Children[^1]);
+            Assert.False(detached);
+        }));
+
+    [Fact]
+    public void A_stationary_pointer_is_checked_again_when_either_stage_owner_moves_or_leaves() =>
+        AvaloniaTestDispatcher.Run(() => WithStage((_, _) =>
+        {
+            var old = (SharedOverlayHost.ApplyInput, SharedOverlayHost.ApplyCursorInput);
+            using var lease = SharedOverlayHost.Acquire(new PixelRect(0, 0, 800, 600))!;
+            var stage = Assert.IsAssignableFrom<Window>(TopLevel.GetTopLevel(lease.Canvas));
+            var flashes = new object();
+            var bubbles = new object();
+            var rects = new[] { new PixelRect(300, 180, 90, 60) };
+            int x = 20;
+            var hit = false;
+            try
+            {
+                SharedOverlayHost.ApplyInput = (_, r, n) => hit = Win32Overlay.Hits(r, n, 20, 20);
+                SharedOverlayHost.ApplyCursorInput = (_, r, n, test) =>
+                    hit = Win32Overlay.Hits(r, n, 20, 20) || test(20, 20);
+                SharedOverlayHost.SetInputRects(stage, bubbles, rects, 0, (px, _) => px == x);
+                Assert.True(hit);
+                x = 100;
+                SharedOverlayHost.SetInputRects(stage, flashes, rects, 1);
+                Assert.False(hit);
+                rects[0] = new PixelRect(10, 10, 50, 50);
+                SharedOverlayHost.SetInputRects(stage, flashes, rects, 1);
+                Assert.True(hit);
+                SharedOverlayHost.SetInputRects(stage, bubbles, rects, 0);
+                Assert.True(hit);
+                x = 20;
+                SharedOverlayHost.SetInputRects(stage, flashes, rects, 0);
+                Assert.False(hit);
+                Assert.False(stage.IsHitTestVisible);
+            }
+            finally { (SharedOverlayHost.ApplyInput, SharedOverlayHost.ApplyCursorInput) = old; }
+        }));
+
     // WPF FlashLayer.DrawCredit (FlashLayer.cs:790-805): a compositor flash's "via Scrolller" is bare words in white at
     // 75 % over a dark copy one DIP down and right, 8 DIP from the right edge; the pill is the classic window's
     // (FlashService.cs:2057-2067), which legacy solid mode keeps (WPF !useLayer).

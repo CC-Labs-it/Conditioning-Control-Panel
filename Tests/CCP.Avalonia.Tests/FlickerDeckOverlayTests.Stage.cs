@@ -102,6 +102,51 @@ public sealed partial class FlickerDeckOverlayTests
     });
 
     [Fact]
+    public Task A_card_about_to_break_does_not_spend_another_picture() => OnUi((_, clock) =>
+    {
+        var requests = 0;
+        FlashOverlay.DeckPicture = (_, _) =>
+        {
+            requests++;
+            return Task.FromResult<(Bitmap, string)?>((Solid(1, 2, 3), "new.png"));
+        };
+        var (w, _) = Card();
+        w.Deck!.BreakAt = 2;
+        Press(w);
+        for (var i = 0; i < 40; i++) Tick(clock, 0.02);
+        Assert.Equal("new.png", w.SourcePath);
+        Assert.False(w.HasDeckReady);
+        Assert.Equal(1, requests);
+    });
+
+    [Fact]
+    public Task The_first_prefetch_skips_its_own_face_before_the_card_joins_active() => OnUi((_, _) =>
+    {
+        var dir = Directory.CreateTempSubdirectory("deck-own-").FullName;
+        try
+        {
+            var images = Directory.CreateDirectory(Path.Combine(dir, "images")).FullName;
+            using var bitmap = Solid(10, 20, 30);
+            var own = Path.Combine(images, "one.png");
+            bitmap.Save(own, PngBitmapEncoderOptions.Default);
+            CorePaths.EffectiveAssetsProvider = () => dir;
+            var w = new FlashOverlayWindow(bitmap, own, ownsPicture: false) { DeckRect = new PixelRect(0, 0, W, H) };
+            try
+            {
+                Assert.Null(FlashOverlay.LoadDeckPicture(w, true).GetAwaiter().GetResult());
+                var other = Path.Combine(images, "two.png");
+                bitmap.Save(other, PngBitmapEncoderOptions.Default);
+                var got = FlashOverlay.LoadDeckPicture(w, true).GetAwaiter().GetResult();
+                using var face = got?.Picture;
+                Assert.Equal(other, got?.Path);
+                Assert.NotNull(face);
+            }
+            finally { w.Close(); }
+        }
+        finally { Directory.Delete(dir, true); }
+    });
+
+    [Fact]
     public Task Two_cards_never_get_the_same_picture_ready() => OnUi((_, _) =>
     {
         var dir = Directory.CreateTempSubdirectory("deck-ready-").FullName;

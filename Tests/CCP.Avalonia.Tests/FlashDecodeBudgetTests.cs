@@ -188,6 +188,20 @@ public sealed class FlashDecodeBudgetTests
 
                 Assert.True(entered.Wait(TimeSpan.FromSeconds(10)), "two holders must occupy the 2-permit gate");
 
+                // An animated Deck prefetch reads metadata only, even when both decoders are busy.
+                if (animated)
+                {
+                    var card = new FlashOverlayWindow { DeckRect = new PixelRect(0, 0, 400, 300) };
+                    try
+                    {
+                        card.AttachDeck(ConditioningControlPanel.Services.Flash.FlickerDeck.Create(0, new Random(7)), 48, 1);
+                        await FlashOverlay.PrefetchDeck(card, localOnly: true).WaitAsync(TimeSpan.FromSeconds(5));
+                        Assert.Equal(Path.Combine(images, "clip.gif"), card.DeckReadyPath);
+                        Assert.Null(card.DeckReady);
+                    }
+                    finally { card.Close(); }
+                }
+
                 var pending = FlashOverlay.LoadPicturesAsync(1, new[] { screen }, new[] { 0 }, s, new List<PixelRect>(), null);
                 await Task.Delay(200);
                 Assert.False(pending.IsCompleted, "flash decode must run off the UI thread and wait on the 2-permit gate");

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services.Compositor;
 
@@ -101,6 +102,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 ZIndex = unified ? CompositorLayers.Flash : 1000,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Top,
+                RenderTransform = new TranslateTransform(),
                 IsHitTestVisible = false,
                 IsVisible = false,
                 Children = { _root },
@@ -161,9 +163,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (_slot is not { } slot) return;
             var k = _stageScaling;
-            slot.Margin = new Thickness((_stagePos.X - _stageBounds.X) / k, (_stagePos.Y - _stageBounds.Y) / k, 0, 0);
-            slot.Width = Width;
-            slot.Height = Height;
+            // The stage is a monitor-sized Grid. Moving by margin would remeasure the
+            // entire Grid on each beat. Keep the same physical origin as StageInputRect.
+            var offset = (TranslateTransform)slot.RenderTransform!;
+            offset.X = (_stagePos.X - _stageBounds.X) / k;
+            offset.Y = (_stagePos.Y - _stageBounds.Y) / k;
+            if (slot.Width != Width) slot.Width = Width;
+            if (slot.Height != Height) slot.Height = Height;
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -202,8 +208,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 var children = lease.Canvas.Children;
                 if (children.Count > 0 && ReferenceEquals(children[children.Count - 1], slot)) return;
-                children.Remove(slot);
-                children.Add(slot);
+                // A detach disposes the card's drawing resources. Only the order changes.
+                var index = children.IndexOf(slot);
+                if (index >= 0) children.Move(index, children.Count - 1);
                 return;
             }
             X11Overlay.Raise(this);

@@ -195,9 +195,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly FlashOverlayWindow _owner;
         private readonly bool _sparks;
         private readonly object _gate = new();
-        private DeckLookDraw? _draw = new();
+        private DeckLookDraw? _draw;
         private SKBitmap? _spiral;
-        private SpiralBackCache? _cache = new();
+        private SpiralBackCache? _cache;
         private bool _gone;
 
         /// <summary>The look the last draw was taken for (UI thread).</summary>
@@ -344,7 +344,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             lock (_gate)
             {
-                if (_gone || _draw is not { } draw) return;
+                if (_gone) return;
+                var draw = _draw ??= new DeckLookDraw();
                 int save = canvas.Save();
                 try
                 {
@@ -356,7 +357,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             return;
                         case Part.Under:
                             if (_spiral == null) return;
-                            draw.DrawSpiralBack(canvas, s.Card, _spiral, s.Ground, s.Turn, s.BackAlpha, _cache);
+                            draw.DrawSpiralBack(canvas, s.Card, _spiral, s.Ground, s.Turn, s.BackAlpha, _cache ??= new SpiralBackCache());
                             if (s.Lines != null) draw.DrawBackWord(canvas, s.Card, s.Lines, s.Word, s.Hue, s.BackAlpha);
                             return;
                     }

@@ -235,6 +235,13 @@ internal static class SharedOverlayHost
     private sealed class StageInput
     {
         internal readonly Dictionary<object, (PixelRect[] Rects, int Count)> ByOwner = new();
+        internal readonly Dictionary<object, Func<int, int, bool>> PointTests = new();
+        internal readonly Func<int, int, bool> Hit;
+        internal StageInput() => Hit = (x, y) =>
+        {
+            foreach (var test in PointTests.Values) if (test(x, y)) return true;
+            return false;
+        };
         internal PixelRect[] Union = new PixelRect[64];
         internal int Count;
         internal bool Passive;
@@ -245,16 +252,21 @@ internal static class SharedOverlayHost
     /// cursor-polled click-through toggle (<see cref="X11Overlay.SetInputRects"/>).</summary>
     internal static Func<Window, PixelRect[], int, bool> ApplyInput = (w, rects, n) => X11Overlay.SetInputRects(w, rects, n);
 
+    internal static Func<Window, PixelRect[], int, Func<int, int, bool>, bool> ApplyCursorInput = (stage, rects, count, hit) =>
+        stage.TryGetPlatformHandle() is { } handle && X11Overlay.BackendOf(handle) == OverlayBackend.Win32
+        && Win32Overlay.SetInputRects(stage, handle.Handle, rects, count, hit);
+
     /// <summary>The input rects <paramref name="owner"/> wants on <paramref name="stage"/> (stage px; count 0 drops
     /// them). The stage takes the mouse only over the union of every owner's rects: the bubble field's discs
     /// and the clickable flashes, so neither owner can clear the other's. Applied on every call, as the bubble
     /// field always did (Windows polls the cursor with it); buffers are kept, so a per-frame caller allocates
     /// nothing. UI thread only.</summary>
-    internal static void SetInputRects(Window stage, object owner, PixelRect[] rects, int count)
+    internal static void SetInputRects(Window stage, object owner, PixelRect[] rects, int count,
+        Func<int, int, bool>? pointTest = null)
     {
         if (!Inputs.TryGetValue(stage, out var input))
         {
-            if (count == 0)
+            if (count == 0 && pointTest == null)
             {
                 stage.IsHitTestVisible = false;
                 if (stage.IsVisible) ApplyInput(stage, rects, 0);
@@ -262,6 +274,10 @@ internal static class SharedOverlayHost
             }
             Inputs[stage] = input = new StageInput();
         }
+        // Windows evaluates all owners at the current cursor on every update. A moving
+        // flash can refresh the stage between bubble steps, even if the pointer moved.
+        if (pointTest == null) input.PointTests.Remove(owner);
+        else input.PointTests[owner] = pointTest;
         if (count == 0) input.ByOwner.Remove(owner);
         else
         {
@@ -275,15 +291,20 @@ internal static class SharedOverlayHost
         n = 0;
         foreach (var part in input.ByOwner.Values) { Array.Copy(part.Rects, 0, input.Union, n, part.Count); n += part.Count; }
         input.Count = n;
-        stage.IsHitTestVisible = n > 0;
-        if (n > 0 && !input.Passive)
+        var interactive = n > 0 || input.PointTests.Count > 0;
+        stage.IsHitTestVisible = interactive;
+        if (interactive && !input.Passive)
         {
             // Windows: keep WS_EX_NOACTIVATE even while the toggle clears WS_EX_TRANSPARENT over a target.
             X11Overlay.SetPassive(stage);
             input.Passive = true;
         }
-        if (stage.IsVisible) ApplyInput(stage, input.Union, n);
-        if (input.ByOwner.Count == 0) Inputs.Remove(stage);
+        if (stage.IsVisible)
+        {
+            if (input.PointTests.Count > 0) ApplyCursorInput(stage, input.Union, n, input.Hit);
+            else ApplyInput(stage, input.Union, n);
+        }
+        if (!interactive) Inputs.Remove(stage);
     }
 
     /// <summary>The union the stage takes the mouse over now (tests).</summary>
