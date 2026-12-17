@@ -46,6 +46,21 @@ public class LockdownService : IDisposable
     /// <summary>When the CURRENT stretch of clock started. <see cref="RestartTimer"/> rebases it, so
     /// the countdown and the Possession ladder both rewind with the Emergency Exit's sendback.</summary>
     private DateTime _activatedAt;
+    private readonly object _clockGate = new();
+    private DateTime _lastClock;
+
+    // Preserve elapsed time on a wall clock rollback, including across timer restarts.
+    private DateTime ReadClock()
+    {
+        var now = UtcNow();
+        if (now < _lastClock)
+        {
+            var rollback = (_lastClock - now).Ticks;
+            _activatedAt = _activatedAt.AddTicks(-Math.Min(rollback, _activatedAt.Ticks));
+            _startedAt = _startedAt.AddTicks(-Math.Min(rollback, _startedAt.Ticks));
+        }
+        return _lastClock = now;
+    }
     /// <summary>When the user was first locked in. Set ONLY by <see cref="Activate"/> and never
     /// rebased, so <see cref="LastActiveDuration"/> reports the whole sitting even when the Emergency
     /// Exit sent them back halfway through (45 min + sendback + 45 min is a 90-minute lockdown, and
@@ -119,7 +134,11 @@ public class LockdownService : IDisposable
         get
         {
             if (!_isActive || _duration <= TimeSpan.Zero) return 0;
-            return LockdownExitRule.ElapsedFraction(_activatedAt, _duration, UtcNow());
+            lock (_clockGate)
+            {
+                var now = ReadClock();
+                return LockdownExitRule.ElapsedFraction(_activatedAt, _duration, now);
+            }
         }
     }
 
@@ -200,7 +219,11 @@ public class LockdownService : IDisposable
         {
             if (!_isActive) return TimeSpan.Zero;
             // UTC, never local time: a local clock jumps an hour at the daylight-saving change.
-            return LockdownExitRule.Remaining(_activatedAt, _duration, UtcNow());
+            lock (_clockGate)
+            {
+                var now = ReadClock();
+                return LockdownExitRule.Remaining(_activatedAt, _duration, now);
+            }
         }
     }
 
@@ -246,8 +269,7 @@ public class LockdownService : IDisposable
         SyncPanicKeyUi();
 
         _duration = duration;
-        _activatedAt = UtcNow();
-        _startedAt = _activatedAt;
+        lock (_clockGate) _lastClock = _startedAt = _activatedAt = UtcNow();
         _isActive = true;
         RaiseRunningChanged(true);   // panel chrome stands down (#1808): WPF MotionFx.SetLockdownRunning
         _escapeRepeats.Clear();
@@ -313,7 +335,7 @@ public class LockdownService : IDisposable
             // it would report only the time since the last sendback and no amount of sitting through
             // Emergency Exit restarts could ever earn the long-lockdown achievement.
             // Row B217: in a finally, so the Lockdown always ends.
-            LastActiveDuration = UtcNow() - _startedAt;
+            lock (_clockGate) LastActiveDuration = ReadClock() - _startedAt;
             _isActive = false;
             // Row C43: what this Lockdown forced ends with it, so the two recorded-value accessors answer the live values
             // again. Cleared only once the Lockdown no longer runs: every reader checks that a Lockdown runs first.
@@ -512,7 +534,7 @@ public class LockdownService : IDisposable
     public void RestartTimer(string reason)
     {
         if (!_isActive) return;
-        _activatedAt = UtcNow();
+        lock (_clockGate) _activatedAt = ReadClock();
         RestartCount++;
         Log.Information("Lockdown timer restarted to {Minutes} minutes (reason {Reason}, restart #{Count})",
             _duration.TotalMinutes, reason, RestartCount);

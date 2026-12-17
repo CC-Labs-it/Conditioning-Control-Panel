@@ -36,7 +36,9 @@ namespace ConditioningControlPanel.Services
                 if (pendingSpace) { sb.Append(' '); pendingSpace = false; }
                 sb.Append(c);
             }
-            var text = sb.ToString().TrimEnd('.', '!', '?', ' ');
+            var text = sb.ToString().TrimEnd('.', '!', '?', ' ')
+                .Trim('"', '\'', '\u201c', '\u201d', '\u2018', '\u2019', '\u300c', '\u300d', '\u300e', '\u300f', '\u00ab', '\u00bb')
+                .Trim().TrimEnd('.', '!', '?', ' ');
             return string.Equals(text, Phrase, StringComparison.OrdinalIgnoreCase);
         }
 

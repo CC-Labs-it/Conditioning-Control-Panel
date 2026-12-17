@@ -45,6 +45,70 @@ public sealed class LockdownRecoveryWriteTests
     }
 
     [Fact]
+    public void ClockRollbackDoesNotExtendALockdown()
+    {
+        var (oldProvider, oldLockdown) = (CoreSettings.ServiceProvider, LockdownService.Current);
+        // Row C29: a settings file of this test's own, never the shared sandbox file (it left Strict Lock on there).
+        using var kit = new RecoveryRuleKit("ccp-lockdown-write-");
+        var service = kit.Service;
+        CoreSettings.ServiceProvider = () => service;
+        var s = service.Current;
+        var now = DateTime.UtcNow;
+        var ld = LockdownService.Current = new LockdownService { RecoveryWriter = (_, _) => true, UtcNow = () => now };
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey) = (false, true, true, true);
+            ld.Activate(TimeSpan.FromMinutes(30));
+            Assert.False(s.PanicKeyEnabled);
+            Assert.True(s.StrictLockEnabled);
+            Assert.True(ld.ForcedStrictLock && ld.DisabledPanicKey);
+            now = now.AddMinutes(10);
+            Assert.Equal(TimeSpan.FromMinutes(20), ld.Remaining);
+            now = now.AddDays(-1);
+            Assert.Equal(TimeSpan.FromMinutes(20), ld.Remaining);
+            now = now.AddMinutes(20);
+            Assert.Equal(TimeSpan.Zero, ld.Remaining);
+            ld.Deactivate();
+            Assert.True(s.PanicKeyEnabled);
+            Assert.False(s.StrictLockEnabled);
+        }
+        finally
+        {
+            ld.Dispose();
+            (CoreSettings.ServiceProvider, LockdownService.Current) = (oldProvider, oldLockdown);
+        }
+    }
+
+    [Theory]
+    [InlineData("\u201clet me out\u201d")]
+    [InlineData("\u300cLET ME OUT\u300d")]
+    [InlineData("\u00ab let me out \u00bb")]
+    public void HintQuotesAreAccepted(string value)
+    {
+        Assert.True(LockdownExitRule.PhraseMatches(value));
+        Assert.False(LockdownExitRule.PhraseMatches(value + " now"));
+    }
+
+    [Fact]
+    public void RestoreKeepsTheMoreProtectiveMercySettings()
+    {
+        var current = new ConditioningControlPanel.Models.AppSettings { MercySystemEnabled = true, MercyAfterFails = 3 };
+        var incoming = new ConditioningControlPanel.Models.AppSettings { MercySystemEnabled = false, MercyAfterFails = 8 };
+        CloudSettingsBackup.HoldSafetyFloor(current, incoming);
+        Assert.True(incoming.MercySystemEnabled);
+        Assert.Equal(3, incoming.MercyAfterFails);
+    }
+
+    [Fact]
+    public void InvalidXpCannotEraseProgress()
+    {
+        var settings = new ConditioningControlPanel.Models.AppSettings { PlayerXP = 42 };
+        settings.PlayerXP = double.PositiveInfinity;
+        settings.PlayerXP = double.NaN;
+        Assert.Equal(42, settings.PlayerXP);
+    }
+
+    [Fact]
     public void AWrittenRecoveryFileStillLetsTheLockdownBorrow()
     {
         var (oldProvider, oldLockdown) = (CoreSettings.ServiceProvider, LockdownService.Current);

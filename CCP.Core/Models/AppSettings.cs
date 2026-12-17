@@ -402,7 +402,7 @@ namespace ConditioningControlPanel.Models
         public double PlayerXP
         {
             get => _playerXP;
-            set { _playerXP = value; OnPropertyChanged(); }
+            set { if (!double.IsFinite(value)) return; _playerXP = Math.Max(0, value); OnPropertyChanged(); }
         }
 
         private int _selectedAvatarSet = 0; // 0 = auto (use max unlocked)

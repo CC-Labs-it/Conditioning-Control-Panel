@@ -109,7 +109,7 @@ namespace ConditioningControlPanel
         {
             var epoch = ProfileAdopt.Epoch(s);
             var levels = new System.Collections.Generic.List<(int Level, int Before, int After)>();
-            for (var need = XpCurve.GetXPForLevel(s.PlayerLevel, epoch); s.PlayerXP >= need; need = XpCurve.GetXPForLevel(s.PlayerLevel, epoch))
+            for (var need = XpCurve.GetXPForLevel(s.PlayerLevel, epoch); levels.Count < XpCurve.MaxDerivableLevel && s.PlayerXP >= need; need = XpCurve.GetXPForLevel(s.PlayerLevel, epoch))
             {
                 s.PlayerXP -= need;
                 s.PlayerLevel++;

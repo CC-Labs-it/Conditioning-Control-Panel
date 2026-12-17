@@ -466,6 +466,8 @@ namespace ConditioningControlPanel.Services
                 if (!(bool)p.GetValue(current)! && (bool)p.GetValue(restored)!) p.SetValue(restored, false);
             }
             if (current.PanicKeyEnabled) restored.PanicKeyEnabled = true;
+            if (current.MercySystemEnabled) restored.MercySystemEnabled = true;
+            restored.MercyAfterFails = Math.Min(current.MercyAfterFails, restored.MercyAfterFails);
             if (!current.ScreenOcrEnabled)
             {
                 restored.ScreenOcrEnabled = false;
