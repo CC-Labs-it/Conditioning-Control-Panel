@@ -338,6 +338,55 @@ public sealed class RecoveryRuleLockdownTests : IDisposable
         Assert.False(KeptRecord.IsArmed(Record));
     }
 
+    private static readonly System.ComponentModel.PropertyChangedEventHandler ThrowOnStrict = (_, e) =>
+    {
+        if (e.PropertyName == nameof(AppSettings.StrictLockEnabled)) throw new InvalidOperationException("stand-in subscriber");
+    };
+
+    // Row B217 (part 10): a subscriber throws on Strict Lock's change at the Lockdown's end. The end still ends: not
+    // active, the panic key back on, and the record gone with the end's save, which reached disk.
+    [Fact]
+    public void B217_an_end_whose_strict_lock_subscriber_throws_still_ends_and_gives_the_panic_key_back()
+    {
+        MemberOwns(strict: false, panic: true);
+        var ld = LockdownWithForcedValuesOnDisk();
+        var settings = _kit.Service.Current;
+        settings.PropertyChanged += ThrowOnStrict;
+        try { ld.Deactivate(); }
+        finally { settings.PropertyChanged -= ThrowOnStrict; }
+        Assert.False(ld.IsActive);
+        Assert.True(settings.PanicKeyEnabled);
+        Assert.False(settings.StrictLockEnabled);
+        Assert.False(File.Exists(Record));
+        var disk = _kit.Reload();
+        Assert.True(disk.PanicKeyEnabled);
+        Assert.False(disk.StrictLockEnabled);
+    }
+
+    // Row B217 (part 10): the same subscriber at the start. The start goes on with both safeties (no rollback), and
+    // its end gives both values back.
+    [Fact]
+    public void B217_a_start_whose_strict_lock_subscriber_throws_still_runs_with_both_safeties()
+    {
+        MemberOwns(strict: false, panic: true);
+        var settings = _kit.Service.Current;
+        var ld = Track(LockdownService.Current = new LockdownService());
+        settings.PropertyChanged += ThrowOnStrict;
+        try
+        {
+            ld.Activate(TimeSpan.FromMinutes(30));
+            Assert.True(ld.IsActive);
+            Assert.True(settings.StrictLockEnabled);
+            Assert.False(settings.PanicKeyEnabled);
+            Assert.True(File.Exists(Record));
+            ld.Deactivate();
+        }
+        finally { settings.PropertyChanged -= ThrowOnStrict; }
+        Assert.False(ld.IsActive);
+        Assert.True(settings.PanicKeyEnabled);
+        Assert.False(settings.StrictLockEnabled);
+    }
+
     /// <summary>The live targets of both heads, against this test's Lockdown (LeashHead.Targets, LeashCutSafetyApp).</summary>
     private sealed class CutTargets(LockdownService ld) : LeashCutSafety.ITargets
     {

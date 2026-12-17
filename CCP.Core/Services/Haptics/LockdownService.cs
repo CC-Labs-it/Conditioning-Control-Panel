@@ -232,8 +232,14 @@ public class LockdownService : IDisposable
         // toggle the user switched off leaves the real value alone (and restore is then a no-op).
         ForcedStrictLock = recorded && settings.LockdownForceStrictLock;
         DisabledPanicKey = recorded && settings.LockdownDisablePanicKey;
-        if (ForcedStrictLock) settings.StrictLockEnabled = true;
-        if (DisabledPanicKey) settings.PanicKeyEnabled = false;
+        // Row B217 (part 10): each setter in its own try and the start goes on (no rollback: the record is already on
+        // disk, and a rollback would raise the same change again).
+        if (ForcedStrictLock)
+            try { settings.StrictLockEnabled = true; }
+            catch (Exception ex) { Log.Warning("Lockdown: forcing Strict Lock raised an error: {Error}", ex.Message); }
+        if (DisabledPanicKey)
+            try { settings.PanicKeyEnabled = false; }
+            catch (Exception ex) { Log.Warning("Lockdown: switching the panic key off raised an error: {Error}", ex.Message); }
         // Move the keyboard hook and the Settings ▸ Devices checkbox with the flag. Without this
         // the hook stays armed (the panic key still works during lockdown) and the stale checkbox
         // is what SaveSettings used to read back on START, undoing the lockdown.
@@ -278,30 +284,42 @@ public class LockdownService : IDisposable
         // or, while a remote controller still holds Strict Lock, to the controller's last value as before (its own
         // hand-back gives the member's value back when the controller goes).
         var settings = CoreSettings.Current;
-        if (ForcedStrictLock) settings.StrictLockEnabled = Remote.RemoteWearer.ControllerStrictLock() ?? _preStrictLock;
-        if (DisabledPanicKey) settings.PanicKeyEnabled = _prePanicKeyEnabled;
-        // Row B144: the record goes only with a save that reached disk after the values above were put back, armed
-        // BEFORE this end's own save is tried (a failed save keeps it for the next launch). In a try, so a throw here
-        // can never keep the Lockdown from ending below.
-        try { KeepUntilSaved(RecoveryFilePath, CoreSettings.Service); }
-        catch (Exception ex) { Log.Warning("Lockdown: recovery record not handed over: {Error}", ex.Message); }
-        CoreSettings.SaveImmediate();
-        trace.Mark("settings save");
-        SyncPanicKeyUi();
-        trace.Mark("panic key ui + recovery file");
-
-        // Capture how long this lockdown ran BEFORE clearing _isActive, so gamification
-        // (throw_away_the_key, "60+ minute lockdown") reads an authoritative duration
-        // straight from the service rather than maintaining its own start timestamp.
-        // From _startedAt, NOT _activatedAt: RestartTimer rebases _activatedAt, so measuring from
-        // it would report only the time since the last sendback and no amount of sitting through
-        // Emergency Exit restarts could ever earn the long-lockdown achievement.
-        LastActiveDuration = UtcNow() - _startedAt;
-        _isActive = false;
-        // Row C43: what this Lockdown forced ends with it, so the two recorded-value accessors answer the live values
-        // again. Cleared only once the Lockdown no longer runs: every reader checks that a Lockdown runs first.
-        (ForcedStrictLock, DisabledPanicKey) = (false, false);
-        RaiseRunningChanged(false);
+        try
+        {
+            // Row B217 (part 10): each setter in its OWN try. A setter writes its field before it raises the change, so
+            // a subscriber that throws never keeps the value from landing, and the other value still comes back.
+            if (ForcedStrictLock)
+                try { settings.StrictLockEnabled = Remote.RemoteWearer.ControllerStrictLock() ?? _preStrictLock; }
+                catch (Exception ex) { Log.Warning("Lockdown: the Strict Lock restore raised an error: {Error}", ex.Message); }
+            if (DisabledPanicKey)
+                try { settings.PanicKeyEnabled = _prePanicKeyEnabled; }
+                catch (Exception ex) { Log.Warning("Lockdown: the panic key restore raised an error: {Error}", ex.Message); }
+            // Row B144: the record goes only with a save that reached disk after the values above were put back, armed
+            // BEFORE this end's own save is tried (a failed save keeps it for the next launch). In a try, so a throw here
+            // can never keep the Lockdown from ending below.
+            try { KeepUntilSaved(RecoveryFilePath, CoreSettings.Service); }
+            catch (Exception ex) { Log.Warning("Lockdown: recovery record not handed over: {Error}", ex.Message); }
+            CoreSettings.SaveImmediate();
+            trace.Mark("settings save");
+            SyncPanicKeyUi();
+            trace.Mark("panic key ui + recovery file");
+        }
+        finally
+        {
+            // Capture how long this lockdown ran BEFORE clearing _isActive, so gamification
+            // (throw_away_the_key, "60+ minute lockdown") reads an authoritative duration
+            // straight from the service rather than maintaining its own start timestamp.
+            // From _startedAt, NOT _activatedAt: RestartTimer rebases _activatedAt, so measuring from
+            // it would report only the time since the last sendback and no amount of sitting through
+            // Emergency Exit restarts could ever earn the long-lockdown achievement.
+            // Row B217: in a finally, so the Lockdown always ends.
+            LastActiveDuration = UtcNow() - _startedAt;
+            _isActive = false;
+            // Row C43: what this Lockdown forced ends with it, so the two recorded-value accessors answer the live values
+            // again. Cleared only once the Lockdown no longer runs: every reader checks that a Lockdown runs first.
+            (ForcedStrictLock, DisabledPanicKey) = (false, false);
+            RaiseRunningChanged(false);
+        }
 
         Log.Information("Lockdown deactivated after {Minutes:F1} minutes", LastActiveDuration.TotalMinutes);
         RaiseEach(LockdownDeactivated, trace);
