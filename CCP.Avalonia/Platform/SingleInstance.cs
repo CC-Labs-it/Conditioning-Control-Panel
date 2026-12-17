@@ -112,14 +112,20 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         static StringComparison PathCmp => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
+        /// <summary>The name installer-avalonia.iss installs the executable under (MyAppExeName, without ".exe");
+        /// a contract test reads it from the installer so a rename there breaks the build.</summary>
+        internal const string InstalledName = "ConditioningControlPanel";
+
         /// <summary>Only the app's own executable may kill: under `dotnet x.dll` or a testhost the same path is
-        /// shared by unrelated processes (other apps, parallel test shards), so the takeover aborts.</summary>
+        /// shared by unrelated processes (other apps, parallel test shards), so the takeover aborts. Exactly two
+        /// names are the app: the assembly's and the one the Windows installer gives it.</summary>
         internal static bool IsAppExecutable(string? selfPath)
         {
             if (string.IsNullOrWhiteSpace(selfPath)) return false;
             var name = Path.GetFileName(selfPath.Trim());   // not GetFileNameWithoutExtension: "CCP.Avalonia" -> "CCP"
             if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
-            return string.Equals(name, typeof(SingleInstance).Assembly.GetName().Name, PathCmp);
+            return string.Equals(name, typeof(SingleInstance).Assembly.GetName().Name, PathCmp)
+                || string.Equals(name, InstalledName, PathCmp);
         }
 
         /// <summary>WPF's fail-closed match (App.xaml.cs:4141-4155): kill only a process whose image path is

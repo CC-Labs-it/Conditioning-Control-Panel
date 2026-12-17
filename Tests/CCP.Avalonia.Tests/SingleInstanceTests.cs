@@ -249,6 +249,37 @@ namespace CCP.Avalonia.Tests
                 Assert.False(SingleInstance.IsSameBuild("/opt/ccp/CCP.Avalonia", "/opt/CCP/CCP.Avalonia"));
         }
 
+        /// <summary>B251: the Windows installer installs the app as ConditioningControlPanel.exe, so a takeover of a
+        /// hung copy of an installed app was always refused. Exactly two names are the app, nothing else.</summary>
+        [Fact]
+        public void TheInstalledNameIsTheAppAndNothingElseIs()
+        {
+            Assert.True(SingleInstance.IsAppExecutable(@"C:\Users\u\AppData\Local\Programs\Conditioning Control Panel\ConditioningControlPanel.exe"));
+            Assert.True(SingleInstance.IsAppExecutable("/opt/ccp/ConditioningControlPanel"));
+            Assert.Equal(OperatingSystem.IsWindows(), SingleInstance.IsAppExecutable(@"C:\ccp\CONDITIONINGCONTROLPANEL.EXE"));
+            Assert.False(SingleInstance.IsAppExecutable(@"C:\Program Files\dotnet\dotnet.exe"));
+            Assert.False(SingleInstance.IsAppExecutable(@"C:\x\testhost.exe"));
+            Assert.False(SingleInstance.IsAppExecutable(Environment.ProcessPath));
+            Assert.False(SingleInstance.IsAppExecutable(""));
+            Assert.False(SingleInstance.IsAppExecutable(@"C:\ccp\ConditioningControlPanel-old.exe"));
+            Assert.False(SingleInstance.IsAppExecutable(@"C:\ccp\ConditioningControlPanel.exe.bak"));
+            Assert.False(SingleInstance.IsAppExecutable(@"C:\ccp\ConditioningControlPanel.Avalonia.exe"));
+        }
+
+        /// <summary>B251: the installed name is read from the installer, so a rename there breaks this build.</summary>
+        [Fact]
+        public void TheInstalledNameIsTheOneTheInstallerWrites()
+        {
+            var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(ThisFolder(), "..", ".."));
+            var iss = File.ReadAllText(System.IO.Path.Combine(root, "installer-avalonia.iss"));
+            var m = System.Text.RegularExpressions.Regex.Match(iss, "#define MyAppExeName \"([^\"]+)\"");
+            Assert.True(m.Success, "installer-avalonia.iss no longer defines MyAppExeName");
+            Assert.Equal(SingleInstance.InstalledName + ".exe", m.Groups[1].Value);
+        }
+
+        static string ThisFolder([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+            System.IO.Path.GetDirectoryName(here)!;
+
         [Fact]
         public void AFailedShowStillAcksSoTheSecondLaunchExits()
         {
