@@ -41,6 +41,14 @@ namespace ConditioningControlPanel.Services
         private static string Normalize(string? text, bool dropSentencePunctuation)
         {
             if (string.IsNullOrEmpty(text)) return "";
+            // Row B47: compatibility forms fold first, as LockdownExitRule.PhraseMatches does, so the full-width
+            // letters and ideographic space an input method types match the plain phrase. The compare only: the
+            // typed-length count (the repeat budget) is left as it was.
+            if (dropSentencePunctuation)
+            {
+                try { text = text.Normalize(NormalizationForm.FormKC); }
+                catch (ArgumentException) { }   // ill-formed UTF-16: compare it as typed
+            }
 
             var sb = new StringBuilder(text.Length + 4);
             bool pendingSpace = false;

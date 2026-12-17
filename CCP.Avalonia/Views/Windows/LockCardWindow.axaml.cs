@@ -266,6 +266,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _cardBorder.RenderTransform = null;
             _txtInput.IsEnabled = true;
             _txtInput.Clear();
+            // Row B47: the box takes 200 characters (XAML) and a mod's pool phrase may hold 500, so a long phrase could
+            // never be typed in full. The box grows with the phrase (three per character: an ellipsis typed as dots).
+            _txtInput.MaxLength = Math.Max(200, (phrase?.Length ?? 0) * 3);
             _completionPanel.IsVisible = false;
             _txtHint.IsVisible = true;
             _txtHint.Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66));

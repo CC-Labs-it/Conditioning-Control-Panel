@@ -61,6 +61,31 @@ public sealed class LockCardTypingTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Row B47: a mod's pool phrase may hold up to 500 characters and the box took 200, so a long phrase
+    /// could never be typed in full. Typed one key at a time through the real box, it solves the card.</summary>
+    [Fact]
+    public Task APhraseLongerThanTheOldBoxCanStillBeTyped() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var phrase = string.Join(" ", System.Linq.Enumerable.Repeat("obey and sink", 25));   // 349 characters
+        Assert.True(phrase.Length > 200);
+        try
+        {
+            LockCardWindow.ShowOnAllMonitors(phrase, 1, strictMode: false, isTest: true);
+            Dispatcher.UIThread.RunJobs();
+            var card = LockCardWindow.Primary!;
+            card.FindControl<TextBox>("TxtInput")!.Focus();
+            foreach (var c in phrase) { card.KeyTextInput(c.ToString()); Dispatcher.UIThread.RunJobs(); }
+            Assert.Equal(0, card.TotalErrors);
+            Assert.True(card.IsCompleted, "the long phrase could not be typed in full");
+        }
+        finally { LockCardWindow.ForceCloseAll(); }
+        return Task.CompletedTask;
+    });
+
     /// <summary>A fast typist: the last letter of one repeat and the first of the next land before
     /// the dispatcher runs. Judged at the change (as WPF), that is one repeat and no error.</summary>
     [Fact]
