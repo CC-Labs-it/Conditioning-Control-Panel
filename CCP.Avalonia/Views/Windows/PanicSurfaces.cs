@@ -41,7 +41,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("chaster-hold", _ => ConditioningControlPanel.Services.Safety.PanicChasterHold.Open("panic")),
             // WPF LeashOnPanicPress, the first thing a panic press does: the leash task parks (kept pending), its
             // video window closes, the gate stands back ten minutes.
-            new("leash-task", sh => { Platform.LeashSound.StopRefusal(); Controls.FriendLeashOffer.StopForPanic(); Platform.LeashTaskHost.OnPanicPress(sh); }),
+            // Row B219: each call in its own try, so a throw never skips the task's own park.
+            new("leash-task", sh => { Each("leash-task", () => Platform.LeashSound.StopRefusal(), () => Controls.FriendLeashOffer.StopForPanic(), () => Platform.LeashTaskHost.OnPanicPress(sh)); }),
             // Stricter than WPF: panic must not leave this modal or its delete confirmation open.
             new("personality-studio", _ => Dialogs.PersonalityStudio.CloseForPanic()),
             new("deeper-editor-error", _ => MainShellWindow.CloseDeeperEditorErrors()),
@@ -60,7 +61,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF GameSurfaces.cs:53-55 backroom/breakout: every web game window (Views/Games/GameWindow).
             new("rain-wardrobe", _ => Platform.RainWardrobeHost.Active?.Dispose(), () => Platform.RainWardrobeHost.Active != null),
             new("sparkle-flight", _ => Games.SparkleFlightDirector.Stop()),   // WPF MainWindow.xaml.cs:1683: stars and bells stop now, nothing stays owed
-            new("games", _ => { Platform.RaceEngineDownload.Cancel(); Games.PrizeSheetHost.CloseForPanic(); Games.GameWindow.CloseAllForPanic(); },
+            // Row B219: each call in its own try, so the prize sheet's close never keeps a game window (a Descent, Goon) open.
+            new("games", _ => { Each("games", () => Platform.RaceEngineDownload.Cancel(), () => Games.PrizeSheetHost.CloseForPanic(), () => Games.GameWindow.CloseAllForPanic()); },
                 () => Games.GameWindow.IsAnyOpen() || Games.PrizeSheetHost.IsOpen),   // the counter sheet too (WPF GameSurfaces.cs:66)
             // WPF GameSurfaces.cs "vr" (7.4.7): the player's headset. Up while its heartbeat says it is inside a session; the stop
             // tells it to leave (POST /api/vr/stop, reason panic) on a worker, so a panic press never waits on the network, and the
@@ -268,6 +270,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// before the window-thread rows and the audio-sync row's wait of up to 1 s. It never waits on this thread.
         /// The registry's toy rows still run afterwards and send the stop again. Tests swap it.</summary>
         internal static Action ToysOffFirst { get; set; } = () => CoreHaptics.Service?.PanicStop();
+
+        /// <summary>Row B219: the calls of one row, each in its own try with a warning, so one that throws never skips
+        /// the next call of the same row.</summary>
+        private static void Each(string row, params Action[] calls)
+        {
+            foreach (var call in calls)
+            {
+                try { call(); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: a step of the {Id} row failed", row); }
+            }
+        }
 
         /// <summary>Runs <see cref="ToysOffFirst"/>. Never throws.</summary>
         internal static void StopToysFirst()

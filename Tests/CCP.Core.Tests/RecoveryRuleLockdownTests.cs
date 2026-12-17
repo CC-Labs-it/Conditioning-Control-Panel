@@ -387,6 +387,21 @@ public sealed class RecoveryRuleLockdownTests : IDisposable
         Assert.False(settings.StrictLockEnabled);
     }
 
+    // Row B219: an activated subscriber that throws no longer skips the subscribers after it, nor escapes the start.
+    [Fact]
+    public void B219_a_throwing_activated_subscriber_never_skips_a_later_one()
+    {
+        MemberOwns(strict: false, panic: true);
+        var ld = Track(LockdownService.Current = new LockdownService());
+        var later = 0;
+        ld.LockdownActivated += () => throw new InvalidOperationException("stand-in subscriber");
+        ld.LockdownActivated += () => later++;
+        ld.Activate(TimeSpan.FromMinutes(30));
+        Assert.True(ld.IsActive);
+        Assert.Equal(1, later);
+        ld.Deactivate();
+    }
+
     /// <summary>The live targets of both heads, against this test's Lockdown (LeashHead.Targets, LeashCutSafetyApp).</summary>
     private sealed class CutTargets(LockdownService ld) : LeashCutSafety.ITargets
     {

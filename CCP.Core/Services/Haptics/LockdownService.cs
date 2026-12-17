@@ -262,7 +262,7 @@ public class LockdownService : IDisposable
             null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 
         Log.Information("Lockdown activated for {Duration} minutes", duration.TotalMinutes);
-        LockdownActivated?.Invoke();
+        RaiseEach(LockdownActivated);   // row B219: each subscriber in its own try
     }
 
     public void Deactivate()
