@@ -526,8 +526,12 @@ public sealed class RemoteRelayTests
     // plays is stopped through the real stop method, and the panic counter moves exactly once, on both routes: the wearer's
     // Stop with the panic key on and the controller's trigger_panic. The hand-back's spiral subscriber throws once (its
     // value has landed), so it also keeps the member's Strict Lock, spiral and panic key coming back when the hand-back
-    // throws, and the controller's panic answering "fail" when the throw comes from the hand-back. It fails when the forced
-    // branch's toy stop (RemoteCommands.StopEffects, StopHaptics) is deleted. Its text is row C107's, at 3024d2d71a.
+    // throws, and the controller's panic answering "fail" when the throw comes from the hand-back. Its text is row C107's, at
+    // 3024d2d71a. Row C127: since row C119 the forced branch stops the toy twice (a first stop without the counter, then the
+    // counted one), so it fails when both are deleted, or when the toy stop is moved after the hand-back (the toy is read at
+    // the moment the hand-back's subscriber fires). On the controller's route the panic key is off before the panic, so the
+    // hand-back must turn it on; the wearer's Stop takes the forced stop only with the key on, so there it can only stay on.
+    // The panic counters are put back at the end.
     [Theory]
     [InlineData(false)]   // the wearer's Stop
     [InlineData(true)]    // the controller's trigger_panic
@@ -537,11 +541,13 @@ public sealed class RemoteRelayTests
             LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider, CoreDispatch.PostProvider,
             LockdownService.PanicKeyUiSync, RemoteCommands.StopSession,
             ConditioningControlPanel.Services.Safety.PanicChasterHold.Service, RemoteCommands.RemoteHaptics);
+        var counters = ReadPanicCounters();
         var settings = new SettingsService();
         CoreSettings.ServiceProvider = () => settings;
         LockdownService.Current = null;
         var s = settings.Current;
         int throws = 0, releases = 0;
+        bool? playingAtHandBack = null;
         var posted = new List<Action>();
         RemoteCommands.RefreshOverlays = () => { };
         RemoteCommands.StopSession = () => { };
@@ -551,7 +557,9 @@ public sealed class RemoteRelayTests
         { Sink = steps => { levels.Add(steps[0].Pulse.Intensity); return null; } };
         System.ComponentModel.PropertyChangedEventHandler throwOnSpiral = (_, e) =>
         {
-            if (e.PropertyName == nameof(AppSettings.SpiralEnabled) && throws++ == 0) throw new InvalidOperationException("stand-in subscriber");
+            if (e.PropertyName != nameof(AppSettings.SpiralEnabled)) return;
+            playingAtHandBack ??= RemoteCommands.RemoteHaptics.IsPlaying;   // row C127: the toy at the hand-back's first write
+            if (throws++ == 0) throw new InvalidOperationException("stand-in subscriber");
         };
         try
         {
@@ -572,6 +580,7 @@ public sealed class RemoteRelayTests
             s.PropertyChanged += throwOnSpiral;
             if (controllerPanic)
             {
+                s.PanicKeyEnabled = false;   // row C127: a controller's panic runs with the key off, and the hand-back turns it on
                 Poll(f, Cmd("2", "trigger_panic"));
                 await r.PollOnceAsync();
                 var status = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["last_executed"]!;
@@ -584,12 +593,13 @@ public sealed class RemoteRelayTests
                 Assert.Empty(posted);
                 Assert.Equal(1, f.Seen.Count(x => x.Path == "/v2/remote/emote" && (string?)x.Body["text"] == "stop"));
             }
+            Assert.False(playingAtHandBack ?? true);   // row C127: the toy had stopped when the hand-back began (null: never fired)
             Assert.Equal(1, throws);   // the throw came in the hand-back, after the toy stop
             Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
             Assert.Equal(generation + 1, RemoteCommands.PanicGeneration);
             Assert.False(s.StrictLockEnabled);
             Assert.False(s.SpiralEnabled);
-            Assert.True(s.PanicKeyEnabled);
+            Assert.True(s.PanicKeyEnabled);   // controller's route: turned back on; wearer's route: on throughout (see above)
             Assert.Equal(1, releases);
         }
         finally
@@ -599,6 +609,7 @@ public sealed class RemoteRelayTests
             ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
             ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
             RemoteCommands.ReleaseOverlayStop();
+            RestorePanicCounters(counters);
             (CoreSettings.ServiceProvider, LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider,
                 CoreDispatch.PostProvider, LockdownService.PanicKeyUiSync, RemoteCommands.StopSession,
                 ConditioningControlPanel.Services.Safety.PanicChasterHold.Service, RemoteCommands.RemoteHaptics)
@@ -1237,6 +1248,111 @@ public sealed class RemoteRelayTests
         finally
         {
             s.PropertyChanged -= throwOnPanicKey;
+            RemoteCommands.ReleaseOverlayStop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+                CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current) = old;
+        }
+    }
+
+    // Row C127: the leave's no-dispatcher route (both providers null, as in tests and headless runs), which row C115 changed:
+    // a leave whose first toy stop throws no longer throws out of the poll, so in that same poll the pass stops the toy a
+    // second time (two disposes), the changed event goes out once, and a haptic_stop the controller sent with its leave
+    // still runs and the status names it. At 74a1fb0f43 the leave's throw ended the poll before all three.
+    [Fact]
+    public async Task Controller_leave_with_no_dispatcher_whose_toy_stop_throws_repeats_it_and_still_runs_the_polls_stop()
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+            CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        (CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current) = (null, null, null);
+        var clock = new ThrowOnceOnStopClock();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, clock)
+        { Sink = _ => null };
+        var s = settings.Current;
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.StopEffectsOnRemoteDisconnect) = (false, true, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            Assert.True(r.ControllerConnected);
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            var changedEvents = 0;
+            r.ControllerConnectedChanged += (_, _) => changedEvents++;
+
+            clock.Armed = true;
+            var disposesBeforeLeave = clock.Disposes;
+            Poll(f, "{\"controller_connected\":false,\"commands\":[{\"id\":\"2\",\"action\":\"haptic_stop\",\"params\":{}}]}");
+            await r.PollOnceAsync();
+            Assert.Equal(1, clock.Throws);
+            Assert.Equal(disposesBeforeLeave + 2, clock.Disposes);   // the leave's toy stop and its repeat
+            Assert.Equal(1, changedEvents);
+            Assert.False(r.ControllerConnected);
+            var status = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["last_executed"]!;
+            Assert.Equal("2", (string?)status["id"]);
+            Assert.Equal("haptic_stop", (string?)status["action"]);
+            Assert.Equal("ok", (string?)status["status"]);
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+        }
+        finally
+        {
+            RemoteCommands.ReleaseOverlayStop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+                CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current) = old;
+        }
+    }
+
+    // Row C127: the leave's posted route, which row C115 changed: the dispatcher's invoke answers not done without running
+    // the pass, so the pass is posted; run from the post, a pass whose first toy stop throws no longer throws, stops the
+    // toy a second time and gives the member's panic key back. At 74a1fb0f43 the posted pass rethrew the toy stop's error.
+    [Fact]
+    public async Task Controller_leave_posted_whose_toy_stop_throws_runs_without_a_throw_and_repeats_the_stop()
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+            CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        (CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current) = (null, null, null);
+        var posted = new List<Action>();
+        var clock = new ThrowOnceOnStopClock();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, clock)
+        { Sink = _ => null };
+        var s = settings.Current;
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.StopEffectsOnRemoteDisconnect) = (false, true, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            Assert.True(r.ControllerConnected);
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            s.PanicKeyEnabled = false;   // the release must turn it back on
+
+            clock.Armed = true;
+            CoreDispatch.InvokeProvider = (_, _) => (false, null);   // not done, and the pass did not run
+            CoreDispatch.PostProvider = posted.Add;
+            Poll(f, "{\"controller_connected\":false}");
+            await r.PollOnceAsync();
+            var pass = Assert.Single(posted);
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);   // nothing ran before the post
+            var disposesBeforePass = clock.Disposes;
+            Assert.Null(Record.Exception(pass));
+            Assert.Equal(1, clock.Throws);
+            Assert.Equal(disposesBeforePass + 2, clock.Disposes);   // the pass's toy stop and its repeat
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.True(s.PanicKeyEnabled);
+        }
+        finally
+        {
             RemoteCommands.ReleaseOverlayStop();
             ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
             (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
