@@ -29,6 +29,13 @@ namespace ConditioningControlPanel.Services.Remote
         /// <summary>True while a session's snapshot is held.</summary>
         public static bool Holding { get { lock (Gate) return _holdings != null; } }
 
+        /// <summary>The wearer's own value for a field a controller may hold (<see cref="RemoteHoldings.OwnFor"/>);
+        /// <paramref name="current"/> when no session is held. Hands nothing back.</summary>
+        public static int OwnValue(RemoteHeld field, int current)
+        {
+            lock (Gate) return _holdings?.OwnFor(field, current) ?? current;
+        }
+
         private static int StrictBefore(Models.AppSettings s) =>
             RemoteHoldings.StrictBefore(s.StrictLockEnabled, LockdownActive, Lockdown?.RecordedStrictLock == true);
 

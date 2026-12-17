@@ -140,6 +140,10 @@ public class LockdownService : IDisposable
     /// back on Deactivate).</summary>
     public bool RecordedStrictLock => _preStrictLock;
 
+    /// <summary>While active: the panic key value Lockdown recorded as the user's own (it puts it back on
+    /// Deactivate).</summary>
+    public bool RecordedPanicKey => _prePanicKeyEnabled;
+
     /// <summary>While active: Lockdown switched strict lock on itself (the Safeties toggle).</summary>
     public bool ForcedStrictLock { get; private set; }
 
