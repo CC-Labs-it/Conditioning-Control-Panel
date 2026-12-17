@@ -212,18 +212,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             catch (Exception ex) { Log.Debug("Tease face decode: {E}", ex.Message); return (new(), 0, false); }
         }
 
+        private static int _teaseGeneration;
+
         /// <param name="picture">A Flash Images bubble's picture; null picks a tease face.</param>
         private static async void LoadTeaseFace(AmbientBubble bubble, string? picture = null)
         {
             // A remote pick is "\0poster[\0clip]" (ChaosGifCascadeOverlay.PickFiles); the face is the cached poster.
-            var path = picture?.StartsWith('\0') == true ? picture.Split('\0')[1] : picture ?? PickTeaseFace(CorePaths.EffectiveAssets, Field.Random);
-            if (path == null) return;
+            var generation = _teaseGeneration;
+            var path = picture?.StartsWith('\0') == true ? picture.Split('\0')[1] : picture;
+            if (path == null)
+            {
+                var root = CorePaths.EffectiveAssets;
+                var seed = Field.Random.Next();
+                path = await Task.Run(() => PickTeaseFace(root, new Random(seed)));
+                if (path == null || generation != _teaseGeneration || !Field.Bubbles.Contains(bubble) || bubble.Popping) return;
+            }
             bool slot = _teaseAnimated < MaxAnimatedTease(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier) && (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
                 || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase));
             if (slot) _teaseAnimated++;
             var (frames, delay, animated) = await Task.Run(() => DecodeTeaseFace(path, Math.Clamp((int)(bubble.Size * .86), 64, 512), slot, teaseCap: picture == null));
             if (slot && !animated) _teaseAnimated--;
-            if (!Field.Bubbles.Contains(bubble) || bubble.Popping)
+            if (generation != _teaseGeneration || !Field.Bubbles.Contains(bubble) || bubble.Popping)
             {
                 foreach (var frame in frames) frame.Dispose();
                 if (animated) _teaseAnimated--;
@@ -608,6 +617,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _pending = false;
             _spawnTimer?.Stop();
             _spawnTimer = null;
+            _teaseGeneration++;
             Field.Bubbles.Clear();
             ClearSkinFx();   // WPF PopAllBubbles :2366: and every skin pop burst
             PruneTeaseFaces();   // WPF PopAllBubbles: force-destroy, no animation
@@ -1149,6 +1159,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ClearEStimHops();
             ChaosRunHost.ClearBodyBuzzHops();
             Field.Held = false;
+            _teaseGeneration++;
             Field.Bubbles.Clear();
             ClearSkinFx();
             ChaosRipples.Clear();   // hand-ported from #4776: no ripple or hover outlives the field

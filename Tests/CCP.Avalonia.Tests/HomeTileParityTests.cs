@@ -26,7 +26,7 @@ public sealed class HomeTileParityTests
 
     /// <summary>WPF Views/Tabs/SettingsTabView.xaml:1231-1244 + :1453-1500: the browser header has eight columns, the
     /// reload/zoom cluster in its own Auto column 2 and the fold arrow alone in star column 3 (MinWidth 136), centred
-    /// with Margin 8; status and badge in 4, webcam 5, mute 6, pop out 7.</summary>
+    /// with Margin 8; pop out 4, webcam 5, mute 6, flexible status and badge in 7.</summary>
     [Fact]
     public void BrowserHeaderKeepsWpfsEightColumns() => AvaloniaTestDispatcher.Run(() =>
     {
@@ -43,11 +43,23 @@ public sealed class HomeTileParityTests
         var foldHost = Assert.IsType<Panel>(fold.Parent);
         Assert.Equal(new Thickness(8, 0, 8, 0), foldHost.Margin);
         Assert.Equal(3, Grid.GetColumn(Assert.IsType<Panel>(foldHost.Parent)));
-        Assert.Equal(4, Grid.GetColumn(page.FindControl<TextBlock>("TxtBrowserStatus")!));
-        Assert.Equal(4, Grid.GetColumn(page.FindControl<Border>("DeeperBrowserBadge")!));
+        var status = page.FindControl<TextBlock>("TxtBrowserStatus")!;
+        Assert.Equal(7, Grid.GetColumn(status));
+        Assert.Equal(7, Grid.GetColumn(page.FindControl<Border>("DeeperBrowserBadge")!));
+        Assert.True(header.ColumnDefinitions[7].Width.IsStar);
+        Assert.Equal(0, header.ColumnDefinitions[7].MinWidth);
+        Assert.Equal(global::Avalonia.Media.TextTrimming.CharacterEllipsis, status.TextTrimming);
         Assert.Equal(5, Grid.GetColumn(page.FindControl<Button>("BtnWebcamTracking")!));
         Assert.Equal(6, Grid.GetColumn(page.FindControl<Button>("BtnMuteBrowser")!));
-        Assert.Equal(7, Grid.GetColumn(page.FindControl<Button>("BtnPopOutBrowser")!));
+        var pop = page.FindControl<Button>("BtnPopOutBrowser")!;
+        Assert.Equal(4, Grid.GetColumn(pop));
+        Assert.True(header.ColumnDefinitions[4].Width.IsAuto);
+        status.Text = new string('W', 250);
+        header.Measure(new Size(900, 60));
+        header.Arrange(new Rect(0, 0, 900, 60));
+        Assert.True(pop.Bounds.Width > 0);
+        Assert.True(pop.Bounds.Right <= 900);
+        Assert.True(status.Bounds.Width < 900);
     });
 
     /// <summary>WPF Features/FeatureCard.xaml:135-141 (commit ce1b27b996): the on ring overhangs the content clip,

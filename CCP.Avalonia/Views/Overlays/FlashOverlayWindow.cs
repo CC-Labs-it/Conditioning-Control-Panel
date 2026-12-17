@@ -736,6 +736,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// after drawing the glow. The clip follows the letterboxed picture, not the outer card.</summary>
         private void ClipCorners()
         {
+            // Deck reshapes on every flip. Only the outer picture clip follows the new face.
+            if (Deck != null && _image.Clip != null) _image.Clip = null;
             if (EntranceProgress < 1) { ClipEntrance(); return; }   // flying out of its bubble (FlashOverlayWindow.DeckEntrance.cs)
             if (CornerRadiusDip <= 0 || _image.Source is not { } src || _image.Bounds.Width <= 0 || _image.Bounds.Height <= 0)
             {

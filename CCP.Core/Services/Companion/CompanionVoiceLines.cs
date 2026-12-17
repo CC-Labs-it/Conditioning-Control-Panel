@@ -84,18 +84,21 @@ public static class CompanionVoiceLines
     public static List<string> GetEnabledFiles(AppSettings settings)
     {
         var result = GetRows(settings).Where(row => row.IsEnabled).Select(row => row.AudioFilePath!).ToList();
-        foreach (var custom in settings.CustomCompanionPhrases)
-            if (custom.Category == "VoiceLine" && custom.Enabled && CompanionPhrase.BareFileName(custom.AudioFileName) is { } name)
-            {
-                var path = Path.Combine(CompanionPhrase.DefaultAudioFolder, name);
-                if (File.Exists(path)) result.Add(path);
-            }
+        result.AddRange(CustomVoicePaths(settings).Where(File.Exists));
         return result;
     }
 
-    public static List<CompanionPhrase> GetRows(AppSettings settings)
+    internal static IEnumerable<string> CustomVoicePaths(AppSettings settings)
     {
-        var files = GetFiles();
+        foreach (var custom in settings.CustomCompanionPhrases)
+            if (custom.Category == "VoiceLine" && custom.Enabled && CompanionPhrase.BareFileName(custom.AudioFileName) is { } name)
+                yield return Path.Combine(CompanionPhrase.DefaultAudioFolder, name);
+    }
+
+    public static List<CompanionPhrase> GetRows(AppSettings settings) => GetRows(settings, GetFiles());
+
+    internal static List<CompanionPhrase> GetRows(AppSettings settings, List<string> files)
+    {
         try
         {
             if (MigrateLegacyIds(settings, files))

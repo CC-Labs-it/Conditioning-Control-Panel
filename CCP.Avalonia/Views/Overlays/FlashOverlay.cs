@@ -181,7 +181,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static async void TriggerOwned(Visual host, int? amount, int? durationMs, int? size, bool ambient, CancellationTokenSource? owner, bool suppressHaptic = false, Delivered? delivery = null, BurstLook? look = null)
         {
-            if (owner?.IsCancellationRequested == true || IsBusy || Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) return;
+            if (owner?.IsCancellationRequested == true) { Log.Debug("Flash burst skipped: owner cancelled"); return; }
+            if (IsBusy) { Log.Debug("Flash burst skipped: previous burst busy"); return; }
+            if (Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) { Log.Debug("Flash burst skipped: display change"); return; }
             if (!OverlaysAvailable())
             {
                 if (!_warnedUnavailable) Log.Warning("Flash: this platform cannot show click-through overlays, so flashes are skipped");
@@ -190,10 +192,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
 
             var screens = ScreenList.Enumerate(host);
-            if (screens.Count == 0) return;
+            if (screens.Count == 0) { Log.Debug("Flash burst skipped: no screens"); return; }
             // WPF FlashService.cs:843-847: the bubble's monitor, or no flash.
             var leadScreen = delivery is { } at ? screens.FirstOrDefault(x => x.Bounds.Contains(new PixelPoint((int)at.X, (int)at.Y))) : null;
-            if (delivery != null && leadScreen == null) return;
+            if (delivery != null && leadScreen == null) { Log.Debug("Flash burst skipped: bubble off screen"); return; }
             var generation = BeginBurst();
             lock (BurstGate) _burstOwner = owner;
             var scheduled = false;
@@ -257,7 +259,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     await VoiceAfterLead(s, generation, durationChanged: durationChanged, owner: owner, prepare: Decode);
                 }
                 if (_closed || generation != _generation || owner?.IsCancellationRequested == true) { foreach (var f in flashes) Drop(f.Bitmap); return; }
-                if (flashes.Count == 0) return;
+                if (flashes.Count == 0) { Log.Debug("Flash burst skipped: no pictures decoded"); return; }
                 var clickable = s.FlashClickable;
                 var lifetime = timing.Current;
                 var fade = TimeSpan.FromSeconds(s.FadeDuration * FlashPlacement.FadeSecondsPerPercent);
@@ -297,25 +299,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         // WPF FlashService.GetNextSound/BuildVoiceLinePool (4410-4465): enabled library
         // files plus recursively scanned active-mod files, deduplicated by filename.
-        internal static List<string> VoicePool(AppSettings s)
+        private sealed record VoiceScan(List<string> Catalogue, string[] Custom, List<string> Recursive);
+
+        // Only paths cross to the worker. Migration, saving and the live muted/removed sets stay on the UI thread.
+        private static VoiceScan ScanVoices((string Absolute, string? Relative) folder, string[] custom)
         {
-            // The shared catalogue (active mod rows plus enabled custom clips), then the folder scan below.
-            var files = CompanionVoiceLines.GetEnabledFiles(s);
-            var seen = new HashSet<string>(files.Select(Path.GetFileName)!, StringComparer.OrdinalIgnoreCase);
-            var folder = CompanionVoiceLines.ResolveFolder().Absolute;
+            var catalogue = CompanionVoiceLines.GetFiles(folder);
+            var recursive = new List<string>();
             try
             {
-                if (Directory.Exists(folder))
-                    foreach (var path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                if (Directory.Exists(folder.Absolute))
+                    foreach (var path in Directory.EnumerateFiles(folder.Absolute, "*", SearchOption.AllDirectories))
                     {
                         var ext = Path.GetExtension(path);
-                        if (!new[] { ".mp3", ".wav", ".ogg" }.Contains(ext, StringComparer.OrdinalIgnoreCase)) continue;
-                        if (!seen.Add(Path.GetFileName(path))) continue;
-                        var id = CompanionPhraseIds.VoiceLineId(path);
-                        if (!s.DisabledPhraseIds.Contains(id) && !s.RemovedPhraseIds.Contains(id)) files.Add(path);
+                        if (ext.Equals(".mp3", StringComparison.OrdinalIgnoreCase) || ext.Equals(".wav", StringComparison.OrdinalIgnoreCase)
+                            || ext.Equals(".ogg", StringComparison.OrdinalIgnoreCase)) recursive.Add(path);
                     }
             }
             catch (Exception ex) { Log.Debug("Flash: voice scan failed: {Error}", ex.Message); }
+            return new VoiceScan(catalogue, custom.Where(File.Exists).ToArray(), recursive);
+        }
+
+        internal static List<string> VoicePool(AppSettings s) =>
+            VoicePool(s, ScanVoices(CompanionVoiceLines.ResolveFolder(), CompanionVoiceLines.CustomVoicePaths(s).ToArray()));
+
+        private static List<string> VoicePool(AppSettings s, VoiceScan scan)
+        {
+            var files = CompanionVoiceLines.GetRows(s, scan.Catalogue).Where(row => row.IsEnabled)
+                .Select(row => row.AudioFilePath!).ToList();
+            var allowedCustom = CompanionVoiceLines.CustomVoicePaths(s).ToHashSet(StringComparer.Ordinal);
+            files.AddRange(scan.Custom.Where(allowedCustom.Contains));
+            var seen = new HashSet<string>(files.Select(Path.GetFileName)!, StringComparer.OrdinalIgnoreCase);
+            foreach (var path in scan.Recursive)
+            {
+                if (!seen.Add(Path.GetFileName(path))) continue;
+                var id = CompanionPhraseIds.VoiceLineId(path);
+                if (!s.DisabledPhraseIds.Contains(id) && !s.RemovedPhraseIds.Contains(id)) files.Add(path);
+            }
             return files;
         }
 
@@ -327,9 +347,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Func<Task> VoiceLead = () => Task.Delay(1000);
         internal static TimeProvider VoiceClock = TimeProvider.System;
         internal static Action<int, Action> AfterVoice = (ms, action) => _ = Task.Delay(ms).ContinueWith(_ => action());
-        internal static string? NextVoice(AppSettings s)
+        internal static string? NextVoice(AppSettings s) => NextVoice(VoicePool(s));
+
+        private static string? NextVoice(List<string> enabled)
         {
-            var enabled = VoicePool(s);
             var allowed = new HashSet<string>(enabled, StringComparer.OrdinalIgnoreCase);
             lock (VoiceQueue)
             {
@@ -353,7 +374,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// clip length for images, and return the generation-guarded duck 1.5 s after its duration.</summary>
         internal static async Task<double?> PlayFlashVoice(AppSettings s, string? path = null, int? generation = null, Action<double>? durationChanged = null, CancellationTokenSource? owner = null)
         {
-            path ??= NextVoice(s);
+            if (path == null)
+            {
+                if (!s.FlashAudioEnabled || s.MasterVolume <= 0 || s.AvatarMuted || s.CompanionVoiceLinesMuted) return null;
+                var folder = CompanionVoiceLines.ResolveFolder();
+                var mod = CoreMods.ActiveModId;
+                var custom = CompanionVoiceLines.CustomVoicePaths(s).ToArray();
+                var scan = await Task.Run(() => ScanVoices(folder, custom));
+                if ((generation.HasValue && (generation.Value != Volatile.Read(ref _generation) || _closed))
+                    || owner?.IsCancellationRequested == true || mod != CoreMods.ActiveModId
+                    || folder != CompanionVoiceLines.ResolveFolder()) return null;
+                path = NextVoice(VoicePool(s, scan));
+            }
             if (!s.FlashAudioEnabled || s.MasterVolume <= 0 || s.AvatarMuted || s.CompanionVoiceLinesMuted
                 || string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
             if ((generation.HasValue && generation.Value != Volatile.Read(ref _generation)) || !s.FlashAudioEnabled

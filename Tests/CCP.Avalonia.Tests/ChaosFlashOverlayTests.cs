@@ -32,6 +32,15 @@ public sealed class ChaosFlashOverlayTests
         Assert.Equal(0.30, new global::ConditioningControlPanel.Services.Chaos.OverlayPayload("braindrain", 0.30).BraindrainOpacity);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WashHonoursTheSelectedNonPrimaryMonitor(bool dual)
+    {
+        var settings = new ConditioningControlPanel.Models.AppSettings { GlobalTargetMonitor = 1, DualMonitorEnabled = dual };
+        Assert.Equal(new[] { 1 }, ChaosFlashOverlay.WashScreens(settings, 2, 0));
+    }
+
     // 4x4, three frames, 30 ms each, looping (same bytes as SpiralOverlayTests).
     private const string TinyGif =
         "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAAwAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEA/wAAAAAAAAAAAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7";
