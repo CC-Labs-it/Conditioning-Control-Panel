@@ -136,4 +136,36 @@ public class RemoteHoldingsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    // Review finding HB3 (row B43): the healed values are saved before the file goes; a failed save keeps it.
+    [Theory]
+    [InlineData("saved")]
+    [InlineData("refused")]
+    [InlineData("threw")]
+    public void The_launch_heal_saves_before_it_deletes_and_keeps_the_file_when_the_save_fails(string save)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-remote-holdings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, RemoteHoldings.FileName);
+            var s = new AppSettings { SpiralEnabled = true };
+            var h = TakeFrom(s);
+            ControllerWrites(h, s, RemoteHeld.Spiral, 0);
+            RemoteHoldings.Save(dir, h);
+            Assert.False(File.Exists(path + ".tmp"));
+
+            var onDisk = new AppSettings { SpiralEnabled = false };
+            var fileAtSave = false;
+            Assert.Equal(1, RemoteHoldings.HealOnLaunch(dir, onDisk, () =>
+            {
+                fileAtSave = File.Exists(path);
+                Assert.True(onDisk.SpiralEnabled);   // the healed value is what gets saved
+                return save == "saved" ? true : save == "refused" ? false : throw new IOException("disk full");
+            }));
+            Assert.True(fileAtSave);
+            Assert.Equal(save != "saved", File.Exists(path));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

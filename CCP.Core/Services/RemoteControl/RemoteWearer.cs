@@ -138,9 +138,8 @@ namespace ConditioningControlPanel.Services.Remote
         /// controller's values in the settings. Saves when anything moved; returns the count.</summary>
         public static int HealOnLaunch()
         {
-            var n = RemoteHoldings.HealOnLaunch(Dir(), CoreSettings.Current);
-            if (n > 0) CoreSettings.Save();
-            return n;
+            // Saved at once before the file goes (review HB3); the file stays when that save fails.
+            return RemoteHoldings.HealOnLaunch(Dir(), CoreSettings.Current, () => CoreSettings.TrySaveImmediate());
         }
     }
 }

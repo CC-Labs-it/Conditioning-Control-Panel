@@ -210,8 +210,10 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>Launch: a journal left behind means a session or a ramp never stopped cleanly.
         /// Put the user's own values back, newest journal first, and delete them. True when
-        /// anything was healed.</summary>
-        public static bool HealOnLaunch(string dir, AppSettings? current)
+        /// anything was healed. With <paramref name="saveNow"/>, healed values are saved at once before the
+        /// journals are deleted, and the journals are kept when that save fails (review HB3), so a crash before
+        /// the debounced save cannot lose them.</summary>
+        public static bool HealOnLaunch(string dir, AppSettings? current, Func<bool>? saveNow = null)
         {
             if (current == null) return false;
             var found = new List<(string Name, JObject Json, long At)>();
@@ -224,8 +226,12 @@ namespace ConditioningControlPanel.Services
                     var o = JObject.Parse(File.ReadAllText(path));
                     found.Add((name, o, (long?)o["at"] ?? 0));
                 }
-                catch (Exception ex) { Log.Warning(ex, "[Session] {Journal} could not be read; left as is", name); }
-                finally { ClearFile(dir, name); }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "[Session] {Journal} could not be read; left as is", name);
+                    ClearFile(dir, name);
+                }
+                if (saveNow == null) ClearFile(dir, name);
             }
 
             var healed = 0;
@@ -240,6 +246,13 @@ namespace ConditioningControlPanel.Services
                     Log.Information("[Session] {Journal}: the last run did not stop cleanly; restored {Count} of the user's settings", j.Name, n);
                 }
                 catch (Exception ex) { Log.Warning(ex, "[Session] {Journal} could not be applied", j.Name); }
+            }
+            if (saveNow != null)
+            {
+                if (healed > 0 && !Remote.RemoteHoldings.SavedNow(saveNow))
+                    Log.Warning("[Session] The healed settings did not reach disk; the journals are kept for the next launch");
+                else
+                    foreach (var j in found) ClearFile(dir, j.Name);
             }
             return healed > 0;
         }

@@ -1411,8 +1411,8 @@ namespace ConditioningControlPanel.Avalonia
                 // it handed the user's settings back gets them back now, before anything reads them.
                 try
                 {
-                    if (SessionSettingsJournal.HealOnLaunch(CorePaths.UserData, Settings.Current))
-                        Settings.Save();
+                    // Saved at once before the journals go; kept for the next launch when that save fails (HB3).
+                    SessionSettingsJournal.HealOnLaunch(CorePaths.UserData, Settings.Current, () => Settings.TrySaveImmediate());
                 }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Session settings heal failed (non-fatal)"); }
                 try { InstallDateRecorder.EnsureRecorded(Settings, CorePaths.UserData, AppDomain.CurrentDomain.BaseDirectory); }

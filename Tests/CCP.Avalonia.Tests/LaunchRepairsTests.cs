@@ -89,7 +89,7 @@ public class LaunchRepairsTests
     public void DesktopHealsJournalBeforeRepairCanSave()
     {
         var app = File.ReadAllText(Path.Combine(Root(), "CCP.Avalonia", "App.axaml.cs"));
-        var heal = app.IndexOf("SessionSettingsJournal.HealOnLaunch(CorePaths.UserData, Settings.Current)", StringComparison.Ordinal);
+        var heal = app.IndexOf("SessionSettingsJournal.HealOnLaunch(CorePaths.UserData, Settings.Current, () => Settings.TrySaveImmediate())", StringComparison.Ordinal);
         var repair = app.IndexOf("RepairLaunchSettings(Settings);", StringComparison.Ordinal);
         Assert.True(heal > 0 && repair > heal, "heal the journal before any launch repair can save");
     }
