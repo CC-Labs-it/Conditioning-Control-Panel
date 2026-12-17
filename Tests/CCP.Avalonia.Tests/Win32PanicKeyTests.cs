@@ -67,6 +67,38 @@ public sealed class Win32PanicKeyTests
         }
     }
 
+    // Row B79 (review PK3): the general key-down event ran before the panic test inside one try, so a subscriber that
+    // threw swallowed the panic press. The panic test runs first now, and every other listener in its own try: a
+    // throwing key-down subscriber and a throwing push-to-talk neither stop the press nor the toy keys.
+    [Fact]
+    public void AThrowingListenerNeverSwallowsAPanicPressOrTheNextListener()
+    {
+        var presses = 0;
+        var toys = new List<string>();
+        void Throws(int vk, string? n) => throw new InvalidOperationException("Collection was modified");
+        var saved = (X11PanicKey.PushToTalk, X11PanicKey.PushToTalkKey, X11PanicKey.ToyKey, X11PanicKey.ToyKeys);
+        Win32PanicKey.KeyDown += Throws;
+        try
+        {
+            Win32PanicKey.Bind(() => "F24", () => presses++);
+            Win32PanicKey.OnUp(VirtualKeys.F24);   // clear any hold another test left
+            Win32PanicKey.OnDown(VirtualKeys.F24, T0);
+            Assert.Equal(1, presses);
+
+            (X11PanicKey.PushToTalkKey, X11PanicKey.PushToTalk) = (() => "F23", () => throw new InvalidOperationException("ptt"));
+            (X11PanicKey.ToyKeys, X11PanicKey.ToyKey) = (() => new[] { "F23" }, toys.Add);
+            Win32PanicKey.OnDown(VirtualKeys.Of("F23"), T0.AddSeconds(1));
+            Assert.Equal(new[] { "F23" }, toys);
+        }
+        finally
+        {
+            Win32PanicKey.KeyDown -= Throws;
+            Win32PanicKey.OnUp(VirtualKeys.F24);
+            Win32PanicKey.Bind(() => null, () => { });
+            (X11PanicKey.PushToTalk, X11PanicKey.PushToTalkKey, X11PanicKey.ToyKey, X11PanicKey.ToyKeys) = saved;
+        }
+    }
+
     [Fact]
     public void LockdownConsentNamesTheBlockedKeysOnlyWhereTheyAreBlocked()
     {
