@@ -75,9 +75,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>One client for the app session (WPF :119). 30 s covers the events long poll.</summary>
+        internal static HttpClientHandler CreateRelayHandler() => new() { AllowAutoRedirect = false };
+
         private static readonly Lazy<HttpClient> PbpHttp = new(() =>
         {
-            var c = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            var c = new HttpClient(CreateRelayHandler()) { Timeout = TimeSpan.FromSeconds(30) };
             try { c.DefaultRequestHeaders.UserAgent.ParseAdd($"ConditioningControlPanel/{CoreReleaseContent.AppVersion}"); }
             catch (Exception ex) { Diag.Swallowed(ex); }
             return c;

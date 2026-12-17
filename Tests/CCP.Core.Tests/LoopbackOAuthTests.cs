@@ -74,16 +74,17 @@ public sealed class LoopbackOAuthTests
     }
 
     [Fact]
-    public async Task BadState_Throws_AfterAnsweringTheBrowser()
+    public async Task BadState_AnswersFailureAndWaitsForTheRealCallback()
     {
         var port = FreePort();
         using var oauth = new LoopbackOAuth(port, useHttpListener: false);
         var wait = Wait(oauth);
         var (_, body) = await BrowserGet("127.0.0.1", port, "code=abc&state=00FF");
 
-        var ex = await Assert.ThrowsAsync<SecurityException>(() => wait);
-        Assert.Equal("OAuth state mismatch - possible CSRF attack", ex.Message);
-        Assert.Equal(LoopbackOAuth.SuccessHtml, body); // WPF answered before checking
+        Assert.Equal(LoopbackOAuth.FailureHtml, body);
+        Assert.False(wait.IsCompleted);
+        await BrowserGet("127.0.0.1", port, $"code=good&state={oauth.State}");
+        Assert.Equal("good", (await wait)["code"]);
     }
 
     [Fact]
@@ -99,10 +100,9 @@ public sealed class LoopbackOAuthTests
         await stream.WriteAsync(Encoding.ASCII.GetBytes("GET /callback/?code=good&state="));
         await Task.Delay(200);
         await BrowserGet("127.0.0.1", port, "code=bad&state=wrong");
-        await Assert.ThrowsAsync<SecurityException>(() => first);
-        var second = Wait(oauth, 2000);
+        Assert.False(first.IsCompleted);
         await stream.WriteAsync(Encoding.ASCII.GetBytes($"{oauth.State} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n"));
-        Assert.Equal("good", (await second)["code"]);
+        Assert.Equal("good", (await first)["code"]);
     }
 
     [Fact]

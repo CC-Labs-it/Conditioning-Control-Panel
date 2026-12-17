@@ -217,7 +217,7 @@ namespace ConditioningControlPanel.Services
                 Remote.RemoteScreenFeed.Open();   // WPF AttachScreenFeeds
                 (_consecutiveFailures, PollInterval, _lastStatusPush, _statusBackoffUntil) = (0, PollIntervalSeconds, DateTime.MinValue, DateTime.MinValue);
                 if (AutoPoll) StartLoop();
-                Log.Information("[RemoteControl] Session started: {Code}, tier: {Tier}", code, tier);
+                Log.Information("[RemoteControl] Session started: {Code}, tier: {Tier}", code.Length > 3 ? code[..3] + "***" : "***", tier);
                 SessionStarted?.Invoke(this, EventArgs.Empty);
                 return code;
             }
