@@ -263,7 +263,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // after the grace pause and before the stop pass: her calm safety line, then 6 s of no other bark.
             if (rung == PanicPolicy.Rung.RunLadder && !gameOwnedTheScreen) Platform.BarkHead.Engine?.Raise("Panic");
             bool wasRunning = CoreEngine.IsRunning;
-            if (wasRunning) App.Achievements?.TrackPanicPressed(now);
+            // Row C58: the count is no reason to skip the stop pass below.
+            if (wasRunning)
+            {
+                try { App.Achievements?.TrackPanicPressed(now); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: the achievement panic count failed"); }
+            }
             stoppedAll = true;   // row C35: set first, so a stop pass that throws never un-mutes
             PanicSurfaces.StopAll("panic key", this, aftermathArmed: true);   // armed above (WPF :1662), before any teardown
             NoteLocalPanicPause();   // WPF RunPanicStopTail :1898; remote/voice panic never marks.
