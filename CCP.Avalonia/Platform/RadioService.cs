@@ -65,6 +65,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <see cref="Panic"/> (the player's own volume to 0, a LibVLC call); the stop itself posts to the window's
         /// thread, so it stays with the panic pass. Never creates the radio.</summary>
         internal static void MuteForPanic() { if (_instance is { } radio) try { radio._player.Mute(); } catch { } }
+        /// <summary>Row C35: undoes <see cref="MuteForPanic"/> when the press stopped nothing: the member's own gain
+        /// again, on the existing instance only (never creates the radio). Window's thread.</summary>
+        internal static void RestoreGainAfterPanicFallback() => _instance?.ApplyGain();
         internal static void ShutdownIfCreated() => _instance?.Shutdown();
         internal static IDisposable UseInstanceForTests(RadioService replacement)
         {

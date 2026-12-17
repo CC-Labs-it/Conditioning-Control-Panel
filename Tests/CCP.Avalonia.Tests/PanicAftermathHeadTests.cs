@@ -60,6 +60,34 @@ public sealed class PanicAftermathHeadTests
         Assert.True(PanicAftermath.PanicCount > before);
     });
 
+    /// <summary>Row C35: the panic fallback muted the videos and the radio while the window was busy; the press's
+    /// own handler then decides. A lock card takes the press and stops nothing: the levels are put back.</summary>
+    [Fact]
+    public void APressThatStopsNothing_PutsBackTheFallbacksMutes() => WithShell((shell, stops) =>
+    {
+        var s = CoreSettings.Current;
+        (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
+        LockCardWindow.ShowOnAllMonitors("good girl", 1, strictMode: true);
+        var restored = 0;
+        var oldRestore = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds;
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds = () => restored++;
+        try
+        {
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueuePressForTest();
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.MuteForTest(() => { });   // the fallback, window busy
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunAsQueuedPressForTest(
+                () => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1)));
+            Assert.Empty(stops);
+            Assert.Equal(1, restored);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds = oldRestore;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
+        }
+    });
+
     [Fact]
     public void ThePanicKeyThatCannotRun_ArmsNothing() => WithShell((shell, _) =>
     {

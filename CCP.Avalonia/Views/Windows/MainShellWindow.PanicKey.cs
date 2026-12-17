@@ -123,6 +123,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void HandlePanicKeyPress(DateTime now, bool fromStopButton)
         {
+            // Row C35: every path settles the press, so the panic fallback's mutes never outlive a press that took
+            // a rung stopping nothing (a game's pause, a lock card, the palette, Chaos, a hand-off, the grace pause).
+            var stoppedAll = false;
+            try { HandlePanicKeyPressRungs(now, fromStopButton, ref stoppedAll); }
+            finally
+            {
+                try { Platform.PanicWatchdog.SettlePress(stoppedAll); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: settling the press failed"); }
+            }
+        }
+
+        private void HandlePanicKeyPressRungs(DateTime now, bool fromStopButton, ref bool stoppedAll)
+        {
             var s = CoreSettings.Current;
             // WPF MainWindow.xaml.cs:914: a Pause-key capture takes the press before the panic branch, so the
             // Escape that unbinds Pause (the default panic key) is never also a panic. Lockdown comes first there
@@ -248,6 +261,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (rung == PanicPolicy.Rung.RunLadder && !gameOwnedTheScreen) Platform.BarkHead.Engine?.Raise("Panic");
             bool wasRunning = CoreEngine.IsRunning;
             if (wasRunning) App.Achievements?.TrackPanicPressed(now);
+            stoppedAll = true;   // row C35: set first, so a stop pass that throws never un-mutes
             PanicSurfaces.StopAll("panic key", this, aftermathArmed: true);   // armed above (WPF :1662), before any teardown
             NoteLocalPanicPause();   // WPF RunPanicStopTail :1898; remote/voice panic never marks.
             if (wasRunning) ShowFromTray();   // WPF: Show + Activate the main window after a running stop

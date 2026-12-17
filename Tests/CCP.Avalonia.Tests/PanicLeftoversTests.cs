@@ -87,6 +87,63 @@ public sealed class PanicLeftoversTests
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(8), $"the fallback waited {clock.Elapsed} on a hung step");
     });
 
+    /// <summary>Row C35: the four sound steps start together and are joined once. Here the companion's clip stop
+    /// finishes only once the whisper stop has run: joined one after another it would be left behind at its bound.</summary>
+    [Fact]
+    public Task TheSoundStepsStartTogetherAndAreJoinedOnce() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var whisperRan = new ManualResetEventSlim();
+        var leftBehind = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var whisperSlot = typeof(global::ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalWhisperShow)
+            .GetField("_stopWhisper", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        global::ConditioningControlPanel.Avalonia.CompanionEffects.TakeSoundSlot(() => whisperRan.Wait(TimeSpan.FromSeconds(5)));
+        whisperSlot.SetValue(null, (Action)whisperRan.Set);
+        PanicWatchdog.StepLeftBehind = leftBehind.Enqueue;
+        try { await Task.Run(PanicWatchdog.Teardown); }
+        finally { PanicWatchdog.StepLeftBehind = null; whisperRan.Set(); whisperSlot.SetValue(null, null); }
+        Assert.True(whisperRan.IsSet);
+        Assert.DoesNotContain("companion voice", leftBehind);
+    });
+
+    /// <summary>Row C35: the fallback's mutes against the press's own handler. (a) muted, then the press stops
+    /// nothing: the levels are put back; (c) the press settled with nothing stopped before the fallback: the mute is
+    /// skipped; (d) the press settles while the mute is landing: the levels are put back AFTER the mute. (A press
+    /// that stops everything puts nothing back; a case for it would pass without the fix, so it is not here.)</summary>
+    [Theory]
+    [InlineData('a')]
+    [InlineData('c')]
+    [InlineData('d')]
+    public void TheFallbacksMuteNeverOutlivesAPressThatStoppedNothing(char path)
+    {
+        var log = new System.Collections.Generic.List<string>();
+        var (oldRestore, oldPost) = (PanicWatchdog.RestoreSounds, PanicWatchdog.PostRecovery);
+        PanicWatchdog.ResetPressStateForTest();
+        PanicWatchdog.RestoreSounds = () => log.Add("restore");
+        PanicWatchdog.PostRecovery = a => a();
+        try
+        {
+            PanicWatchdog.QueuePressForTest();
+            void Settle(bool stoppedAll) => PanicWatchdog.RunAsQueuedPressForTest(() => PanicWatchdog.SettlePress(stoppedAll));
+            switch (path)
+            {
+                case 'a': PanicWatchdog.MuteForTest(() => log.Add("mute")); Settle(false); break;
+                case 'c': Settle(false); PanicWatchdog.MuteForTest(() => log.Add("mute")); break;
+                case 'd': PanicWatchdog.MuteForTest(() => { Settle(false); log.Add("mute"); }); break;
+            }
+            switch (path)
+            {
+                case 'a': Assert.Equal(new[] { "mute", "restore" }, log); break;
+                case 'c': Assert.Empty(log); break;
+                case 'd': Assert.Equal("restore", log[^1]); Assert.Contains("mute", log); break;
+            }
+        }
+        finally
+        {
+            (PanicWatchdog.RestoreSounds, PanicWatchdog.PostRecovery) = (oldRestore, oldPost);
+            PanicWatchdog.ResetPressStateForTest();
+        }
+    }
+
     [Fact]
     public async Task WatchdogLeavesAThrownHandlerAlone()
     {
