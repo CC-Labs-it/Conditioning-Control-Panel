@@ -208,10 +208,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             FlashMotionState? dragged = null;
             // Windows applies its proposed size after ScalingChanged. Refit once the move returns,
             // using the latest drag position in case another pointer sample arrived during the move.
-            if (!Staged) ScalingChanged += (_, _) => Dispatcher.UIThread.Post(() =>
+            var refitPending = false;
+            if (!Staged) ScalingChanged += (_, _) =>
             {
-                if (dragged == null || _closed || !IsVisible || IsFadingOut || Exit != null || Shatter != null || DeckShatter != null
-                    || Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) return;
+                if (dragged == null || refitPending) return;
+                refitPending = true;
+                Dispatcher.UIThread.Post(RefitAfterMove, DispatcherPriority.Normal);
+            };
+            void RefitAfterMove()
+            {
+                refitPending = false;
+                if (dragged == null || _closed || !IsVisible || IsFadingOut || Exit != null || Shatter != null || DeckShatter != null) return;
+                if (Services.UI.DisplayChangeCoordinator.RenderQuiesced)
+                {
+                    refitPending = true;
+                    DispatcherTimer.RunOnce(RefitAfterMove, TimeSpan.FromMilliseconds(150));
+                    return;
+                }
                 var k = DeckScaling;
                 var pad = GlowPadPx;
                 var px = new PixelRect((int)Math.Round(dragged.X) - pad, (int)Math.Round(dragged.Y) - pad,
@@ -223,7 +236,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (DeckShapeFrom != null) ShapeCard();
                 if (OperatingSystem.IsWindows()) Win32Overlay.FitVideoScreen(this, px, k);
                 else X11Overlay.TrackPhysicalBounds(this, px);
-            }, DispatcherPriority.Normal);
+            }
             target.PointerPressed += (_, e) =>
             {
                 // WPF FlashService.cs:5401-5408 routes only left and right mouse presses to the flash.
