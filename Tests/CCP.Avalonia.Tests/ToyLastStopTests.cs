@@ -139,6 +139,25 @@ public sealed class ToyLastStopTests
         }
     }
 
+    /// <summary>Row C61: a fault that does NOT end the process writes its report and never stops the toys (the session
+    /// goes on).</summary>
+    [Fact]
+    public void A_fault_that_does_not_end_the_process_never_stops_the_toys()
+    {
+        var prev = ToyLastStop.Stop;
+        var stops = 0;
+        var reports = 0;
+        ToyLastStop.Stop = () => Interlocked.Increment(ref stops);
+        try
+        {
+            CrashLog.OnDomainFault(new UnhandledExceptionEventArgs(new InvalidOperationException("not fatal"), false),
+                _ => Interlocked.Increment(ref reports));
+            Assert.Equal(1, Volatile.Read(ref reports));
+            Assert.Equal(0, Volatile.Read(ref stops));
+        }
+        finally { ToyLastStop.Stop = prev; }
+    }
+
     /// <summary>Row C45: the render-failure exit's backstop sends the toys one last stop before its fail-fast.</summary>
     [Fact]
     public void The_render_failure_backstop_stops_the_toys_before_it_fails_fast()
