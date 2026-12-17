@@ -858,7 +858,7 @@
                                                         <TextBlock Theme="{StaticResource LbChipText}" Text="{Binding SeasonsChipText}"
                                                                    Foreground="{DynamicResource DeeperAccentSoftBrush}"/>
                                                         <TextBlock Theme="{StaticResource LbChipText}" Text=" "/>
-                                                        <TextBlock Theme="{StaticResource LbChipText}" Text="{loc:Str section_seasons}"
+                                                        <TextBlock Theme="{StaticResource LbChipText}" Text="{loc:Str leaderboard_seasons}"
                                                                    Foreground="{DynamicResource DeeperAccentSoftBrush}"/>
                                                     </StackPanel>
                                                 </Border>

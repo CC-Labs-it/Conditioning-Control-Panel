@@ -734,7 +734,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>WPF ProgramTaskHowTo (:395).</summary>
         private static string? TaskHowTo(ProgramTask task)
         {
-            if (task.Kind == ProgramTaskKind.Ritual) return Loc.Get("programs_howto_ritual");
+            if (task.Kind == ProgramTaskKind.Ritual)
+            {
+                var hint = Loc.Get("programs_howto_ritual");
+                var photo = task.Id == "d7_ritual_haptics" && task.RoadmapStepId is { Length: > 0 } id ? RoadmapStepDefinition.GetById(id)?.PhotoRequirement : null;
+                return string.IsNullOrWhiteSpace(photo) ? hint : $"{hint}\n{photo}";
+            }
             if (task.Kind != ProgramTaskKind.AutoVerified || task.Verifier == null) return null;
             var key = task.Verifier switch
             {

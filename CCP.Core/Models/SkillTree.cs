@@ -373,7 +373,7 @@ public class SkillDefinition
             Tier = 5,
             Cost = 10,
             IsSecret = true,
-            SecretRequirementDesc = "Use the app after midnight 10 times",
+            SecretRequirementDesc = "Reach 10 credits. Each engine start from 11 PM to before 5 AM counts twice.",
             FlavorText = "Good bimbos condition when they should be sleeping~ The pink thoughts never stop!",
             Description = "+50% XP between 11pm-5am",
             EffectType = SkillEffectType.TimeBonus,

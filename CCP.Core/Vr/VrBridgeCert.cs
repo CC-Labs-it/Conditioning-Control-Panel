@@ -15,7 +15,7 @@ namespace CCP.Core.Vr
     {
         public const string FileName = "vr-bridge-cert.pfx";
         public const int ValidDays = 825;
-        private const string Subject = "CN=CCP home bridge, O=Conditioning Control Panel";
+        private const string Subject = "CN=Local Media Bridge";
 
         public static X509Certificate2 LoadOrCreate(string dataDir, IPAddress bindAddress, IReadOnlyList<IPAddress> lanAddresses)
         {
