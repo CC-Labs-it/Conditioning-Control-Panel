@@ -55,7 +55,7 @@ test('the Sky wears the attribute, pinches around the fingers and never taps aft
   const s = src('prestige-sky.js');
   assert.match(s, /root\.setAttribute\(MAP_PINCH_ATTR, ''\)/);
   assert.match(s, /cam\.z = pinchZoom\(pinch0\.z, pinch0\.d, f\.d, zMin\(\), zMax\(\)\)/);
-  assert.match(s, /moved > 6 \|\| pinched \|\|/);
+  assert.match(s, /moved > tapSlop\(e\.pointerType\) \|\| pinched \|\|/);
   assert.match(s, /skyZoomRange\(phone\)/);
 });
 

@@ -50,6 +50,15 @@ public sealed class InstallerAssetsPathTests
         Assert.Null(InstallerAssetsPath.PathToAdopt(System.IO.Path.GetPathRoot(System.IO.Path.GetTempPath()), Default, null, yes));
     }
 
+    [Theory]
+    [InlineData(false, null, true)]
+    [InlineData(false, "", true)]
+    [InlineData(true, null, false)]
+    [InlineData(false, @"C:\sandbox", false)]
+    [InlineData(true, @"C:\sandbox", false)]
+    public void OnlyTheInstalledProfileConsumesTheFolder(bool preview, string? profile, bool expected) =>
+        Assert.Equal(expected, InstallerAssetsPath.UsesInstallerFolder(preview, profile));
+
     [Fact]
     public void RegistryValueIsAdoptedOnceThenDeleted()
     {
