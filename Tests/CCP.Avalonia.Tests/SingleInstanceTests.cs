@@ -336,30 +336,45 @@ namespace CCP.Avalonia.Tests
         /// <summary>B253: a show that never finishes held the one pipe instance, so every later launch read "nobody
         /// listening" and exited with no window. Now the show is bounded by the ack time, the connection is dropped
         /// with no byte (read as "not shown"), and a request that arrives while that show runs is dropped at once
-        /// and queues no second show. Windows: a Unix socket queues the connect, so this proves nothing there.</summary>
+        /// and queues no second show. Windows: a Unix socket queues the connect, so this proves nothing there.
+        /// Row C83 c: driven through Claim, the path the product uses; a launch that read "not shown" asks for the kill
+        /// (stood in here), one that read "nobody listening" never does.</summary>
         [Fact]
         public void AShowThatNeverFinishesLeavesLaterLaunchesAnsweredNotShown()
         {
             if (!OperatingSystem.IsWindows()) return;
             var savedAck = SingleInstance.ShowAckTimeoutMs;
+            var savedKill = SingleInstance.KillStale;
+            var savedWait = SingleInstance.StaleTakeoverWait;
             var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            int shows = 0;
+            int shows = 0, kills = 0;
+            var launches = new System.Collections.Generic.List<SingleInstance?>();
             try
             {
                 SingleInstance.ShowAckTimeoutMs = 500;
+                SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); return 0; };
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
                 var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
-                var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
                 using var primary = SingleInstance.Claim(suffix, _ => { Interlocked.Increment(ref shows); return never.Task; });
                 primary!.EndStartupPhase();
-                Assert.False(SingleInstance.RequestShow(pipe, null));
-                Assert.False(SingleInstance.RequestShow(pipe, "game:race"));   // today: null, nobody listening
-                Assert.False(SingleInstance.RequestShow(pipe, null));
+                foreach (var payload in new[] { null, "game:race", null })
+                {
+                    SingleInstance? launch = null;
+                    var t = new Thread(() => launch = SingleInstance.Claim(suffix, _ => Task.CompletedTask, payload));
+                    t.Start();
+                    Assert.True(t.Join(TimeSpan.FromSeconds(20)));
+                    launches.Add(launch);
+                }
+                Assert.Equal(3, Volatile.Read(ref kills));                     // each read "not shown", none "nobody listening"
                 Assert.Equal(1, Volatile.Read(ref shows));                     // no second show queued
             }
             finally
             {
+                foreach (var launch in launches) launch?.Dispose();
                 never.TrySetResult();
                 SingleInstance.ShowAckTimeoutMs = savedAck;
+                SingleInstance.KillStale = savedKill;
+                SingleInstance.StaleTakeoverWait = savedWait;
             }
         }
 
@@ -411,10 +426,33 @@ namespace CCP.Avalonia.Tests
             Assert.Equal(payload, got);
         }
 
+        /// <summary>Row C83 c: a stand-in primary on this suffix's names. The calling thread holds the instance mutex, so a
+        /// Claim from another thread finds it taken and sends its request on the product's own path.</summary>
+        static (Mutex Instance, string Pipe) StandInPrimary(string suffix)
+        {
+            var name = SingleInstance.MutexName + suffix;
+            var mutex = SingleInstance.UnixMutexOptions() is { } options
+                ? new Mutex(true, name, options, out _) : new Mutex(true, name, out _);
+            return (mutex, "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix);
+        }
+
+        /// <summary>A launch on another thread, as another process would be; Claim's result lands in the returned box.</summary>
+        static (Thread Thread, ManualResetEventSlim Done, System.Runtime.CompilerServices.StrongBox<SingleInstance?> Result) ClaimOnAThread(string suffix, string? payload)
+        {
+            var done = new ManualResetEventSlim();
+            var result = new System.Runtime.CompilerServices.StrongBox<SingleInstance?>();
+            var t = new Thread(() => { result.Value = SingleInstance.Claim(suffix, _ => Task.CompletedTask, payload); done.Set(); })
+                { IsBackground = true };
+            t.Start();
+            return (t, done, result);
+        }
+
         [Fact]
         public void AcknowledgedSenderKeepsItsGateUntilThePipeCloses()
         {
-            var pipe = "ccp_ack_" + Guid.NewGuid().ToString("N");
+            var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+            var (instance, pipe) = StandInPrimary(suffix);
+            using var held = instance;
             using var server = new System.IO.Pipes.NamedPipeServerStream(pipe, System.IO.Pipes.PipeDirection.InOut, 1,
                 System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
             using var ackSent = new ManualResetEventSlim();
@@ -429,16 +467,18 @@ namespace CCP.Avalonia.Tests
                 release.Wait(TimeSpan.FromSeconds(20));
                 server.Dispose();
             });
-            var client = Task.Run(() => SingleInstance.RequestShow(pipe, null));
+            var client = ClaimOnAThread(suffix, null);
             try
             {
                 Assert.True(ackSent.Wait(TimeSpan.FromSeconds(20)));
-                Assert.False(client.Wait(TimeSpan.FromMilliseconds(250)));
+                Assert.False(client.Done.Wait(TimeSpan.FromMilliseconds(250)));
             }
             finally { release.Set(); }
             Assert.True(serverTask.Wait(TimeSpan.FromSeconds(20)));
-            Assert.True(client.Wait(TimeSpan.FromSeconds(20)));
-            Assert.True(client.Result);
+            Assert.True(client.Done.Wait(TimeSpan.FromSeconds(20)));
+            Assert.Null(client.Result.Value);   // acknowledged: the launch exits
+            client.Done.Dispose();
+            held.ReleaseMutex();
         }
 
         /// <summary>Launches racing each other (several files opened at once) each reach a primary that is busy
@@ -475,12 +515,16 @@ namespace CCP.Avalonia.Tests
         }
 
         /// <summary>A queued sender must not hand the send gate on while the primary still holds its connection:
-        /// the next sender's one connect second would then include the primary's way to Disconnect.</summary>
+        /// the next sender's one connect second would then include the primary's way to Disconnect.
+        /// Row C83 c: through Claim, the path the product uses; a synchronous test, so the stand-in primary's mutex is let
+        /// go on the thread that took it.</summary>
         [Fact]
-        public async Task SenderKeepsTheQueueUntilThePrimaryDropsItsConnection()
+        public void SenderKeepsTheQueueUntilThePrimaryDropsItsConnection()
         {
-            var name = "ccp_drain_test_" + Guid.NewGuid().ToString("N");
-            await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+            var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+            var (instance, name) = StandInPrimary(suffix);
+            using var held = instance;
+            using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
                 PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
             bool dropped = false;
             var primary = Task.Run(async () =>
@@ -494,9 +538,13 @@ namespace CCP.Avalonia.Tests
                 Volatile.Write(ref dropped, true);
                 server.Disconnect();
             });
-            Assert.True(SingleInstance.RequestShow(name, "x"));
+            var client = ClaimOnAThread(suffix, "x");
+            Assert.True(client.Done.Wait(TimeSpan.FromSeconds(20)));
+            Assert.Null(client.Result.Value);   // acknowledged: the launch exits
             Assert.True(Volatile.Read(ref dropped));
-            await primary.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(primary.Wait(TimeSpan.FromSeconds(10)));
+            client.Done.Dispose();
+            held.ReleaseMutex();
         }
 
         [Fact]
