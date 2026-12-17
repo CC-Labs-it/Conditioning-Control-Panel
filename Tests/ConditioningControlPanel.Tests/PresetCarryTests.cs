@@ -130,6 +130,21 @@ public class PresetCarryTests
     }
 
     [Fact]
+    public void Built_in_and_fieldless_presets_preserve_primary_only_and_saved_presets_restore_their_choice()
+    {
+        var live = new AppSettings { DualMonitorEnabled = false };
+        Preset.GetDefaultPresets().First(x => x.Id == "default-deep").ApplyTo(live);
+        Assert.False(live.DualMonitorEnabled);
+        new Preset().ApplyTo(live);
+        Assert.False(live.DualMonitorEnabled);
+        var saved = Preset.FromSettings(live, "primary");
+        new Preset { DualMonitorEnabled = true }.ApplyTo(live);
+        Assert.True(live.DualMonitorEnabled);
+        saved.ApplyTo(live);
+        Assert.False(live.DualMonitorEnabled);
+    }
+
+    [Fact]
     public void Built_in_preset_no_longer_inherits_white_steam()
     {
         var live = new AppSettings { PinkFilterColor = "#FFFFFF", SuperCreepCap = 0.5 };

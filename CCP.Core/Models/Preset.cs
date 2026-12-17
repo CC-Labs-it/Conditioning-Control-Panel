@@ -156,7 +156,8 @@ namespace ConditioningControlPanel.Models
         public bool BrainDrainHighRefresh { get; set; } = false;
 
         // System Settings
-        public bool DualMonitorEnabled { get; set; } = true;
+        // Absent in a built-in or field-less preset. Older personal presets may carry the direct flag.
+        public bool? DualMonitorEnabled { get; set; }
         public bool PanicKeyEnabled { get; set; } = true;
 
         /// <summary>
@@ -451,7 +452,8 @@ namespace ConditioningControlPanel.Models
             settings.BrainDrainHighRefresh = BrainDrainHighRefresh;
 
             // System
-            settings.DualMonitorEnabled = DualMonitorEnabled;
+            if (DualMonitorEnabled is bool all && Carried?.ContainsKey(nameof(AppSettings.DualMonitorEnabled)) != true)
+                settings.DualMonitorEnabled = all;
             settings.PanicKeyEnabled = PanicKeyEnabled;
 
             // V2 switches: every effect, classic where the preset names none (ccp-bugs #1696);
