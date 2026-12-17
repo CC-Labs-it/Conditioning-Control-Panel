@@ -2530,10 +2530,13 @@ namespace ConditioningControlPanel.Avalonia
         private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)
         {
             try { Platform.RaceEngineDownload.Cancel(); } catch (AggregateException) { }
-            Views.Games.LinuxRaceHost.DisposeAll();
+            // Row B219: a throw in these two bare lines skipped the whole exit, the toys' stop included.
+            try { Views.Games.LinuxRaceHost.DisposeAll(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the Linux race host dispose failed"); }
             if (Interlocked.Exchange(ref _exitHandled, 1) != 0) return;
             _exiting = true;
-            Platform.LoginStreakHead.Stop();
+            try { Platform.LoginStreakHead.Stop(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the login streak stop failed"); }
             ClearCrashSentinelsOnExit();
             Platform.UiHangWatchdog.ClearSentinelOnCleanExit();
 

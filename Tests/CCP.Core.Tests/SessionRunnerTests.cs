@@ -68,6 +68,30 @@ public sealed class SessionRunnerTests : IDisposable
         },
     };
 
+    // Row B219: a stopped subscriber that throws no longer skips the subscribers after it (the Lockdown dose's give-back
+    // is one of them).
+    [Fact]
+    public void B219_a_throwing_stopped_subscriber_never_skips_a_later_one()
+    {
+        var later = 0;
+        Action<Session, bool> thrower = (_, _) => throw new InvalidOperationException("stand-in subscriber");
+        Action<Session, bool> counter = (_, _) => later++;
+        _runner.Stopped += thrower;
+        _runner.Stopped += counter;
+        try
+        {
+            _runner.Start(OneMinute());
+            _runner.Stop();
+            Assert.Equal(1, later);
+        }
+        finally
+        {
+            _runner.Stopped -= thrower;
+            _runner.Stopped -= counter;
+            _runner.Stop();
+        }
+    }
+
     [Fact]
     public void StopReportsCompletionAndSuppressedAbandon()
     {

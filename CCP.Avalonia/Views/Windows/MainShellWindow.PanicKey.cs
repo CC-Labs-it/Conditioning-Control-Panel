@@ -397,7 +397,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// the tracker's own generation stops a start already in flight from publishing its camera.</summary>
         internal static void StopCameraForPanic()
         {
-            Views.Overlays.BlinkTrainerSession.Stop();
+            // Row B219: the trainer's stop in its own try, so the tracker below always stops.
+            try { Views.Overlays.BlinkTrainerSession.Stop(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: the blink trainer stop failed"); }
             var tracker = Platform.WebcamTracker.Instance;
             bool on = tracker.IsRunning || tracker.IsStarting;
             _ = tracker.StopAsync();

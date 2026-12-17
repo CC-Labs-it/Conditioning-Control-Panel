@@ -804,8 +804,14 @@ namespace ConditioningControlPanel.Services
             }
             StoppedElapsed = elapsed;
             // WPF SessionEngine.SessionStopped + SessionCompleted, as one call (ProgramEngineBridge).
-            try { Stopped?.Invoke(session, completed); }
-            catch (Exception ex) { Log.Warning(ex, "SessionRunner.Stopped handler failed"); }
+            // Row B219: each subscriber in its own try (thirteen of them, the Lockdown dose's give-back among them), as
+            // LockdownService.RaiseEach does, so one that throws never skips a later one.
+            if (Stopped is { } stopped)
+                foreach (var handler in stopped.GetInvocationList())
+                {
+                    try { ((Action<Session, bool>)handler)(session, completed); }
+                    catch (Exception ex) { Log.Warning(ex, "SessionRunner.Stopped handler failed"); }
+                }
         }
     }
 }
