@@ -84,23 +84,30 @@ namespace ConditioningControlPanel.Services
             Exception? first = null;
             try
             {
-                if (EasedSpiral.Rescale(s.SpiralOpacity, s.SpiralEnabled, next) is int sv)
+                try
                 {
-                    changed = true;
-                    try { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.SpiralOpacity, sv); s.SpiralOpacity = sv; }
-                    catch (Exception ex) { first ??= ex; }
+                    if (EasedSpiral.Rescale(s.SpiralOpacity, s.SpiralEnabled, next) is int sv)
+                    {
+                        changed = true;
+                        try { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.SpiralOpacity, sv); s.SpiralOpacity = sv; }
+                        catch (Exception ex) { first ??= ex; }
+                    }
+                    if (EasedPink.Rescale(s.PinkFilterOpacity, s.PinkFilterEnabled, next) is int pv)
+                    {
+                        changed = true;
+                        try { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.PinkOpacity, pv); s.PinkFilterOpacity = pv; }
+                        catch (Exception ex) { first ??= ex; }
+                    }
+                    if (changed)
+                    {
+                        try { RefreshOverlays?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Easy refresh failed"); }
+                        CoreSettings.Save();
+                    }
                 }
-                if (EasedPink.Rescale(s.PinkFilterOpacity, s.PinkFilterEnabled, next) is int pv)
-                {
-                    changed = true;
-                    try { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.PinkOpacity, pv); s.PinkFilterOpacity = pv; }
-                    catch (Exception ex) { first ??= ex; }
-                }
-                if (changed)
-                {
-                    try { RefreshOverlays?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Easy refresh failed"); }
-                    CoreSettings.Save();
-                }
+                catch (Exception ex) { first ??= ex; }
+                // Row C106: the first error is logged before the finally runs, so a throw from the toy's rescale or the
+                // changed event never hides it; it is still rethrown after the finally.
+                if (first != null) Serilog.Log.Warning(first, "[RemoteControl] ApplyEasy failed before the toy's rescale");
             }
             finally
             {
@@ -410,6 +417,13 @@ namespace ConditioningControlPanel.Services
                 // completion cannot start a still-queued video right after "stop everything" (#462).
                 InteractionQueueCoordinator.Shared.ForceReset();
                 CoreLockCard.CloseAll();   // WPF LockCardWindow.ForceCloseAll (:1020, :1179), a card still posted included
+            }
+            catch (Exception ex)
+            {
+                // Row C106: logged before the hand-back runs, so a hand-back that throws too never hides the stop's own error;
+                // the error still travels on to the caller as before.
+                Serilog.Log.Warning(ex, "[RemoteControl] StopEffects failed before the hand-back");
+                throw;
             }
             finally
             {
