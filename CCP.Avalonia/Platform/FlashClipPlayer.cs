@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Flash;
 using ConditioningControlPanel.Services.Safety;
 using LibVLCSharp.Shared;
@@ -14,11 +16,16 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 // native Stop is kept off the UI thread and bounded separately from live players.
 internal sealed class FlashClipPlayer : IDisposable
 {
-    internal const int MaxPlayers = 8, MaxSharedPlayers = 5, MaxTearingDown = 8;
+    internal const int MaxPlayers = 8, MaxSharedPlayers = 5, MaxTearingDown = 8, MaxLoggedFailures = 64;
     internal static readonly ClipSlotBudget Budget = new(MaxPlayers, MaxSharedPlayers);
     private static int _tearingDown;
     private static readonly SemaphoreSlim TeardownSlots = new(MaxTearingDown);
+    private static readonly ConcurrentDictionary<string, byte> WarnedFailures = new(StringComparer.Ordinal);
+    private static int _warnedFailureCount;
+    private static long _startFailures;
     internal static int TearingDown => Volatile.Read(ref _tearingDown);
+    internal static long StartFailures => Interlocked.Read(ref _startFailures);
+    internal static int TrackedFailureCount => WarnedFailures.Count;
     internal static bool CanStartFlash => TearingDown < MaxTearingDown && Budget.CanAcquireFor(true);
     internal static Func<string, int, double, Action<Bitmap>, IDisposable> Create =
         (path, width, speed, show) => new NativePlayer(
@@ -47,12 +54,50 @@ internal sealed class FlashClipPlayer : IDisposable
             result._native = Create(path, width, speed, frame => { if (!result.IsDisposed) show(frame); });
             return result;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             Interlocked.Exchange(ref result._disposed, 1);
             lease.Dispose();
+            RecordStartFailure(path, ex);
             return null;
         }
+    }
+
+    private static void RecordStartFailure(string path, Exception ex)
+    {
+        Interlocked.Increment(ref _startFailures);
+        try
+        {
+            var target = CornerGifPlanner.LogWhere(path);
+            var errorType = ex.GetType().Name;
+            var error = ex.Message;
+            var key = $"{errorType}|{error}|{target}";
+            if (ShouldWarn(key))
+                Serilog.Log.Warning(ex, "FlashClipPlayer: failed to start clip ({Target}): {ErrorType}: {Error}", target, errorType, error);
+            else
+                Serilog.Log.Debug("FlashClipPlayer: failed to start clip ({Target}): {ErrorType}: {Error}", target, errorType, error);
+        }
+        catch
+        {
+            // Logging must never turn a failed clip start into an unhandled exception.
+        }
+    }
+
+    private static bool ShouldWarn(string key)
+    {
+        if (WarnedFailures.ContainsKey(key)) return false;
+        if (Volatile.Read(ref _warnedFailureCount) >= MaxLoggedFailures) return false;
+        if (!WarnedFailures.TryAdd(key, 0)) return false;
+        if (Interlocked.Increment(ref _warnedFailureCount) <= MaxLoggedFailures) return true;
+        if (WarnedFailures.TryRemove(key, out _)) Interlocked.Decrement(ref _warnedFailureCount);
+        return false;
+    }
+
+    internal static void ResetStartFailuresForTests()
+    {
+        WarnedFailures.Clear();
+        Volatile.Write(ref _warnedFailureCount, 0);
+        Interlocked.Exchange(ref _startFailures, 0);
     }
 
     public void Dispose()

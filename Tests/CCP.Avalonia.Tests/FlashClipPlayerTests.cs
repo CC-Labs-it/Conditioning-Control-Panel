@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -7,6 +8,9 @@ using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using ConditioningControlPanel.Models;
 using LibVLCSharp.Shared;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -412,5 +416,139 @@ public sealed class FlashClipPlayerTests
         }
         Assert.Equal(0, FlashClipPlayer.Budget.Live);
     });
+
+    private sealed class CaptureSink : ILogEventSink
+    {
+        internal readonly ConcurrentQueue<LogEvent> Events = new();
+        public void Emit(LogEvent logEvent) => Events.Enqueue(logEvent);
+    }
+
+    private sealed class ThrowingSink : ILogEventSink
+    {
+        public void Emit(LogEvent logEvent) => throw new InvalidOperationException("sink failure");
+    }
+
+    [Fact]
+    public void CreateFailureReleasesLeaseLogsOnceAtWarningAndRedactsPath()
+    {
+        var oldFactory = FlashClipPlayer.Create;
+        var oldLogger = Log.Logger;
+        var dir = Directory.CreateTempSubdirectory("ccp-clip-diag-").FullName;
+        var file = Path.Combine(dir, "private-scrolller-clip.mp4");
+        File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+        var sink = new CaptureSink();
+        using var logger = new LoggerConfiguration().MinimumLevel.Debug().WriteTo.Sink(sink).CreateLogger();
+        try
+        {
+            FlashClipPlayer.ResetStartFailuresForTests();
+            Log.Logger = logger;
+            FlashClipPlayer.Create = (_, _, _, _) => throw new InvalidOperationException("LibVLC unavailable");
+
+            for (var i = 0; i < 3; i++)
+            {
+                var player = FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var atCap, flash: true);
+                Assert.Null(player);
+                Assert.False(atCap);
+                Assert.Equal(0, FlashClipPlayer.Budget.Live);
+                Assert.Equal(0, FlashClipPlayer.Budget.LiveShared);
+            }
+
+            Assert.Equal(3, FlashClipPlayer.StartFailures);
+            Assert.Equal(1, FlashClipPlayer.TrackedFailureCount);
+            Assert.Single(sink.Events, e => e.Level == LogEventLevel.Warning);
+            Assert.Equal(2, sink.Events.Count(e => e.Level == LogEventLevel.Debug));
+
+            var warning = sink.Events.Single(e => e.Level == LogEventLevel.Warning);
+            Assert.NotNull(warning.Exception);
+            Assert.Contains("file .mp4", warning.RenderMessage());
+            Assert.Contains("LibVLC unavailable", warning.RenderMessage());
+            foreach (var e in sink.Events)
+            {
+                var msg = e.RenderMessage();
+                Assert.DoesNotContain(file, msg);
+                Assert.DoesNotContain("private-scrolller-clip", msg);
+            }
+
+            FlashClipPlayer.Create = (_, _, _, _) => throw new InvalidOperationException("Clip playback refused");
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.Null(FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var atCap));
+                Assert.False(atCap);
+            }
+
+            Assert.Equal(5, FlashClipPlayer.StartFailures);
+            Assert.Equal(2, FlashClipPlayer.TrackedFailureCount);
+            Assert.Equal(2, sink.Events.Count(e => e.Level == LogEventLevel.Warning));
+            Assert.Equal(3, sink.Events.Count(e => e.Level == LogEventLevel.Debug));
+
+            using var brokenLogger = new LoggerConfiguration().MinimumLevel.Debug().WriteTo.Sink(new ThrowingSink()).CreateLogger();
+            Log.Logger = brokenLogger;
+            Assert.Null(FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var atCapAfterThrow));
+            Assert.False(atCapAfterThrow);
+            Assert.Equal(6, FlashClipPlayer.StartFailures);
+            Assert.Equal(0, FlashClipPlayer.Budget.Live);
+        }
+        finally
+        {
+            Log.Logger = oldLogger;
+            FlashClipPlayer.Create = oldFactory;
+            FlashClipPlayer.ResetStartFailuresForTests();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public async Task RepeatedFailuresStayBoundedAndChurnDoesNotLeakLeases()
+    {
+        var oldFactory = FlashClipPlayer.Create;
+        var oldLogger = Log.Logger;
+        var file = Path.GetTempFileName();
+        var sink = new CaptureSink();
+        using var logger = new LoggerConfiguration().MinimumLevel.Debug().WriteTo.Sink(sink).CreateLogger();
+        try
+        {
+            FlashClipPlayer.ResetStartFailuresForTests();
+            Log.Logger = logger;
+
+            for (var i = 0; i < 100; i++)
+            {
+                var attempt = i;
+                for (var wait = 0; wait < 200 && FlashClipPlayer.TearingDown >= FlashClipPlayer.MaxTearingDown; wait++)
+                    await Task.Delay(5, TestContext.Current.CancellationToken);
+
+                FlashClipPlayer.Create = (_, _, _, _) => throw new InvalidOperationException($"clip error #{attempt}");
+                var failed = FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var failedAtCap, flash: attempt % 2 == 0);
+                Assert.Null(failed);
+                Assert.False(failedAtCap);
+                Assert.Equal(0, FlashClipPlayer.Budget.Live);
+
+                FlashClipPlayer.Create = (_, _, _, _) => new Fake();
+                var ok = FlashClipPlayer.TryStart(file, 100, 1, _ => { }, () => { }, out var okAtCap, flash: attempt % 2 == 0);
+                Assert.False(okAtCap);
+                Assert.NotNull(ok);
+                ok!.Dispose();
+                Assert.Equal(0, FlashClipPlayer.Budget.Live);
+            }
+
+            for (var i = 0; i < 500 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+
+            Assert.Equal(100, FlashClipPlayer.StartFailures);
+            Assert.Equal(FlashClipPlayer.MaxLoggedFailures, FlashClipPlayer.TrackedFailureCount);
+            Assert.Equal(FlashClipPlayer.MaxLoggedFailures, sink.Events.Count(e => e.Level == LogEventLevel.Warning));
+            Assert.Equal(100 - FlashClipPlayer.MaxLoggedFailures, sink.Events.Count(e => e.Level == LogEventLevel.Debug));
+            Assert.Equal(0, FlashClipPlayer.Budget.Live);
+            Assert.Equal(0, FlashClipPlayer.Budget.LiveShared);
+            Assert.Equal(0, FlashClipPlayer.TearingDown);
+            Assert.True(FlashClipPlayer.CanStartFlash);
+        }
+        finally
+        {
+            Log.Logger = oldLogger;
+            FlashClipPlayer.Create = oldFactory;
+            FlashClipPlayer.ResetStartFailuresForTests();
+            File.Delete(file);
+            for (var i = 0; i < 500 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+    }
 
 }
