@@ -119,11 +119,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>The For You feed's hand-off rung; a field so a test can stand in a probe that throws (row B216).</summary>
         internal static Func<bool> ForYouHandOff = Games.GameWindow.ForYouTakesPanicKey;
 
-        /// <summary>Row B216: one stop on a rung before the stop pass, in its own try with a warning.</summary>
-        private static void PanicRungStep(string name, Action step)
+        /// <summary>The Back Room's hand-off rung; a field so a test can stand in a probe that throws (row C63).</summary>
+        internal static Func<bool> BackRoomHandOff = Games.GameWindow.TryBackRoomPanic;
+
+        /// <summary>The lock card rung's stop; a field so a test can stand in a stop that throws (row C63).</summary>
+        internal static Action LockCardRungStop = StopLockCards;
+
+        /// <summary>Row B216: one stop on a rung before the stop pass, in its own try with a warning. Row C63: false when
+        /// it threw, so the caller counts the press as a throw did under row C48 (the fallback's mutes are kept).</summary>
+        private static bool PanicRungStep(string name, Action step)
         {
-            try { step(); }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: the {Step} failed", name); }
+            try { step(); return true; }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: the {Step} failed", name); return false; }
         }
 
         /// <summary>One press of the configured key (UI thread). A foreground board or DTRH may keep the first
@@ -213,8 +220,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (rung == PanicPolicy.Rung.DismissLockCard)
             {
                 Platform.VideoDiag.Log("PANIC", "dismissing the open lock card (it outranks every hand-off)");
-                PanicRungStep("lock card stop", StopLockCards);   // row B216: each stop in its own try
-                PanicRungStep("camera stop", StopCameraForPanic);
+                // Row B216: each stop in its own try. Row C63: one that threw keeps the fallback's mutes (row C48).
+                if (!PanicRungStep("lock card stop", LockCardRungStop)) stoppedAll = true;
+                if (!PanicRungStep("camera stop", StopCameraForPanic)) stoppedAll = true;
             }
             else if (rung == PanicPolicy.Rung.DismissSettingsPalette)
                 Platform.VideoDiag.Log("PANIC", "press consumed by the Ctrl+K palette (palette closed, nothing stopped)");
@@ -236,7 +244,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Platform.VideoDiag.Log("PANIC", "handed off to the Rabbit Hole descent (chaos owns the key)");
                 if (Probe("chaos", () => { Chaos.ChaosRunHost.OnPanicKeyDuringRun(); return true; }))
                 {
-                    PanicRungStep("camera stop", StopCameraForPanic);
+                    if (!PanicRungStep("camera stop", StopCameraForPanic)) stoppedAll = true;
                     return;
                 }
             }
@@ -252,12 +260,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 string? handedTo = null;
                 if (Probe("dtrh", Games.GameWindow.HandleDtrhPanic)) handedTo = "closing the DtRH web game window (unclaimed Escape)";
                 else if (Probe("arcademy", () => Games.GameWindow.HandleArcademyPanic(now))) handedTo = "handed off to the Arcademy window (suspend, then close)";
-                else if (Probe("backroom", Games.GameWindow.TryBackRoomPanic) | Probe("breakout", () => Games.GameWindow.HandleBreakoutPanic(now))) handedTo = "handed off to the Back Room window (suspend, then close)";
+                else if (Probe("backroom", BackRoomHandOff) | Probe("breakout", () => Games.GameWindow.HandleBreakoutPanic(now))) handedTo = "handed off to the Back Room window (suspend, then close)";
                 else if (Probe("foryou", ForYouHandOff)) handedTo = "For You feed took the press";
-                if (handedTo != null)
+                // Row C63: after a probe threw, a later probe that took the press does not end it: the stop of
+                // everything below still runs (the window whose probe threw may be left half suspended).
+                if (handedTo != null && !probeThrew)
                 {
                     Platform.VideoDiag.Log("PANIC", handedTo);
-                    PanicRungStep("camera stop", StopCameraForPanic); // decision C: every panic that stops a surface stops the camera
+                    if (!PanicRungStep("camera stop", StopCameraForPanic)) stoppedAll = true; // decision C: every panic that stops a surface stops the camera
                     return;
                 }
             }
@@ -273,11 +283,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF #735: with PanicOverridesAll off (RunLadder), the first press over a playing mandatory
             // video grace-pauses it instead (TryGracePause refuses when panic overrides all), and the
             // window's own handling of the same keystroke is deduped there. Not a ladder rung.
-            if (!gameOwnedTheScreen && rung == PanicPolicy.Rung.RunLadder && Views.Overlays.MandatoryVideoOverlay.Instance.TryGracePause(fromPanicKey: true))
+            // Row C63: a press whose hand-off probe threw is never a grace pause; the stop of everything runs.
+            if (!gameOwnedTheScreen && rung == PanicPolicy.Rung.RunLadder && !probeThrew && Views.Overlays.MandatoryVideoOverlay.Instance.TryGracePause(fromPanicKey: true))
             {
                 Serilog.Log.Information("Panic press consumed as video grace pause");
                 Platform.VideoDiag.Log("PANIC", "press consumed as video grace pause");
-                PanicRungStep("camera stop", StopCameraForPanic);
+                if (!PanicRungStep("camera stop", StopCameraForPanic)) stoppedAll = true;
                 return;
             }
             // WPF MainWindow.xaml.cs:1755: ladder mode only (the override rung and game hand-offs return first),
