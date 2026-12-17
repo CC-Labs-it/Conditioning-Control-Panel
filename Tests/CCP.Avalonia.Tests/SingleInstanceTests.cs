@@ -823,11 +823,11 @@ namespace CCP.Avalonia.Tests
                 Assert.Null(Failure);
             }
 
-            public void Run(Action<SingleInstance?> action)
+            public void Run(Action<SingleInstance?> action, TimeSpan? timeout = null)
             {
                 using var done = new ManualResetEventSlim();
                 _work.Add(() => { try { action(Instance); } finally { done.Set(); } });
-                Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+                Assert.True(done.Wait(timeout ?? TimeSpan.FromSeconds(10)), "the work handed to the launch's thread did not finish in time");
             }
 
             public void End()
@@ -1022,11 +1022,19 @@ namespace CCP.Avalonia.Tests
         /// every time, not by chance. Row C109: the test asserts the hold ran on the thread that called the step-down, so a
         /// cancel moved off that thread cannot pass by timing; a relaunch that gave up before the step-down began fails
         /// with its own message, not as an order failure. No process is closed or killed: every seam is a stand-in, every
-        /// name carries this test's suffix.</summary>
+        /// name carries this test's suffix.
+        /// Row C121: inside the hold the marker is read by its name from another thread (a try to take it, given back at
+        /// once), so a marker let go before the cancel fails here; at the end the relaunch must have become the new copy
+        /// that holds the marker the closing copy let go. The real-clock waits no longer decide the verdict on a slow
+        /// runner: the answer wait is short only for the wedged primary and is widened (in the stale-kill stand-in, which
+        /// runs just before the relaunch asks the closing copy) for the wait the step-down cuts off; the marker wait is
+        /// widened the same way in the kill stand-in; every other wait is a minute and fails with a message naming it.
+        /// The relaunch's one-second pipe connect is the runtime's own and stays; missing it fails at the "asked" wait.</summary>
         [Fact]
         public void ARelaunchWaitingOnAClosingCopyFindsItsProofGone()
         {
             var saved = SaveSeams();
+            var slow = TimeSpan.FromMinutes(1);
             using var wedge = new ManualResetEventSlim();
             using var asked = new ManualResetEventSlim();
             using var looked = new ManualResetEventSlim();
@@ -1036,22 +1044,44 @@ namespace CCP.Avalonia.Tests
             (Thread Thread, ManualResetEventSlim Done, System.Runtime.CompilerServices.StrongBox<SingleInstance?> Result)? relaunch = null;
             int unownedKills = 0, proofAtKill = -1;   // -1: the kill stand-in never looked
             int stepDownBegun = 0, killBeforeStepDown = -1, holdThread = 0, stepDownThread = 0;
+            int markerHeldInHold = -1;                // -1: the hold never read the marker
             CancellationTokenRegistration hold = default;
             try
             {
                 var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
                 var tagged = suffix + SingleInstance.UnownedTag;
-                SingleInstance.KillStale = () => 0;
+                var markerName = SingleInstance.MutexName + suffix + SingleInstance.UnownedTag;
+                // Row C121: whether another thread could take the marker now; if it could, it gives it back at once.
+                bool MarkerHeldElsewhere()
+                {
+                    var held = true;
+                    var reader = new Thread(() =>
+                    {
+                        using var m = SingleInstance.UnixMutexOptions() is { } options
+                            ? new Mutex(false, markerName, options, out _) : new Mutex(false, markerName, out _);
+                        bool took;
+                        try { took = m.WaitOne(0); } catch (AbandonedMutexException) { took = true; }
+                        if (took) { held = false; m.ReleaseMutex(); }
+                    }) { IsBackground = true };
+                    reader.Start();
+                    Assert.True(reader.Join(slow), "the marker read inside the hold did not finish");
+                    return held;
+                }
+                // The stale-kill stand-in runs on the relaunch's thread after the wedged primary's short answer wait ran out
+                // and before the relaunch asks the closing copy: from there on the answer wait is long, so only the
+                // step-down's cancel ends it.
+                SingleInstance.KillStale = () => { SingleInstance.ShowAckTimeoutMs = (int)slow.TotalMilliseconds; return 0; };
                 SingleInstance.KillUnowned = () =>
                 {
                     Interlocked.Increment(ref unownedKills);
                     Volatile.Write(ref killBeforeStepDown, Volatile.Read(ref stepDownBegun) == 0 ? 1 : 0);
                     Volatile.Write(ref proofAtKill, SingleInstance.HasProfileMarker(me, tagged) ? 1 : 0);
+                    SingleInstance.StaleTakeoverWait = slow;   // the relaunch's marker wait, next: ends when the marker goes
                     looked.Set();
                     return 0;
                 };
                 SingleInstance.CloseOlder = () => 0;
-                SingleInstance.ShowAckTimeoutMs = 3000;   // the relaunch is still waiting for the answer when the copy steps down
+                SingleInstance.ShowAckTimeoutMs = 500;    // the wedged primary's answer wait only (see the stale-kill stand-in)
                 SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
                 using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
                 primary!.EndStartupPhase();
@@ -1068,23 +1098,33 @@ namespace CCP.Avalonia.Tests
                 hold = cts!.Token.Register(() =>
                 {
                     Volatile.Write(ref holdThread, Environment.CurrentManagedThreadId);
-                    looked.Wait(TimeSpan.FromSeconds(10));
+                    Volatile.Write(ref markerHeldInHold, MarkerHeldElsewhere() ? 1 : 0);
+                    looked.Wait(slow);
                 });
                 relaunch = ClaimOnAThread(suffix, null);
-                Assert.True(asked.Wait(TimeSpan.FromSeconds(20)));      // the copy's show is stuck; the relaunch waits
+                Assert.True(asked.Wait(slow),
+                    "the relaunch never reached the closing copy's show (its one-second pipe connect may have run out on a slow runner)");
                 closing.Run(instance =>
                 {
                     Volatile.Write(ref stepDownThread, Environment.CurrentManagedThreadId);
                     Volatile.Write(ref stepDownBegun, 1);
                     instance!.StepDown();
-                });
-                Assert.True(relaunch.Value.Done.Wait(TimeSpan.FromSeconds(20)));
+                }, slow + slow);
+                Assert.True(relaunch.Value.Done.Wait(slow + slow), "the relaunch did not finish within two minutes of the step-down");
                 Assert.Equal(1, Volatile.Read(ref unownedKills));       // the relaunch read no answer and asked for the end
                 Assert.True(Volatile.Read(ref killBeforeStepDown) == 0,
                     "the relaunch gave up before the step-down released the proof (its answer wait ran out before the step-down began): a slow run, not an order failure");
                 Assert.True(Volatile.Read(ref holdThread) != 0 && Volatile.Read(ref holdThread) == Volatile.Read(ref stepDownThread),
                     "the hold did not run on the thread that called the step-down, so it did not hold the step-down and the order below is not proven");
                 Assert.Equal(0, Volatile.Read(ref proofAtKill));        // and the proof was already gone
+                Assert.True(Volatile.Read(ref markerHeldInHold) == 1,
+                    "the marker was not held while the cancel ran: the step-down let it go before stopping the listener");
+                var became = relaunch.Value.Result.Value;
+                Assert.True(became != null, "the relaunch exited instead of running as the new copy");
+                var markerField = typeof(SingleInstance).GetField("_unownedMarker", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                Assert.True(markerField != null, "the test binds the private field name _unownedMarker of SingleInstance; it was renamed");
+                Assert.True(markerField!.GetValue(became) != null,
+                    "the relaunch runs without the marker: it did not take the one the closing copy let go");
             }
             finally
             {
