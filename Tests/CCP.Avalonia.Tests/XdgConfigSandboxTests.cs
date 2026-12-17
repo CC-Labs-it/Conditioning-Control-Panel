@@ -41,6 +41,27 @@ public sealed class XdgConfigSandboxTests
         finally { Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", saved); }
     }
 
+    /// <summary>Row C80: the Windows Startup shortcut follows the same rule as C76's entries; a blank or relative value
+    /// keeps the member's real Startup folder, a rooted sandbox still moves it. Paths only, nothing is written.</summary>
+    [Theory]
+    [InlineData("relative-sandbox")]
+    [InlineData("   ")]
+    public void ABlankOrRelativeSandboxValueKeepsTheRealStartupFolder(string value)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Null(WindowsStartupShortcut.DirectoryOverride);
+        var saved = Environment.GetEnvironmentVariable("CCP_USERDATA_DIR");
+        try
+        {
+            Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", value);
+            Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.Startup), WindowsStartupShortcut.StartupFolder);
+
+            Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", saved);   // the test host's rooted sandbox still moves it
+            Assert.Equal(Path.Combine(saved!, "shortcuts", "Startup"), WindowsStartupShortcut.StartupFolder);
+        }
+        finally { Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", saved); }
+    }
+
     [Fact]
     public void AutostartEntryResolvesUnderTheTestSandbox()
     {

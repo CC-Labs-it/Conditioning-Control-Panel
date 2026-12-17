@@ -40,10 +40,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static string? DirectoryOverride { get; set; }
 
         /// <summary>A sandboxed run (kc, tests, desk runs) never touches the real Startup folder,
-        /// as LauncherShortcutWriter keeps its shortcuts in the sandbox.</summary>
+        /// as LauncherShortcutWriter keeps its shortcuts in the sandbox. Row C80: only a value the profile resolver takes
+        /// as a sandbox (rooted), as in C76; a blank or relative one is the real profile, so the real Startup folder.</summary>
         internal static string StartupFolder =>
             DirectoryOverride
-            ?? (Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is { Length: > 0 } root
+            ?? (Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is { Length: > 0 } root && CorePaths.UserDataFor(root) == root
                 ? Path.Combine(root, "shortcuts", "Startup")
                 : Environment.GetFolderPath(Environment.SpecialFolder.Startup));
 
