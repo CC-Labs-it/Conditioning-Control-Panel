@@ -57,12 +57,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             FlashStartIgnition(); // WPF MainWindow.StartStop.cs:40
             if (RemoteControllerConnected) return;   // WPF StartStop.cs:43: a controller drives
-            // Row B157: a stop that did not finish keeps the button on Stop, and its press runs the stop again,
-            // as a running engine's does (before B157 a throwing step left the engine reading "running").
-            var stopOffered = CoreEngine.RunningOrStopIncomplete;
+            // Row B157: a stop that did not finish keeps the button on Stop. Row C53: its press runs the stop ONCE more
+            // and clears the mark, so the next press starts; the refusals below apply only to a running engine.
+            if (TryFinishIncompleteStop()) return;
+            var stopOffered = CoreEngine.IsRunning;
             if (stopOffered && RefuseStopUnderLockdown()) return;
             // WPF MainWindow.StartStop.cs:58: a running session asks first; declining keeps everything on.
-            if (stopOffered && App.Sessions?.IsRunning == true)
+            // Row C57: the plain running flag, so a paused session is resumed by the press below, never ended here.
+            if (CoreEngine.IsRunning && App.Sessions?.IsRunning == true)
             {
                 Serilog.Log.Information("Start button: asking to stop the running session");
                 await ConfirmStopSession("dialog_stop_session_title", "dialog_stop_session_body",
@@ -90,6 +92,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Scheduler.NoteManualStart();
                 StartEngineFromUser();
             }
+        }
+
+        /// <summary>Row C53: a press made while the engine is not running and the last stop did not finish runs the stop
+        /// once more, then clears the mark whatever the result and repaints, so the next press starts. No refusal, no
+        /// escape attempt and no manual-stop note: nothing is running. False when there is nothing to finish.</summary>
+        internal bool TryFinishIncompleteStop()
+        {
+            if (CoreEngine.IsRunning || !CoreEngine.StopIncomplete) return false;
+            Serilog.Log.Information("Engine: the stop that did not finish runs once more");
+            try { StopEngine(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Engine: the repeated stop failed"); }
+            finally
+            {
+                CoreEngine.ClearStopIncomplete();
+                try { UpdateStartButton(); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Engine: repainting the Start button failed"); }
+            }
+            return true;
         }
 
         /// <summary>WPF StartEngineFromUser: only the user's own START ends the post-panic quiet early
@@ -229,7 +249,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             void Step(string name, Action step)
             {
                 try { step(); }
-                catch (Exception ex) { failed = true; Serilog.Log.Warning(ex, "[Shell] engine stop: the {Step} step failed", name); }
+                // Row C56: marked at once, so every later step and the stopped event's subscribers see it.
+                catch (Exception ex) { failed = true; CoreEngine.MarkStopIncomplete(); Serilog.Log.Warning(ex, "[Shell] engine stop: the {Step} step failed", name); }
             }
             try
             {

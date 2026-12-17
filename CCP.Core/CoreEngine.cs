@@ -149,6 +149,9 @@ namespace ConditioningControlPanel
         /// <summary>Row B157: the head's stopped hook marks a step of its own that threw.</summary>
         public static void MarkStopIncomplete() => _stopIncomplete = true;
 
+        /// <summary>Row C53: a press from the marked state ran the stop once more; the mark goes whatever the result.</summary>
+        internal static void ClearStopIncomplete() => _stopIncomplete = false;
+
         /// <summary>WPF ReconcileRunningServices (MainWindow.Presets.cs:2245, #872): after a preset
         /// load, stop every running service whose flag is now off. One-way: never starts one (Mind Wipe
         /// follows its run rule, which can start it, WPF Presets.cs:2265).</summary>

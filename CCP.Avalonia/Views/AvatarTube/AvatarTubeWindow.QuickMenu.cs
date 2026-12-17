@@ -97,7 +97,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         internal void OnMenuEngine()
         {
             if (QuickShell is not { } shell || RemoteControllerConnected) return;
-            if (CoreEngine.RunningOrStopIncomplete)   // row B157: a stop that did not finish is stopped again, never started over
+            // Row C53: a stop that did not finish runs once more (no refusal: nothing is running), then Start is offered.
+            if (shell.TryFinishIncompleteStop()) Giggle("Engine stopped~");
+            else if (CoreEngine.IsRunning)
             {
                 if (MainShellWindow.VoiceStopLocked())
                 {
