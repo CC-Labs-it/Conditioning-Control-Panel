@@ -157,6 +157,20 @@ namespace ConditioningControlPanel.Services
             if (IsRunning) throw new InvalidOperationException("A session is already running. Stop it first.");
             if ((_snapshot != null || _custody != null) && !RestoreSettings())
                 throw new InvalidOperationException(Loc.Get("session_settings_recovery_failed"));
+            // Row B218 (part 10): after the two guards above, so a second start never stops the running session. A start
+            // that throws half way is stopped (no completion, no abandon) and its values restored, then the throw goes on.
+            try { StartCore(session); }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Session start failed half way: stopping it and restoring the settings");
+                try { Stop(completed: false, suppressAbandonTracking: true); }
+                catch (Exception stopEx) { Log.Warning(stopEx, "Session start failed: the stop after it failed too"); }
+                throw;
+            }
+        }
+
+        private void StartCore(Session session)
+        {
             _stepFailures.Clear();
             if (!CoreEngine.IsRunning)
             {

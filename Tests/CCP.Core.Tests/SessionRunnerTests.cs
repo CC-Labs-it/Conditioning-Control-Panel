@@ -68,6 +68,46 @@ public sealed class SessionRunnerTests : IDisposable
         },
     };
 
+    // Row B218 (part 10): a subscriber throws (once) on the mandatory video switch's change while the start applies the
+    // session's values. The start is stopped, not left running with forced values and no timer; the member's values
+    // are back; no abandon is recorded; the throw still reaches the caller.
+    [Fact]
+    public void B218_a_start_that_throws_half_way_is_stopped_and_its_values_restored()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.MandatoryVideosEnabled, s.VideosPerHour);
+        var abandoned = false;
+        Action onAbandon = () => abandoned = true;
+        var thrown = false;
+        System.ComponentModel.PropertyChangedEventHandler thrower = (_, e) =>
+        {
+            if (thrown || e.PropertyName != nameof(AppSettings.MandatoryVideosEnabled)) return;
+            thrown = true;
+            throw new InvalidOperationException("stand-in subscriber");
+        };
+        _runner.Abandoned += onAbandon;
+        try
+        {
+            (s.MandatoryVideosEnabled, s.VideosPerHour) = (false, 3);
+            var session = OneMinute();
+            (session.Settings.MandatoryVideosEnabled, session.Settings.VideosPerHour) = (true, 9);
+            s.PropertyChanged += thrower;
+            Assert.Throws<InvalidOperationException>(() => _runner.Start(session));
+            Assert.True(thrown);
+            Assert.False(_runner.IsRunning);
+            Assert.False(s.MandatoryVideosEnabled);
+            Assert.Equal(3, s.VideosPerHour);
+            Assert.False(abandoned);
+        }
+        finally
+        {
+            s.PropertyChanged -= thrower;
+            _runner.Abandoned -= onAbandon;
+            _runner.Stop();
+            (s.MandatoryVideosEnabled, s.VideosPerHour) = saved;
+        }
+    }
+
     [Fact]
     public void StopReportsCompletionAndSuppressedAbandon()
     {
