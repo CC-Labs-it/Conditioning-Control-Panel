@@ -24,7 +24,7 @@ import * as P_API from '../sim/prestige.js';
 import * as LOOKS_API from '../sim/prestige-looks.js';
 import { PHONE_SHELL } from './perf.js';
 import { MAP_PINCH_ATTR, SKY_HOME_PHONE, fingers, pinchZoom, skyFloor, skyZoomRange } from './map-zoom.js';
-import { SKY_RING, hideSmall, roomOf, skyGeometry, skyPoints, starScale } from './sky-layout.js';
+import { SKY_RING, hideSmall, roomOf, shooterUnder, skyGeometry, skyPoints, starScale, starUnder, tapSlop } from './sky-layout.js';
 
 const { LANES, STAR_BY_ID, ENDING_STARS, FINE_RULES, WORD_BANK, MAX_DEPTH, STEPS, T_RUN, P_RUN } = PD;
 const CORE_DATA = PD.CORE;
@@ -462,8 +462,13 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
       cx.restore();
     }
   }
-  function catchShooter(x, y) {
-    const o = shooters.find((s) => Math.hypot(s.x - x, s.y - y) < s.s * 0.7); if (!o) return false;
+  // a press on a constellation star itself stays that star's, unless the Golden Star's own art is under it
+  function shooterAt(x, y, touch) {
+    const o = shooterUnder(shooters, x, y, now, touch); if (!o || Math.hypot(o.x - x, o.y - y) < o.s * 0.7) return o;
+    const n = starUnder(NODES, x, y, touch); return n && Math.hypot(n.sx - x, n.sy - y) < n.sr ? null : o;
+  }
+  function catchShooter(x, y, touch) {
+    const o = shooterAt(x, y, touch); if (!o) return false;
     o.caught = true; catches += 1; if (visit) visit.caught = catches;
     const gain = Math.max(5, Math.round(P_RUN[Math.min(p.depth, MAX_DEPTH - 1)] * 0.03));
     const [wx, wy] = s2w(x, y); burst(wx, wy, '#f6c544', 20, 0.9); [0, 4, 7].forEach((st, i) => pluck(noteHz(st + 10), i * 0.06, 0.3, 0.8));
@@ -1059,11 +1064,13 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   const ptrs = new Map(); let downAt = null, moved = 0, pinch0 = null, pinched = false, hoverLabel = false;
   const zRange = skyZoomRange(phone), zMin = () => fitZ * zRange.min, zMax = () => fitZ * zRange.max;
   const xy = ([x, y]) => ({ x, y });
-  function nodeAt(x, y) { let best = null, bd = 1e9; for (const n of NODES) { if (n.sx === undefined) continue; const d = Math.hypot(n.sx - x, n.sy - y); if (d < Math.max(n.sr, 16) + 6 && d < bd) { bd = d; best = n; } } return best; }
+  const isTouch = (e) => e.pointerType !== 'mouse';
   const clampCam = () => { const lim = R_OUT * 1.1; cam.x = clamp(cam.x, -lim, lim); cam.y = clamp(cam.y, -lim, lim); };
   function zoomAt(sx, sy, k) { const [wx, wy] = s2w(sx, sy); cam.z = clamp(cam.z * k, zMin(), zMax()); const [wx2, wy2] = s2w(sx, sy); cam.x += wx - wx2; cam.y += wy - wy2; clampCam(); }
   cv.addEventListener('pointerdown', (e) => {
     if (frozen()) return;
+    // a Golden Star moves: it is caught as the press lands, not on release, when it has flown on or the hand that follows it has begun a drag
+    if (!ptrs.size && e.button === 0 && catchShooter(e.clientX, e.clientY, isTouch(e))) return;
     cv.setPointerCapture?.(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); camFly = null;
     if (ptrs.size === 1) { downAt = [e.clientX, e.clientY]; moved = 0; pinched = false; }
     else if (ptrs.size === 2) {
@@ -1074,7 +1081,7 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   cv.addEventListener('pointermove', (e) => {
     if (frozen()) return;
     if (!ptrs.has(e.pointerId)) {
-      const n = nodeAt(e.clientX, e.clientY), la = labelAt(e.clientX, e.clientY), sh = shooters.some((s) => Math.hypot(s.x - e.clientX, s.y - e.clientY) < s.s * 0.7);
+      const n = starUnder(NODES, e.clientX, e.clientY, isTouch(e)), la = labelAt(e.clientX, e.clientY), sh = !!shooterAt(e.clientX, e.clientY, isTouch(e));
       if (e.pointerType === 'mouse') { if (la >= 0) { focusArm = la; hoverLabel = true; } else if (hoverLabel) { focusArm = -1; hoverLabel = false; } }
       cv.classList.toggle('hot', !!n || la >= 0 || sh); return;
     }
@@ -1084,15 +1091,14 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
       cam.z = pinchZoom(pinch0.z, pinch0.d, f.d, zMin(), zMax());
       const [wx, wy] = s2w(f.m.x, f.m.y); cam.x += pinch0.w[0] - wx; cam.y += pinch0.w[1] - wy; clampCam(); return;
     }
-    const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy);
-    if (moved > 6) { cv.classList.add('drag'); const c = Math.cos(-ROT()), s = Math.sin(-ROT()); cam.x -= (dx * c - dy * s) / cam.z; cam.y -= (dx * s + dy * c) / cam.z; clampCam(); }
+    const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved = Math.max(moved, Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]));
+    if (moved > tapSlop(e.pointerType)) { cv.classList.add('drag'); const c = Math.cos(-ROT()), s = Math.sin(-ROT()); cam.x -= (dx * c - dy * s) / cam.z; cam.y -= (dx * s + dy * c) / cam.z; clampCam(); }
   });
   const up = (e) => {
     if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); cv.classList.remove('drag'); if (ptrs.size < 2) pinch0 = null;
-    if (frozen() || ptrs.size || moved > 6 || pinched || !downAt || e.type !== 'pointerup') return;
-    if (catchShooter(e.clientX, e.clientY)) return;
+    if (frozen() || ptrs.size || moved > tapSlop(e.pointerType) || pinched || !downAt || e.type !== 'pointerup') return;
     const la = labelAt(e.clientX, e.clientY); if (la >= 0) { goLane(la); return; }
-    const n = nodeAt(e.clientX, e.clientY);
+    const n = starUnder(NODES, e.clientX, e.clientY, isTouch(e));
     if (n) { if (sel === n && affordable(n)) buy(n); else select(n); } else select(null);
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);

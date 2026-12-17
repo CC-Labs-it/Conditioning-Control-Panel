@@ -67,3 +67,37 @@ export function starScale(R, room, floor, camZ) {
  *  star not visible"); owned and buyable ones always show, big stars and endings always show. */
 export const SMALL_STAR_FROM = 2.4;
 export const hideSmall = (n, zoomRatio, own, buyable) => !n.icon && n.kind === 'star' && !own && !buyable && zoomRatio < SMALL_STAR_FROM;
+
+/* ---- what a press reaches (owner 2026-12-17: "they just got a terrible hitbox"); nothing here is drawn ---- */
+
+/** How far (px) a press may wander from where it landed and still be a tap; a finger rolls more than a mouse. */
+export const tapSlop = (pointerType) => (pointerType === 'mouse' ? 6 : 12);
+
+/** A constellation star's press radius for its drawn radius sr: the whole star and a margin, never under a 44 px wide
+ *  target (52 px for a finger). A star that is not drawn (sr 0) takes no press. */
+export const starReach = (sr, touch = false) => (sr > 0 ? Math.max(sr + (touch ? 10 : 6), touch ? 26 : 22) : 0);
+
+/** The star a press lands on: the nearest one whose reach holds the point, or null. nodes carry sx, sy, sr. */
+export function starUnder(nodes, x, y, touch = false) {
+  let best = null, bd = Infinity;
+  for (const n of nodes) {
+    if (n.sx === undefined) continue;
+    const d = Math.hypot(n.sx - x, n.sy - y);
+    if (d < starReach(n.sr, touch) && d < bd) { bd = d; best = n; }
+  }
+  return best;
+}
+
+/** A shooting Golden Star is caught anywhere in its glow (drawn at radius s) and a little past it. */
+export const shooterReach = (s, touch = false) => s + (touch ? 16 : 8);
+/** It crosses at 300 to 450 px a second, so a press also counts where the star was this many seconds ago. */
+export const SHOOTER_LAG = 0.15;
+
+/** The shooting star a press catches, or null. Each carries x, y, s (its size) and trail, [x, y, time] oldest first. */
+export function shooterUnder(shooters, x, y, now, touch = false) {
+  return shooters.find((o) => {
+    if (o.x === undefined || o.caught) return false;
+    const r = shooterReach(o.s, touch), near = (px, py) => Math.hypot(px - x, py - y) < r;
+    return near(o.x, o.y) || o.trail.some(([tx, ty, t]) => now - t <= SHOOTER_LAG && near(tx, ty));
+  }) || null;
+}
