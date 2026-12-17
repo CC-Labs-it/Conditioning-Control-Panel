@@ -31,8 +31,10 @@ internal static class ToyLastStop
 
     /// <summary>Row C45: STARTS the one last stop on its own background thread and returns at once, so the caller
     /// can write its crash report while the toys stop; <see cref="Pending.Finish"/> then waits for what is left of
-    /// <see cref="LimitMs"/>. A native fault inside a provider's stop can then no longer cost the report. Never
-    /// throws.</summary>
+    /// <see cref="LimitMs"/>. Row C60: the stop and the report run side by side, so a native fault inside a
+    /// provider's stop can end the process in the middle of the report's write, which the old order (report, then
+    /// stop) could not; the toys are never worse off, only the report can be lost. The toys come first on purpose:
+    /// a level left on a body costs more than a missing report. Never throws.</summary>
     internal static Pending Begin() => Begin(Stop);
 
     internal static Pending Begin(Action stop)
