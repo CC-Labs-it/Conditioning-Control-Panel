@@ -62,6 +62,12 @@ namespace ConditioningControlPanel.Services.Remote
         /// <summary>True when the controller wrote this field and has not handed it back yet.</summary>
         public bool Holds(RemoteHeld field) => Slots.TryGetValue(field, out var s) && s.Written;
 
+        /// <summary>The wearer's own value for a field, read without handing it back: the recorded one while
+        /// <paramref name="current"/> still holds what the controller wrote (the rule <see cref="HandBack"/>
+        /// follows), otherwise <paramref name="current"/>.</summary>
+        public int OwnFor(RemoteHeld field, int current) =>
+            Slots.TryGetValue(field, out var s) && s.Written && current == s.Last ? s.Own : current;
+
         /// <summary>Hands one field back: the value to write, or null to leave it (never written by the
         /// controller, already the wearer's, or changed since the controller's last write).</summary>
         public int? HandBack(RemoteHeld field, int current)
