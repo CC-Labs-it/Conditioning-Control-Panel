@@ -126,7 +126,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private readonly Dictionary<string, bool> _verified = new();
         private readonly SemaphoreSlim _fetchGate = new(1, 1);
 
-        private DispatcherTimer? _watch;
+        private DispatcherTimer? _watch, _seasonTimer;
         private AppSettings? _hookedSettings;
         private List<RadioTrack> _shipped = new(), _all = new();
         private Task _manifestTask = Task.CompletedTask, _activeFetch = Task.CompletedTask, _prefetchTask = Task.CompletedTask;
@@ -211,6 +211,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
                 _watch.Tick += (_, _) => CheckSession();
                 _watch.Start();
+                global::ConditioningControlPanel.Services.Season.WinterSeason.Recheck();
+                _seasonTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
+                _seasonTimer.Tick += (_, _) => global::ConditioningControlPanel.Services.Season.WinterSeason.Recheck();
+                _seasonTimer.Start();
             }
 
             PickStartTrack();
@@ -391,7 +395,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal void Shutdown()
         {
             _generation++; _pausedForSession = false; IsLoading = false; _stopping = true;
-            try { _watch?.Stop(); } catch { }
+            try { _watch?.Stop(); _seasonTimer?.Stop(); } catch { }
             CoreMods.ModChanged -= OnCoreModChanged;
             global::ConditioningControlPanel.Services.Season.WinterSeason.Changed -= OnSeasonChanged;
             if (_hookedSettings != null) { _hookedSettings.PropertyChanged -= OnSettingsChanged; _hookedSettings = null; }

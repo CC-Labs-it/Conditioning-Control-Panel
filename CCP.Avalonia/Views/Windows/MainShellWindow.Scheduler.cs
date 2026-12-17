@@ -17,6 +17,7 @@ public partial class MainShellWindow
     internal void StartSchedulerClock()
     {
         if (_schedulerGrace != null || _schedulerTimer != null) return;
+        Scheduler.LoadPanicHold();
         _schedulerGrace = DispatcherTimer.RunOnce(() =>
         {
             _schedulerTimer = new DispatcherTimer { Interval = SchedulerRun.PollInterval };

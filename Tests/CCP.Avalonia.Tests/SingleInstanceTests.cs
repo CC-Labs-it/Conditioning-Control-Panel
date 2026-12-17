@@ -760,6 +760,7 @@ namespace CCP.Avalonia.Tests
             var own = Suffix(sandbox);
             Assert.Equal(SingleInstance.SuffixFor(sandbox, preview: false), own);   // a plain sandbox keeps its names
             Assert.Equal(own, Suffix(sandbox + System.IO.Path.DirectorySeparatorChar));
+            if (OperatingSystem.IsWindows()) Assert.Equal(own, Suffix(sandbox.ToUpperInvariant()));
         }
 
         /// <summary>A sandbox profile (CCP_USERDATA_DIR, as kc and the tests use) never wakes or blocks the

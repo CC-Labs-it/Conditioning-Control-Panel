@@ -63,6 +63,7 @@ namespace ConditioningControlPanel.Services.Safety
         /// <summary>The user's own START: what they stopped may come back.</summary>
         public static void EndQuiet()
         {
+            Helpers.ScheduleHold.Save(default);
             Interlocked.Exchange(ref _quietUntilMs, 0);
             Interlocked.Exchange(ref _engineHeld, 0);
         }

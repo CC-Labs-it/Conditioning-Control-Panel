@@ -131,6 +131,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             var dir = userDataDir;
             if (string.IsNullOrEmpty(dir)) return preview ? PreviewSuffix : "";
+            if (OperatingSystem.IsWindows()) dir = dir.ToUpperInvariant();
             return "_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dir)))[..12];
         }
 

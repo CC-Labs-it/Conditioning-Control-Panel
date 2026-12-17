@@ -1,4 +1,5 @@
 using System;
+using ConditioningControlPanel.Services.Program;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -323,7 +324,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var current = TimeSpan.FromMilliseconds(Math.Max(0, _mediaPlayer.Time));
             var total = TimeSpan.FromMilliseconds(Math.Max(0, _mediaPlayer.Length));
 
-            _txtTime.Text = $"{current:mm\\:ss} / {total:mm\\:ss}";
+            _txtTime.Text = $"{ProgramSessionProgress.Clock(current)} / {ProgramSessionProgress.Clock(total)}";
         }
 
         internal void TogglePlayPause()

@@ -181,7 +181,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // all precede StopEngine. WPF MainWindow.Leash.cs LeashOnPanicPress is the first thing a panic press does,
             // so the leash task parks before StopEngine and before its lock card closes.
             // WPF MainWindow.xaml.cs:1900-1902: panic is a manual stop for this schedule.
-            new("scheduler", sh => sh?.Scheduler.NoteManualStop(CoreSettings.Current, sh.SchedulerNow())),
+            new("scheduler", sh => sh?.Scheduler.NotePanic(CoreSettings.Current, sh.SchedulerNow())),
             new("event-fx", sh => sh?.StopEventFx()), // release transient celebration surfaces
             new("engine", _ => MainShellWindow.StopEngine(),
                 After: ["lights-down", "companion-audio", "audio-playlist", "radio", "ai-followups", "blink-trainer", "gaze-minigame", "chaos", "mantra", "haptics", "remote-haptics", "takeover", "leash-task", "browser-media", "deeper-player", "mandatory-video", "scheduler"]),

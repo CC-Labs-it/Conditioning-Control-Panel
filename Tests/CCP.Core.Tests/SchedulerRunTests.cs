@@ -12,6 +12,19 @@ public class SchedulerRunTests
         SchedulerMonday = true, SchedulerTuesday = true, SchedulerStartTime = "16", SchedulerEndTime = "22" };
 
     [Fact]
+    public void PanicAcrossMidnightDoesNotBlockTheNextEvening()
+    {
+        var settings = Settings();
+        settings.SchedulerEndTime = "03";
+        var end = SchedulerRun.WindowEndUtc(settings, Monday);
+        Assert.Equal(Monday.Date.AddDays(1).AddHours(3).ToUniversalTime(), end);
+        var run = new SchedulerRun { PanicUntilUtc = end };
+        Assert.Equal(SchedulerRun.Action.None, run.CheckOnStartup(settings, Monday.AddHours(8)));
+        Assert.Equal(SchedulerRun.Action.None, run.Tick(settings, Monday.AddHours(9), false));
+        Assert.Equal(SchedulerRun.Action.Start, run.Tick(settings, Monday.AddDays(1), false));
+    }
+
+    [Fact]
     public void PanicBeforeFirstTickOrGraceCallbackBlocksStartUntilWindowExit()
     {
         var s = Settings();

@@ -28,6 +28,27 @@ public sealed class WinterSeasonTests : IDisposable
         WinterSeason.SetServer(true, null, null);
     }
 
+    [Fact]
+    public void AnOpenWindowSeesTheSeasonEndOnce()
+    {
+        var now = new DateTime(2027, 1, 6, 23, 59, 0);
+        WinterSeason.Clock = () => now;
+        WinterSeason.SetServer(true);
+        var count = 0;
+        void Observe() => count++;
+        WinterSeason.Changed += Observe;
+        try
+        {
+            WinterSeason.Recheck();
+            Assert.Equal(0, count);
+            now = now.AddMinutes(1);
+            WinterSeason.Recheck();
+            WinterSeason.Recheck();
+            Assert.Equal(1, count);
+        }
+        finally { WinterSeason.Changed -= Observe; }
+    }
+
     public void Dispose()
     {
         WinterSeason.Clock = _oldClock;
