@@ -313,6 +313,48 @@ test('calm snow follows a scroll: a layout hint brings one calm repaint within 1
   qa.stop();
 });
 
+test('calm caps grow at real time: a burst of hints over one second steps about one second, a quiet 4 s steps 4 s', () => {
+  const p = fakePage();
+  let t = 1000;
+  p.win.performance.now = () => t;
+  const tile = { tagName: 'DIV', dataset: { id: 'calm-tile' }, textContent: '', closest: () => null, contains: () => false,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 160, bottom: 80, width: 160, height: 80 }) };
+  p.doc.querySelectorAll = (sel) => (sel.includes('.row') ? [tile] : []);
+  const live = new Map();
+  let id = 0;
+  p.win.setTimeout = (f, ms) => { live.set(++id, { f, ms }); return id; };
+  p.win.clearTimeout = (k) => { live.delete(k); };
+  const fire = () => { const all = [...live.values()]; live.clear(); for (const x of all) x.f(); };
+  const api = mountSeasonSnow({ doc: p.doc, win: p.win, gentle: () => true });
+  fire(); fire();   // the first resume, then the first calm step (CALM_EVERY, as before)
+  const l = api.scene.byKey.get('tile:calm-tile');
+  assert.ok(l, 'the tile carries a pile');
+  const sum = () => l.h.reduce((a, b) => a + b, 0);
+  const s0 = sum();
+  assert.ok(s0 > 0, 'the first step grew the cap');
+  /* a burst: a hint every 100 ms for one second, each bringing a calm repaint */
+  for (let i = 0; i < 10; i++) {
+    t += 100;
+    for (const f of p.winListeners.resize) f();
+    assert.deepEqual([...live.values()].map((x) => x.ms), [CALM_SOON_MS]);
+    fire();
+  }
+  const burst = sum() - s0;
+  /* then a quiet CALM_EVERY: the slow timer fires once */
+  t += CALM_EVERY * 1000;
+  assert.deepEqual([...live.values()].map((x) => x.ms), [CALM_EVERY * 1000]);
+  fire();
+  const quiet = sum() - s0 - burst;
+  assert.ok(quiet > 0 && burst > 0);
+  assert.ok(Math.abs(burst / quiet - 1 / CALM_EVERY) < 0.02, `ten repaints over 1 s grew ${burst}, a quiet ${CALM_EVERY} s grew ${quiet}`);
+  /* a repaint with no time passed grows nothing */
+  for (const f of p.winListeners.resize) f();
+  const before = sum();
+  fire();
+  assert.equal(sum(), before, 'no time, no growth');
+  api.stop();
+});
+
 test('without a document it does nothing', () => {
   assert.equal(mountSeasonSnow({ doc: null }), null);
 });

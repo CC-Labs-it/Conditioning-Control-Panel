@@ -135,7 +135,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
   const sheetOpen = () => doc.documentElement.getAttribute('data-phone-sheet') === 'shop';
   const clock = () => win.performance.now() / 1000;
 
-  let stopped = false, raf = 0, last = 0, poll = 0, calmTimer = 0, calmSoonDue = false, burstUntil = 0;
+  let stopped = false, raf = 0, last = 0, poll = 0, calmTimer = 0, calmSoonDue = false, burstUntil = 0, lastCalmAt = -1;
   let w = 0, h = 0, dpr = 1, capsA = 0, lastWalk = -10, walkSoonAt = Infinity, turn = null, sheet = false;
   const els = new Map();          // edge key -> element (the press target test and the drag test)
   const clipEls = new WeakMap();  // a tile box -> its scrolling box
@@ -357,14 +357,19 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     size();
     walk(now);
     capsA = 1;   // the canvas itself fades in and out (CSS opacity, 1 s); the caps are simply there
-    Sc.step(scene, now, CALM_EVERY, w, h, { falling: false, calm: true, capsA, ptr: null });
+    /* the caps grow by the time that really passed since the last calm step, at most CALM_EVERY: a repaint brought
+       sooner by a scroll or a layout hint steps only its own share, never a whole CALM_EVERY (the first step after a
+       start steps CALM_EVERY) */
+    const dt = lastCalmAt < 0 ? CALM_EVERY : Math.min(CALM_EVERY, Math.max(0, now - lastCalmAt));
+    lastCalmAt = now;
+    Sc.step(scene, now, dt, w, h, { falling: false, calm: true, capsA, ptr: null });
     Sc.still(scene);
     paint(now);
     calmTimer = win.setTimeout(calmStep, CALM_EVERY * 1000);
   }
   function startCalm() {
     stopLoop();
-    if (!calmTimer) calmTimer = win.setTimeout(calmStep, 0);
+    if (!calmTimer) { lastCalmAt = -1; calmTimer = win.setTimeout(calmStep, 0); }
   }
   function stopCalm() { if (calmTimer) win.clearTimeout(calmTimer); calmTimer = 0; calmSoonDue = false; }
   /** Calm only: a scroll or a layout hint brings the waiting calm repaint to within CALM_SOON_MS, once per burst (the
