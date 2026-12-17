@@ -163,27 +163,39 @@ namespace ConditioningControlPanel.Services
         {
             lock (_lifecycle)
             {
-                if (_starting is { IsCompleted: false }) return _starting;
+                if (_starting is { IsCompleted: false })
+                    return _startingTier == tier && _startingAccount == _unifiedId() ? _starting : Task.FromResult<string?>(null);
                 if (IsActive) return Task.FromResult(SessionCode);
                 var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _startingTier = tier;
+                _startingAccount = _unifiedId();
                 _starting = result.Task;
-                _ = StartOnceAsync(tier, _stopping, result);
+                _ = StartOnceAsync(tier, _startingAccount, _stopping, result);
                 return result.Task;
             }
         }
 
         private readonly object _lifecycle = new();
         private Task<string?>? _starting;
+        private string? _startingTier, _startingAccount;
         private Task _stopping = Task.CompletedTask;
         private int _exitStopSent;
 
-        private async Task StartOnceAsync(string tier, Task previousStop, TaskCompletionSource<string?> result)
+        private async Task StartOnceAsync(string tier, string? account, Task previousStop, TaskCompletionSource<string?> result)
         {
             try
             {
                 // A stop is account-wide. Do not send a new start ahead of a pending stop.
                 await previousStop.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-                result.TrySetResult(await StartCoreAsync(tier).ConfigureAwait(false));
+                lock (_lifecycle)
+                {
+                    if (_starting != result.Task || account != _unifiedId())
+                    {
+                        result.TrySetResult(null);
+                        return;
+                    }
+                }
+                result.TrySetResult(await StartCoreAsync(tier, account, result.Task).ConfigureAwait(false));
             }
             catch (Exception ex)
             {
@@ -192,10 +204,9 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        private async Task<string?> StartCoreAsync(string tier)
+        private async Task<string?> StartCoreAsync(string tier, string? uid, Task<string?> attempt)
         {
             LastStartFailedAuth = false;
-            var uid = _unifiedId();
             if (string.IsNullOrEmpty(uid)) { Log.Warning("[RemoteControl] Cannot start: no unified ID"); return null; }
             if (_baseUrl == null) { Log.Warning("[RemoteControl] Sandboxed without a loopback CCP_REMOTE_BASE_URL: no relay"); return null; }
             try
@@ -211,12 +222,27 @@ namespace ConditioningControlPanel.Services
                 }
                 var code = JObject.Parse(json)["code"]?.ToString();
                 if (string.IsNullOrEmpty(code)) return null;
-                (SessionCode, ConnectPin, Tier, IsActive) = (code, pin, tier, true);
-                // The wearer's own values, handed back at every end (owner 2026-10-22, RemoteWearer).
-                Remote.RemoteWearer.Take();
-                Remote.RemoteScreenFeed.Open();   // WPF AttachScreenFeeds
-                (_consecutiveFailures, PollInterval, _lastStatusPush, _statusBackoffUntil) = (0, PollIntervalSeconds, DateTime.MinValue, DateTime.MinValue);
-                if (AutoPoll) StartLoop();
+                // A cancelled or superseded start may have succeeded on the server. Never
+                // expose its code, snapshot settings or open feeds, even for one poll.
+                bool stale;
+                lock (_lifecycle)
+                {
+                    stale = _starting != attempt || uid != _unifiedId();
+                    if (!stale)
+                    {
+                        (SessionCode, ConnectPin, Tier, IsActive) = (code, pin, tier, true);
+                        // The wearer's own values, handed back at every end (owner 2026-10-22, RemoteWearer).
+                        Remote.RemoteWearer.Take();
+                        Remote.RemoteScreenFeed.Open();   // WPF AttachScreenFeeds
+                        (_consecutiveFailures, PollInterval, _lastStatusPush, _statusBackoffUntil) = (0, PollIntervalSeconds, DateTime.MinValue, DateTime.MinValue);
+                        if (AutoPoll) StartLoop();
+                    }
+                }
+                if (stale)
+                {
+                    if (uid == _unifiedId()) await NotifyStopAsync(uid).ConfigureAwait(false);
+                    return null;
+                }
                 Log.Information("[RemoteControl] Session started: {Code}, tier: {Tier}", code.Length > 3 ? code[..3] + "***" : "***", tier);
                 SessionStarted?.Invoke(this, EventArgs.Empty);
                 return code;
@@ -247,7 +273,14 @@ namespace ConditioningControlPanel.Services
             TaskCompletionSource finished;
             lock (_lifecycle)
             {
+                if (!IsActive && _starting is { IsCompleted: false } pending)
+                {
+                    _starting = null;
+                    // A subsequent start must wait for the late reply and its server stop.
+                    return _stopping = Task.WhenAll(_stopping, pending);
+                }
                 if (!IsActive || !_stopping.IsCompleted) return _stopping;
+                _starting = null;
                 finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 _stopping = finished.Task;
             }
@@ -320,7 +353,9 @@ namespace ConditioningControlPanel.Services
         /// <summary>One WPF PollForCommandsAsync pass. Re-entry is skipped, as the WPF timer did.</summary>
         public async Task PollOnceAsync()
         {
-            if (!IsActive || Interlocked.Exchange(ref _pollBusy, 1) == 1) return;
+            var session = Volatile.Read(ref _sessionGeneration);
+            bool CurrentSession() => IsActive && session == Volatile.Read(ref _sessionGeneration);
+            if (!CurrentSession() || Interlocked.Exchange(ref _pollBusy, 1) == 1) return;
             try
             {
                 var uid = _unifiedId();
@@ -330,8 +365,9 @@ namespace ConditioningControlPanel.Services
                 // returned, a panic or an exit during the request let what it fetched run behind them) and so
                 // before the controller state is applied, so a leave in this same poll makes these commands stale
                 // too (review M1, row B22).
-                var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration, Volatile.Read(ref _sessionGeneration));
+                var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration, session);
                 using var resp = await PostAsync("/v2/remote/poll", new { unified_id = uid }).ConfigureAwait(false);
+                if (!CurrentSession()) return;
                 if (!resp.IsSuccessStatusCode)
                 {
                     _consecutiveFailures++;
@@ -348,6 +384,7 @@ namespace ConditioningControlPanel.Services
                     return;
                 }
                 var result = JObject.Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
+                if (!CurrentSession()) return;
                 _consecutiveFailures = 0;
                 _pollBackedOff = false;
                 var changed = ApplyControllerState(result["controller_connected"]?.Value<bool>() ?? false,
@@ -380,6 +417,7 @@ namespace ConditioningControlPanel.Services
             }
             catch (Exception ex)
             {
+                if (!CurrentSession()) return;
                 _consecutiveFailures++;
                 Log.Warning(ex, "[RemoteControl] Poll error (consecutive: {Count})", _consecutiveFailures);
                 StopToysAfterFailedPolls();

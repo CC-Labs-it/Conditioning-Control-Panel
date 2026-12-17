@@ -174,6 +174,44 @@ public sealed class RemoteRelayTests
     }
 
     [Fact]
+    public async Task ExpiredPollCannotCloseAReplacementSession()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        var normal = f.Answer;
+        f.Answer = path => path == "/v2/remote/poll" ? Json(HttpStatusCode.NotFound, "{}") : normal(path);
+        await r.StartAsync("full");
+        f.Hold = true;
+        var poll = r.PollOnceAsync();
+        f.Hold = false;
+        await r.StopAsync();
+        Assert.NotNull(await r.StartAsync("light"));
+        f.Ready.TrySetResult();
+        await poll;
+        Assert.True(r.IsActive);
+        Assert.Equal("light", r.Tier);
+    }
+
+    [Fact]
+    public async Task CancelledFullStartCannotOpenFeedsOrBecomeTheNextLightSession()
+    {
+        var f = new FakeRelay { Hold = true };
+        using var r = Relay(f);
+        var started = new List<string?>();
+        r.SessionStarted += (_, _) => started.Add(r.Tier);
+        var pending = r.StartAsync("full");
+        var stop = r.StopAsync();
+        var light = r.StartAsync("light");
+        Assert.False(r.IsActive);
+        f.Ready.TrySetResult();
+        Assert.Null(await pending);
+        await stop;
+        Assert.NotNull(await light);
+        Assert.Equal("light", Assert.Single(started));
+        Assert.Equal(new[] { "/v2/remote/start", "/v2/remote/stop", "/v2/remote/start" }, f.Seen.Select(x => x.Path));
+    }
+
+    [Fact]
     public async Task SlowRelayStopCannotKeepTheSessionActiveOrOvertakeARestart()
     {
         var f = new FakeRelay();
