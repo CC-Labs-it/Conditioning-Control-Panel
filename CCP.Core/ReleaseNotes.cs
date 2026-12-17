@@ -4,7 +4,7 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
-            "v7.4.9 - The Naughty List\n" +
+            "v7.4.10 - The Naughty List\n" +
             "\n" +
             "this is the biggest change under the hood CCP has had, and your companion steps out of it in 3D. the new things come first, with 7.4.7 and 7.4.6 recapped under them.\n" +
             "\n" +
