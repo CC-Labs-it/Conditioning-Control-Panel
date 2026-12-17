@@ -262,6 +262,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// too (BlinkStopTests).</summary>
         internal static readonly string[] ToyStopIds = { "goon-toys", "audio-sync", "haptics", "remote-haptics" };
 
+        /// <summary>Row C47: the mixer's immediate stop (the "haptics" row's own <c>PanicStop</c>: every layer zeroed
+        /// under the mixer's lock, a 400 ms mute, the providers' all-stop started and left to run on its own), called
+        /// FIRST by <see cref="StopAll"/>, the six-blink stop and the Haptics page's PANIC STOP, so the toys go quiet
+        /// before the window-thread rows and the audio-sync row's wait of up to 1 s. It never waits on this thread.
+        /// The registry's toy rows still run afterwards and send the stop again. Tests swap it.</summary>
+        internal static Action ToysOffFirst { get; set; } = () => CoreHaptics.Service?.PanicStop();
+
+        /// <summary>Runs <see cref="ToysOffFirst"/>. Never throws.</summary>
+        internal static void StopToysFirst()
+        {
+            try { ToysOffFirst(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Toy stop first failed"); }
+        }
+
         /// <summary>The toy rows of the registry, in registry order, and nothing else (row B24, the Haptics page's
         /// PANIC STOP): no quiet aftermath, no Chaster hold, no video, session or engine stop. A toy stop, not a
         /// panic. One failing row never skips the rest. Never throws.</summary>
@@ -301,6 +315,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Stops every surface in order. One failing stop never skips the rest. Never throws.</summary>
         internal static void StopAll(string reason, MainShellWindow? shell = null, bool aftermathArmed = false)
         {
+            StopToysFirst();   // row C47: the toys before every other row; the "haptics" row stops them again below
             // WPF MainWindow.xaml.cs:1670: quiet precedes teardown. The key already armed it.
             if (!aftermathArmed) ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
             Serilog.Log.Information("Panic: stopping every surface ({Reason})", reason);

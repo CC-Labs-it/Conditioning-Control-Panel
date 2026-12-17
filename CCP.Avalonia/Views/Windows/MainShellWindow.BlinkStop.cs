@@ -129,6 +129,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// One failing stop never skips the rest.</summary>
         internal static void StopAllForRecalibration(MainShellWindow? shell)
         {
+            PanicSurfaces.StopToysFirst();   // row C47: the toys before every other row; the toy rows below stop them again
             // WPF LabTab.cs:229,270: park the task before closing the help card and the other stops.
             var leash = PanicSurfaces.All.FirstOrDefault(x => x.Id == "leash-task");
             try { leash?.Stop(shell); }
