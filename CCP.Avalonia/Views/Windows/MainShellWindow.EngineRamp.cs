@@ -17,8 +17,9 @@ public partial class MainShellWindow
     {
         if (!CoreSettings.Current.IntensityRampEnabled || Ramp.IsActive) return;
         _rampSpiralKey = null;
-        Ramp.Start(CoreSettings.Current, EngineNow());
-        SessionSettingsJournal.WriteRamp(CorePaths.UserData, SessionSettingsJournal.BuildRamp(Ramp.Bases));
+        // Row B66: a spiral or pink filter opacity a remote controller set is not the wearer's to keep after the ramp.
+        Ramp.Start(CoreSettings.Current, EngineNow(), Services.Remote.RemoteWearer.OwnValue);
+        SessionSettingsJournal.WriteRamp(CorePaths.UserData, SessionSettingsJournal.BuildRamp(Ramp.RestoreValues));
         _rampTimer = new DispatcherTimer { Interval = IntensityRampRun.TickInterval };
         _rampTimer.Tick += (_, _) => TickEngineRamp();
         _rampTimer.Start();
