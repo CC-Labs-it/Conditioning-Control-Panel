@@ -478,6 +478,16 @@ namespace ConditioningControlPanel.Services.Haptics
                 // Level-set: the mixer holds this until we change it, so there is no refresh
                 // traffic at all. Zero is just another level, hence no special-case stop.
                 CoreHaptics.Service?.SetLayer(HapticLayer.Dtrh, target);
+                // Row C3: a pause, run end, freeze, close or switch-off that landed between the decision above and
+                // this set zeroed the layer first, and this set would hold over it while later ticks return early.
+                // Look again and zero it. The mixer's lock is never taken under Gate here, as everywhere in this class.
+                var stopped = !Ready;
+                lock (Gate)
+                {
+                    stopped |= !_active || !_runActive || !_pageRunning || _worldFrozen;
+                    if (stopped) _lastAmbientSent = -1;
+                }
+                if (stopped) _ = SafeStopDevice();
             }
             catch (Exception ex)
             {
