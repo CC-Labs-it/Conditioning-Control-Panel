@@ -380,9 +380,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     // lets a racing Unix client connect to the old socket just before it is disposed.
                     await using var s = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1,
                         PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                    // A show that outlived the ack time. While it runs every request is dropped unanswered
-                    // (the client reads "not shown") and no second show is queued behind it.
-                    Task? lateShow = null;
                     while (!ct.IsCancellationRequested)
                     {
                         bool connected = false;
@@ -417,30 +414,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                                     TaskContinuationOptions.OnlyOnFaulted);
                                 continue;
                             }
-                            if (lateShow is { IsCompleted: false })
-                            {
-                                Serilog.Log.Warning("[LIFECYCLE] A relaunch arrived while an earlier show is still running; not answered");
-                                continue;   // the finally drops the connection without a byte written
-                            }
-                            lateShow = null;
-                            Task showing;
-                            try { showing = show(payload); } catch (Exception ex) { showing = Task.FromException(ex); }
-                            // The show is bounded by the ack time, so one that never finishes cannot hold the one
-                            // pipe instance and turn every later launch into "nobody listening". On timeout the
-                            // connection is dropped with NO byte written: the client counts bytes, any byte is an ack.
-                            if (!showing.IsCompleted
-                                && await Task.WhenAny(showing, Task.Delay(ShowAckTimeoutMs, ct)) != showing)
-                            {
-                                ct.ThrowIfCancellationRequested();
-                                lateShow = showing;
-                                _ = showing.ContinueWith(
-                                    t => Serilog.Log.Warning(t.Exception, "Single-instance show failed"),
-                                    TaskContinuationOptions.OnlyOnFaulted);
-                                Serilog.Log.Warning("[LIFECYCLE] A show did not finish within {Ms} ms; the relaunch is not answered", ShowAckTimeoutMs);
-                                continue;
-                            }
                             // A failed show still gets an ack so a live primary is not treated as wedged.
-                            try { await showing; } catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show failed"); }
+                            try { await show(payload); } catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show failed"); }
                             await AcknowledgeAsync(s, ct);
                         }
                         finally
