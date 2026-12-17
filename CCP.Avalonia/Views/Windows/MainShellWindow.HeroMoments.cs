@@ -59,8 +59,9 @@ public partial class MainShellWindow
     {
         _startHero?.Stop();
         if (_heroClosed || Named<Button>("BtnStart") is not { } button) return;
-        bool idle = !CoreEngine.IsRunning && !RemoteControllerConnected && button.IsEnabled;
-        bool heartbeat = CoreEngine.IsRunning && !RemoteControllerConnected;
+        var stopOffered = CoreEngine.RunningOrStopIncomplete;   // row B157: as the Start button reads it
+        bool idle = !stopOffered && !RemoteControllerConnected && button.IsEnabled;
+        bool heartbeat = stopOffered && !RemoteControllerConnected;
         if (idle)
         {
             _startCharge ??= new LinearGradientBrush

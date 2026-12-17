@@ -536,7 +536,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                bool running = CoreEngine.IsRunning;
+                bool running = CoreEngine.RunningOrStopIncomplete;   // row B157: a stop that did not finish keeps Stop offered
                 RefreshPanelComet();
                 SyncRunningDot();
                 StatusText.Text = running

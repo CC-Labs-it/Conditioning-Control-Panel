@@ -106,6 +106,29 @@ public sealed class MainShellChromeC5Tests
         Assert.Equal(Loc.Get("label_start"), label.Text);
     });
 
+    /// <summary>Row B157: after a stop with a step that threw, the engine reads stopped but the Start button keeps
+    /// offering Stop (a press then runs the stop again, never a start); a clean stop gives Start back.</summary>
+    [Fact]
+    public Task AStopThatDidNotFinishKeepsTheButtonOnStop() => Run(shell =>
+    {
+        var icon = shell.FindControl<TextBlock>("TxtStartIcon")!;
+        var label = shell.FindControl<TextBlock>("TxtStartLabel")!;
+        try
+        {
+            Assert.False(CoreEngine.IsRunning);
+            CoreEngine.MarkStopIncomplete();
+            shell.UpdateStartButton(force: true);
+            Assert.Equal("■", icon.Text);
+            Assert.Equal(Loc.Get("label_stop"), label.Text);
+
+            CoreEngine.Stop();   // clean: the mark goes and the hook repaints Start
+            Assert.False(CoreEngine.StopIncomplete);
+            shell.UpdateStartButton(force: true);
+            Assert.Equal("▶", icon.Text);
+        }
+        finally { if (CoreEngine.StopIncomplete) CoreEngine.Stop(); }
+    });
+
     /// <summary>Item 8: WPF WindowChrome.cs:45-52 (Left = x - Width/2, Top = y - 15), in device pixels.</summary>
     [Theory]
     [InlineData(1.0, 400, -5)]    // 100 %: exactly WPF's numbers

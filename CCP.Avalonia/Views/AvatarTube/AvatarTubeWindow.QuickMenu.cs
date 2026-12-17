@@ -97,7 +97,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         internal void OnMenuEngine()
         {
             if (QuickShell is not { } shell || RemoteControllerConnected) return;
-            if (CoreEngine.IsRunning)
+            if (CoreEngine.RunningOrStopIncomplete)   // row B157: a stop that did not finish is stopped again, never started over
             {
                 if (MainShellWindow.VoiceStopLocked())
                 {
@@ -234,7 +234,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 talk.Foreground = talk.IsEnabled ? AccentBrush : MenuPatreon;
             }
 
-            var running = CoreEngine.IsRunning;
+            var running = CoreEngine.RunningOrStopIncomplete;   // row B157: the label follows OnMenuEngine's rule
             var engine = QuickItem("MenuItemEngine");
             if (engine != null)
             {

@@ -195,4 +195,69 @@ public sealed class CoreEngineTests
             (s.FlashEnabled, s.SubliminalEnabled, s.LockCardEnabled, s.BouncingTextEnabled, s.MindWipeEnabled, s.MindWipeLoop) = old;
         }
     }
+
+    // Row B157: one stop step that throws (here the Pop Quiz service's timer) no longer skips the steps after it or
+    // the stopped hook. The engine reads stopped, StopIncomplete is set BEFORE the hook (which repaints the Start
+    // button), and a clean stop afterwards clears it.
+    [Fact]
+    public void A_throwing_stop_step_still_runs_every_later_step_and_the_hook_and_a_clean_stop_clears_the_mark()
+    {
+        var s = CoreSettings.Current;
+        var saved = (CoreEngine.PopQuiz, CoreEngine.StopBrainDrain, CoreEngine.StoppedHook, s.PopQuizEnabled);
+        int drainStops = 0, hooks = 0;
+        var markSeenByHook = false;
+        try
+        {
+            s.PopQuizEnabled = true;
+            var quiz = new PopQuizScheduler(new QuietQuizHost(), new ThrowingTimerClock());
+            quiz.Start();
+            Assert.True(quiz.IsRunning);
+            CoreEngine.PopQuiz = quiz;
+            CoreEngine.StopBrainDrain = () => drainStops++;
+            CoreEngine.StoppedHook = () => { hooks++; markSeenByHook = CoreEngine.StopIncomplete; };
+
+            CoreEngine.Stop();   // the quiz's timer throws as it is disposed
+            Assert.Equal(1, drainStops);   // a step after the one that threw
+            Assert.Equal(1, hooks);
+            Assert.True(markSeenByHook);
+            Assert.False(CoreEngine.IsRunning);
+            Assert.True(CoreEngine.StopIncomplete);
+            Assert.True(CoreEngine.RunningOrStopIncomplete);
+
+            CoreEngine.Stop();   // clean this time (the quiz already stopped)
+            Assert.Equal(2, hooks);
+            Assert.False(CoreEngine.StopIncomplete);
+            Assert.False(CoreEngine.RunningOrStopIncomplete);
+        }
+        finally
+        {
+            (CoreEngine.PopQuiz, CoreEngine.StopBrainDrain, CoreEngine.StoppedHook, s.PopQuizEnabled) = saved;
+            CoreEngine.Stop();
+        }
+    }
+
+    private sealed class QuietQuizHost : IPopQuizHost
+    {
+        public bool IsQuizOpen => false;
+        public bool IsLockCardOpen => false;
+        public bool IsInteractionBusy => false;
+        public bool Defer(System.Action replay) => false;
+        public void DropDeferred() { }
+        public void Open(bool isTest) { }
+        public void CloseAll() { }
+    }
+
+    /// <summary>A clock whose timers never fire and throw when disposed: a stop step that throws on demand.</summary>
+    private sealed class ThrowingTimerClock : global::System.TimeProvider
+    {
+        public override global::System.Threading.ITimer CreateTimer(global::System.Threading.TimerCallback callback, object? state,
+            global::System.TimeSpan dueTime, global::System.TimeSpan period) => new ThrowingTimer();
+
+        private sealed class ThrowingTimer : global::System.Threading.ITimer
+        {
+            public bool Change(global::System.TimeSpan dueTime, global::System.TimeSpan period) => true;
+            public void Dispose() => throw new global::System.InvalidOperationException("a stop step that throws");
+            public global::System.Threading.Tasks.ValueTask DisposeAsync() => global::System.Threading.Tasks.ValueTask.CompletedTask;
+        }
+    }
 }
