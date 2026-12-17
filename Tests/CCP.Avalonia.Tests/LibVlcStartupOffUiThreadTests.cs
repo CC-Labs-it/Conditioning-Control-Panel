@@ -61,4 +61,38 @@ public sealed class LibVlcStartupOffUiThreadTests
         Assert.NotNull(LibVlcAudio.Shared);   // this engine, or the one an earlier test in the process already set
         Assert.Contains("--no-video-title-show", LibVlcAudio.SharedOptions);
     }
+
+    /// <summary>Row C33 (review TEST-HEALTH TH8, completed in part 6): the fix for the #1932 start-up freeze is pinned
+    /// in App.StartDesktop's source, comments stripped. The native LibVLC start begins before the first splash step;
+    /// the UI-thread constructor without the native result appears once, only under "nativeVlc is null", and the
+    /// native result is awaited; the start-up art is handed the stock list (an argument, built off the UI thread).</summary>
+    [Fact]
+    public void StartDesktop_keeps_the_LibVlc_start_and_the_stock_list_off_the_UI_thread()
+    {
+        var source = System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "CCP.Avalonia", "App.axaml.cs"));
+        var from = source.IndexOf("private async Task StartDesktop(", StringComparison.Ordinal);
+        Assert.True(from >= 0, "StartDesktop not found");
+        var body = source.Substring(from);
+        // The next member at the same depth ends the method's text.
+        var next = System.Text.RegularExpressions.Regex.Match(body.Substring(1), @"\n        (private|internal|public|protected)\s");
+        if (next.Success) body = body.Substring(0, next.Index + 1);
+        body = System.Text.RegularExpressions.Regex.Replace(body, @"/\*.*?\*/", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+        body = System.Text.RegularExpressions.Regex.Replace(body, @"//[^\n]*", "");
+
+        var native = body.IndexOf("LibVlcAudio.StartNative(", StringComparison.Ordinal);
+        var firstStep = body.IndexOf("await step(", StringComparison.Ordinal);
+        Assert.True(native >= 0 && firstStep >= 0 && native < firstStep, "the native LibVLC start must begin before the first splash step");
+
+        var plain = System.Text.RegularExpressions.Regex.Matches(body, @"new\s+Platform\.LibVlcAudio\s*\(\s*\)");
+        Assert.Single(plain);
+        Assert.Matches(@"if\s*\(\s*nativeVlc\s+is\s+null\s*\)\s*vlc\s*=\s*new\s+Platform\.LibVlcAudio\s*\(\s*\)", body);
+        Assert.Matches(@"await\s+nativeVlc\b", body);
+
+        var art = System.Text.RegularExpressions.Regex.Match(body, @"StartupArt\.Start\(([^;]*)\);");
+        Assert.True(art.Success, "the start-up art call is gone");
+        Assert.Contains("StartupArt.StockList", art.Groups[1].Value);
+    }
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+        System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(here)!, "..", ".."));
 }
