@@ -127,6 +127,32 @@ public sealed class PanicAftermathHeadTests
         }
     });
 
+    /// <summary>Row B216: a game hand-off that throws is "not handed off": the stop of everything runs, and the press
+    /// does not count toward the two-press exit. Ladder mode, so the hand-off rungs are asked.</summary>
+    [Fact]
+    public void AHandOffThatThrows_StopsEverythingAndIsNoExitRung() => WithShell((shell, stops) =>
+    {
+        var s = CoreSettings.Current;
+        (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
+        var oldOverride = s.PanicOverridesAll;
+        var oldProbe = MainShellWindow.ForYouHandOff;
+        var asked = 0;
+        try
+        {
+            s.PanicOverridesAll = false;
+            MainShellWindow.ForYouHandOff = () => { asked++; throw new InvalidOperationException("stand-in hand-off"); };
+            shell.HandlePanicKeyPress(new DateTime(2026, 1, 1));
+            Assert.Equal(1, asked);
+            Assert.Single(stops);                             // the stop of everything ran
+            Assert.Equal(0, shell.PanicPressCountForTest);    // and the press is no exit rung
+        }
+        finally
+        {
+            MainShellWindow.ForYouHandOff = oldProbe;
+            s.PanicOverridesAll = oldOverride;
+        }
+    });
+
     [Fact]
     public void ThePanicKeyThatCannotRun_ArmsNothing() => WithShell((shell, _) =>
     {

@@ -116,6 +116,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal Func<long> PanicRouteClock = () => Environment.TickCount64;
         internal int PanicPressCountForTest => _panicPressCount;
 
+        /// <summary>The For You feed's hand-off rung; a field so a test can stand in a probe that throws (row B216).</summary>
+        internal static Func<bool> ForYouHandOff = Games.GameWindow.ForYouTakesPanicKey;
+
+        /// <summary>Row B216: one stop on a rung before the stop pass, in its own try with a warning.</summary>
+        private static void PanicRungStep(string name, Action step)
+        {
+            try { step(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: the {Step} failed", name); }
+        }
+
         /// <summary>One press of the configured key (UI thread). A foreground board or DTRH may keep the first
         /// Escape as pause; unclaimed presses stop everything. A second
         /// counted press within 2 s exits the app, as WPF does when no engine is running.</summary>
@@ -203,11 +213,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (rung == PanicPolicy.Rung.DismissLockCard)
             {
                 Platform.VideoDiag.Log("PANIC", "dismissing the open lock card (it outranks every hand-off)");
-                StopLockCards(); StopCameraForPanic();
+                PanicRungStep("lock card stop", StopLockCards);   // row B216: each stop in its own try
+                PanicRungStep("camera stop", StopCameraForPanic);
             }
             else if (rung == PanicPolicy.Rung.DismissSettingsPalette)
                 Platform.VideoDiag.Log("PANIC", "press consumed by the Ctrl+K palette (palette closed, nothing stopped)");
             if (!PanicPolicy.StopsSurfaces(rung)) return;
+            // Row B216: a hand-off that throws counts as "not handed off", so the stop of everything below runs, and
+            // that press never counts toward the two-press exit.
+            var probeThrew = false;
+            bool Probe(string name, Func<bool> probe)
+            {
+                try { return probe(); }
+                catch (Exception ex) { probeThrew = true; Serilog.Log.Warning(ex, "Panic: the {Probe} hand-off failed, stopping everything", name); return false; }
+            }
             // WPF MainWindow.xaml.cs:1734: a live Chaos descent outranks both game handoffs.
             if (rung == PanicPolicy.Rung.RunLadder && Chaos.ChaosRunHost.IsDescending)
             {
@@ -215,9 +234,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { Games.GameWindow.CloseCounterForPanic(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: closing the Prize Counter failed"); }
                 Platform.VideoDiag.Log("PANIC", "handed off to the Rabbit Hole descent (chaos owns the key)");
-                Chaos.ChaosRunHost.OnPanicKeyDuringRun();
-                StopCameraForPanic();
-                return;
+                if (Probe("chaos", () => { Chaos.ChaosRunHost.OnPanicKeyDuringRun(); return true; }))
+                {
+                    PanicRungStep("camera stop", StopCameraForPanic);
+                    return;
+                }
             }
             if (rung == PanicPolicy.Rung.RunLadder && !Chaos.ChaosRunHost.IsActive)
             {
@@ -229,14 +250,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // so one press reaches both (non-short-circuit |). WPF's single host never runs them together.
                 // WPF MainWindow.xaml.cs:1790-1838: each hand-off names itself in the trace.
                 string? handedTo = null;
-                if (Games.GameWindow.HandleDtrhPanic()) handedTo = "closing the DtRH web game window (unclaimed Escape)";
-                else if (Games.GameWindow.HandleArcademyPanic(now)) handedTo = "handed off to the Arcademy window (suspend, then close)";
-                else if (Games.GameWindow.TryBackRoomPanic() | Games.GameWindow.HandleBreakoutPanic(now)) handedTo = "handed off to the Back Room window (suspend, then close)";
-                else if (Games.GameWindow.ForYouTakesPanicKey()) handedTo = "For You feed took the press";
+                if (Probe("dtrh", Games.GameWindow.HandleDtrhPanic)) handedTo = "closing the DtRH web game window (unclaimed Escape)";
+                else if (Probe("arcademy", () => Games.GameWindow.HandleArcademyPanic(now))) handedTo = "handed off to the Arcademy window (suspend, then close)";
+                else if (Probe("backroom", Games.GameWindow.TryBackRoomPanic) | Probe("breakout", () => Games.GameWindow.HandleBreakoutPanic(now))) handedTo = "handed off to the Back Room window (suspend, then close)";
+                else if (Probe("foryou", ForYouHandOff)) handedTo = "For You feed took the press";
                 if (handedTo != null)
                 {
                     Platform.VideoDiag.Log("PANIC", handedTo);
-                    StopCameraForPanic(); // decision C: every panic that stops a surface stops the camera
+                    PanicRungStep("camera stop", StopCameraForPanic); // decision C: every panic that stops a surface stops the camera
                     return;
                 }
             }
@@ -256,7 +277,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Serilog.Log.Information("Panic press consumed as video grace pause");
                 Platform.VideoDiag.Log("PANIC", "press consumed as video grace pause");
-                StopCameraForPanic();
+                PanicRungStep("camera stop", StopCameraForPanic);
                 return;
             }
             // WPF MainWindow.xaml.cs:1755: ladder mode only (the override rung and game hand-offs return first),
@@ -276,7 +297,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             if ((now - _lastPanicTime).TotalMilliseconds > 2000) _panicPressCount = 0;
             // A game surface (intake host or a Chaos descent) owned the screen: the press ends it, no exit rung.
-            if (PanicPolicy.AdvancesExitLadder(rung) && !gameOwnedTheScreen) { _panicPressCount++; _lastPanicTime = now; }
+            // Row B216: a press whose hand-off threw is no exit rung either.
+            if (PanicPolicy.AdvancesExitLadder(rung) && !gameOwnedTheScreen && !probeThrew) { _panicPressCount++; _lastPanicTime = now; }
             if (_panicPressCount >= 2)
             {
                 Serilog.Log.Information("Double panic! Exiting application...");
