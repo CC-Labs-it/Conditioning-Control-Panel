@@ -270,7 +270,20 @@ namespace ConditioningControlPanel
         public static void RaiseModChanged(object? sender, ModPackage package)
         {
             System.Threading.Interlocked.Increment(ref _modRevision);
-            try { ModChanged?.Invoke(sender, package); } catch { /* a subscriber's fault is not the switch's */ }
+            // Row B259: each listener in its own try, so one that throws never keeps the next from repainting.
+            RaiseEach(ModChanged, sender, package, null);   // a subscriber's fault is not the switch's
+        }
+
+        /// <summary>Row B259: raises <paramref name="handler"/> one listener at a time, each in its own try; a throw is
+        /// handed to <paramref name="onError"/> (itself guarded) and the next listener still runs.</summary>
+        internal static void RaiseEach(EventHandler<ModPackage>? handler, object? sender, ModPackage package, Action<Exception>? onError)
+        {
+            if (handler == null) return;
+            foreach (var listener in handler.GetInvocationList())
+            {
+                try { ((EventHandler<ModPackage>)listener)(sender, package); }
+                catch (Exception ex) { try { onError?.Invoke(ex); } catch { } }
+            }
         }
 
         /// <summary>Collective override, or null. Faults are swallowed - see <see cref="ActiveModToken"/>.</summary>

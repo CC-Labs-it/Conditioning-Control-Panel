@@ -80,6 +80,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var activeModId = AvApp.Mods?.ActiveModId;
                 if (string.Equals(pending, activeModId, StringComparison.OrdinalIgnoreCase))
                 {
+                    // Row B259: an activate that threw after the mod moved never saved it; save the active id here so
+                    // the choice is not lost at the next launch.
+                    if (CoreSettings.Service?.Current is { } s && !string.Equals(s.ActiveModId, activeModId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        s.ActiveModId = activeModId!;
+                        CoreSettings.Save();
+                    }
                     PendingModChoice.Clear("it is already the active mod");
                     return;
                 }

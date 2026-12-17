@@ -384,6 +384,30 @@ public sealed class ModServiceCoreTests
         Assert.True(!Directory.Exists(staging) || Directory.GetFileSystemEntries(staging).Length == 0);
     });
 
+    /// <summary>Row B259: a mod-changed listener that throws never keeps the next one from running, neither in the mod
+    /// service's own raise at an activate (where the throw used to escape after the active mod had moved) nor in the
+    /// CoreMods forward every view subscribes to.</summary>
+    [Fact]
+    public void AListenerThatThrowsNeverKeepsTheNextFromRunning() => WithModService((mods, scratch) =>
+    {
+        var seen = 0;
+        mods.ModChanged += (_, _) => throw new InvalidOperationException("first listener");
+        mods.ModChanged += (_, _) => seen++;
+        var target = mods.InstalledMods.Keys.First(id => !string.Equals(id, mods.ActiveModId, StringComparison.OrdinalIgnoreCase));
+        mods.ActivateMod(target);
+        Assert.Equal(target, mods.ActiveModId);
+        Assert.Equal(1, seen);
+
+        var forwarded = 0;
+        EventHandler<ModPackage> boom = (_, _) => throw new InvalidOperationException("first view");
+        EventHandler<ModPackage> count = (_, _) => forwarded++;
+        CoreMods.ModChanged += boom;
+        CoreMods.ModChanged += count;
+        try { CoreMods.RaiseModChanged(mods, mods.ActiveMod); }
+        finally { CoreMods.ModChanged -= boom; CoreMods.ModChanged -= count; }
+        Assert.Equal(1, forwarded);
+    });
+
     [Fact]
     public void UninstallDeletesOnlyItsOwnFolder() => WithModService((mods, scratch) =>
     {

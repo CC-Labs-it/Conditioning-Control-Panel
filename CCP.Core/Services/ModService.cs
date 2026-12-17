@@ -885,10 +885,13 @@ namespace ConditioningControlPanel.Services
             //
             // Both steps assign pools and so would trip the INPC mirror; see _suppressPoolMirror
             // for why letting them would corrupt the incoming mod's backup.
+            // Row B259: from here on the active mod has moved, so every step is guarded on its own: a throw must never
+            // skip the steps after it, the listeners included.
             _suppressPoolMirror = true;
             try
             {
-                RestorePoolsFromSettings(modId);
+                try { RestorePoolsFromSettings(modId); }
+                catch (Exception ex) { _log?.Warning(ex, "ActivateMod: pool restore failed for {ModId}", modId); }
                 try { CoreSession.ReapplyPhrasePoolOverrides?.Invoke(); }
                 catch (Exception ex) { _log?.Debug("ActivateMod: session pool re-apply failed: {E}", ex.Message); }
             }
@@ -898,7 +901,8 @@ namespace ConditioningControlPanel.Services
             }
 
             // Clear resource cache
-            CoreModsHooks.ClearModResourceCache?.Invoke();
+            try { CoreModsHooks.ClearModResourceCache?.Invoke(); }
+            catch (Exception ex) { _log?.Debug("ActivateMod: resource cache clear failed: {E}", ex.Message); }
 
             // The AI personalities are resolved per mod (personalities.json, else the manifest, else
             // the stock presets) and cached; drop that before anything reads a prompt for the new mod.
@@ -948,23 +952,30 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { _log?.Debug("ActivateMod: companion voice fence failed: {E}", ex.Message); }
 
             // If the active companion isn't supported by the new mod, fall back to first supported companion
-            if (CoreModsHooks.ActiveCompanionProvider?.Invoke() is { } activeCompanion && !IsCompanionSupported(activeCompanion))
+            try
             {
-                // Find first supported companion
-                foreach (Models.CompanionId cid in Enum.GetValues(typeof(Models.CompanionId)))
+                if (CoreModsHooks.ActiveCompanionProvider?.Invoke() is { } activeCompanion && !IsCompanionSupported(activeCompanion))
                 {
-                    if (IsCompanionSupported(cid))
+                    // Find first supported companion
+                    foreach (Models.CompanionId cid in Enum.GetValues(typeof(Models.CompanionId)))
                     {
-                        CoreModsHooks.SwitchCompanion?.Invoke(cid);
-                        _log?.Information("Auto-switched companion to {CompanionId} (previous not supported by new mod)", cid);
-                        break;
+                        if (IsCompanionSupported(cid))
+                        {
+                            CoreModsHooks.SwitchCompanion?.Invoke(cid);
+                            _log?.Information("Auto-switched companion to {CompanionId} (previous not supported by new mod)", cid);
+                            break;
+                        }
                     }
                 }
             }
+            catch (Exception ex) { _log?.Warning(ex, "ActivateMod: companion fallback failed for {ModId}", modId); }
 
             _log?.Information("Mod activated: {ModId} (was {OldModId})", modId, oldModId);
-            Companion.ModCompanionContent.LogResolvedSources(mod.Id, mod.InstalledPath, mod.Manifest);
-            ModChanged?.Invoke(this, mod);
+            try { Companion.ModCompanionContent.LogResolvedSources(mod.Id, mod.InstalledPath, mod.Manifest); }
+            catch (Exception ex) { _log?.Debug("ActivateMod: resolved-sources log failed: {E}", ex.Message); }
+            // Row B259: each listener in its own try (the head forwards to CoreMods, which does the same).
+            CoreMods.RaiseEach(ModChanged, this, mod,
+                ex => _log?.Error(ex, "ActivateMod: a ModChanged subscriber threw after {ModId} became active", modId));
         }
 
         #endregion
@@ -2488,8 +2499,9 @@ namespace ConditioningControlPanel.Services
 
             // Raised from a background-triggered path, so a throwing subscriber must not kill the
             // extraction callback the way it would a user-driven mod switch.
-            try { ModChanged?.Invoke(this, package); }
-            catch (Exception ex) { _log?.Error(ex, "ModService: ModChanged subscriber threw after {ModId} adopted its extracted assets", builtInId); }
+            // Row B259: each subscriber in its own try, so one that throws never keeps the next from running.
+            CoreMods.RaiseEach(ModChanged, this, package,
+                ex => _log?.Error(ex, "ModService: ModChanged subscriber threw after {ModId} adopted its extracted assets", builtInId));
         }
 
         /// <summary>
