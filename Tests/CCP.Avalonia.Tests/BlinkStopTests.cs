@@ -82,18 +82,25 @@ public sealed class BlinkStopTests
     });
 
     /// <summary>Review Y5 (row B23, hard rule 6): every registry row whose only job is to stop a toy is in the
-    /// six-blink list, so six blinks never leave a toy running that the panic key would stop.</summary>
+    /// six-blink list, so six blinks never leave a toy running that the panic key would stop. Row C6: the test
+    /// walks the real panic registry, so a NEW row whose id names haptics, a toy or audio sync fails here until it
+    /// is added to PanicSurfaces.ToyStopIds and the blink list; a stale entry in the list fails too.</summary>
     [Fact]
     public void Every_toy_row_of_the_panic_pass_is_in_the_blink_stop()
     {
-        var toyRows = new[] { "goon-toys", "audio-sync", "haptics", "remote-haptics" };
-        Assert.Equal(toyRows, PanicSurfaces.ToyStopIds);
-        var registry = PanicSurfaces.All.Select(x => x.Id).ToHashSet();
+        static bool NamesAToy(string id) =>
+            id.Contains("haptic", StringComparison.OrdinalIgnoreCase) || id.Contains("toy", StringComparison.OrdinalIgnoreCase)
+            || id.Contains("audio-sync", StringComparison.OrdinalIgnoreCase);
+        var registry = PanicSurfaces.All.Select(x => x.Id).ToList();
+        var toyRows = registry.Where(NamesAToy).ToList();
+        // The walk itself still finds the four rows known today (a rename must not empty it unnoticed).
+        Assert.Subset(toyRows.ToHashSet(), new HashSet<string> { "goon-toys", "audio-sync", "haptics", "remote-haptics" });
         foreach (var id in toyRows)
         {
-            Assert.Contains(id, registry);
+            Assert.Contains(id, PanicSurfaces.ToyStopIds);
             Assert.Contains(id, MainShellWindow.BlinkStopIds);
         }
+        foreach (var id in PanicSurfaces.ToyStopIds) Assert.Contains(id, registry);   // no stale entry
     }
 
     /// <summary>WPF LabTab.cs:287 InteractionQueue.ForceReset: the stop frees the interaction slot.</summary>
