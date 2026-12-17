@@ -125,11 +125,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             // Row C35: every path settles the press, so the panic fallback's mutes never outlive a press that took
             // a rung stopping nothing (a game's pause, a lock card, the palette, Chaos, a hand-off, the grace pause).
+            // Row C48: a rung that throws counts as a stop for the mutes, so the fallback's quiet stays as it did
+            // at ee23c31d00; only a press that returned normally having stopped nothing puts the sound back.
             var stoppedAll = false;
-            try { HandlePanicKeyPressRungs(now, fromStopButton, ref stoppedAll); }
+            var done = false;
+            try { HandlePanicKeyPressRungs(now, fromStopButton, ref stoppedAll); done = true; }
             finally
             {
-                try { Platform.PanicWatchdog.SettlePress(stoppedAll); }
+                try { Platform.PanicWatchdog.SettlePress(stoppedAll || !done); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: settling the press failed"); }
             }
         }

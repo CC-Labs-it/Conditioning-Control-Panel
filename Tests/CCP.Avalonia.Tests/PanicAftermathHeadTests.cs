@@ -88,6 +88,45 @@ public sealed class PanicAftermathHeadTests
         }
     });
 
+    /// <summary>Row C48: a rung of the full-stop path that throws before the stop pass (here the achievement count,
+    /// with no lock card open) counts as a stop for the fallback's mutes: they stay, as they did before row C35.</summary>
+    [Fact]
+    public void APressWhoseRungThrows_KeepsTheFallbacksMutes() => WithShell((shell, stops) =>
+    {
+        var s = CoreSettings.Current;
+        (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
+        Assert.False(LockCardWindow.IsAnyOpen());
+        var restored = 0;
+        var oldRestore = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds;
+        var oldAchievements = global::ConditioningControlPanel.Avalonia.App.Achievements;
+        var running = typeof(CoreEngine).GetField("_running", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        // An achievement engine whose count throws: its progress is gone. The store's file is never created.
+        var broken = new ConditioningControlPanel.Services.AchievementEngine(
+            new ConditioningControlPanel.Services.AchievementStore(Path.Combine(Path.GetTempPath(), "ccp-c48-" + Guid.NewGuid().ToString("N"), "achievements.json")));
+        typeof(ConditioningControlPanel.Services.AchievementEngine).GetProperty("Progress")!.SetValue(broken, null);
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds = () => restored++;
+        try
+        {
+            global::ConditioningControlPanel.Avalonia.App.Achievements = broken;
+            running.SetValue(null, true);   // the count only runs for a running engine
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueuePressForTest();
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.MuteForTest(() => { });   // the fallback, window busy
+            Assert.ThrowsAny<NullReferenceException>(() =>
+                ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunAsQueuedPressForTest(
+                    () => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1))));
+            Assert.Empty(stops);       // the throw came before the stop pass
+            Assert.Equal(0, restored); // and the mutes stay
+        }
+        finally
+        {
+            running.SetValue(null, false);
+            global::ConditioningControlPanel.Avalonia.App.Achievements = oldAchievements;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSounds = oldRestore;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
+        }
+    });
+
     [Fact]
     public void ThePanicKeyThatCannotRun_ArmsNothing() => WithShell((shell, _) =>
     {
