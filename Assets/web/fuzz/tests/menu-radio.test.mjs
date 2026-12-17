@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { menuRadio, menuRadioWanted, MENU_RADIO_KEY } from '../ui/menu-radio.js';
+import { menuRadio, menuRadioWanted, MENU_RADIO_KEY, MENU_RADIO_MAX_MISSED } from '../ui/menu-radio.js';
 import { RADIO_SOURCE, LOFI_BASE } from '../ui/unlocks/lofi-player.js';
 import { RADIO_FADE_MS, openMainMenu } from '../ui/main-menu.js';
 import { createMixer } from '../audio/mixer.js';
@@ -179,6 +179,40 @@ test('a saved pause fetches nothing: the file opens with preload none, and the f
   r.h.stop();
   /* and the kit hands 'none' to the element (audio/kit.js stream) */
   assert.match(code('../audio/kit.js'), /el\.preload = preload === 'auto' \|\| preload === 'none' \? preload : 'metadata';/);
+});
+
+test('a missing or offline radio: the menu rests after three songs that cannot play; the in-game default still walks once round', async () => {
+  const FM = await loadPlayer();
+  const host = () => Object.assign(fakeEl(), { ownerDocument: { createElement: () => fakeEl() } });
+  const radio = (extra) => {
+    const opened = [];
+    const p = FM.mount(host(), { niche: 'trance', skipMissing: true, remote: null, ...extra,
+      openStream: (url) => { const s = { url, el: new EventTarget(), play() { return Promise.resolve(); }, pause() {}, stop() {} }; opened.push(s); return s; } });
+    const failAll = () => { let n = -1; while (opened.length !== n) { n = opened.length; opened.at(-1).el.dispatchEvent(new Event('error')); } };
+    return { opened, p, failAll };
+  };
+  /* the queue in this fake: four tracks (t1, t2, t3, b1) */
+  assert.equal(MENU_RADIO_MAX_MISSED, 3);
+  const menu = radio({ maxMissed: MENU_RADIO_MAX_MISSED });
+  menu.failAll();
+  assert.equal(menu.opened.length, 3, 'three songs tried, then rest');
+  assert.equal(menu.p.playing, false, 'paused, in the could-not-play state');
+  await tick();
+  assert.equal(menu.opened.length, 3, 'no further request by itself');
+  menu.p.destroy();
+  const game = radio({});
+  game.failAll();
+  assert.equal(game.opened.length, 4, 'the in-game radio: once round the queue, as before');
+  game.p.destroy();
+  /* the menu radio passes it; the in-game radio's mount (ui/unlocks/lofi-player.js) does not */
+  let seen = null;
+  const kit = fakeKit();
+  const h = menuRadio({ audio: kit, christmas: () => false, load: () => Promise.resolve({ mount: (slot, o) => { seen = o; return FM.mount(slot, o); } }) })
+    .mount(Object.assign(fakeEl(), { ownerDocument: { createElement: () => fakeEl(), querySelector: () => ({}), head: { append() {} } } }), { win: fakeWin() });
+  await tick(); await tick();
+  assert.equal(seen.maxMissed, 3);
+  h.stop();
+  assert.doesNotMatch(code('../ui/unlocks/lofi-player.js'), /maxMissed/);
 });
 
 test('a muted game or radio level proves nothing: shown paused, no arm (the mute is the kit\'s, as in game)', async () => {

@@ -28,6 +28,9 @@ export const MENU_RADIO_KEY = 'menuRadio';
 export const menuRadioWanted = (extras) => extras?.[MENU_RADIO_KEY] !== false;
 /** The frame budget of the wave and the title line: 30 a second, as the rest of the menu's drawing. */
 export const MENU_RADIO_FRAME_MS = 33;
+/** A missing or offline radio gives up after this many songs in a row that play from neither copy, and rests paused until a
+ * press (assets/lofi/player.js options.maxMissed). The in-game radio passes none and walks the queue once round. */
+export const MENU_RADIO_MAX_MISSED = 3;
 
 /**
  * The menu's radio. audio: the game's kit (audio/kit.js). caps: the host's caps (caps.media). niche: the saved run's theme
@@ -67,7 +70,7 @@ export function menuRadio({ audio, caps = {}, niche = null, extras = {}, save = 
         if (dead) return;
         player = FM.mount(slot, {
           niche, season, base: LOFI_BASE, ...fmMedia(caps),
-          art: false, start: index, autoplay: false,
+          art: false, start: index, autoplay: false, maxMissed: MENU_RADIO_MAX_MISSED,
           onIntent: (on) => { decided = true; playing = on; extras[MENU_RADIO_KEY] = on; save(); },
           /* A saved pause (the player's own last press on the menu paused it) fetches nothing: the file is opened with
            * preload none, so no audio request is made until a play press. A page that refused sound keeps 'metadata', as the

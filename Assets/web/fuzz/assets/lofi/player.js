@@ -124,7 +124,10 @@ globalThis.FuzzFM = (() => {
     }
     /* CCP 7.4.3 (ui/media-base.js): options.remote(track) names a second url for a file the host keeps off disk, tried
      * once when the shipped path fails; options.skipMissing moves on past a track that plays from neither, at most once
-     * round the queue. Without them (the web game, the standalone) a failed track stops here as it always did. */
+     * round the queue. Without them (the web game, the standalone) a failed track stops here as it always did.
+     * options.maxMissed (the opening menu's radio, 3) ends the walk sooner: after that many tracks in a row that play from
+     * neither, the radio rests in its "could not play" state until a press. The in-game radio passes none: once round. */
+    const maxMissed=Number.isInteger(options.maxMissed) && options.maxMissed>0 ? Math.min(options.maxMissed,queue.length) : queue.length;
     let picks=0;
     function select(index,play,missed=0) {
       if(dead || !queue.length) return;
@@ -153,7 +156,7 @@ globalThis.FuzzFM = (() => {
           if(wanted) start();
           return;
         }
-        if(options.skipMissing && missed+1<queue.length){select(current+1,intent,missed+1);return;}
+        if(options.skipMissing && missed+1<maxMissed){select(current+1,intent,missed+1);return;}
         failed=true;intent=false;transport();
       }
       if(handle?.el){
