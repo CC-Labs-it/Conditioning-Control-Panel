@@ -1377,6 +1377,71 @@ public sealed class RemoteRelayTests
         Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
     });
 
+    // Row C1: the server does not empty the queue at a leave, so a controller who presses "Stop everything" and
+    // leaves within one poll sends the stop together with the leave. The stops in that poll run; a start beside
+    // them does not.
+    [Fact]
+    public async Task A_stop_that_arrives_with_the_leave_still_runs_and_nothing_else_does()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        await r.StartAsync("full");
+        Poll(f, "{\"controller_connected\":true}");
+        await r.PollOnceAsync();
+        Assert.True(r.ControllerConnected);
+
+        Poll(f, "{\"controller_connected\":false,\"commands\":[{\"id\":\"1\",\"action\":\"trigger_panic\"},"
+            + "{\"id\":\"2\",\"action\":\"start_flash\"},{\"id\":\"3\",\"action\":\"haptic_stop\"},{\"id\":\"4\",\"action\":\"show_spiral\"}]}");
+        await r.PollOnceAsync();
+        Assert.False(r.ControllerConnected);
+        Assert.Equal(new[] { "trigger_panic", "haptic_stop" }, _ran);
+    }
+
+    // Row C1: a stop that lands late on the UI runs although a panic or a leave moved the generation since its
+    // poll; a start in the same place is still refused.
+    [Fact]
+    public void A_stop_in_flight_outlives_a_panic_or_a_leave_and_a_start_does_not() => WithSteppedHaptics((clock, sent) =>
+    {
+        var saved = CoreDispatch.InvokeProvider;
+        Func<object?>? parked = null;
+        try
+        {
+            var f = new FakeRelay();
+            using var r = Relay(f);
+            r.StartAsync("full").Wait();
+            Poll(f, "{\"controller_connected\":true}"); r.PollOnceAsync().Wait();
+            CoreDispatch.InvokeProvider = (fn, _) => { if (parked == null) { parked = fn; return (false, null); } return (true, fn()); };
+
+            Poll(f, Cmd("1", "start_flash")); r.PollOnceAsync().Wait();
+            RemoteCommands.StopHaptics();   // a panic
+            Assert.Equal("stopped by panic", parked!());
+
+            parked = null;
+            Poll(f, Cmd("2", "haptic_stop")); r.PollOnceAsync().Wait();
+            RemoteCommands.StopHaptics();
+            Assert.Null(parked!());
+
+            parked = null;
+            Poll(f, Cmd("3", "trigger_panic")); r.PollOnceAsync().Wait();
+            Poll(f, "{\"controller_connected\":false}"); r.PollOnceAsync().Wait();
+            Assert.Null(parked!());
+            Assert.Equal(new[] { "haptic_stop", "trigger_panic" }, _ran);
+        }
+        finally { CoreDispatch.InvokeProvider = saved; }
+    });
+
+    // Row C1: the stop-class list holds only verbs that stop, lower, release or restore.
+    [Fact]
+    public void Only_stopping_verbs_are_stop_class()
+    {
+        foreach (var a in new[] { "trigger_panic", "haptic_stop", "stop_wallpaper", "unduck_audio", "stop_video", "stop_session", "pause_session" })
+            Assert.True(RemoteCommandGate.OnlyStops(a), a);
+        foreach (var a in new[] { "start_flash", "show_spiral", "stop_spiral", "stop_pink_filter", "haptic_pattern", "haptic_level",
+                     "trigger_haptic", "duck_audio", "start_session", "resume_session", "enable_strict_lock", "disable_strict_lock",
+                     "enable_panic", "disable_panic", "trigger_wallpaper", "", null })
+            Assert.False(RemoteCommandGate.OnlyStops(a), a);
+    }
+
     // Review Y8 (row B27): the wearer's own network drops, so the controller can no longer reach a looping pattern.
     // Three failed polls in a row stop the remote toys, once; a later good poll carries on as before.
     [Theory]

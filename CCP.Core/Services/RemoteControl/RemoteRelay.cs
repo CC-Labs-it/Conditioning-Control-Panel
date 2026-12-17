@@ -301,8 +301,10 @@ namespace ConditioningControlPanel.Services
                 foreach (var cmd in result["commands"] as JArray ?? new JArray())
                 {
                     var action = cmd["action"]?.ToString();
-                    // No controller connected after this poll: nothing it queued runs (a leave, or the idle drop).
-                    if (string.IsNullOrEmpty(action) || !IsActive || !ControllerConnected) continue;
+                    // No controller connected after this poll: nothing it queued runs (a leave, or the idle drop),
+                    // except a stop (row C1): a "Stop everything" pressed just before leaving still stops.
+                    if (string.IsNullOrEmpty(action) || !IsActive) continue;
+                    if (!ControllerConnected && !RemoteCommandGate.OnlyStops(action)) continue;
                     RunCommand(action, cmd["params"] as JObject, gen);
                     (lastId, lastAction) = (cmd["id"]?.ToString(), action);
                 }
@@ -428,10 +430,11 @@ namespace ConditioningControlPanel.Services
             if (reason == null)
             {
                 Log.Information("[RemoteControl] Executing: {Action}", action);
+                var onlyStops = RemoteCommandGate.OnlyStops(action);   // row C1: a stop outlives a leave or a panic
                 var (done, refused) = CoreDispatch.Invoke(() =>
                 {
-                    if (gen.Leave != Volatile.Read(ref _leaveGeneration)) return "the controller left";
-                    if (gen.Panic != RemoteCommands.PanicGeneration) return "stopped by panic";
+                    if (!onlyStops && gen.Leave != Volatile.Read(ref _leaveGeneration)) return "the controller left";
+                    if (!onlyStops && gen.Panic != RemoteCommands.PanicGeneration) return "stopped by panic";
                     bool StillCurrent() => gen.Leave == Volatile.Read(ref _leaveGeneration)
                         && gen.Panic == RemoteCommands.PanicGeneration;
                     try { return action == "resume_session" && ResumeSession is { } resume
@@ -691,5 +694,22 @@ namespace ConditioningControlPanel.Services
             : lockdownActive && action == "enable_strict_lock" ? "not during Lockdown"
             : action == "disable_strict_lock" && Remote.RemoteHoldings.RefusesStrictOff(lockdownActive, lockdownForcedStrict) ? "the Lockdown holds the strict lock"
             : null;
+
+        /// <summary>Row C1, the one list of remote actions that can only stop, lower, release or restore: a stop
+        /// that arrives in the same poll as its controller's leave still runs, and neither a leave nor a panic
+        /// since the poll refuses it (running one twice is harmless). An action that can start, show, raise or
+        /// write anything else is NOT here and stays refused after a leave or a panic. Left out on purpose:
+        /// stop_pink_filter and stop_spiral (the overlay verb lifts a panic's overlay stop and repaints, so the
+        /// other overlay could come back), disable_strict_lock and enable_panic (they write the saved safety
+        /// values; the leave already hands both back through RemoteWearer.ReleaseSafetyState).</summary>
+        public static bool OnlyStops(string? action) => action != null && StopActions.Contains(action);
+
+        private static readonly HashSet<string> StopActions = new(StringComparer.Ordinal)
+        {
+            "trigger_panic", "haptic_stop", "stop_wallpaper", "unduck_audio",
+            "stop_flash", "stop_subliminal", "stop_bubbles", "stop_bounce_text", "stop_video",
+            "stop_mind_wipe", "stop_lock_card", "stop_autonomy", "stop_brain_drain",
+            "stop_session", "pause_session",   // the head's two session verbs (RemoteControlTabView.ExecuteRemoteCommand)
+        };
     }
 }
