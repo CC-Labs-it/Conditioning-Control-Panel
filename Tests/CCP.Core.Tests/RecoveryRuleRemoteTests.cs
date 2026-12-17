@@ -393,4 +393,97 @@ public sealed class RecoveryRuleRemoteTests : IDisposable
         Assert.True(HeldOnDisk(Record, RemoteHeld.StrictLock));
         Assert.False(CrashThenLaunch().StrictLockEnabled);
     }
+
+    // Row C67 b: the hand-back throws (a spiral subscriber) after the controller started Brain Drain. Brain Drain's player
+    // still follows the member's own value and the hand-back's save is still asked for before the error goes on.
+    [Fact]
+    public void C67b_a_throwing_hand_back_still_stops_brain_drain_and_saves()
+    {
+        var (oldStart, oldStop, oldRefresh) = (CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain, RemoteCommands.RefreshOverlays);
+        var settings = S;
+        int stops = 0;
+        RemoteCommands.RefreshOverlays = () => { };
+        try
+        {
+            (S.StrictLockEnabled, S.PanicKeyEnabled, S.SpiralEnabled, S.BrainDrainEnabled) = (false, true, false, false);
+            Assert.True(_kit.Service.TrySaveImmediate());
+            (CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain) = (() => { }, () => { });
+            RemoteWearer.Take();
+            Assert.Null(RemoteCommands.Execute("show_spiral", null));
+            Assert.Null(RemoteCommands.Execute("start_brain_drain", null));
+            Assert.True(S.BrainDrainEnabled);
+            Assert.True(_kit.Service.TrySaveImmediate());
+            CoreEngine.StopBrainDrain = () => stops++;
+            settings.PropertyChanged += ThrowOnSpiral;
+            Assert.True(WaitForDebouncedSave(() => Assert.Throws<InvalidOperationException>(() => RemoteWearer.HandBackAllButStrict())));
+            Assert.False(S.BrainDrainEnabled);
+            Assert.Equal(1, stops);
+        }
+        finally
+        {
+            settings.PropertyChanged -= ThrowOnSpiral;
+            (CoreEngine.StartBrainDrain, CoreEngine.StopBrainDrain, RemoteCommands.RefreshOverlays) = (oldStart, oldStop, oldRefresh);
+        }
+    }
+
+    // Row C67 b: the same throw inside a remote stop no longer skips the overlay repaint of the member's own values.
+    [Fact]
+    public void C67b_a_throwing_hand_back_in_a_stop_still_repaints_the_overlays()
+    {
+        var oldRefresh = RemoteCommands.RefreshOverlays;
+        var settings = S;
+        bool thrown = false;
+        int repaintsAfterThrow = 0;
+        System.ComponentModel.PropertyChangedEventHandler throwOnSpiral = (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppSettings.SpiralEnabled)) { thrown = true; throw new InvalidOperationException("stand-in subscriber"); }
+        };
+        RemoteCommands.RefreshOverlays = () => { };
+        try
+        {
+            (S.StrictLockEnabled, S.PanicKeyEnabled, S.SpiralEnabled, S.PinkFilterEnabled) = (false, true, false, false);
+            Assert.True(_kit.Service.TrySaveImmediate());
+            RemoteWearer.Take();
+            ControllerHoldsStrictSpiralAndPink();
+            // The full stop's own overlay stop repaints before the hand-back; only a repaint after the throw counts.
+            RemoteCommands.RefreshOverlays = () => { if (thrown) repaintsAfterThrow++; };
+            settings.PropertyChanged += throwOnSpiral;
+            Assert.Throws<InvalidOperationException>(() => RemoteCommands.StopEffects(force: false));
+            Assert.True(thrown);
+            Assert.Equal(1, repaintsAfterThrow);
+            Assert.False(S.PinkFilterEnabled);
+            Assert.False(S.StrictLockEnabled);
+        }
+        finally
+        {
+            settings.PropertyChanged -= throwOnSpiral;
+            RemoteCommands.RefreshOverlays = oldRefresh;
+        }
+    }
+
+    // Row C67 b: Strict Lock's own subscriber throws inside the safety release; the release's save and the panic key's
+    // repaint still run before the error goes on.
+    [Fact]
+    public void C67b_a_throwing_release_still_saves_and_repaints_the_panic_key()
+    {
+        var oldSync = LockdownService.PanicKeyUiSync;
+        var settings = S;
+        int syncs = 0;
+        try
+        {
+            ControllerHoldsStrict();
+            S.PanicKeyEnabled = false;
+            LockdownService.PanicKeyUiSync = () => syncs++;
+            settings.PropertyChanged += ThrowOnStrict;
+            Assert.True(WaitForDebouncedSave(() => Assert.Throws<InvalidOperationException>(() => RemoteWearer.ReleaseSafetyState())));
+            Assert.Equal(1, syncs);
+            Assert.False(S.StrictLockEnabled);
+            Assert.True(S.PanicKeyEnabled);
+        }
+        finally
+        {
+            settings.PropertyChanged -= ThrowOnStrict;
+            LockdownService.PanicKeyUiSync = oldSync;
+        }
+    }
 }

@@ -164,6 +164,7 @@ namespace ConditioningControlPanel.Services.Remote
         {
             var s = CoreSettings.Current;
             var changed = false;
+            Exception? first = null;
             try
             {
                 lock (Gate)
@@ -191,21 +192,27 @@ namespace ConditioningControlPanel.Services.Remote
                     }
                 }
             }
+            catch (Exception ex) { first = ex; changed = true; }   // row C67 b: the save and the repaint below still run
             finally
             {
                 // A controller can never switch the panic key off on this head (RemoteCommandGate), so the only
                 // question is whether a running Lockdown holds it off. Row C62: also after a throw above.
-                if (RemoteHoldings.TurnsPanicBackOn(s.PanicKeyEnabled, remoteDisabledPanic: false,
-                        LockdownActive, Lockdown?.DisabledPanicKey == true))
+                try
                 {
-                    changed = true;
-                    s.PanicKeyEnabled = true;
+                    if (RemoteHoldings.TurnsPanicBackOn(s.PanicKeyEnabled, remoteDisabledPanic: false,
+                            LockdownActive, Lockdown?.DisabledPanicKey == true))
+                    {
+                        changed = true;
+                        s.PanicKeyEnabled = true;
+                    }
                 }
+                catch (Exception ex) { first ??= ex; changed = true; }
             }
             if (!changed) return false;
-            CoreSettings.Save();
+            try { CoreSettings.Save(); } catch (Exception ex) { first ??= ex; }
             try { LockdownService.PanicKeyUiSync?.Invoke(); } catch (Exception ex) { Serilog.Log.Debug(ex, "[RemoteControl] panic UI sync"); }
             Serilog.Log.Information("[RemoteControl] Remote end: the wearer's own strict lock back, panic key per the Lockdown rule");
+            if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
             return true;
         }
 
@@ -214,13 +221,15 @@ namespace ConditioningControlPanel.Services.Remote
         public static int HandBackAllButStrict(bool playerStopped = false)
         {
             var s = CoreSettings.Current;
-            int n;
+            int n = 0;
+            Exception? first = null;
             var brainDrainBefore = s.BrainDrainEnabled;
             lock (Gate)
             {
                 if (_holdings is not { } holdings) return 0;
                 var held = HeldNow(f => f != RemoteHeld.StrictLock);
                 try { n = holdings.HandBackAllButStrict(s); }
+                catch (Exception ex) { first = ex; }   // row C67 b: the player's match and the save below still run
                 finally
                 {
                     // Row C62: also when a subscriber threw, every field freed here stays in the record until a save
@@ -229,16 +238,21 @@ namespace ConditioningControlPanel.Services.Remote
                     WriteRecordLocked();
                 }
             }
-            if (!playerStopped && brainDrainBefore != s.BrainDrainEnabled)
+            try
             {
-                if (s.BrainDrainEnabled) CoreEngine.StartBrainDrain?.Invoke();
-                else CoreEngine.StopBrainDrain?.Invoke();
+                if (!playerStopped && brainDrainBefore != s.BrainDrainEnabled)
+                {
+                    if (s.BrainDrainEnabled) CoreEngine.StartBrainDrain?.Invoke();
+                    else CoreEngine.StopBrainDrain?.Invoke();
+                }
             }
-            if (n > 0)
+            catch (Exception ex) { first ??= ex; }
+            if (n > 0 || first != null)
             {
-                CoreSettings.Save();
+                try { CoreSettings.Save(); } catch (Exception ex) { first ??= ex; }
                 Serilog.Log.Information("[RemoteControl] Handed back {Count} of the wearer's own settings", n);
             }
+            if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
             return n;
         }
 
