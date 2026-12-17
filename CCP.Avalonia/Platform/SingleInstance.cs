@@ -100,9 +100,17 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 try { owned = mutex.WaitOne(StaleTakeoverWait); }
                 catch (AbandonedMutexException) { owned = true; }
             }
-            if (!owned)
+            if (owned) return new SingleInstance(mutex, owned, pipe, suffix, show);
+            // C73: the send gate is held across the whole takeover (the show request, the kill and the wait for the
+            // mutex) and released on every path before this returns. A launch queued behind it then reaches the
+            // replacement, or nobody, and exits; it no longer reaches the hung copy, is dropped unanswered and runs a
+            // second takeover that starts without the mutex.
+            using var gate = CreateMutex(pipe + "_send", out bool ownsGate);
+            try
             {
-                bool? acked = RequestShow(pipe, payload);
+                bool? acked;
+                try { ownsGate = TakeSendGate(gate, ownsGate); acked = SendShow(pipe, payload); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show request failed"); acked = null; }
                 if (acked == true) { mutex.Dispose(); return null; }
                 // No listener: a primary still exiting mid-update (#466) - wait for it, else exit (WPF 2089-2108).
                 // Listener but no ack: wedged primary. Kill it and take over (WPF 2147); the kill fails closed.
@@ -116,8 +124,22 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 try { owned = mutex.WaitOne(acked == null ? LegacyTakeoverWait : StaleTakeoverWait); }
                 catch (AbandonedMutexException) { owned = true; }
                 if (!owned && acked == null) { mutex.Dispose(); return null; }
+                // Built before the gate opens, so the listener of a replacement starts first.
+                return new SingleInstance(mutex, owned, pipe, suffix, show);
             }
-            return new SingleInstance(mutex, owned, pipe, suffix, show);
+            finally { if (ownsGate) gate.ReleaseMutex(); }
+        }
+
+        /// <summary>Waits for the send gate when another launch holds it. No timeout: each holder is bounded (connect
+        /// plus ack time, plus a takeover's kill and mutex wait) and a dead one abandons the gate, so the wait ends.
+        /// A timeout here read a queue of slow but healthy handoffs as "nobody listening" and the launch exited with
+        /// its request undelivered.</summary>
+        static bool TakeSendGate(Mutex gate, bool ownsGate)
+        {
+            if (ownsGate) return true;
+            try { gate.WaitOne(); }
+            catch (AbandonedMutexException) { }
+            return true;
         }
 
         /// <summary>The options of the instance mutex on Unix, null on Windows. Windows keeps WPF's plain
@@ -332,22 +354,25 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>true = acked, false = connected but no ack in time, null = nobody listening.</summary>
         internal static bool? RequestShow(string pipe, string? payload)
         {
-            var bytes = Encoding.UTF8.GetBytes(payload ?? "");
-            if (bytes.Length > 65536) bytes = Array.Empty<byte>();   // unreadable reads as a bare relaunch
             // One sender at a time. The listener serves one request at a time, so a launch racing another
             // (several files opened at once) timed out connecting and its request was lost.
             using var gate = CreateMutex(pipe + "_send", out bool ownsGate);
             try
             {
-                // No timeout: each holder is bounded (connect plus ack timeout) and a dead one abandons the
-                // gate, so the wait ends. A timeout here read a queue of slow but healthy handoffs as "nobody
-                // listening" and the launch exited with its request undelivered.
-                if (!ownsGate)
-                {
-                    try { gate.WaitOne(); }
-                    catch (AbandonedMutexException) { }
-                    ownsGate = true;
-                }
+                ownsGate = TakeSendGate(gate, ownsGate);
+                return SendShow(pipe, payload);
+            }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show request failed"); return null; }
+            finally { if (ownsGate) gate.ReleaseMutex(); }
+        }
+
+        /// <summary><see cref="RequestShow"/> for a caller that already holds the send gate.</summary>
+        static bool? SendShow(string pipe, string? payload)
+        {
+            var bytes = Encoding.UTF8.GetBytes(payload ?? "");
+            if (bytes.Length > 65536) bytes = Array.Empty<byte>();   // unreadable reads as a bare relaunch
+            try
+            {
                 using var c = new NamedPipeClientStream(".", pipe, PipeDirection.InOut,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 c.Connect(1000);
@@ -377,7 +402,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch (TimeoutException) { return null; }
             catch (OperationCanceledException) { return false; }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show request failed"); return null; }
-            finally { if (ownsGate) gate.ReleaseMutex(); }
         }
 
         // The client confirms receipt before Disconnect can discard an unread ack on Windows.

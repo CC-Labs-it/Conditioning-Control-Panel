@@ -48,6 +48,41 @@ public class SingleInstanceProcessTests
         Assert.False(takeover.HasExited); // The replacement owns the gate and answers the relaunch.
     }
 
+    // C73: relaunches of a hung copy started back to back. The first one released the send gate before it ended the
+    // hung copy, so the next reached the hung copy, was dropped unanswered, read "no ack" as well and started without
+    // the mutex: two copies on one profile. Now the queued relaunches reach the replacement and exit.
+    // The "racing" probe holds a takeover's kill until a second takeover arrives (3 s at most), so the race is not
+    // left to chance. Windows only: the probe's named event exists there.
+    [Fact]
+    public async Task RelaunchesOfAHungCopyLeaveOneCopyOnTheProfile()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await WithProbes(async (copyBuild, start, root) =>
+        {
+            var build = copyBuild("build", null);
+            var profile = Path.Combine(root, "profile-a");
+            var hung = await start(build, profile, "wedged", "READY");
+            var launches = await Task.WhenAll(
+                start(build, profile, "racing", "READY|ACKED"),
+                start(build, profile, "racing", "READY|ACKED"),
+                start(build, profile, "racing", "READY|ACKED"));
+            Assert.True(hung.WaitForExit(5000));
+            // A launch that ended was handed over and exited on its own (code 0); a takeover that ran beside the first
+            // one either starts a second copy or ends the replacement (killed, not 0).
+            var survivors = new List<Process>();
+            foreach (var launch in launches)
+            {
+                if (!launch.WaitForExit(5000)) survivors.Add(launch);
+                else Assert.Equal(0, launch.ExitCode);
+            }
+            var survivor = Assert.Single(survivors);
+            // The survivor owns the mutex and answers: a later relaunch is handed over and exits.
+            var relaunch = await start(build, profile, "healthy", "ACKED");
+            Assert.True(relaunch.WaitForExit(5000));
+            Assert.False(survivor.HasExited);
+        });
+    }
+
     // Preview 1216 on Linux: the new build unpacked beside a running 1215 handed its launch to the old copy and ended.
     [Theory]
     [InlineData("healthy")]
@@ -106,7 +141,8 @@ public class SingleInstanceProcessTests
             info.Environment["CCP_USERDATA_DIR"] = profile;
             var proc = Process.Start(info)!;
             children.Add(proc);
-            Assert.Equal(expected, await proc.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(20)));
+            // "READY|ACKED" accepts either first line.
+            Assert.Contains(await proc.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(20)), expected.Split('|'));
             return proc;
         }
         try
