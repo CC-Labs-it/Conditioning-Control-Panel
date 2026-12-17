@@ -304,7 +304,7 @@ namespace ConditioningControlPanel.Services
 
 
         // OS-independent: a Windows drive or rooted backslash is local even on Linux.
-        private static bool IsRootedPath(string? path) => !string.IsNullOrEmpty(path)
+        internal static bool IsRootedPath(string? path) => !string.IsNullOrEmpty(path)
             && (path[0] is '/' or '\\' || (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':'));
 
         /// <summary>A drive (<c>C:</c>) or backslash-rooted (UNC) path: one only Windows can open.</summary>

@@ -52,7 +52,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (!string.IsNullOrEmpty(session.SourceFilePath) && File.Exists(session.SourceFilePath))
                 {
-                    asset = JToken.Parse(File.ReadAllText(session.SourceFilePath));
+                    // Row B53: the member's own file keeps its corner GIF path; the shared copy does not.
+                    asset = JToken.Parse(SessionFileService.WithoutLocalPaths(File.ReadAllText(session.SourceFilePath)));
                     key = CanonicalCataloguePathKey(session.SourceFilePath);
                 }
                 else
