@@ -235,11 +235,13 @@ internal static class X11PanicKey
             rightAltCode = XKeysymToKeycode(display, KeysymOf("RightAlt"));
         }
         ResolveFixedKeys();
+        string? lastTried = null, failLoggedFor = null;   // row C59: a failing lookup is logged once per binding
         void Resolve()
         {
             var name = currentKey();
             if (name != boundName)
             {
+                lastTried = name;
                 _boundCode = ResolveKeycode(name, n => KeycodeOf(display, n));
                 boundName = name;   // after the lookup: one that threw is tried again at the next event
             }
@@ -284,8 +286,18 @@ internal static class X11PanicKey
                 if (evType == XI_RawButtonPress) { RouteCountdownPress(evType, keycode); continue; }
 
                 // Row C38: a failed key lookup keeps the last binding and never drops this event.
-                try { Resolve(); }
-                catch (Exception ex) { Log.Warning(ex, "Panic key: reading the bound key failed; the last one stays"); }
+                try { Resolve(); failLoggedFor = null; }
+                catch (Exception ex)
+                {
+                    // Row C59: the lookup is still tried at every event, but logged once per binding, not with its
+                    // stack on every key the member presses.
+                    var key = lastTried ?? "";
+                    if (key != failLoggedFor)
+                    {
+                        failLoggedFor = key;
+                        Log.Warning(ex, "Panic key: reading the bound key failed; the last one stays");
+                    }
+                }
                 var videoTook = false;
                 RouteRawKeys(evType == XI_RawKeyPress, keycode, escapeCode, ref escapeDown,
                     () => videoTook = QueueVideoEscape(eventTime), onPress, pauseCode, _boundCode, ref pauseDown, Win32Input.QueuePause);
