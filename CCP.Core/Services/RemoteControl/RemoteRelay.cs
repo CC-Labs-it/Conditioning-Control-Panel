@@ -469,6 +469,8 @@ namespace ConditioningControlPanel.Services
             var changed = connected != ControllerConnected;
             if (changed)
             {
+                _missingToyReported = false;
+                if (connected) _lastEmoteSent = DateTime.MinValue;
                 ControllerConnected = connected;
                 ControllerConnectedSinceUtc = connected ? Now() : null;
                 if (!connected) { ControllerLeft(); LastRepublish = RepublishDirectoryIfOptedInAsync(); }
@@ -596,7 +598,7 @@ namespace ConditioningControlPanel.Services
                 // WPF ReportCommandRefused: say so on the status push, never a silent "ok".
                 (_lastStatus, _lastReason) = ("fail", reason);
                 if (missingToy && _missingToyReported) return;
-                _missingToyReported = missingToy;
+                if (missingToy) _missingToyReported = !IsWithinDebounceWindow;
                 Log.Warning("[RemoteControl] {Action} not delivered: {Reason}", action, reason);
                 // WPF RemoteControlService.cs:1235-1244: send the refusal over the emote channel too.
                 // Do not start a notification for a command overtaken by a panic or controller leave.

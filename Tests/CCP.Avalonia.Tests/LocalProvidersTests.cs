@@ -106,6 +106,7 @@ public sealed class LocalProvidersTests
             var vm = (EngineRoomVm)drawer.DataContext!;
             var keyBox = drawer.FindControl<TextBox>("CustomKeyBox")!;
             Assert.True(string.IsNullOrEmpty(keyBox.Text));
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("deeper_editor_saved_inline"), drawer.FindControl<TextBlock>("CustomKeySaved")!.Text);
             vm.CustomEndpoint = baseUrl + "/v1";
             vm.CustomModel = "fake-gpt";
             keyBox.Text = "sk-byo-test";

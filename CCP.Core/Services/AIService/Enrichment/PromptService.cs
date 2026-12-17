@@ -66,6 +66,9 @@ namespace ConditioningControlPanel.Services.AIService.Enrichment
                   User says "vibrate" / "buzz me" / "haptic"
                     → emit { "command": "haptic", "data": { "Intensity": 0.5, "Duration": 3 } }
 
+                  User says "get back to me in 30 seconds"
+                    emit { "command": "getbacktome", "data": { "Delay": 30, "Token": "check-in", "Commands": [], "Text": null, "JsonOnly": false } }
+
                   User says "play <audio file>" / "play <video file>"
                     → emit { "command": "audio" or "video", "data": { "Title": "<name>", "Path": "<filename>", "Random": false } }
 

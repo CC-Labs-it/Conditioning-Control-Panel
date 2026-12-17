@@ -27,6 +27,25 @@ namespace ConditioningControlPanel.Services.AIService
     /// </summary>
     public class LocalAiService : IAiService
     {
+        // Short provider boilerplate is not a character reply. Keep the existing output
+        // refusal path (including rollback and effect suppression), without retrying it.
+        internal static bool IsModelRefusal(string? reply)
+        {
+            if (string.IsNullOrWhiteSpace(reply)) return false;
+            var text = reply.Trim().Replace('\u2019', '\'');
+            if (text.Length > 300) return false;
+            foreach (var apology in new[] { "I'm sorry, but ", "I'm sorry, ", "Sorry, but ", "Sorry, " })
+                if (text.StartsWith(apology, StringComparison.OrdinalIgnoreCase))
+                {
+                    text = text[apology.Length..].TrimStart();
+                    break;
+                }
+            return text.StartsWith("I cannot generate ", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith("I can't generate ", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith("I cannot assist with that request", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith("I can't assist with that request", StringComparison.OrdinalIgnoreCase);
+        }
+
         private const string DefaultModel = "qwen3.5:latest";
 
         private readonly BambiSprite _bambiSprite;
@@ -570,7 +589,7 @@ namespace ConditioningControlPanel.Services.AIService
                 // already stripped by the parser. A blocked turn fires NO effects and shows no text;
                 // the caller (CompanionBrain) rolls its turns back so nothing reaches disk (P2/H5).
                 var blockedOutput = _moderation.CheckOutput(parsed.CleanText);
-                if (blockedOutput.HasValue)
+                if (blockedOutput.HasValue || IsModelRefusal(parsed.CleanText))
                 {
                     _currentCommands = new List<AiCommandData>();
                     Meter(AiMeter.OutcomeRefusedOutput, content.Length);
@@ -899,7 +918,7 @@ namespace ConditioningControlPanel.Services.AIService
                 // reloaded next launch. The user/assistant turns are also rolled back from
                 // the in-memory _messages list so future requests don't carry the rejected
                 // context.
-                if (_moderation.CheckOutput(parsed.CleanText).HasValue)
+                if (_moderation.CheckOutput(parsed.CleanText).HasValue || IsModelRefusal(parsed.CleanText))
                 {
                     // Don't fire effects from a blocked response.
                     _currentCommands = new List<AiCommandData>();

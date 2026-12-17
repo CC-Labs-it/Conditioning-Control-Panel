@@ -2017,6 +2017,21 @@ public sealed class RemoteRelayTests
     }
 
     [Fact]
+    public async Task Missing_device_warning_is_once_per_connection()
+    {
+        var f = new FakeRelay();
+        using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => "no_device", _ => { }, f) { AutoPoll = false };
+        await r.StartAsync("full");
+        foreach (var response in new[] { Cmd("1", "trigger_haptic"), Cmd("2", "trigger_haptic"),
+            "{\"controller_connected\":false}", Cmd("3", "trigger_haptic") })
+        {
+            Poll(f, response);
+            await r.PollOnceAsync();
+        }
+        Assert.Equal(2, f.Seen.Count(x => x.Path == "/v2/remote/emote"));
+    }
+
+    [Fact]
     public async Task Refusal_emote_is_limited_to_60_characters()
     {
         var f = new FakeRelay();

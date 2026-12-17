@@ -142,9 +142,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 if (_suppressWrite) return;
                 Platform.CompanionApiKey.Store(value);
                 Raise(nameof(CustomKeySessionOnly));
+                Raise(nameof(CustomKeyHint));
                 CoreSettings.Save();
             }
         }
+
+        // Only inspect the storage reference. Never retrieve a secret to render this hint.
+        public string CustomKeyHint => !CustomKeySessionOnly &&
+            CoreSettings.Current?.CompanionPrompt?.OpenAiCompatibleApiKey == Platform.CompanionApiKey.Reference
+            ? Loc.Get("deeper_editor_saved_inline") : "";
 
         public bool CustomKeySessionOnly => Platform.CompanionApiKey.SessionKey is not null;
 
@@ -189,6 +195,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 IsLoggedIn = !string.IsNullOrEmpty(CoreAccount.UnifiedUserId);
                 Raise(nameof(ShowLiveActions));
                 Raise(nameof(CustomKeySessionOnly));
+                Raise(nameof(CustomKeyHint));
                 RefreshStatus();
             }
             catch (Exception ex) { Serilog.Log.Warning(ex, "EngineRoomVm: sync failed"); }

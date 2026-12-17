@@ -130,13 +130,30 @@ public partial class InstallerHandoffContractTests
     }
 
     [Fact]
-    public void AvaloniaCodeFragmentsAreVerbatimWpfBaseExcerpts()
+    public void AvaloniaCodeFragmentsMatchWpfWithExplicitUpgradeAndHelperChanges()
     {
         var wpf = Read("installer.iss");
         for (var i = 1; i <= 6; i++)
         {
             var fragment = Read($"installer-avalonia-code-{i}.iss");
             Assert.NotEmpty(fragment);
+            if (i is 2 or 3)
+            {
+                const string safeTool = @"ExpandConstant('{sys}\taskkill.exe')";
+                Assert.Contains(safeTool, fragment);
+                fragment = fragment.Replace(safeTool, "'taskkill'");
+            }
+            if (i == 4)
+            {
+                var cleanup = "  if CurUninstallStep = usUninstall then CloseOcrHelper();" + (fragment.Contains("\r\n") ? "\r\n" : "\n");
+                Assert.Contains(cleanup, fragment);
+                fragment = fragment.Replace(cleanup, "");
+            }
+            if (i == 5)
+            {
+                Assert.Contains("DisableDirPage=auto", fragment);
+                fragment = fragment.Replace("DisableDirPage=auto", "DisableDirPage=no");
+            }
             Assert.Contains(fragment, wpf);
         }
     }

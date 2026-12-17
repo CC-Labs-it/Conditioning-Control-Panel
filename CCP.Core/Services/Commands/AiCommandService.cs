@@ -69,7 +69,10 @@ namespace ConditioningControlPanel.Services.Commands
 
             // Every command is cancellable (panic, switch-off); an untokened one gets a synthetic key.
             var token = commandData.Data.Token;
-            if (string.IsNullOrEmpty(token)) token = "#" + Guid.NewGuid().ToString("N");
+            // The model often repeats the example token. Each requested follow-up owns
+            // its delay, while panic and switch-off still cancel the entire collection.
+            if (commandData.Command == AICommandType.getbacktome || string.IsNullOrEmpty(token))
+                token = "#" + Guid.NewGuid().ToString("N");
             else CancelToken(token);
             var cts = new CancellationTokenSource();
             TokenCancellationSources[token] = cts;

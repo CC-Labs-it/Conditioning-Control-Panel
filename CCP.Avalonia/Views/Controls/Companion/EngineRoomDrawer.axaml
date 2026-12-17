@@ -233,7 +233,10 @@
                     </StackPanel>
 
                     <StackPanel Grid.Row="1" Grid.Column="0">
-                        <TextBlock Text="{ReflectionBinding #Root.Strings.LocFieldApiKey}" Theme="{StaticResource CmpFieldLabelStyle}"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{ReflectionBinding #Root.Strings.LocFieldApiKey}" Theme="{StaticResource CmpFieldLabelStyle}"/>
+                            <TextBlock x:Name="CustomKeySaved" Text="{ReflectionBinding CustomKeyHint}" Theme="{StaticResource CmpFaintTextStyle}"/>
+                        </StackPanel>
                         <!-- WPF used a PasswordBox, not a TextBox: Password is deliberately not a
                              dependency property there, so a stored key cannot be round-tripped out
                              through a binding, a screenshot or a UI-automation dump.
