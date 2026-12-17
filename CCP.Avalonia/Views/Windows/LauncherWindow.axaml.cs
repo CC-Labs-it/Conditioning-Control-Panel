@@ -501,6 +501,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF StopLink_Click.</summary>
         private void StopLink_Click(object? sender, RoutedEventArgs e)
         {
+            // Row C53: a stop that did not finish runs once more (nothing is running, so no refusal), then Start is offered.
+            if (Panel?.TryFinishIncompleteStop() == true) { RefreshStatus(); return; }
             if (MainShellWindow.RefuseStopUnderLockdown()) return;
             try { MainShellWindow.StopEngine(); }
             catch (Exception ex) { Log.Warning(ex, "[Launcher] StopEngine failed"); }

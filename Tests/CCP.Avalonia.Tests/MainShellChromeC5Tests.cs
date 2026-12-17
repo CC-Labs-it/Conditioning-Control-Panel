@@ -129,6 +129,84 @@ public sealed class MainShellChromeC5Tests
         finally { if (CoreEngine.StopIncomplete) CoreEngine.Stop(); }
     });
 
+    /// <summary>Rows C53 and C56: a step of the stopped hook that throws on every stop. The stopped event's subscribers
+    /// already see the mark (C56); a press from the marked state runs the stop once more and gives Start back, so the
+    /// member is never stuck with Stop (C53).</summary>
+    [Fact]
+    public Task AStopThatFailsEveryTime_IsRunOnceMoreThenStartIsOffered() => Run(shell =>
+    {
+        var icon = shell.FindControl<TextBlock>("TxtStartIcon")!;
+        int stops = 0;
+        var markSeenByEvent = false;
+        Action thrower = () => throw new InvalidOperationException("a hook step that always throws");
+        EventHandler counter = (_, _) => { stops++; markSeenByEvent = CoreEngine.StopIncomplete; };
+        var oldHook = CoreEngine.StoppedHook;
+        CoreEngine.StoppedHook = shell.OnEngineStopped;   // the app wires this at start-up
+        global::ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.AudioSettingsBinder.Changed += thrower;
+        shell.EngineStopped += counter;
+        try
+        {
+            Assert.False(CoreEngine.IsRunning);
+            CoreEngine.Stop();
+            Assert.Equal(1, stops);
+            Assert.True(CoreEngine.StopIncomplete);
+            Assert.True(markSeenByEvent);   // C56: marked inside the step's catch, before the stopped event
+
+            shell.FindControl<Button>("BtnStart")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, stops);                    // the stop ran once more
+            Assert.False(CoreEngine.StopIncomplete);   // and the mark is gone whatever its result
+            Assert.False(CoreEngine.IsRunning);
+            Assert.Equal("▶", icon.Text);              // the next press starts
+        }
+        finally
+        {
+            global::ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.AudioSettingsBinder.Changed -= thrower;
+            shell.EngineStopped -= counter;
+            if (CoreEngine.StopIncomplete) CoreEngine.Stop();
+            CoreEngine.StoppedHook = oldHook;
+        }
+    });
+
+    /// <summary>Row C53: under a Lockdown, a press from the marked state with nothing running is no escape attempt (the
+    /// refusal is for a running engine); the stop runs once more and Start comes back.</summary>
+    [Fact]
+    public Task UnderLockdown_APressFromTheMarkedStateIsNoEscapeAttempt() => Run(shell =>
+    {
+        var s = CoreSettings.Current;
+        var oldPath = LockdownService.RecoveryPathForTests;
+        var prev = LockdownService.Current;
+        var tmp = System.IO.Directory.CreateTempSubdirectory("ccp-c53-").FullName;
+        var ld = new LockdownService();
+        var attempts = 0;
+        Action<global::ConditioningControlPanel.Services.Possession.EscapeAttempt> noted = _ => attempts++;
+        try
+        {
+            LockdownService.RecoveryPathForTests = System.IO.Path.Combine(tmp, "lockdown_recovery.json");
+            (s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownTripwiresEnabled) = (false, false, true);
+            LockdownService.Current = ld;
+            ld.EscapeAttempted += noted;
+            ld.Activate(TimeSpan.FromMinutes(30));
+            Assert.True(ld.IsActive);
+            Assert.False(CoreEngine.IsRunning);
+            CoreEngine.MarkStopIncomplete();
+
+            shell.FindControl<Button>("BtnStart")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, attempts);
+            Assert.False(CoreEngine.StopIncomplete);
+        }
+        finally
+        {
+            ld.EscapeAttempted -= noted;
+            ld.Deactivate();
+            ld.Dispose();
+            LockdownService.Current = prev;
+            LockdownService.RecoveryPathForTests = oldPath;
+            if (CoreEngine.StopIncomplete) CoreEngine.Stop();
+            try { System.IO.Directory.Delete(tmp, true); } catch { }
+        }
+    });
+
     /// <summary>Item 8: WPF WindowChrome.cs:45-52 (Left = x - Width/2, Top = y - 15), in device pixels.</summary>
     [Theory]
     [InlineData(1.0, 400, -5)]    // 100 %: exactly WPF's numbers
