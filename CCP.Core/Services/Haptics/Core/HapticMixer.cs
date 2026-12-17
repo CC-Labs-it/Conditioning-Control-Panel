@@ -188,6 +188,13 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// non-zero layer, an envelope, a position) is a no-op, while zeros still go out. Never cleared.</summary>
         private volatile bool _draining;
 
+        /// <summary>Rows C15 and B91: the exit stop raises the drain flag before anything that can block (a Test's
+        /// cleanup waits on the device manager's lock), so every drive call is refused from that moment.</summary>
+        internal void BeginDrain() => _draining = true;
+
+        /// <summary>True once the exit stop began; never cleared.</summary>
+        internal bool IsDraining => _draining;
+
         /// <summary>Fires on the loop thread with a short human string ("FlashClick 55%") for the
         /// UI's activity readout. Subscribers MUST marshal to the dispatcher themselves.</summary>
         public event EventHandler<string>? Activity;

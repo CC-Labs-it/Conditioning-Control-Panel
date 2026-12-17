@@ -422,6 +422,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>Everything off NOW, bypassing throttles and unchanged-send suppression.</summary>
         public void PanicStop()
         {
+            Interlocked.Increment(ref _panicCount);   // row B91: a Test waiting on its ping reads this
             _mixer.PanicStop();
             // A per-toy test drives the provider AROUND the mixer, so the mixer's stop cannot end it:
             // cancel it here (its finally zeroes the toy).
@@ -429,6 +430,10 @@ namespace ConditioningControlPanel.Services
         }
 
         private CancellationTokenSource _aroundMixerCts = new();
+
+        /// <summary>Row B91: how many haptics panic stops ran (the panic pass's toy row and the Haptics page's own
+        /// PANIC STOP both land in <see cref="PanicStop"/>).</summary>
+        private int _panicCount;
 
         /// <summary>Play a rendered pattern with an explicit priority (the DtRH director's tiers).</summary>
         public async Task PlayPatternAsync(double intensity, int durationMs, VibrationMode mode,
@@ -581,6 +586,7 @@ namespace ConditioningControlPanel.Services
             }
 
             // IsConnected can stay true after a VPN flip breaks routing, so confirm on the wire.
+            var panicsBefore = Volatile.Read(ref _panicCount);
             var reachable = await _deviceManager.PingAsync();
             if (!reachable)
             {
@@ -588,6 +594,13 @@ namespace ConditioningControlPanel.Services
                 await _deviceManager.DisconnectAsync();
                 Error?.Invoke(this, "Device unreachable");
                 return HapticTestResult.Unreachable;
+            }
+            // Row B91: a panic (or the exit stop) that came while the ping was out wins; the pulses are not played.
+            // Reported as an ordinary end so no dialog opens over the stop.
+            if (panicsBefore != Volatile.Read(ref _panicCount) || _mixer.IsDraining)
+            {
+                Log.Information("TestAsync: a stop came during the ping; the test pattern is not played");
+                return HapticTestResult.Success;
             }
 
             Log.Information("TestAsync: Starting test pattern");
@@ -617,7 +630,8 @@ namespace ConditioningControlPanel.Services
                                                 double intensity = 0.6, int durationMs = 700,
                                                 CancellationToken token = default)
         {
-            if (_disposed || string.IsNullOrEmpty(deviceKey)) return false;
+            // Row B91: after the exit stop began a Test never starts (it drives the provider past the mixer's refusal).
+            if (_disposed || _mixer.IsDraining || string.IsNullOrEmpty(deviceKey)) return false;
 
             var device = _deviceManager.Find(deviceKey);
             if (device == null || !device.IsConnected || !device.Enabled) return false;
@@ -650,6 +664,7 @@ namespace ConditioningControlPanel.Services
             {
                 while (sw.ElapsedMilliseconds <= total)
                 {
+                    if (_mixer.IsDraining) break;   // row B91: no level after the exit stop began; the finally sends the zero
                     var raw = HapticPatterns.SampleAt(steps, (int)sw.ElapsedMilliseconds);
                     var level = Math.Min(raw * master, cap);
                     if (raw > 0) level = Math.Max(level, MinPerceptibleIntensity);
@@ -1177,8 +1192,17 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public void ShutdownStop()
         {
-            // Row C5: a per-toy Test drives the provider around the mixer; end it first, as PanicStop does.
-            try { System.Threading.Interlocked.Exchange(ref _aroundMixerCts, new CancellationTokenSource()).Cancel(); } catch { }
+            // Row C15: the drain flag first, before anything that can block, so no drive call (the Test's loop
+            // included) sends a level from here on. Then the per-toy Test's token is cancelled FROM THE POOL: a
+            // cancel runs the Test's cleanup inline, and that cleanup takes the device manager's lock, which a
+            // frozen holder would keep from this (possibly last-stop) thread. Then the blocking mixer stop.
+            try { _mixer.BeginDrain(); } catch { }
+            try
+            {
+                var test = Interlocked.Exchange(ref _aroundMixerCts, new CancellationTokenSource());
+                _ = Task.Run(() => { try { test.Cancel(); } catch { } });
+            }
+            catch { }
             try { _mixer.ShutdownStopBlocking(); } catch { }
         }
 

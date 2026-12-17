@@ -121,6 +121,62 @@ public sealed class HapticDrainTests
         }
     }
 
+    // Row B91: a per-toy Test started after the exit stop is refused at once and sends nothing.
+    [Fact]
+    public async Task A_per_toy_test_started_after_the_exit_stop_sends_nothing()
+    {
+        var (haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            haptics.ShutdownStop();
+            provider.ResetPeak();
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            Assert.False(await haptics.TestDeviceAsync("rec:Toy", durationMs: 2000));
+            Assert.True(waited.ElapsedMilliseconds < 500, "the refused test still played");
+            Assert.Equal(0, provider.Peak);
+        }
+    }
+
+    // Row B91: a Test that is playing when the mixer's drain begins sends no further level, even before its token
+    // is cancelled (the mixer's own exit stop here, which does not cancel it).
+    [Fact]
+    public async Task A_playing_per_toy_test_sends_no_level_once_the_drain_began()
+    {
+        var (haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            var test = haptics.TestDeviceAsync("rec:Toy", durationMs: 8000);
+            await provider.WaitForAsync(() => provider.Last > 0, "the per-toy test never drove the toy");
+            haptics.Mixer.ShutdownStopBlocking(TimeSpan.FromMilliseconds(50));
+            Assert.Same(test, await Task.WhenAny(test, Task.Delay(1000)));
+            await provider.WaitForAsync(() => provider.Last == 0, "the per-toy test left the toy running");
+            provider.ResetPeak();
+            await Task.Delay(400);
+            Assert.Equal(0, provider.Peak);
+        }
+    }
+
+    // Row B91: the Haptics page's Test waits on a slow ping; a panic that comes meanwhile wins and the three pulses
+    // never play.
+    [Fact]
+    public async Task A_panic_during_the_test_ping_keeps_the_pulses_from_playing()
+    {
+        var (haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            var ping = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            provider.PingHook = () => ping.Task;
+            var test = haptics.TestAsync();
+            await provider.WaitForAsync(() => provider.PingCalled, "the test never pinged");
+            haptics.PanicStop();
+            provider.ResetPeak();
+            ping.SetResult(true);
+            Assert.Same(test, await Task.WhenAny(test, Task.Delay(800)));   // returned, did not play its 2.2 s pattern
+            await Task.Delay(300);
+            Assert.Equal(0, provider.Peak);
+        }
+    }
+
     private static async Task<(HapticService, RecordingProvider)> ConnectAsync()
     {
         var settings = new HapticSettings { Enabled = true };
@@ -189,7 +245,11 @@ public sealed class HapticDrainTests
         }
 
         public Task StopAllAsync() => Task.CompletedTask;
-        public Task<bool> PingAsync() => Task.FromResult(_connected);
+        public Task<bool> PingAsync() { PingCalled = true; return PingHook?.Invoke() ?? Task.FromResult(_connected); }
+
+        /// <summary>Row B91: a ping that answers when the test says (a slow network).</summary>
+        public Func<Task<bool>>? PingHook { get; set; }
+        public volatile bool PingCalled;
 
         public async Task WaitForAsync(Func<bool> done, string what)
         {
