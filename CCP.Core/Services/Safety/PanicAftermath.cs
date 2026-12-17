@@ -77,6 +77,18 @@ namespace ConditioningControlPanel.Services.Safety
         /// again. Leaves the Trigger Mode quiet alone.</summary>
         public static void ReleaseEngineHold() => Interlocked.Exchange(ref _engineHeld, 0);
 
+        /// <summary>Test seam (row C41): the whole aftermath state, so a test that runs a real panic teardown can put
+        /// the quiet window, the engine hold and the panic count back for the tests after it.</summary>
+        internal static (long QuietUntilMs, int EngineHeld, long Panics) SnapshotForTest() =>
+            (Interlocked.Read(ref _quietUntilMs), Volatile.Read(ref _engineHeld), Interlocked.Read(ref _panics));
+
+        internal static void RestoreForTest((long QuietUntilMs, int EngineHeld, long Panics) state)
+        {
+            Interlocked.Exchange(ref _quietUntilMs, state.QuietUntilMs);
+            Interlocked.Exchange(ref _engineHeld, state.EngineHeld);
+            Interlocked.Exchange(ref _panics, state.Panics);
+        }
+
         /// <summary>TRUE while Trigger Mode must stay silent (no bubble, no audio, no haptics).</summary>
         public static bool TriggersSilenced() => TriggersSilenced(Environment.TickCount64);
 

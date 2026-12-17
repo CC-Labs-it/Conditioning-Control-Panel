@@ -26,6 +26,7 @@ public sealed class Win32PanicKeyTests
         var ups = new List<(int, string?)>();
         void D(int vk, string? n) => downs.Add((vk, n));
         void U(int vk, string? n) => ups.Add((vk, n));
+        var found = Win32PanicKey.BindingForTest;   // row C41: put back the binding this test found
         Win32PanicKey.KeyDown += D;
         Win32PanicKey.KeyUp += U;
         try
@@ -63,7 +64,7 @@ public sealed class Win32PanicKeyTests
         {
             Win32PanicKey.KeyDown -= D;
             Win32PanicKey.KeyUp -= U;
-            Win32PanicKey.Bind(() => null, () => { });
+            Win32PanicKey.Bind(found.CurrentKey, found.OnPress);
         }
     }
 
@@ -77,6 +78,7 @@ public sealed class Win32PanicKeyTests
         var toys = new List<string>();
         void Throws(int vk, string? n) => throw new InvalidOperationException("Collection was modified");
         var saved = (X11PanicKey.PushToTalk, X11PanicKey.PushToTalkKey, X11PanicKey.ToyKey, X11PanicKey.ToyKeys);
+        var found = Win32PanicKey.BindingForTest;   // row C41: put back the binding this test found
         Win32PanicKey.KeyDown += Throws;
         try
         {
@@ -94,7 +96,7 @@ public sealed class Win32PanicKeyTests
         {
             Win32PanicKey.KeyDown -= Throws;
             Win32PanicKey.OnUp(VirtualKeys.F24);
-            Win32PanicKey.Bind(() => null, () => { });
+            Win32PanicKey.Bind(found.CurrentKey, found.OnPress);
             (X11PanicKey.PushToTalk, X11PanicKey.PushToTalkKey, X11PanicKey.ToyKey, X11PanicKey.ToyKeys) = saved;
         }
     }
