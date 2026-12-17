@@ -755,6 +755,30 @@ public sealed class SessionRunnerTests : IDisposable
         finally { CoreProgression.AddXPProvider = old; CoreSettings.Current.PlayerXP = oldXp; }
     }
 
+    /// <summary>Review finding TM6 (row B39): a 30 minute session whose first tick after a sleep reads 390 minutes
+    /// pays what 30 minutes pays.</summary>
+    [Fact]
+    public void ASessionSleptThroughPaysForItsLengthNotTheSleep()
+    {
+        var old = CoreProgression.AddXPProvider;
+        var oldXp = CoreSettings.Current.PlayerXP;
+        CoreProgression.AddXPProvider = (xp, _) => CoreSettings.Current.PlayerXP += xp;
+        try
+        {
+            var session = OneMinute();
+            session.DurationMinutes = 30;
+            session.BonusXP = 800;
+            _runner.Start(session);
+            _runner.Tick(TimeSpan.FromMinutes(390));
+            var level = CoreSettings.Current.PlayerLevel;
+            var expected = SessionXp.Compute(800, 0, level, TimeSpan.FromMinutes(30));
+            Assert.True(SessionXp.Compute(800, 0, level, TimeSpan.FromMinutes(390)) > expected);
+            Assert.Equal(expected, _runner.StoppedXpAward);
+            Assert.Equal(expected, _ready!.XPEarned);
+        }
+        finally { CoreProgression.AddXPProvider = old; CoreSettings.Current.PlayerXP = oldXp; }
+    }
+
     private sealed class QuizHost : IPopQuizHost
     {
         public int Closes;

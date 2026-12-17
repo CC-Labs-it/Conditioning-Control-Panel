@@ -776,7 +776,8 @@ namespace ConditioningControlPanel.Services
             {
                 Step("award", () =>
                 {
-                    var award = SessionXp.Compute(session.BonusXP, PauseCount, s.PlayerLevel, elapsed);
+                    var award = SessionXp.Compute(session.BonusXP, PauseCount, s.PlayerLevel,
+                        SessionXp.AwardedDuration(elapsed, session.DurationMinutes));
                     StoppedXpAward = award;
                     xp = award;
                     var before = ProfileAdopt.TotalXp(s);
