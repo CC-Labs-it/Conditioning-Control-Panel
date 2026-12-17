@@ -23,7 +23,8 @@ test('no pick: the website says what to do on the PC and Enter VR goes to Drift;
   assert.deepEqual(lobbyView({ base: 'site' }), { line: null, card: null, gate: 'enter' });
   assert.deepEqual(lobbyView({ base: 'site', live: 'none' }), { line: BRIDGE_COPY.none, card: null, gate: 'enter' });
   assert.deepEqual(lobbyView({ base: 'kit' }), { line: null, card: null, gate: 'enter' });
-  assert.match(BRIDGE_COPY.none, /Open the CCP app on your PC to watch sessions and play levels in VR. Drift works without the CCP app/);
+  // lane LINK: what to do in plain words: the CCP app, its VR page, the same Wi-Fi
+  assert.match(BRIDGE_COPY.none, /open the CCP app on your PC, go to its VR page, and keep the PC and this headset on the same Wi-Fi\. Drift works without the CCP app/);
   assert.equal(lobbyView({ base: 'site', pick: { mode: 'drift' } }).gate, 'enter', 'Drift needs nothing from the PC');
   assert.equal(lobbyView({ base: 'kit', pick: PLAY, bridge: 'unreached' }).gate, 'enter', 'the kit resolves videos itself');
   assert.equal(lobbyView({ base: 'site', pick: PLAY, presenting: true }).line, null, 'nothing drawn inside the headset');
@@ -159,6 +160,7 @@ function rig({ perm = 'prompt', answer = () => { throw new TypeError('Failed to 
     permissions: { query: async () => ({ state: state.perm }) } });
   const loc = { origin: 'https://app.cclabs.app', pathname: '/dome-vr/dome/house/index.html', search: '?host=web', hash: '' };
   const door = installBridgeDoor({ bridge, base: 'site', xr, doc, loc, nav: (u) => state.went.push(u), storage, pick: () => state.pick, win: null, browser });
+  door.heard();   // lane LINK: the website answered (a pick only comes from an answer)
   return { doc, xr, bridge, door, state, storage };
 }
 

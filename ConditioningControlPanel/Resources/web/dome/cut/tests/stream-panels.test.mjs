@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as kit from '../../../dtrh/engine/xr/ui/index.js';
 import { resetVideoGate, reserveSlot, canReserve } from '../../../dtrh/engine/xr/video/videoGate.js';
-import { createPickPanel, createLoadPanel, createCountPanel, createDonePanel, COPY } from '../stream/panels.js';
+import { createPickPanel, createLoadPanel, createCountPanel, createDonePanel, COPY, failLines, wrapWords, FAIL_LINES } from '../stream/panels.js';
 
 class V3 { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } }
 class Euler { constructor() { this.x = 0; this.y = 0; this.z = 0; this.order = 'XYZ'; } set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } }
@@ -115,4 +115,26 @@ test('the track holds one decoder slot: the dome\'s tiles get the other two of t
   assert.equal(canReserve(), true);
   track.free(); b.free();
   resetVideoGate();
+});
+
+// Lane DOME (2026-12-11): LINK's still showed the need-the-CCP-app words shrunk far under the title; every line of the
+// failure card is now wrapped at the title's size, and the card grows to hold them
+test('the failure card wraps its explanation at the title size, every line inside the card, the buttons below it', () => {
+  const ld = createLoadPanel({ THREE, kit, createCanvas: stubCanvas, onRetry() {}, onAnother() {}, onStart() {} });
+  const ctx = ld.panel.ctx;
+  const f = failLines(kit, ctx, COPY.needApp, ld.panel.width - 112);
+  assert.equal(f.px, kit.textPx('title'), 'the need-the-CCP-app words keep the title size');
+  assert.ok(f.lines.length >= 2 && f.lines.length <= FAIL_LINES, `${f.lines.length} lines`);
+  assert.equal(f.lines.join(' '), COPY.needApp, 'nothing cut');
+  ctx.font = kit.fontOf(f.px, 600);
+  for (const l of f.lines) assert.ok(ctx.measureText(l).width <= ld.panel.width - 112, l);
+  ld.set({ title: 'One', failed: true, line: COPY.needApp });
+  ctx.texts.length = 0;
+  ld.panel.update(0);
+  for (const l of f.lines) assert.ok(ctx.texts.includes(l), 'drawn: ' + l);
+  assert.ok(ld.retry.y > 56 + 200 + FAIL_LINES * Math.round(kit.textPx('title') * 1.25), 'the buttons sit under the block');
+  // a raw error text far longer than the block steps down to the body size, never smaller
+  const long = failLines(kit, ctx, 'word '.repeat(200), ld.panel.width - 112);
+  assert.equal(long.px, kit.textPx('body'));
+  assert.deepEqual(wrapWords({ measureText: (s) => ({ width: s.length }) }, 'aa bb cc', 5), ['aa bb', 'cc']);
 });

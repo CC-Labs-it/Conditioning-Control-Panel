@@ -36,7 +36,32 @@
 
 import { COPY, SESSIONS, DIFFICULTIES } from './contract.js';
 
-export const REMOTE = Object.freeze({ pollMs: 2000, beatMs: 5000, capMs: 30000, lastKey: 'vr-remote:last', loweredKey: 'vr-remote:lowered' });
+export const REMOTE = Object.freeze({ pollMs: 2000, beatMs: 5000, capMs: 30000, lastKey: 'vr-remote:last', loweredKey: 'vr-remote:lowered',
+  ttlMs: 10 * 60 * 1000 });   // lane LINK: an intent older than this is never acted on (the website keeps one ten minutes)
+
+/**
+ * Lane LINK (2026-12-11, Mort's report): the website's lobby opens this page with the pick in the address
+ * (cclabs-web intentEntryHref: ?intent=<id>&mode=...). An older lobby also wrote that id under REMOTE.lastKey first, so
+ * the poll's ?after=<id> was answered null and the page never saw the pick it was opened for (a plain Enter VR, then
+ * the doors and the picker). openedFromSearch reads the id; createRemote's `opened` makes the first poll ask for the
+ * newest intent again (the newest still wins: one intent per account), and the address is cleaned at once, so a reload
+ * never takes the pick twice.
+ */
+export const INTENT_PARAMS = Object.freeze(['intent', 'mode', 'track', 'show', 'difficulty', 'niche', 'gentle']);
+export function openedFromSearch(search) {
+  try { const id = new URLSearchParams(search || '').get('intent'); return id && /^[A-Za-z0-9_-]{1,80}$/.test(id) ? id : null; } catch (e) { return null; }
+}
+export function searchWithoutIntent(search) {
+  const q = new URLSearchParams(search || '');
+  for (const k of INTENT_PARAMS) q.delete(k);
+  const s = q.toString();
+  return s ? '?' + s : '';
+}
+/** Lane LINK: an intent whose `at` is more than ttlMs ago is not acted on (an unreadable `at` is left to the server's own ten minutes). */
+export function staleIntent(it, now = Date.now(), ttlMs = REMOTE.ttlMs) {
+  const at = it && typeof it.at === 'string' ? Date.parse(it.at) : NaN;
+  return Number.isFinite(at) && now - at > ttlMs;
+}
 export const INTENT_MODES = Object.freeze(['drift', 'session', 'play', 'stop']);
 export const STOP_REASONS = Object.freeze(['panic', 'lockdown', 'user']);
 const PLACES = Object.freeze(['doors', 'drift', 'session', 'play']);
@@ -125,12 +150,15 @@ const headerOf = (r, k) => { try { return r.headers && typeof r.headers.get === 
 
 export function createRemote({ fetchFn = (typeof fetch === 'function' ? fetch.bind(globalThis) : null), storage = null,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), now = () => Date.now(),
-  getState = () => ({ state: 'idle', where: 'doors' }), onIntent = () => {}, onBridge = null, onStatus = null, opts = {} } = {}) {
+  getState = () => ({ state: 'idle', where: 'doors' }), onIntent = () => {}, onBridge = null, onStatus = null, opened = null, opts = {} } = {}) {
   const O = { ...REMOTE, ...opts };
   let last = '';
   try { last = (storage && storage.getItem(O.lastKey)) || ''; } catch (e) { last = ''; }
+  // lane LINK: the lobby opened this page for the pick it names; an older lobby marked that pick as taken first
+  const reopened = !!(opened && last === String(opened));
+  if (reopened) last = '';
   const S = { started: false, dead: null, polls: 0, got: 0, fails: 0, limited: 0, beats: 0, beatFails: 0, first: true, wait: 0,
-    pollT: null, beatT: null, sentKey: '', beatQuietUntil: 0, liveKey: undefined, lives: 0, status: 'unknown', revives: 0 };
+    pollT: null, beatT: null, sentKey: '', beatQuietUntil: 0, liveKey: undefined, lives: 0, status: 'unknown', revives: 0, stale: 0, reopened };
 
   // lane LINKDOOR: linked, signed out or no routes, told once a change
   function setStatus(s) {
@@ -175,8 +203,11 @@ export function createRemote({ fetchFn = (typeof fetch === 'function' ? fetch.bi
         if (it && it.id !== last) {
           last = it.id;
           try { if (storage) storage.setItem(O.lastKey, last); } catch (e) { /* private mode: this page keeps it */ }
-          S.got++;
-          try { onIntent(it, { first }); } catch (e) { /* the page never stops listening on a listener */ }
+          if (staleIntent(it, now(), O.ttlMs)) S.stale++;   // lane LINK: older than ten minutes: read once, never acted on
+          else {
+            S.got++;
+            try { onIntent(it, { first }); } catch (e) { /* the page never stops listening on a listener */ }
+          }
         }
       }
     } catch (e) { S.fails++; wait = backoffMs(S.fails, O); }
@@ -232,6 +263,7 @@ export function createRemote({ fetchFn = (typeof fetch === 'function' ? fetch.bi
     get status() { return S.status; },
     stats: () => ({ started: S.started, dead: S.dead, polls: S.polls, got: S.got, fails: S.fails, limited: S.limited, wait: S.wait,
       beats: S.beats, beatFails: S.beatFails, sent: S.sentKey,
-      live: S.liveKey === undefined ? null : S.liveKey ? 'known' : 'none', lives: S.lives, status: S.status, revives: S.revives }),
+      live: S.liveKey === undefined ? null : S.liveKey ? 'known' : 'none', lives: S.lives, status: S.status, revives: S.revives,
+      stale: S.stale, reopened: S.reopened }),
   };
 }

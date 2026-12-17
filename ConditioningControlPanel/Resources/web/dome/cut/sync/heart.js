@@ -54,6 +54,8 @@
  * room is turned or tilted, as the play window does.
  * ==========================================================================*/
 
+import { fitSpans, fitKey, isStandard } from './screenFit.js';   // lane DOME: the player's Session screen fit
+
 export const SCREEN_CHOICES = Object.freeze(['far', 'near', 'off']);
 export const SCREEN_DEFAULT = 'far';
 export const GLOW_CHOICES = Object.freeze(['soft', 'bright', 'off']);
@@ -309,6 +311,7 @@ export function createHeart({ THREE, parent, tone = null, screen = SCREEN_DEFAUL
   let choice = SCREEN_CHOICES.includes(screen) ? screen : SCREEN_DEFAULT;
   let glowChoice = GLOW_CHOICES.includes(glow) ? glow : GLOW_DEFAULT;
   let spans = pictureSpans(16 / 9, choice === 'off' ? SCREEN_DEFAULT : choice);
+  let fit = null, fitK = '';      // lane DOME: the player's Session screen fit (screenFit.js), null in Play
   let tex = null, video = null, opacity = 0, clock = 0, frames = 0;
 
   const U = {
@@ -352,6 +355,7 @@ export function createHeart({ THREE, parent, tone = null, screen = SCREEN_DEFAUL
   function applySpans() {
     const aspect = video && video.videoWidth > 0 ? video.videoWidth / Math.max(1, video.videoHeight) : 16 / 9;
     spans = pictureSpans(aspect, choice === 'off' ? SCREEN_DEFAULT : choice);
+    if (fit) spans = fitSpans(spans, fit);
     U.uEl.value = spans.el; U.uHalfAz.value = spans.halfAz; U.uHalfEl.value = spans.halfEl; U.uR.value = spans.r;
   }
 
@@ -382,6 +386,15 @@ export function createHeart({ THREE, parent, tone = null, screen = SCREEN_DEFAUL
       applySpans();
     },
     setScreen(v) { choice = SCREEN_CHOICES.includes(v) ? v : SCREEN_DEFAULT; applySpans(); },
+    /** Lane DOME: the player's screen fit (screenFit.js: distance, size, tilt), or null for the standard screen.
+     *  Cheap to call every frame: the spans are worked out again only when the fit changes. */
+    setFit(f) {
+      const k = f && !isStandard(f) ? fitKey(f) : '';
+      if (k === fitK) return;
+      fitK = k; fit = k ? f : null;
+      applySpans();
+    },
+    get fit() { return fitK || 'standard'; },
     /** Round 9 (lane HOUSE): the drain's soften (0..1, already held under the cap) and the melt's warp (0..1). */
     setCue(soften, melt) { U.uSoften.value = Math.max(0, Math.min(1, Number(soften) || 0)); U.uMelt.value = Math.max(0, Math.min(1, Number(melt) || 0)); },
     get cue() { return { soften: U.uSoften.value, melt: U.uMelt.value }; },
@@ -411,7 +424,7 @@ export function createHeart({ THREE, parent, tone = null, screen = SCREEN_DEFAUL
       PU.uBass.value = Math.max(0, drive.fog - 0.8);
     },
     stats() {
-      return { screen: choice, glow: glowChoice, opacity: Math.round(opacity * 100) / 100, frames, shown: pic.visible,
+      return { screen: choice, fit: fitK || 'standard', glow: glowChoice, opacity: Math.round(opacity * 100) / 100, frames, shown: pic.visible,
         spansDeg: { w: Math.round((2 * spans.halfAz) / DEG), h: Math.round((2 * spans.halfEl) / DEG) }, r: spans.r,
         video: video ? { w: video.videoWidth, h: video.videoHeight } : null, puffs: PUFFS.count };
     },

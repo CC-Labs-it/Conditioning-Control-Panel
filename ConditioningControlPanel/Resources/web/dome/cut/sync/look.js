@@ -37,6 +37,7 @@ import { motionK } from '../../core/motion.js';
 import { fullPalette, rgbToHsl, hslToRgb, hexToRgb, rgbToHex } from '../../air/tones.js';
 import { createReact, REACT_CHOICES, REACT_DEFAULT, heatPalette, heatStep } from './react.js';
 import { createHeart, SCREEN_CHOICES, SCREEN_DEFAULT, GLOW_CHOICES, GLOW_DEFAULT } from './heart.js';
+import { fitStore } from './screenFit.js';   // lane DOME: the Session screen's distance, size and tilt (options menu)
 import { createLights, createBeatMark, beatMarkMode } from './lights.js';
 import { createAir } from './air.js';
 import { tonePalette, toneRole } from './tone.js';   // TONE: the room's tone per section
@@ -141,6 +142,7 @@ export async function mountLook({ THREE, world, field, xr, dome, cut, boot, shel
 
     if (shell && shell.react) { shell.react.zoom = d.zoom; shell.react.fog = d.fog; shell.react.puffs = d.puffs; shell.react.sky = d.sky; }
     air.frame(dt, d);
+    heart.setFit(cut.theater ? fitStore().get() : null);   // lane DOME: a Session only; Play keeps the standard screen
     heart.frame(dt, d, cut.track ? 1 : 0);
     lights.setVideo(heart.texture, heart.live);
     lights.setHeart(heart.spans.el, heart.spans.halfAz, heart.spans.halfEl, heart.spans.r, heart.spans.drop);   // HAZE: the distance too, so the steam's pulse leaves from the picture; TUNE: the portrait drop
