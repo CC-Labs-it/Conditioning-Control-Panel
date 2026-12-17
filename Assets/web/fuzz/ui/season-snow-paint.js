@@ -82,10 +82,15 @@ function drawMaster(g, row, r) {
   }
 }
 
-/** The ink rim of the menu's snow (lane TC-MENU): white snow on the main menu's cream paper reads only with a cool rim. */
-export const INK_RIM = 'rgba(52,58,104,.62)';
-/** The atlas: ROWS sprites x 4 levels, built once per page. ink: the same sprites with a soft cool rim baked in (the main
- *  menu's pale paper, as the phone Shop sheet's caps take an ink line); the run's snow never asks for it. */
+/** The ink rim of the menu's snow (lane TC-MENU): white snow on the main menu's cream paper reads only with a cool rim.
+ *  Owner 2026-12-17 ("make the menu snow stronger too"): darker, and cast down and right as a soft shadow (INK_DROP). */
+export const INK_RIM = 'rgba(44,50,100,.8)';
+/** The menu sprite's baked shadow, as fractions of the sprite level: blur, then the drop right and down (the light is top
+ *  left). Baked once into the atlas: never a blur or a filter per frame. */
+export const INK_DROP = Object.freeze({ blur: 1 / 9, x: 1 / 22, y: 1 / 14 });
+/** The atlas: ROWS sprites x 4 levels, built once per page. ink: the same sprites with a soft cool shadow baked in and the
+ *  sprite laid twice over it, a filled flake rather than a pale ring (the main menu's pale paper, as the phone Shop sheet's
+ *  caps take an ink line); the run's snow never asks for it. */
 export function buildAtlas(doc, seed = 1201, { ink = false } = {}) {
   const atlas = makeCanvas(doc, 128, ROW_H * ROWS), g = atlas.getContext('2d');
   const master = makeCanvas(doc, 64, 64), mg = master.getContext('2d');
@@ -96,11 +101,15 @@ export function buildAtlas(doc, seed = 1201, { ink = false } = {}) {
     mg.clearRect(0, 0, 64, 64);
     drawMaster(mg, row, r);
     for (let l = 0; l < 4; l++) {
-      if (ink) { g.shadowColor = INK_RIM; g.shadowBlur = LEVELS[l] / 10; }
-      g.drawImage(master, 0, 0, 64, 64, LEVEL_X[l], row * ROW_H + 1, LEVELS[l], LEVELS[l]);
+      const L = LEVELS[l];
+      if (ink) {
+        g.shadowColor = INK_RIM; g.shadowBlur = L * INK_DROP.blur; g.shadowOffsetX = L * INK_DROP.x; g.shadowOffsetY = L * INK_DROP.y;
+        g.drawImage(master, 0, 0, 64, 64, LEVEL_X[l], row * ROW_H + 1, L, L);
+        g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; g.shadowOffsetX = 0; g.shadowOffsetY = 0;
+      }
+      g.drawImage(master, 0, 0, 64, 64, LEVEL_X[l], row * ROW_H + 1, L, L);
     }
   }
-  if (ink) { g.shadowColor = 'rgba(0,0,0,0)'; g.shadowBlur = 0; }
   return atlas;
 }
 
@@ -279,7 +288,7 @@ function drawCapImage(g, l, img, capTop, capH, capLeft, a, now, dpr) {
  * One frame. S = the scene; o = { dpr, capsA, calm, now, w, h, budget }. The caps whose heights changed re-render first
  * (the urgent ones at once, at most `budget` others, each no more than five times a second).
  */
-export function paintFrame(g, doc, atlas, S, { dpr = 1, capsA = 1, calm = false, now = 0, w = 0, h = 0, budget = 2, blur = true, ink = false } = {}) {
+export function paintFrame(g, doc, atlas, S, { dpr = 1, capsA = 1, calm = false, now = 0, w = 0, h = 0, budget = 2, blur = true, ink = false, near = 1 } = {}) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalAlpha = 1;
   g.clearRect(0, 0, g.canvas.width, g.canvas.height);
@@ -346,6 +355,7 @@ export function paintFrame(g, doc, atlas, S, { dpr = 1, capsA = 1, calm = false,
     const a = p.a0 * Math.min(1, p.age / 0.07) * (1 - t) * (1 - t);
     sprite(g, atlas, PUFF, p.x, p.y, p.size, 0, a * capsA, dpr);
   }
-  if (fa > 0) for (const f of fl) if (f.band === 2) sprite(g, atlas, BOKEH, f.x, f.y, f.size, 0, f.a * fa, dpr);
+  // near: the menu's close flakes read stronger on its pale paper (MENU_NEAR); the run passes nothing (1)
+  if (fa > 0) for (const f of fl) if (f.band === 2) sprite(g, atlas, BOKEH, f.x, f.y, f.size, 0, f.a * fa * near, dpr);
   g.globalAlpha = 1;
 }

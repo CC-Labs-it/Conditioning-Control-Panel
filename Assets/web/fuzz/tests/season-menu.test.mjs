@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mountMenuSnow, stepMenuSnow, MENU_SNOW_ID, MENU_BANDS, CALM_EVERY } from '../ui/season-snow.js';
+import { mountMenuSnow, stepMenuSnow, MENU_SNOW_ID, MENU_BANDS, MENU_SNOW_SCALE, MENU_NEAR, PHONE_BANDS, DESK_BANDS, CALM_EVERY } from '../ui/season-snow.js';
+import { INK_RIM, INK_DROP } from '../ui/season-snow-paint.js';
+import { wantFor } from '../ui/season-snow-fall.js';
 import { FALL_CEILING } from '../ui/season-snow-fall.js';
 import * as Sc from '../ui/season-snow-scene.js';
 import { seeded } from '../ui/season-snow-ledge.js';
@@ -219,4 +221,33 @@ test('the menu snow rests while the menu is still (covered or hidden) and comes 
   /* the menu's own still() goes through it, with the open-and-not-away test */
   const menu = code('../ui/main-menu.js');
   assert.match(menu, /const still = \(\) => \{[^}]*layerStop = holdLayer\(on, wornLayer, layerStop, open && !away\);\s*\};/);
+});
+
+/* Owner 2026-12-17 after the menu in the app: "make the menu snow stronger too". About double: bigger flakes (2 -> 2.4),
+ * denser (dust 2.5 -> 4, plane 2.5 -> 5, close 1 -> 5), the close flakes 3x stronger, and the menu's sprite filled and
+ * shadowed (a darker rim, cast down and right, the sprite laid twice). The run's snow is untouched. */
+test('the stronger menu snow: the menu-only numbers, the flake counts at both sizes, the ceiling, and the run unchanged', () => {
+  assert.equal(MENU_SNOW_SCALE, 2.4);
+  assert.deepEqual({ ...MENU_BANDS }, { dust: 4, plane: 5, close: 5 });
+  assert.equal(MENU_NEAR, 3);
+  assert.equal(INK_RIM, 'rgba(44,50,100,.8)');
+  assert.deepEqual({ ...INK_DROP }, { blur: 1 / 9, x: 1 / 22, y: 1 / 14 });
+  const at = (W, H) => wantFor(W / MENU_SNOW_SCALE, H / MENU_SNOW_SCALE, 1, MENU_BANDS);
+  assert.deepEqual(at(1280, 800), { dust: 259, plane: 302, close: 4 });
+  assert.deepEqual(at(390, 844), { dust: 83, plane: 97, close: 2 });
+  const big = at(3840, 2160);
+  assert.ok(big.dust + big.plane <= FALL_CEILING, 'the ceiling still holds on a 4K page');
+  /* the run: its own bands, its atlas without ink, no near */
+  assert.deepEqual({ ...PHONE_BANDS }, { dust: 1, plane: 1, close: 1 });
+  assert.deepEqual({ ...DESK_BANDS }, { dust: 1, plane: 1, close: 1 });
+  const snow = code('../ui/season-snow.js');
+  assert.match(snow, /const atlas = buildAtlas\(doc\);/);
+  assert.match(snow, /paintFrame\(g, doc, atlas, scene, \{ dpr, capsA, calm: calm\(\), now, w, h, blur: !phone, ink: sheet \}\);/);
+  assert.match(snow, /near: MENU_NEAR \}\);/);
+  const paint = code('../ui/season-snow-paint.js');
+  assert.match(paint, /near = 1 \} = \{\}\) \{/, 'near defaults to the run\'s strength');
+  /* baked once into the atlas, never a per-frame filter: the shadow is set only inside buildAtlas's ink branch */
+  const atlasBody = paint.split('export function buildAtlas(')[1].split('export function levelFor(')[0];
+  assert.match(atlasBody, /if \(ink\) \{\s*g\.shadowColor = INK_RIM;/);
+  assert.equal((paint.match(/shadowBlur|\.filter\s*=/g) || []).length, (atlasBody.match(/shadowBlur|\.filter\s*=/g) || []).length + (paint.split('export function renderCap(')[1].match(/shadowBlur|\.filter\s*=/g) || []).length, 'no shadow or filter in the frame painter');
 });

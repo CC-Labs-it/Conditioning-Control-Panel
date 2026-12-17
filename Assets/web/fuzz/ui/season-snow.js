@@ -506,8 +506,12 @@ export const MENU_SNOW_ID = 'tc-menu-snow';
 /** The menu draws the same snow MENU_SNOW_SCALE times larger (the scene runs on a page that much smaller, drawn at that much
  *  more pixels a px, so it stays sharp), and denser by MENU_BANDS, or the fine powder is lost on the pale paper. The
  *  FALL_CEILING still holds on the smaller page. */
-export const MENU_SNOW_SCALE = 2;
-export const MENU_BANDS = Object.freeze({ dust: 2.5, plane: 2.5, close: 1 });
+/* Owner 2026-12-17 ("make the menu snow stronger too"): about double what it was (scale 2, bands 2.5 / 2.5 / 1, close
+ * flakes as the run draws them), with the flakes filled and shadowed in the menu's own sprite (season-snow-paint.js ink). */
+export const MENU_SNOW_SCALE = 2.4;
+export const MENU_BANDS = Object.freeze({ dust: 4, plane: 5, close: 5 });
+/** The menu's close, out-of-focus flakes drawn this much stronger than the run's (paintFrame near). */
+export const MENU_NEAR = 3;
 const MENU_CSS = `
 /* lane TC-MENU (ui/season-snow.js mountMenuSnow): the main menu's falling snow, in season only */
 #${MENU_SNOW_ID} { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 1; transition: opacity 1s ease-in-out; }
@@ -570,7 +574,7 @@ export function mountMenuSnow({ doc = globalThis.document, win = doc?.defaultVie
     size();
     const k = MENU_SNOW_SCALE;
     stepMenuSnow(scene, now, dt, w / k, h / k);
-    paintFrame(g, doc, atlas, scene, { dpr: dpr * k, capsA: 0, calm: false, now, w: w / k, h: h / k, blur: false });
+    paintFrame(g, doc, atlas, scene, { dpr: dpr * k, capsA: 0, calm: false, now, w: w / k, h: h / k, blur: false, near: MENU_NEAR });
     canvas.classList.remove('tc-snow-off');
   }
   const onVis = () => {
