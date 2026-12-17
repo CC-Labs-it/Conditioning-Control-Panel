@@ -22,6 +22,18 @@ import { BRAND } from '../data/brand.js';
 import { isSmall } from './edition.js';
 import { EDITION_TAG_COPY } from '../data/content/small-funnel.js';
 
+/**
+ * A worn layer (the season's menu snow, wear() below) under the menu's still state: on = the menu is covered or the page
+ * hidden, so the layer stops; off again, with the menu open and not away, the layer starts once more. Answers the layer's
+ * stop handle, or null. Never two layers: a running layer is kept as it is. Off season there is no worn layer and nothing
+ * is called.
+ */
+export function holdLayer(on, worn, stop, live) {
+  if (on) { if (stop) stop(); return null; }
+  if (stop || !worn || !live) return stop || null;
+  return worn() || null;
+}
+
 const THUD = 'cubic-bezier(.2,1.5,.4,1)';
 const STAR = 'assets/adcard/sprite-star.webp', HEART = 'assets/adcard/sprite-heart.webp';
 const TINTS = ['#ff4fa8', '#7b5cff', '#ffd23f', '#1b1a17'];
@@ -422,6 +434,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     const on = !!doc.hidden || covered();
     root.classList.toggle('mm-still', on);
     for (const f of flying) f.hold(on);
+    layerStop = holdLayer(on, wornLayer, layerStop, open && !away);
   };
 
   /* ---- the flying llamas (the approved mockup's sendLlama / flockLoop): only once the llama ending is reached, never in

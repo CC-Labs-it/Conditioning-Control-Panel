@@ -9,6 +9,7 @@ import * as Sc from '../ui/season-snow-scene.js';
 import { seeded } from '../ui/season-snow-ledge.js';
 import { DRESS_SPOTS } from '../ui/season-dress.js';
 import { dressMenu, MENU_DRESS, MENU_DRESS_CSS } from '../ui/season-menu.js';
+import { holdLayer } from '../ui/main-menu.js';
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const code = (p) => src(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
@@ -183,4 +184,39 @@ test('the menu wears it: the logo box takes the motion in flight; the layer stop
   assert.match(menu, /show\(\) \{[\s\S]{0,200}if \(wornLayer && !layerStop\) layerStop = wornLayer\(\) \|\| null;/, 'back from a visit: it starts again');
   assert.match(menu, /const gone = \(\) => \{ clearFx\(\); if \(layerStop\) \{ layerStop\(\); layerStop = null; \} root\.remove\(\); \};/, 'gone: stopped');
   assert.match(menu, /b\.currentTime = a\.currentTime/, 'the entrance in flight carries over at the same moment');
+});
+
+test('the menu snow rests while the menu is still (covered or hidden) and comes back once, never twice', () => {
+  const p = fakePage();
+  let calls = 0;
+  const worn = () => { calls++; return mountMenuSnow({ doc: p.doc, win: p.win, host: p.host, before: p.flock })?.stop; };
+  let stop = holdLayer(false, worn, null, true);
+  assert.equal(typeof stop, 'function');
+  assert.equal(p.rafs.size, 1, 'open and uncovered: one frame clock');
+  stop = holdLayer(false, worn, stop, true);
+  assert.equal(calls, 1, 'a running layer is kept: never two');
+  assert.equal(p.host.children.filter((c) => c.id === MENU_SNOW_ID).length, 1);
+  /* still on (a sub-page covers the menu, or the page is hidden): no pending frame, no canvas, no timer */
+  stop = holdLayer(true, worn, stop, true);
+  assert.equal(stop, null);
+  assert.equal(p.rafs.size, 0, 'no pending frame');
+  assert.equal(p.live.size, 0, 'no timer');
+  assert.equal(p.doc.getElementById(MENU_SNOW_ID), null, 'no canvas');
+  stop = holdLayer(true, worn, stop, true);
+  assert.equal(calls, 1, 'still again: nothing started');
+  /* still off: one layer back */
+  stop = holdLayer(false, worn, stop, true);
+  assert.equal(calls, 2);
+  assert.equal(p.rafs.size, 1);
+  assert.equal(p.host.children.filter((c) => c.id === MENU_SNOW_ID).length, 1, 'one layer back');
+  stop();
+  /* away for a visit or closed: still off starts nothing (show() brings it back) */
+  assert.equal(holdLayer(false, worn, null, false), null);
+  assert.equal(calls, 2);
+  /* off season there is no worn layer: nothing is called either way */
+  assert.equal(holdLayer(true, null, null, true), null);
+  assert.equal(holdLayer(false, null, null, true), null);
+  /* the menu's own still() goes through it, with the open-and-not-away test */
+  const menu = code('../ui/main-menu.js');
+  assert.match(menu, /const still = \(\) => \{[^}]*layerStop = holdLayer\(on, wornLayer, layerStop, open && !away\);\s*\};/);
 });
