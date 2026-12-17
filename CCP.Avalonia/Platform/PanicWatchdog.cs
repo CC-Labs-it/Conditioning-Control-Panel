@@ -145,6 +145,12 @@ internal static class PanicWatchdog
         Step("race engine download", RaceEngineDownload.Cancel);
         Step("Linux game shells", Views.Games.LinuxRaceHost.KillAll);
         Step("goon toys", ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close); // WPF MainWindow.xaml.cs:1170, before PanicStop
+        // Row B77 (review PK1 a): the mixer's stop alone leaves a funscript (its own render timer) and the audio-sync drive
+        // running. Both stops are thread-safe (no dispatcher call, no UI object), in the panic pass's order: audio sync,
+        // then the funscript, then the mixer. The audio-sync stop clears the mixer's layers first and then waits up to 1 s
+        // on its own chunk worker, so it runs bounded: the mixer's stop below is never more than BoundedStepMs later.
+        BoundedStep("audio sync", () => AudioSyncHost.Service?.StopSync());
+        Step("funscript", () => CoreHaptics.Service?.FunScript.OnVideoStopped());
         Step("haptics", () => CoreHaptics.Service?.PanicStop());
         Step("remote haptics", RemoteCommands.StopHaptics);
         // WPF RunEmergencyPanicTeardown (main 7e14c2870): the hold the real handler would open first; thread-safe.
@@ -162,8 +168,30 @@ internal static class PanicWatchdog
         Log.Information("PANIC FALLBACK complete");
     }
 
+    /// <summary>How long a bounded step may hold up the steps after it (rows B77, B88), as ToyLastStop bounds its stop.</summary>
+    internal const int BoundedStepMs = 300;
+
+    /// <summary>A step that might wait (on a worker, or a LibVLC call on a wedged player) runs on its own background
+    /// thread; the fallback waits for it at most <see cref="BoundedStepMs"/> and then goes on, the step left behind
+    /// with a Warning. The steps run one after another, so one hang must never stop every later step.</summary>
+    private static void BoundedStep(string name, Action step)
+    {
+        try
+        {
+            var thread = new Thread(() => Step(name, step)) { IsBackground = true, Name = "CCP panic fallback: " + name };
+            thread.Start();
+            if (!thread.Join(BoundedStepMs))
+                try { Log.Warning("PANIC FALLBACK: {Step} step did not finish within {Ms}ms; left behind", name, BoundedStepMs); } catch { }
+        }
+        catch (Exception ex) { try { Log.Warning("PANIC FALLBACK: {Step} step could not start: {Error}", name, ex.Message); } catch { } }
+    }
+
+    /// <summary>Test seam: each step's name as it starts, in order.</summary>
+    internal static Action<string>? StepStarting { get; set; }
+
     private static void Step(string name, Action step)
     {
+        try { StepStarting?.Invoke(name); } catch { }
         try { step(); }
         catch (Exception ex) { try { Log.Warning("PANIC FALLBACK: {Step} step failed: {Error}", name, ex.Message); } catch { } }
     }

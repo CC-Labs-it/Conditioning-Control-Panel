@@ -37,6 +37,22 @@ public sealed class PanicLeftoversTests
         finally { slot.SetValue(null, previous); }
     });
 
+    /// <summary>Row B77 (review PK1 a): the off-thread fallback stops the audio-sync drive and the funscript, both
+    /// BEFORE the mixer's panic stop, as the panic pass does.</summary>
+    [Fact]
+    public Task TheFallbackStopsAudioSyncAndTheFunscriptBeforeTheMixer() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var steps = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        PanicWatchdog.StepStarting = steps.Enqueue;
+        try { await Task.Run(PanicWatchdog.Teardown); }
+        finally { PanicWatchdog.StepStarting = null; }
+        var order = steps.ToArray();
+        int sync = Array.IndexOf(order, "audio sync"), fun = Array.IndexOf(order, "funscript"), mixer = Array.IndexOf(order, "haptics");
+        Assert.True(sync >= 0, "no audio-sync step");
+        Assert.True(fun >= 0, "no funscript step");
+        Assert.True(sync < fun && fun < mixer, string.Join(", ", order));
+    });
+
     [Fact]
     public async Task WatchdogLeavesAThrownHandlerAlone()
     {
