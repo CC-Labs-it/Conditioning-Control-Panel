@@ -9,17 +9,29 @@
  * the full edition holds). The 1.0 lines are the owner's approved words (2026-12-01); the date stays a placeholder
  * (the card hides a date that is not real) until the deploy sets it. */
 
-export const GAME_VERSION = '1.0.1';
+export const GAME_VERSION = '1.0.2';
 
 /** True while the owner has not approved the words below. */
 export const CHANGELOG_DRAFT = false;
 
 /* 1.0.1 (owner 2026-12-02): 1.0 was out only a few hours, so 1.0.1 is ONE entry that recaps 1.0 too (its approved lines,
  * Mystery Boxes cut by the owner) under the five new 1.0.1 lines; the separate 1.0 entry is folded in here. */
+/* 1.0.2 (owner 2026-12-17): the Christmas update, four lines for everyone, approved as written. Only the newest entry
+ * carries the date placeholder (the web stage replaces exactly one); 1.0.1 has the day it went live. */
 export const CHANGELOG = Object.freeze([
   Object.freeze({
-    v: '1.0.1',
+    v: '1.0.2',
     date: '2026-12-..',
+    lines: Object.freeze([
+      { t: "Christmas, until 6 January: snow settles on the page and can be knocked off, the radio plays twelve Christmas songs, and the page wears some seasonal dressing.", ed: 'all' },
+      { t: "New to buy and keep: Fairy Lights and a Snow Shovel in Looks, and a Bauble in the Button Shop. Two stickers can only be earned during the season.", ed: 'all' },
+      { t: "The late game is tidier: the count stays readable, the quiz waits for room, and one badge at a time asks for a tap.", ed: 'all' },
+      { t: "One optional question after a run ends.", ed: 'all' },
+    ]),
+  }),
+  Object.freeze({
+    v: '1.0.1',
+    date: '2026-12-02',
     lines: Object.freeze([
       { t: "Cards that decide how a run ends now say so, and the ones you have already seen wear a sticker, so autopilot has to try a little harder.", ed: 'all' },
       { t: "The map stopped pointing somewhere you can no longer go.", ed: 'all' },
