@@ -404,6 +404,76 @@ public sealed class AppUpdaterTests
         });
     }
 
+    private sealed class RefusingFeed : HttpMessageHandler
+    {
+        public int Requests;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Requests);
+            throw new HttpRequestException("refused by the test");
+        }
+    }
+
+    // Row C74: the offer was open when a Lockdown started behind it, and Install was pressed afterwards. Nothing is
+    // hidden and the download never starts (it hid every window until it refused at the installer).
+    [Fact]
+    public async Task AnInstallAskedForUnderALockdownHidesNoWindow()
+    {
+        if (!OperatingSystem.IsWindows()) return;   // off Windows Install only opens the release page
+        var (latest, handler, lockdown, recovery) = (AppUpdater.Latest, AppUpdater.Handler, LockdownService.Current, LockdownService.RecoveryPathForTests);
+        var tmp = Directory.CreateTempSubdirectory("ccp-c74-").FullName;
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var lifetimeField = typeof(Application).GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .Single(f => typeof(global::Avalonia.Controls.ApplicationLifetimes.IApplicationLifetime).IsAssignableFrom(f.FieldType));
+            var oldLifetime = Application.Current!.ApplicationLifetime;
+            using var lifetime = new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime
+                { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var s = CoreSettings.Current;
+            var oldLock = (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys);
+            s.LockdownDoseKeeperEnabled = s.LockdownPossessionEnabled = false;
+            s.LockdownForceStrictLock = s.LockdownDisablePanicKey = s.LockdownBlockSystemKeys = false;
+            LockdownService.RecoveryPathForTests = Path.Combine(tmp, "lockdown_recovery.json");
+            var ld = LockdownService.Current = new LockdownService();
+            var feed = new RefusingFeed();
+            var host = new Window();
+            var hides = 0;
+            host.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty && e.NewValue is false) hides++; };
+            try
+            {
+                lifetimeField.SetValue(Application.Current, lifetime);
+                lifetime.MainWindow = host;
+                host.Show();
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
+                AppUpdater.Handler = feed;
+                AppUpdater.Latest = new ConditioningControlPanel.Models.UpdateInfo { Version = "99.1.0", IsNewer = true };
+                ld.Activate(TimeSpan.FromMinutes(30));
+                var install = AppUpdater.InstallAsync(host);
+                Assert.Same(install, await Task.WhenAny(install, Task.Delay(5000)));
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.Equal(0, hides);
+                Assert.True(host.IsVisible);
+                Assert.Equal(0, Volatile.Read(ref feed.Requests));
+            }
+            finally
+            {
+                if (ld.IsActive) ld.Deactivate();
+                foreach (var w in lifetime.Windows.ToList()) try { w.Close(); } catch { }
+                lifetimeField.SetValue(Application.Current, oldLifetime);
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", null);
+                (AppUpdater.Latest, AppUpdater.Handler) = (latest, handler);
+                (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys) = oldLock;
+                LockdownService.Current = lockdown;
+                LockdownService.RecoveryPathForTests = recovery;
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        });
+    }
+
     // WPF App.xaml.cs:5627 + StartupPresenter.cs:402-409: a panel started in the tray is loaded, so the update offer
     // still comes up; with no window on screen it opens ownerless, on its own taskbar entry.
     [Fact]

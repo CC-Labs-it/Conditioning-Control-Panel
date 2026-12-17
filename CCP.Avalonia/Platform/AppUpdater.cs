@@ -542,6 +542,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private static async Task DownloadAndRunAsync(Window owner, UpdateInfo info)
         {
+            // Row C74: a Lockdown that started behind an open offer: the Install hides no window and downloads nothing.
+            if (MainShellWindow.LockdownActive) { Log.Information("Update download held: a Lockdown is running"); return; }
             var progress = new UpdateProgressDialog { Topmost = true };
             // WPF :5071-5085 hides the main window and the avatar tube while it downloads; the
             // progress dialog stays up and owns the confirm (ShowDialog needs a visible owner).
