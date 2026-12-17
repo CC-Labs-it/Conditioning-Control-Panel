@@ -282,6 +282,42 @@ public sealed class RadioServiceTests : IDisposable
     }
 
     [Fact]
+    public void Tc_holds_music_until_all_windows_and_sessions_end_and_respects_pause_and_panic()
+    {
+        WriteShipped(("s-1", "S1", "drone"));
+        bool session = false;
+        var player = new FakePlayer();
+        var svc = CreateService(player, new AppSettings { RadioPlaylist = "drone" }, session: () => session);
+        svc.Play();
+        var first = svc.HoldForTc();
+        Assert.True(player.IsPaused);
+        var second = svc.HoldForTc();
+        first.Dispose();
+        first.Dispose();
+        svc.Play();
+        svc.Next();
+        svc.CheckSession();
+        Assert.True(player.IsPaused);
+        session = true;
+        second.Dispose();
+        svc.CheckSession();
+        Assert.True(player.IsPaused);
+        session = false;
+        svc.CheckSession();
+        Assert.True(svc.IsPlaying);
+
+        using (svc.HoldForTc()) svc.Pause();
+        svc.CheckSession();
+        Assert.True(player.IsPaused);
+        svc.Play();
+        using (svc.HoldForTc()) { }
+        Assert.False(svc.IsPlaying);
+        svc.Panic();
+        svc.CheckSession();
+        Assert.False(svc.IsPlaying);
+    }
+
+    [Fact]
     public void Session_pauses_radio_and_resumes_when_session_ends()
     {
         WriteShipped(("s-1", "S1", "drone"));

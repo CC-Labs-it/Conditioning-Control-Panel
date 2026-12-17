@@ -103,6 +103,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (_tcOpen) return;
             _tcOpen = true;
+            var radioHold = RadioService.Instance.HoldForTc();
+            Closed += (_, _) => radioHold.Dispose();
             _tcEdition = TcReadEdition();
             ResetTcStickers();
             TcExpoOnLaunch();

@@ -213,6 +213,25 @@ export function store(storage, run, life, extras) {
   try { storage?.setItem(SAVE_KEY, serialize(run, life, extras)); return true; } catch { return false; }
 }
 
+// A tab left at the menu may predate another tab's run. Patch only the requested
+// field on the latest raw save. Do not normalize its run or recreate a removed save.
+export function patchMenuSave(storage, section, key, value) {
+  try {
+    const raw = storage.getItem(SAVE_KEY);
+    if (!raw || raw.length > 400_000) return false;
+    const data = JSON.parse(raw);
+    if (data?.v !== SAVE_VERSION || !['extras', 'life'].includes(section)) return false;
+    if (section === 'extras' && data.extras == null) data.extras = {};
+    const target = data[section];
+    if (!target || typeof target !== 'object' || Array.isArray(target)) return false;
+    target[key] = value;
+    const next = JSON.stringify(data);
+    if (next.length > 400_000) return false;
+    storage.setItem(SAVE_KEY, next);
+    return true;
+  } catch { return false; }
+}
+
 export function forget(storage) {
   try { storage?.removeItem(SAVE_KEY); return true; } catch { return false; }
 }

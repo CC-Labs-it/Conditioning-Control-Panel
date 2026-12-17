@@ -15,7 +15,7 @@ import { CHAIN as EMI_UPGRADES } from './sim/takeover.js';  // featured after th
 import { MOODS, hasMoodRing, rollMoods } from './sim/moods.js';
 import { moodPickSpec } from './ui/mood-pick.js';
 import { renewNudge } from './ui/renewal-nudge.js';   // the Renewal nudge (owner 2026-12-01)   // the Mood Ring's start card (owner 2026-12-01)
-import { createLife, forget, load, parse, serialize, store, JOURNEY_PREVIEW, PLAYER_PREVIEW, SAVE_KEY, sleepingSky, saveSleepDue } from './sim/save.js';
+import { createLife, patchMenuSave, forget, load, parse, serialize, store, JOURNEY_PREVIEW, PLAYER_PREVIEW, SAVE_KEY, sleepingSky, saveSleepDue } from './sim/save.js';
 import { mountSaveSleep, openSkyAsleep } from './ui/save-sleep.js';   // small: the save-sleep note and the asleep Sky card
 import { createUi } from './ui/app.js';
 import { isKineticWave } from './ui/kinetic-waves.js';
@@ -45,7 +45,7 @@ import { mountHomeTip } from './ui/phone.js';
 import { previewBarAllowed, devConsoleAllowed, devChord } from './ui/preview-bar-model.js';
 import { menuDue, menuRows, MENU_REUSED, MENU_SOUNDS, menuSoundFile, sideStickers, llamaReached } from './ui/menu-model.js';   // the main menu, from the second launch on
 import { openMainMenu } from './ui/main-menu.js';
-import { menuRadio } from './ui/menu-radio.js';   // the lo-fi radio on the menu (owner 2026-12-17), all year
+import { menuRadio, MENU_RADIO_KEY } from './ui/menu-radio.js';   // the lo-fi radio on the menu (owner 2026-12-17), all year
 import { BOOK_EVENT, stickerArt } from './ui/sticker-book.js';
 import { STICKER_BY_ID } from './data/content/stickers.js';
 import { herdRoster, llamaPortrait } from './data/content/llamas.js';
@@ -208,7 +208,10 @@ function start(init) {
   const saveLife = () => {
     if (leaving) return;
     if (accepted || menuVisit) { persist(); return; }
-    if (saved) store(storage, saved.run ? run : null, life, extras);
+    if (saved) patchMenuSave(storage, 'life', 'notesRead', life.notesRead);
+  };
+  const saveRadio = () => {
+    if (!leaving && saved) patchMenuSave(storage, 'extras', MENU_RADIO_KEY, extras[MENU_RADIO_KEY]);
   };
   let menuNow = null;   // the main menu while it shows (showMenu below): the notepad's dot is repainted on it
   const notes = createNotesDesk({
@@ -648,8 +651,8 @@ function start(init) {
       notepad: { version: GAME_VERSION, dot: notes.dot, open: () => notes.openNotes(), phone: PHONE_SHELL,
         label: (dot) => (dot ? NOTES_COPY.padUnread : NOTES_COPY.pad) },
       /* The lo-fi radio bottom-right (ui/menu-radio.js): the run's own radio player on the game's kit, the saved run's
-         theme first. The player's play or pause is kept in extras beside the game's other sound choices (saveLife). */
-      radio: menuRadio({ audio, caps: init.caps || {}, niche: saved?.run?.picks?.f5 || null, extras, save: saveLife }),
+         theme first. A play or pause press changes only the menu preference on the newest save. */
+      radio: menuRadio({ audio, caps: init.caps || {}, niche: saved?.run?.picks?.f5 || null, showLevel: E.has(run, 'lofi_radio'), extras, save: saveRadio }),
       actions: {
         continue: () => { menu.leave('continue').then(leave).then(proceed); },
         /* A live run: the pause card's own two taps. An ended run starts over at once; no run goes on into the contract. */

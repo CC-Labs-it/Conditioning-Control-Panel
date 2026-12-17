@@ -130,8 +130,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private AppSettings? _hookedSettings;
         private List<RadioTrack> _shipped = new(), _all = new();
         private Task _manifestTask = Task.CompletedTask, _activeFetch = Task.CompletedTask, _prefetchTask = Task.CompletedTask;
-        private int _generation;
-        private bool _stopping, _pausedForSession, _started, _tcApplied;
+        private int _generation, _tcWindows;
+        private bool _stopping, _pausedForSession, _started, _tcApplied, _retryTcDownload;
         private DateTime? _lastManifestFetchUtc;
 
         public IReadOnlyList<RadioTrack> All => _all;
@@ -291,9 +291,26 @@ namespace ConditioningControlPanel.Avalonia.Platform
             Changed?.Invoke();
         }
 
+        // T&C owns music from its opening menu until the last window closes. Resume on the
+        // normal session tick only, so panic (which closes games before stopping radio) wins.
+        internal IDisposable HoldForTc()
+        {
+            _tcWindows++;
+            try { CheckSession(); }
+            catch (Exception ex) { Log.Debug(ex, "Radio: pausing for T&C"); }
+            bool released = false;
+            return new Restore(() =>
+            {
+                if (released) return;
+                released = true;
+                _tcWindows--;
+            });
+        }
+
         public void Play()
         {
             EnsureStarted();
+            if (_tcWindows > 0) return;
             _pausedForSession = false;
             if (_player.IsPaused) { _player.Resume(); Changed?.Invoke(); return; }
             if (_player.IsPlaying) return;
@@ -314,6 +331,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public void Play(RadioTrack track)
         {
             EnsureStarted();
+            if (_tcWindows > 0) return;
             _pausedForSession = false;
             var gen = ++_generation;
             StopPlayer();
@@ -347,7 +365,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (path != null)
                 {
                     Open(path);
-                    if (_isSessionRunning()) { PauseCore(); _pausedForSession = true; }
+                    if (_isSessionRunning()) { _retryTcDownload = false; _pausedForSession = true; PauseCore(); }
                 }
                 Changed?.Invoke();
                 PrefetchNext();
@@ -387,8 +405,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         internal void CheckSession()
         {
-            bool running = _isSessionRunning();
-            if (running && IsPlaying) { _pausedForSession = true; PauseCore(); }
+            bool running = _tcWindows > 0 || _isSessionRunning();
+            // Cancel an in-flight download's playback too. PauseCore invalidates its generation.
+            if (running && (IsPlaying || (_tcWindows > 0 && IsLoading)))
+            {
+                _retryTcDownload = IsLoading;
+                _pausedForSession = true;
+                PauseCore();
+            }
             else if (!running && _pausedForSession)
             {
                 _pausedForSession = false;
@@ -397,6 +421,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     try { _player.Resume(); } catch (Exception ex) { Log.Debug("Radio: resume after session: {E}", ex.Message); }
                     Changed?.Invoke();
                 }
+                else if (_retryTcDownload && Current != null) Play(Current); // interrupted download
             }
         }
 

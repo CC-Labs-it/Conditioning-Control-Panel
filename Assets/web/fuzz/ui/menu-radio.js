@@ -34,17 +34,18 @@ export const MENU_RADIO_MAX_MISSED = 3;
 
 /**
  * The menu's radio. audio: the game's kit (audio/kit.js). caps: the host's caps (caps.media). niche: the saved run's theme
- * (run.picks.f5) or null. extras / save: where the player's own choice is kept and how it is written (main.js saveLife).
+ * (run.picks.f5) or null. extras / save: where the player's own choice is kept and how it is written (main.js saveRadio).
  * Answers { mount(slot, { win, calm, still, ready }) -> { stop() } }: one player at a time, carried across a hide and a show
  * (same track, playing or not as it was).
  */
-export function menuRadio({ audio, caps = {}, niche = null, extras = {}, save = () => {}, load = loadFm, christmas = isChristmas,
+export function menuRadio({ audio, caps = {}, niche = null, showLevel = true, extras = {}, save = () => {}, load = loadFm, christmas = isChristmas,
   label = brandText(BY_ID[RADIO_SOURCE]?.name || 'Lo-fi Radio') } = {}) {
   let index = 0, playing = menuRadioWanted(extras), live = null;
   return {
     mount(slot, { win = slot.ownerDocument?.defaultView, calm = () => false, still = () => false, ready = () => {} } = {}) {
       live?.stop();
       const want = playing;
+      audio.mixer?.setListed?.(RADIO_SOURCE, showLevel);
       let player = null, dead = false, decided = !want, current = null, raf = 0, last = -Infinity;
       /* The start the page allows. A muted element proves nothing (a page lets muted sound through), so a muted game or
        * radio level shows paused; any other refusal than NotAllowedError is the file's own (the player's error path opens

@@ -9,7 +9,7 @@ import { RADIO_SOURCE, LOFI_BASE } from '../ui/unlocks/lofi-player.js';
 import { RADIO_FADE_MS, openMainMenu } from '../ui/main-menu.js';
 import { createMixer } from '../audio/mixer.js';
 import { BY_ID } from '../data/items.js';
-import { parse, serialize, createLife } from '../sim/save.js';
+import { parse, serialize, createLife, patchMenuSave, SAVE_KEY } from '../sim/save.js';
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const code = (p) => src(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
@@ -70,14 +70,14 @@ function fakeWin() {
   const rafs = new Map(); let n = 0;
   return { rafs, requestAnimationFrame: (f) => { rafs.set(++n, f); return n; }, cancelAnimationFrame: (k) => { rafs.delete(k); } };
 }
-async function mounted({ kit = fakeKit(), extras = {}, niche = null, christmas = () => false, slotOpts = {} } = {}) {
+async function mounted({ kit = fakeKit(), showLevel = true, extras = {}, niche = null, christmas = () => false, slotOpts = {} } = {}) {
   const FM = await loadPlayer();
   const made = [];
   const doc = { createElement: () => fakeEl(made), querySelector: () => ({}), head: { append() {} } };
   const slot = Object.assign(fakeEl(), { ownerDocument: doc });
   const win = fakeWin();
   const seasons = [], saves = [];
-  const radio = menuRadio({ audio: kit, caps: {}, niche, extras, save: () => saves.push({ ...extras }), christmas,
+  const radio = menuRadio({ audio: kit, caps: {}, niche, showLevel, extras, save: () => saves.push({ ...extras }), christmas,
     load: (season) => { seasons.push(season); return Promise.resolve(FM); } });
   const h = radio.mount(slot, { win, ...slotOpts });
   await tick(); await tick(); await tick();
@@ -230,6 +230,33 @@ test('a kit already sounding (a return from a visit): the radio starts on the ki
   m.h.stop();
 });
 
+test('the menu preview keeps a saved mute but hides the row until the run owns it', async () => {
+  const kit = fakeKit();
+  kit.mixer.restore({ [RADIO_SOURCE]: { muted: true, volume: 0.3 } });
+  const m = await mounted({ kit, showLevel: false });
+  assert.deepEqual(kit.mixer.sources(), []);
+  assert.equal(kit.mixer.levels()[0].muted, true);
+  m.h.stop();
+  kit.mixer.register(RADIO_SOURCE, 'Lo-fi Radio');
+  assert.equal(kit.mixer.sources()[0].volume, 0.3);
+});
+
+test('a stale menu press preserves newer run, lifetime and settings and never recreates a deleted save', () => {
+  const newer = { v: 2, run: { clock: 42 }, life: { runs: 9 }, extras: { muted: true }, future: 1 };
+  const storage = new Map([[SAVE_KEY, JSON.stringify(newer)]]);
+  storage.getItem = storage.get;
+  storage.setItem = storage.set;
+  assert.ok(patchMenuSave(storage, 'extras', MENU_RADIO_KEY, false));
+  newer.extras[MENU_RADIO_KEY] = false;
+  assert.deepEqual(JSON.parse(storage.get(SAVE_KEY)), newer);
+  assert.ok(patchMenuSave(storage, 'life', 'notesRead', '1.0.2'));
+  newer.life.notesRead = '1.0.2';
+  assert.deepEqual(JSON.parse(storage.get(SAVE_KEY)), newer);
+  storage.clear();
+  assert.equal(patchMenuSave(storage, 'extras', MENU_RADIO_KEY, true), false);
+  assert.equal(storage.size, 0);
+});
+
 test('handover: stop ends the file, the frame loop and the mixer row; a hide and a show keep the track and the choice', async () => {
   const m = await mounted();
   assert.equal(m.win.rafs.size, 1, 'one frame loop');
@@ -332,7 +359,7 @@ test('the menu: the corner is mounted with the menu, stopped on hide and on clos
   /* the keyboard: after the notepad in the page order, Enter and Space left to the buttons themselves */
   assert.ok(menu.indexOf("mk('div', 'mm-radio', root)") > menu.indexOf("mk('div', 'mm-note', root)"));
   const main = code('../main.js');
-  assert.match(main, /radio: menuRadio\(\{ audio, caps: init\.caps \|\| \{\}, niche: saved\?\.run\?\.picks\?\.f5 \|\| null, extras, save: saveLife \}\)/);
+  assert.match(main, /radio: menuRadio\(\{ audio, caps: init\.caps \|\| \{\}, niche: saved\?\.run\?\.picks\?\.f5 \|\| null, showLevel: E\.has\(run, 'lofi_radio'\), extras, save: saveRadio \}\)/);
   assert.doesNotMatch(main, /isChristmas\(\)[^\n]*menuRadio/);
 });
 
