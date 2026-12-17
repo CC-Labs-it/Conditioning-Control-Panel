@@ -75,17 +75,25 @@ namespace ConditioningControlPanel.Services
             if (next == EasyFactor) return;
             EasyFactor = next;
             Serilog.Log.Information("[RemoteControl] Easy: remote strength now x{Factor}", next);
+            // Row C94: an overlay write that throws (a settings subscriber) never keeps the toy at the stronger level: the
+            // remote haptic replays at the new factor and the changed event goes out; the error travels on after them.
             var s = CoreSettings.Current;
             var changed = false;
-            if (EasedSpiral.Rescale(s.SpiralOpacity, s.SpiralEnabled, next) is int sv) { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.SpiralOpacity, sv); s.SpiralOpacity = sv; changed = true; }
-            if (EasedPink.Rescale(s.PinkFilterOpacity, s.PinkFilterEnabled, next) is int pv) { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.PinkOpacity, pv); s.PinkFilterOpacity = pv; changed = true; }
-            if (changed)
+            try
             {
-                try { RefreshOverlays?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Easy refresh failed"); }
-                CoreSettings.Save();
+                if (EasedSpiral.Rescale(s.SpiralOpacity, s.SpiralEnabled, next) is int sv) { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.SpiralOpacity, sv); s.SpiralOpacity = sv; changed = true; }
+                if (EasedPink.Rescale(s.PinkFilterOpacity, s.PinkFilterEnabled, next) is int pv) { Remote.RemoteWearer.NoteWrite(Remote.RemoteHeld.PinkOpacity, pv); s.PinkFilterOpacity = pv; changed = true; }
+                if (changed)
+                {
+                    try { RefreshOverlays?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Easy refresh failed"); }
+                    CoreSettings.Save();
+                }
             }
-            RemoteHaptics.Rescale();
-            EasyChanged?.Invoke(null, EventArgs.Empty);
+            finally
+            {
+                RemoteHaptics.Rescale();
+                EasyChanged?.Invoke(null, EventArgs.Empty);
+            }
         }
 
         /// <summary>WPF ResetV2SessionState: session end, after the wearer's values were handed back.</summary>

@@ -573,6 +573,63 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C94: Easy whose overlay write throws once (a spiral opacity subscriber) still replays the remote haptic at the
+    // eased level and raises the changed event. Easy is applied once (x0.5, never x0.25) and nothing is posted again.
+    [Fact]
+    public void Easy_signal_with_a_throwing_overlay_write_still_eases_the_toy_once()
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+            CoreDispatch.InvokeProvider, CoreDispatch.PostProvider);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        var levels = new List<double>();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, new PopQuizSchedulerTests.FakeClock())
+        { Sink = steps => { levels.Add(steps[0].Pulse.Intensity); return null; } };
+        RemoteCommands.ResetEasy();
+        var s = settings.Current;
+        int throws = 0, eased = 0;
+        var posted = new List<Action>();
+        System.ComponentModel.PropertyChangedEventHandler throwOnSpiral = (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppSettings.SpiralOpacity) && throws++ == 0) throw new InvalidOperationException("stand-in subscriber");
+        };
+        EventHandler onEased = (_, _) => eased++;
+        try
+        {
+            (s.SpiralEnabled, s.SpiralOpacity, s.PinkFilterEnabled, s.PinkFilterOpacity) = (true, 60, false, 10);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute,
+                _ => ConditioningControlPanel.Services.Remote.RemoteWearer.HandBackAllButStrict(), f) { AutoPoll = false };
+            r.StartAsync("full").Wait();
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}")); r.PollOnceAsync().Wait();
+            var full = levels.Last();
+            CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
+            CoreDispatch.PostProvider = a => { posted.Add(a); a(); };
+            s.PropertyChanged += throwOnSpiral;
+            RemoteCommands.EasyChanged += onEased;
+
+            Assert.True(r.SendSignalAsync("easy").Result);
+            Assert.Equal(1, throws);
+            Assert.Empty(posted);
+            Assert.Equal(0.5, RemoteCommands.EasyFactor);
+            Assert.Equal(full / 2, levels.Last(), 3);
+            Assert.Equal(1, eased);
+            Assert.Equal("easy", (string?)f.Seen.Last().Body["text"]);
+        }
+        finally
+        {
+            s.PropertyChanged -= throwOnSpiral;
+            RemoteCommands.EasyChanged -= onEased;
+            RemoteCommands.RemoteHaptics.Stop();
+            RemoteCommands.ResetEasy();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            RemoteCommands.StopOverlays(); RemoteCommands.ReleaseOverlayStop();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+                CoreDispatch.InvokeProvider, CoreDispatch.PostProvider) = old;
+        }
+    }
+
     [Fact]
     public async Task More_signal_posts_without_stopping_and_rejects_unknown_kinds()
     {
