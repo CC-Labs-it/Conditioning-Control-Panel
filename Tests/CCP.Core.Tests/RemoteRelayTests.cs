@@ -1120,7 +1120,7 @@ public sealed class RemoteRelayTests
             await r.PollOnceAsync();
             Assert.True(s.StrictLockEnabled);
             ld.Activate(TimeSpan.FromMinutes(30));
-            Assert.True(ld.RecordedStrictLock);     // the controller's, recorded as the wearer's own
+            Assert.False(ld.RecordedStrictLock);    // row B145: the wearer's own from the start, never the controller's (ordering 1)
             Assert.False(s.PanicKeyEnabled);
 
             Poll(f, "{\"controller_connected\":false}");

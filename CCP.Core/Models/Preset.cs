@@ -597,8 +597,10 @@ namespace ConditioningControlPanel.Models
         {
             var lockdown = Services.LockdownService.Current;
             var inLockdown = lockdown?.IsActive == true;
-            var strict = inLockdown ? lockdown!.RecordedStrictLock : settings.StrictLockEnabled;
-            var panic = inLockdown ? lockdown!.RecordedPanicKey : settings.PanicKeyEnabled;
+            // Row B145 (C9): the recorded value only for what the Lockdown really forced; a value it left alone is the
+            // settings as they stand (a choice made during the Lockdown is the member's own).
+            var strict = inLockdown && lockdown!.ForcedStrictLock ? lockdown.RecordedStrictLock : settings.StrictLockEnabled;
+            var panic = inLockdown && lockdown!.DisabledPanicKey ? lockdown.RecordedPanicKey : settings.PanicKeyEnabled;
             strict = Services.Remote.RemoteWearer.OwnValue(Services.Remote.RemoteHeld.StrictLock, strict ? 1 : 0) != 0;
             return (strict, panic);
         }
