@@ -155,8 +155,45 @@ public sealed class RemoteRelayTests
         }
     }
 
+    [Fact]
+    public async Task StartingTwicePreservesTheOriginalSessionAndExitPostsOnce()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        f.Hold = true;
+        var first = r.StartAsync("light");
+        Assert.Same(first, r.StartAsync("light"));
+        f.Ready.TrySetResult();
+        var code = await first;
+        Assert.NotNull(code);
+        Assert.Equal(code, await r.StartAsync("full"));
+        Assert.Equal("light", r.Tier);
+        Assert.Single(f.Seen.Where(x => x.Path == "/v2/remote/start"));
+        await Task.WhenAll(r.NotifyExitOnce(), r.NotifyExitOnce());
+        Assert.Single(f.Seen.Where(x => x.Path == "/v2/remote/stop"));
+    }
+
+    [Fact]
+    public async Task SlowRelayStopCannotKeepTheSessionActiveOrOvertakeARestart()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        Assert.NotNull(await r.StartAsync("light"));
+        f.Hold = true;
+        var stop = r.StopAsync();
+        Assert.False(r.IsActive);
+        var restart = r.StartAsync("full");
+        Assert.False(restart.IsCompleted);
+        f.Ready.TrySetResult();
+        await stop;
+        Assert.NotNull(await restart);
+        Assert.Equal("full", r.Tier);
+    }
+
     private sealed class FakeRelay : HttpMessageHandler
     {
+        public bool Hold;
+        public readonly TaskCompletionSource Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly List<(string Path, JObject Body)> Seen = new();
         public Func<string, HttpResponseMessage> Answer = path => path switch
         {
@@ -167,6 +204,7 @@ public sealed class RemoteRelayTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
         {
             Seen.Add((r.RequestUri!.AbsolutePath, JObject.Parse(await r.Content!.ReadAsStringAsync(ct))));
+            if (Hold) await Ready.Task.WaitAsync(ct);
             return Answer(r.RequestUri.AbsolutePath);
         }
     }

@@ -159,7 +159,40 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>WPF StartSessionAsync: the new session code, or null (logged; see <see cref="LastStartFailedAuth"/>).</summary>
-        public async Task<string?> StartAsync(string tier)
+        public Task<string?> StartAsync(string tier)
+        {
+            lock (_lifecycle)
+            {
+                if (_starting is { IsCompleted: false }) return _starting;
+                if (IsActive) return Task.FromResult(SessionCode);
+                var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _starting = result.Task;
+                _ = StartOnceAsync(tier, _stopping, result);
+                return result.Task;
+            }
+        }
+
+        private readonly object _lifecycle = new();
+        private Task<string?>? _starting;
+        private Task _stopping = Task.CompletedTask;
+        private int _exitStopSent;
+
+        private async Task StartOnceAsync(string tier, Task previousStop, TaskCompletionSource<string?> result)
+        {
+            try
+            {
+                // A stop is account-wide. Do not send a new start ahead of a pending stop.
+                await previousStop.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                result.TrySetResult(await StartCoreAsync(tier).ConfigureAwait(false));
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "[RemoteControl] Previous stop or start failed");
+                result.TrySetResult(null);
+            }
+        }
+
+        private async Task<string?> StartCoreAsync(string tier)
         {
             LastStartFailedAuth = false;
             var uid = _unifiedId();
@@ -205,30 +238,48 @@ namespace ConditioningControlPanel.Services
             });
         }
 
-        /// <summary>WPF StopSessionAsync: tell the relay, then end here.</summary>
-        public async Task StopAsync()
+        public Task StopAsync() => EndLocal(false);
+
+        public void EndSessionNow() => _ = EndLocal(true);
+
+        private Task EndLocal(bool leashCut)
         {
-            if (!IsActive) return;
+            TaskCompletionSource finished;
+            lock (_lifecycle)
+            {
+                if (!IsActive || !_stopping.IsCompleted) return _stopping;
+                finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                _stopping = finished.Task;
+            }
             var uid = _unifiedId();
-            try { using var _ = await PostAsync("/v2/remote/stop", new { unified_id = uid }).ConfigureAwait(false); }
-            catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Stop request failed"); }
-            Cleanup();
+            try { Cleanup(leashCut); }
+            finally
+            {
+                _ = Task.Run(async () =>
+                {
+                    try { await NotifyStopAsync(uid).ConfigureAwait(false); }
+                    finally { finished.TrySetResult(); }
+                });
+            }
+            return finished.Task;
         }
 
-        /// <summary>WPF RemoteControlService.EndSessionNow: end HERE first and tell the relay after, without
-        /// waiting on it (the leash cut needs the controller gone at once, not after a network timeout).</summary>
-        public void EndSessionNow()
+        private async Task NotifyStopAsync(string? uid)
         {
-            if (!IsActive) return;
-            var uid = _unifiedId();
-            Cleanup(leashCut: true);
-            Log.Information("[RemoteControl] Session ended locally (leash cut)");
             if (string.IsNullOrEmpty(uid)) return;
-            _ = Task.Run(async () =>
+            try { using var response = await PostAsync("/v2/remote/stop", new { unified_id = uid }).ConfigureAwait(false); }
+            catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Stop request failed"); }
+        }
+
+        internal Task ExitStop { get; private set; } = Task.CompletedTask;
+        public Task NotifyExitOnce()
+        {
+            if (IsActive && Interlocked.Exchange(ref _exitStopSent, 1) == 0)
             {
-                try { using var _ = await PostAsync("/v2/remote/stop", new { unified_id = uid }).ConfigureAwait(false); }
-                catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Stop request after a local end failed"); }
-            });
+                var uid = _unifiedId();
+                ExitStop = Task.Run(() => NotifyStopAsync(uid));
+            }
+            return ExitStop;
         }
 
         /// <summary>WPF CleanupSession: everything the controller started stops; the subject's own run stays.</summary>

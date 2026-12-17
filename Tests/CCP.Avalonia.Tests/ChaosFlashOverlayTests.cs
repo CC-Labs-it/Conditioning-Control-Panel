@@ -385,7 +385,7 @@ public sealed class ChaosFlashOverlayTests
     }
 
     [Fact]
-    public async Task ShowPicksLocalPoolAndUsesPrimaryOrVirtualStage()
+    public async Task ShowPicksLocalPoolAndUsesChosenScreenOrVirtualStage()
     {
         var gif = WriteGif(out var dir);
         Directory.CreateDirectory(Path.Combine(dir, "images"));
@@ -407,10 +407,11 @@ public sealed class ChaosFlashOverlayTests
                 CoreSettings.Current.DualMonitorEnabled = false;
                 ChaosFlashOverlay.Show(new global::Avalonia.Controls.Border());
                 await ChaosFlashOverlay.LastShow!;
-                var primary = Assert.Single(ChaosFlashOverlay.Shown);
-                Assert.Equal(1920, primary.Width);
-                Assert.Equal(new PixelPoint(0, 0), primary.Position);
-                Assert.NotNull(primary.Spiral.Source);
+                var secondary = Assert.Single(ChaosFlashOverlay.Shown);
+                Assert.Equal(1280, secondary.Width);
+                Assert.Equal(new PixelPoint(1920, 0), secondary.Position);
+                Assert.NotNull(secondary.Spiral.Source);
+                CoreSettings.Current.GlobalTargetMonitor = -1;
                 CoreSettings.Current.DualMonitorEnabled = true;
                 ChaosFlashOverlay.Show(new global::Avalonia.Controls.Border());
                 await ChaosFlashOverlay.LastShow!;

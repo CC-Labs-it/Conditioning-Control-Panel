@@ -1378,6 +1378,7 @@ namespace ConditioningControlPanel.Avalonia
                 _desktopDispatch.Attach();
                 desktop.ShutdownRequested += (_, e) =>
                 {
+                    Platform.TcLegacySaveReader.Interrupt();
                     // WPF App.OnSessionEnding: a logoff or OS shutdown (Avalonia raises this request for both) puts the
                     // real wallpaper back before anything else, so a "Run with CCP" collage never stays behind as the
                     // desktop. An ordinary quit gets here too, which only moves the exit's own restore earlier.
@@ -2458,7 +2459,11 @@ namespace ConditioningControlPanel.Avalonia
         {
             try { shell?.CancelAutonomyPulses(); } catch (Exception ex) { Serilog.Log.Debug("Exit pulse cancel failed: {E}", ex.Message); }
             // WPF SettleTemporarySettingsForExit (WindowChrome.cs:406): a connected controller's strict lock goes back too.
-            try { if (Views.Tabs.RemoteControlTabView.Relay is { IsValueCreated: true } relay) relay.Value.ReleaseHoldingsForExit(); }
+            try { if (Views.Tabs.RemoteControlTabView.Relay is { IsValueCreated: true } relay)
+                {
+                    try { relay.Value.ReleaseHoldingsForExit(); }
+                    finally { _ = relay.Value.NotifyExitOnce(); }
+                } }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: remote holdings release failed"); }
             try { save(); }
             catch { /* SettingsService logs save failures; exit must continue */ }
@@ -2650,7 +2655,15 @@ namespace ConditioningControlPanel.Avalonia
 
             ExitStep("final sync push and saves");
             // WPF App.OnExit: a best-effort final push, capped at 2 s (off the UI thread, as WPF's Task.Run).
-            try { if (Platform.AccountSeed.Sync is { Loaded: true } sync) System.Threading.Tasks.Task.Run(() => sync.PushAsync("shutdown")).Wait(TimeSpan.FromSeconds(2)); }
+            try
+            {
+                var push = Platform.AccountSeed.Sync is { Loaded: true } sync
+                    ? System.Threading.Tasks.Task.Run(() => sync.PushAsync("shutdown"))
+                    : System.Threading.Tasks.Task.CompletedTask;
+                var stop = Views.Tabs.RemoteControlTabView.Relay is { IsValueCreated: true } relay
+                    ? relay.Value.NotifyExitOnce() : System.Threading.Tasks.Task.CompletedTask;
+                System.Threading.Tasks.Task.WhenAll(push, stop).Wait(TimeSpan.FromSeconds(2));
+            }
             catch { /* never block exit */ }
             Platform.AccountSeed.Sync?.StopHeartbeat();
             Platform.ActivityIdleSource.Stop();   // WPF App.OnExit: ActivityTracker?.Dispose()
