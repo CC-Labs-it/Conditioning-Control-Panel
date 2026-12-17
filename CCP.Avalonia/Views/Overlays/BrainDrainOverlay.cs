@@ -56,7 +56,8 @@ internal static class BrainDrainOverlay
     /// pump blurs and melts what it hands over (Core <c>BrainDrainFrameFx</c>).</summary>
     internal static Func<PixelRect, TimeSpan, PumpLook, BrainDrainCapturePump?> CreatePump = (bounds, interval, look) => DesktopFrames.OnWindows()
         ? new BrainDrainCapturePump(bounds, interval, look.Downscale, look.Melt, look.NoiseShort)
-        : DesktopFrames.Source is { } source
+        // A refused portal retains its source. A pump here would rebuild the KWin fallback every tick.
+        : DesktopFrames.Source is { Usable: true } source
             ? new BrainDrainCapturePump(() => source.Capture(bounds, look.Downscale), interval, look.Downscale, look.Melt, look.NoiseShort)
             : null;
     /// <summary>True where the drain draws frames of its own (Windows, and Linux with a frame source). Those frames win over

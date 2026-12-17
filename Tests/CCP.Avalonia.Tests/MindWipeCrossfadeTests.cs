@@ -24,6 +24,66 @@ public sealed class MindWipeCrossfadeTests
     private const long ClipMs = 1000;
 
     [Fact]
+    public void Windows_default_mind_wipe_schedules_the_overlap_from_the_mp3_without_its_tail()
+    {
+        var path = Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot, "Assets", "sounds", "mindwipe", "mindwipe.mp3");
+        Assert.Null(LibVlcAudio.OpenWindowsVoiceClip(path, loop: true, mindWipe: false));
+        using var input = Assert.IsType<TailedClipInput>(LibVlcAudio.OpenWindowsVoiceClip(path, loop: true, mindWipe: true));
+        long length = (long)input.ClipLength.TotalMilliseconds;
+        // The shipping MP3 has 97 frames of 1152 samples at 44.1 kHz.
+        Assert.InRange(length, 2500L, 2550L);
+        Assert.Equal(length, LibVlcAudio.VoiceLengthMs(input.ClipLength, 0));
+        var padded = length + TailedClipInput.TailMs;
+        var scheduled = LibVlcAudio.VoiceLengthMs(input.ClipLength, padded);
+        Assert.Equal(length, scheduled);
+        Assert.Equal(length, LibVlcAudio.VoiceLengthMs(TimeSpan.Zero, length));
+
+        var clock = new StepClock();
+        var copies = new List<Copy>();
+        using var loop = new OverlapLoop(end =>
+        {
+            var c = new Copy(clock, end, copies.Count, scheduled);
+            copies.Add(c);
+            return c;
+        }, () => { }, clock);
+        Assert.True(loop.Start());
+        clock.Advance(length - OverlapLoop.OverlapMs - 1);
+        Assert.Single(copies);
+        clock.Advance(1);
+        Assert.Equal(2, loop.LiveCopies);
+        Assert.Equal(length - OverlapLoop.OverlapMs, copies[1].StartedAt);
+        clock.Advance(padded - clock.Now);
+        copies[0].EndIfDone(padded);
+        Assert.Equal(1, loop.LiveCopies);
+        clock.Advance(2 * (length - OverlapLoop.OverlapMs) - clock.Now);
+        Assert.Equal(3, copies.Count);
+        Assert.Equal(2, loop.LiveCopies);
+    }
+
+    [Fact]
+    public void A_short_custom_mind_wipe_uses_the_file_decoder_and_releases_the_probe()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(dir.FullName, "short.wav");
+        try
+        {
+            using (var w = new BinaryWriter(File.Create(path)))
+            {
+                const int data = 8000;   // 500 ms
+                w.Write("RIFF"u8); w.Write(36 + data); w.Write("WAVE"u8);
+                w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
+                w.Write(8000); w.Write(16000); w.Write((short)2); w.Write((short)16);
+                w.Write("data"u8); w.Write(data); w.Write(new byte[data]);
+            }
+            using (var shot = LibVlcAudio.OpenWindowsVoiceClip(path, loop: false, mindWipe: true))
+                Assert.NotNull(shot);
+            Assert.Null(LibVlcAudio.OpenWindowsVoiceClip(path, loop: true, mindWipe: true));
+            using var exclusive = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void The_loop_overlaps_two_players_for_120_ms_at_every_seam_and_both_follow_the_dial() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
@@ -152,7 +212,7 @@ public sealed class MindWipeCrossfadeTests
         Assert.Equal(0, loop.LiveCopies);
     }
 
-    private sealed class Copy(StepClock clock, Action onEnded, int index) : ILoopCopy
+    private sealed class Copy(StepClock clock, Action onEnded, int index, long lengthMs = ClipMs) : ILoopCopy
     {
         public readonly int Index = index;
         public long StartedAt = -1;
@@ -163,7 +223,7 @@ public sealed class MindWipeCrossfadeTests
         public double Volume { set => Level = value; }
         public Action<long>? Started { get; set; }
         public bool Failed => _failed;
-        public bool Play() { StartedAt = clock.Now; Started?.Invoke(ClipMs); return true; }
+        public bool Play() { StartedAt = clock.Now; Started?.Invoke(lengthMs); return true; }
         public void SetPaused(bool paused) { }
         public void EndIfDone(long length) { if (Sounding && clock.Now >= StartedAt + length) Dispose(); }
         public void Fail() { _failed = true; Dispose(); }

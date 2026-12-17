@@ -56,6 +56,42 @@ public sealed class EnhancementScreenMirrorTests {
         });
     private static Window? Fullscreen(EnhancementPlayerWindow player) => player.VideoFullscreenWindow;
     [Theory]
+    [InlineData(-3840, -180, 3840, 2160, 1.5, 2560, 1440)]
+    [InlineData(1920, 240, 2560, 1440, 1.25, 2048, 1152)]
+    [InlineData(0, 0, 1920, 1080, 1.0, 1920, 1080)]
+    public Task FullscreenPlacementUsesThePlayerDisplay(int x, int y, int width, int height, double scale, int dipW, int dipH) =>
+        Run(false, (_, _, _, _) => {
+            var target = MakeScreen(x, x == 0);
+            typeof(Screen).GetProperty(nameof(Screen.Bounds))!.SetValue(target, new PixelRect(x, y, width, height));
+            typeof(Screen).GetProperty(nameof(Screen.Scaling))!.SetValue(target, scale);
+            var host = new Window { Width = 400, Height = 300, WindowStartupLocation = WindowStartupLocation.Manual };
+            try {
+                EnhancementPlayerWindow.PlaceVideoHost(host, target);
+                Assert.Equal(new PixelPoint(x, y), host.Position);
+                Assert.Equal((double)dipW, host.Width);
+                Assert.Equal((double)dipH, host.Height);
+            } finally { host.Close(); }
+        });
+
+    [Fact]
+    public Task FullscreenWebViewCanResyncWithoutAnotherLayoutChange() => Run(false, (player, browser, _, _) => {
+        browser.RetryFailedConstruction = true;
+        browser.NativeViewFactory = () => new NativeWebView();
+        browser.OnNativeFullscreenEntered();
+        Assert.Same(browser, Fullscreen(player)!.Content);
+        Assert.True(browser.Navigate(new Uri("http://127.0.0.1/video")));
+        Dispatcher.UIThread.RunJobs();
+        var calls = 0;
+        browser.NativeBoundsResyncForTests = _ => calls++;
+        browser.ResyncAfterFullscreenMove();
+        browser.ResyncAfterFullscreenMove();
+        Assert.Equal(0, calls);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(calls > 0);
+        browser.OnWebMessage(EnhancementPlayerWindow.BrowserExitFullscreenMessage);
+        Assert.Null(Fullscreen(player));
+    });
+    [Theory]
     [InlineData("page")]
     [InlineData("escape")]
     [InlineData("f11")]

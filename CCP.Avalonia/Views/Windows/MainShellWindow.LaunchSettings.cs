@@ -15,6 +15,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SessionAutostart.SetStartupState(enabled);
             else if (enabled) SessionAutostart.RepairMissingTarget();
             var shell = sessions is null ? new MainShellWindow() : new MainShellWindow(sessions);
+            // The Chaster service starts while the splash can still be the main window (#1951).
+            if (ChasterHead.Service is { } chaster) shell.InitializeChasterFlash(chaster);
             shell._launchSettingsApplied = true;
             return shell;
         }

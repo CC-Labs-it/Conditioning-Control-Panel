@@ -54,6 +54,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             native.DetachedFromVisualTree += (_, _) => Unwatch();
         }
 
+        // A reparented player can change native scale without a managed Bounds change.
+        internal void ResyncAfterFullscreenMove()
+        {
+            if (_web is { } native) QueueNativeBoundsResync(native);
+        }
+
         private void QueueNativeBoundsResync(NativeWebView native)
         {
             if (_boundsResyncQueued) return;

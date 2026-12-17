@@ -408,7 +408,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch (Exception ex) { Log.Debug("Gaze refine open failed: {Error}", ex.Message); CloseRefine(true); return false; }
         }
 
-        private static bool CanGazePop(AmbientBubble b) => b.Clickable && !b.Popping
+        private static bool CanGazePop(AmbientBubble b) => b.Clickable && !b.Popping && !b.ClaimedByAvatar
             && (b.Spec == null || (!b.Spec.IsLive && !b.Spec.IsTease && !b.Spec.IsBrittle));
 
         private bool Alive(object target)

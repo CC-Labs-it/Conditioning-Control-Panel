@@ -637,12 +637,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// (MindWipeService.cs:55): the next copy starts 120 ms before the current one ends, because
         /// LibVLC's own <c>:input-repeat</c> reopens the input and left a measured 64 ms of silence
         /// at every restart.</summary>
-        internal MindWipePlayer.IVoice? PlayVoice(string path, double volume, bool loop, Action onEnded)
+        internal MindWipePlayer.IVoice? PlayVoice(string path, double volume, bool loop, Action onEnded) =>
+            PlayVoice(path, volume, loop, onEnded, mindWipe: false);
+
+        internal MindWipePlayer.IVoice? PlayMindWipeVoice(string path, double volume, bool loop, Action onEnded) =>
+            PlayVoice(path, volume, loop, onEnded, mindWipe: true);
+
+        private MindWipePlayer.IVoice? PlayVoice(string path, double volume, bool loop, Action onEnded, bool mindWipe)
         {
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
             if (loop)
             {
-                var l = new OverlapLoop(ended => NewVoice(path, ended, loop: true), onEnded) { Volume = volume };
+                var l = new OverlapLoop(ended => NewVoice(path, ended, loop: true, mindWipe: mindWipe), onEnded) { Volume = volume };
                 return l.Start() ? l : null;
             }
             var voice = NewVoice(path, onEnded);
@@ -697,17 +703,45 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Test seam: runs on every non-looping voice before it plays.</summary>
         internal static Action<MediaPlayer>? ConfigureVoice;
         internal static Action? BeforeLoopPlay;
-        private Voice NewVoice(string path, Action onEnded, bool loop = false)
+
+        // The Windows DirectSound flush can lose ~1.1 s of a file, well beyond the 120 ms Mind Wipe overlap.
+        // Leave the other loops on their existing decoder. TryOpen also limits the header scan to 8 MB.
+        internal static TailedClipInput? OpenWindowsVoiceClip(string path, bool loop, bool mindWipe)
         {
-            // Windows: the same silent tail as a one-shot, or the clip loses its last ~1.1 s. A loop keeps LibVLC's
-            // decoder: its next copy starts before this one ends, so nothing audible is left to flush.
-            var clip = !loop && TailOneShots() ? TailedClipInput.TryOpen(path) : null;
-            Media media;
-            if (clip != null) media = new Media(_vlc, clip, clip.MediaOptions());
-            else { media = new Media(_vlc, path, FromType.FromPath); media.AddOption(NoVideo); }
-            var player = new MediaPlayer(media);
-            if (loop) ConfigureLoopVoice?.Invoke(player); else ConfigureVoice?.Invoke(player);
-            return new Voice(player, media, onEnded, clip, clip?.ClipLength ?? default);
+            if (loop && !mindWipe) return null;
+            var clip = TailedClipInput.TryOpen(path);
+            if (!loop || clip == null) return clip;
+            // Keep at most two copies in the overlap. For very short custom clips a third copy would
+            // start before even the first copy's padding finishes, so keep the original file decoder.
+            if (clip.ClipLength.TotalMilliseconds >= TailedClipInput.TailMs + 2 * OverlapLoop.OverlapMs) return clip;
+            clip.Dispose();
+            return null;
+        }
+
+        // Raw audio can report zero or a length including the silent tail. Only the clip sets the next seam.
+        internal static long VoiceLengthMs(TimeSpan clipLength, long playerLength) =>
+            clipLength > TimeSpan.Zero ? (long)clipLength.TotalMilliseconds : Math.Max(0, playerLength);
+
+        private Voice NewVoice(string path, Action onEnded, bool loop = false, bool mindWipe = false)
+        {
+            var clip = TailOneShots() ? OpenWindowsVoiceClip(path, loop, mindWipe) : null;
+            Media? media = null;
+            MediaPlayer? player = null;
+            try
+            {
+                if (clip != null) media = new Media(_vlc, clip, clip.MediaOptions());
+                else { media = new Media(_vlc, path, FromType.FromPath); media.AddOption(NoVideo); }
+                player = new MediaPlayer(media);
+                if (loop) ConfigureLoopVoice?.Invoke(player); else ConfigureVoice?.Invoke(player);
+                return new Voice(player, media, onEnded, clip, clip?.ClipLength ?? default);
+            }
+            catch
+            {
+                player?.Dispose();
+                media?.Dispose();
+                clip?.Dispose();
+                throw;
+            }
         }
 
         internal static Action<MediaPlayer> RouteVoice = ApplyPreferredDevice;
@@ -747,7 +781,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                             lock (player)
                             {
                                 if (_done != 0) return;
-                                if (first) length = player.Length is > 0 and var known ? known : (long)clipLength.TotalMilliseconds;
+                                if (first) length = VoiceLengthMs(clipLength, player.Length);
                                 if (_pauseRequested && player.IsPlaying) player.SetPause(true);
                             }
                             if (first) Fire(() => Started?.Invoke(length));

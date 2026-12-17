@@ -5,6 +5,8 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Services;
@@ -94,12 +96,14 @@ public partial class EnhancementPlayerWindow {
                 var mirror = ScreenMirrorHead.For(this);
                 if (mirror?.EnableMirror() == true) _videoMirror = mirror;
             }
-            var screen = Screens.ScreenFromWindow(this)?.Bounds ?? default;
+            var target = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+            var screen = target?.Bounds ?? default;
             var host = new Window {
                 WindowDecorations = WindowDecorations.None, CanResize = false, ShowInTaskbar = false,
                 Topmost = true, Background = Brushes.Black, WindowStartupLocation = WindowStartupLocation.Manual,
                 Position = new global::Avalonia.PixelPoint(screen.X + 100, screen.Y + 100), Width = 400, Height = 300,
             };
+            if (OperatingSystem.IsWindows()) PlaceVideoHost(host, target);
             _videoFullscreenWindow = host; _videoHostClosed = false;
             FullscreenPlayers.Add(this);
             host.Closing += OnVideoHostClosing; host.Closed += (_, _) => { _videoHostClosed = true; if (!_videoTransition) ExitVideoFullscreen(false); };
@@ -109,6 +113,7 @@ public partial class EnhancementPlayerWindow {
             using var moving = VideoMoveOverride?.Invoke() ?? _videoBrowser.BeginReparenting();
             ((Grid)_videoPane.Child!).Children.Remove(_videoBrowser); host.Content = _videoBrowser;
             host.Show(); host.WindowState = WindowState.FullScreen;
+            if (OperatingSystem.IsWindows()) SettleVideoHost(host);
             _ = _videoBrowser.InvokeScriptAsync("window._ccpForcedFs = true;");
             ArmCursor(); ReassertEffects();
         } catch (Exception ex) { Serilog.Log.Warning(ex, "Deeper fullscreen entry failed"); _videoExitPending = true; }
@@ -117,6 +122,32 @@ public partial class EnhancementPlayerWindow {
             if (_videoExitPending) { _videoExitPending = false; ExitVideoFullscreen(); }
         }
     }
+    // #1954. Window coordinates are physical pixels, but Avalonia measures the client in DIPs.
+    internal static void PlaceVideoHost(Window host, Screen? target) {
+        if (target == null || target.Bounds.Width <= 0 || target.Bounds.Height <= 0 || !(target.Scaling > 0)) return;
+        host.Position = target.Bounds.Position;
+        host.Width = target.Bounds.Width / target.Scaling;
+        host.Height = target.Bounds.Height / target.Scaling;
+    }
+
+    private void SettleVideoHost(Window host) {
+        // Mirroring can replace both displays with a single display at a different resolution.
+        // Look up the player's current monitor again after Windows finishes changing topology.
+        void Fit() {
+            if (_videoClosing || !ReferenceEquals(_videoFullscreenWindow, host) || !host.IsVisible
+                || !ReferenceEquals(host.Content, _videoBrowser) || Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) return;
+            var target = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+            if (target == null || target.Bounds.Width <= 0 || target.Bounds.Height <= 0) return;
+            Win32Overlay.FitVideoScreen(host, target.Bounds, target.Scaling);
+            _videoBrowser.ResyncAfterFullscreenMove();
+        }
+        Fit();
+        Dispatcher.UIThread.Post(Fit, DispatcherPriority.Loaded);
+        DispatcherTimer.RunOnce(Fit, TimeSpan.FromMilliseconds(150));
+        // The display change suppresses native placement for 900 ms.
+        DispatcherTimer.RunOnce(Fit, TimeSpan.FromMilliseconds(1050));
+    }
+
     // WPF player:2143-2157, 2782-2999: the host, page and player share transport and the 3 s escape hatch.
     internal Func<DateTimeOffset> InputNow = () => DateTimeOffset.UtcNow;
     private DateTimeOffset? _escapeStart, _cursorDue;

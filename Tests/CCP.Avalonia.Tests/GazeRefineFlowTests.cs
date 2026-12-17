@@ -19,6 +19,10 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 public sealed class GazeRefineFlowTests
 {
+    private sealed class ClaimRandom : Random
+    {
+        public override int Next(int maxValue) => 0;
+    }
     private sealed class Clock : TimeProvider
     {
         internal DateTimeOffset Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -31,6 +35,7 @@ public sealed class GazeRefineFlowTests
     [InlineData("face")]
     [InlineData("timeout")]
     [InlineData("expired")]
+    [InlineData("claimed")]
     [InlineData("stop")]
     public void RefineOwnsDwellUntilSelectionOrCancellation(string exit) => AvaloniaTestDispatcher.Run(() =>
     {
@@ -70,9 +75,16 @@ public sealed class GazeRefineFlowTests
                 Assert.Equal(new[] { a }, popped); Assert.False(panel.IsVisible);
                 Assert.Equal((chip.X + 20, chip.Y), attractor.Apply(chip.X + 20, chip.Y));
             }
-            else if (exit == "expired")
+            else if (exit is "expired" or "claimed")
             {
-                b.Popping = true; gaze.Tick(); Assert.False(panel.IsVisible); Assert.Empty(popped);
+                if (exit == "claimed")
+                {
+                    b.AmbientTrigger = true;
+                    b.Spec = AmbientBubblePayloads.Build("flash");
+                    Assert.True(b.TryClaimForAvatar(new ClaimRandom(), DateTime.UtcNow.AddSeconds(5)));
+                }
+                else b.Popping = true;
+                gaze.Tick(); Assert.False(panel.IsVisible); Assert.Empty(popped);
             }
             else if (exit == "stop")
             {

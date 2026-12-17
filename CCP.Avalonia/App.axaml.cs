@@ -1756,7 +1756,6 @@ namespace ConditioningControlPanel.Avalonia
                     // A sandbox settles only against its loopback fake: ChasterHead routes fail closed.
                     Platform.ChasterHead.Service.StartSettle();
                     Platform.ChasterHead.Attach(Platform.ChasterHead.Service, Quests);
-                    (desktop.MainWindow as Views.Windows.MainShellWindow)?.InitializeChasterFlash(Platform.ChasterHead.Service);
                 }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[Chaster] service could not be built"); }
                 // WPF App.xaml.cs FRIENDS: no request at build; a new identity is the sign-in moment to poll now.
@@ -1874,7 +1873,7 @@ namespace ConditioningControlPanel.Avalonia
                     // A device change re-arms a tripped output breaker at once (WPF AudioService.Playback.cs:466).
                     vlc.StartEndpointWatcher();
                     // Mind wipe plays through the same LibVLC (WPF App.MindWipe, App.xaml.cs:385).
-                    new Platform.MindWipePlayer(vlc.PlayVoice, vlc.PrepareVoice) { CleanSlate = secs => Achievements?.TrackMindWipeDuration(secs) }.Seed();
+                    new Platform.MindWipePlayer(vlc.PlayMindWipeVoice, vlc.PrepareVoice) { CleanSlate = secs => Achievements?.TrackMindWipeDuration(secs) }.Seed();
                     Console.WriteLine("[Audio] LibVLC seeded CoreAudio");
                 }
                 catch (Exception ex)
