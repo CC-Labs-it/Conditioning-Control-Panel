@@ -195,6 +195,42 @@ public class LoginStreakTests
         Assert.Empty(s.StreakShieldUsedDates);
     }
 
+    // Row C12: "same day" only up to tomorrow. A last launch a year ahead is re-stamped to today with the streak kept
+    // and nothing spent, so the next day banks again; tomorrow stays the same day and is left as it is.
+    [Theory]
+    [InlineData(366, true)]
+    [InlineData(366, false)]
+    [InlineData(2, true)]
+    [InlineData(1, true)]
+    public void ALastLaunchFurtherAheadThanTomorrowIsRestampedAndSpendsNothing(int daysAhead, bool offline)
+    {
+        var today = new DateTime(2026, 4, 7);
+        var s = new AppSettings { OfflineMode = offline, UnifiedId = offline ? null : "cloud-id", StreakShieldsRemaining = 1, StreakFixCharges = 1 };
+        s.UnlockedSkills.Add("good_girl_streak");
+        s.UnlockedSkills.Add("oopsie_insurance");
+        var ahead = today.AddDays(daysAhead);
+        var p = new AchievementProgress { LastLaunchDate = ahead, ConsecutiveDays = 5 };
+        Assert.False(LoginStreakHead.Update(p, s, today, false));
+        Assert.Equal(daysAhead > 1 ? today : ahead, p.LastLaunchDate);
+        Assert.Equal(daysAhead > 1 ? today : ahead, s.LastStreakDate);
+        Assert.Equal(5, p.ConsecutiveDays);
+        Assert.Equal(5, s.CurrentStreak);
+        Assert.Equal(1, s.StreakShieldsRemaining);
+        Assert.Equal(1, s.StreakFixCharges);
+        Assert.False(p.PendingStreakBreak);
+        Assert.False(p.PendingStreakBonus);
+        Assert.Empty(s.StreakShieldUsedDates);
+        // The rollover follows the same rule: a day further ahead than tomorrow is re-stamped, tomorrow is not.
+        Assert.Equal(daysAhead > 1, AchievementProgress.ShouldBankDayRollover(ahead, today));
+        if (daysAhead > 1)
+        {
+            // ...and the next real day banks as an ordinary kept day.
+            Assert.True(LoginStreakHead.Update(p, s, today.AddDays(1), false));
+            Assert.Equal(6, p.ConsecutiveDays);
+            Assert.Equal(1, s.StreakShieldsRemaining);
+        }
+    }
+
     [Fact]
     public void CloudGapWaitsAndAdoptsPhoneDayWithoutSpendingShield()
     {
