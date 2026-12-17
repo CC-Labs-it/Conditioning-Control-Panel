@@ -329,6 +329,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     return;
                 }
                 var media = Services.Deeper.DeeperFileOpen.Decode(payload);
+                var (kind, id) = LauncherHandoff.Decode(payload);
+                // Row B257: under a Lockdown a hand-off for a player, a game or the panel only shows the panel, the
+                // fallback for a refused or unknown game included (the launcher over a Lockdown cannot be closed, and its
+                // close counts as an escape attempt). The panel cannot be hidden under a Lockdown. --launcher is unchanged.
+                if (MainShellWindow.LockdownActive
+                    && ((media.Action != null && media.Path != null) || kind == LauncherHandoff.PanelKind || kind == LauncherHandoff.GameKind))
+                {
+                    Log.Information("[Launcher] second instance asked for {Kind} {Id} under a Lockdown; showing the panel only", kind, id);
+                    panel.ShowFromTray();
+                    return;
+                }
                 if (media.Action != null && media.Path != null)
                 {
                     // WPF App.xaml.cs:2209-2213 restores the shell before dispatch.
@@ -340,7 +351,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     }
                     return;
                 }
-                var (kind, id) = LauncherHandoff.Decode(payload);
                 Log.Information("[Launcher] second instance asked for {Kind} {Id}", kind, id);
                 switch (kind)
                 {
