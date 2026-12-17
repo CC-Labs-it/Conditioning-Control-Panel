@@ -83,6 +83,30 @@ public class SingleInstanceProcessTests
         });
     }
 
+    // C79 (case B of the HOTFIX-P second read): a hung copy that cannot be ended, here one running from another build
+    // folder on the same profile. The first relaunch still starts beside it, without the mutex, as it always did; every
+    // relaunch after it ran as one more copy without the mutex. Now those exit with 0 and one copy stays beside it.
+    [Fact]
+    public async Task RelaunchesBesideAHungCopyThatCannotBeEndedLeaveOneCopy()
+    {
+        await WithProbes(async (copyBuild, start, root) =>
+        {
+            var build = copyBuild("build", null);
+            var otherBuild = copyBuild("other-build", null);
+            var profile = Path.Combine(root, "profile-a");
+            var hung = await start(otherBuild, profile, "wedged", "READY");
+            var first = await start(build, profile, "healthy", "READY");    // the first relaunch still runs
+            var second = await start(build, profile, "healthy", "ACKED");
+            var third = await start(build, profile, "healthy", "ACKED");
+            Assert.True(second.WaitForExit(5000));
+            Assert.Equal(0, second.ExitCode);
+            Assert.True(third.WaitForExit(5000));
+            Assert.Equal(0, third.ExitCode);
+            Assert.False(first.HasExited);
+            Assert.False(hung.HasExited);
+        });
+    }
+
     // Preview 1216 on Linux: the new build unpacked beside a running 1215 handed its launch to the old copy and ended.
     [Theory]
     [InlineData("healthy")]

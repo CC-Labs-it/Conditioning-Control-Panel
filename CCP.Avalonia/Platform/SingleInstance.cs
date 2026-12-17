@@ -33,10 +33,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
         readonly CancellationTokenSource _cts = new();
         volatile bool _startupPhase = true;
 
-        SingleInstance(Mutex mutex, bool owned, string pipe, string suffix, Func<string?, Task> show)
+        readonly Mutex? _unownedMarker;
+
+        SingleInstance(Mutex mutex, bool owned, string pipe, string suffix, Func<string?, Task> show, Mutex? unownedMarker = null)
         {
             _mutex = mutex;
             _owned = owned;
+            _unownedMarker = unownedMarker;
             if (owned) _profileMarker = RegisterProfileMarker(suffix);
             // Only the mutex owner answers; an unowned run (wedged primary) would fight it for the pipe.
             if (owned) _ = Task.Run(() => ListenAsync(pipe, show, () => _startupPhase, _cts.Token));
@@ -124,8 +127,25 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 try { owned = mutex.WaitOne(acked == null ? LegacyTakeoverWait : StaleTakeoverWait); }
                 catch (AbandonedMutexException) { owned = true; }
                 if (!owned && acked == null) { mutex.Dispose(); return null; }
+                // C79: a hung copy that cannot be ended (another install folder, an elevated copy) let every later
+                // relaunch run as one more copy without the mutex. One unowned run per profile holds this marker; a
+                // launch that would run unowned beside it exits as a handed-over one does.
+                Mutex? unowned = null;
+                if (!owned)
+                {
+                    bool first = true;
+                    try { unowned = CreateMutex(MutexName + suffix + "_unowned", out bool created); first = created; }
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "[LIFECYCLE] Could not check for another copy running without the mutex"); }
+                    if (!first)
+                    {
+                        Serilog.Log.Warning("[LIFECYCLE] A copy already runs without the instance mutex beside a hung one; this launch exits");
+                        unowned?.Dispose();
+                        mutex.Dispose();
+                        return null;
+                    }
+                }
                 // Built before the gate opens, so the listener of a replacement starts first.
-                return new SingleInstance(mutex, owned, pipe, suffix, show);
+                return new SingleInstance(mutex, owned, pipe, suffix, show, unowned);
             }
             finally { if (ownsGate) gate.ReleaseMutex(); }
         }
@@ -517,6 +537,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 try { _profileMarker.ReleaseMutex(); } catch (ApplicationException) { }
                 _profileMarker.Dispose();
+            }
+            if (_unownedMarker != null)
+            {
+                try { _unownedMarker.ReleaseMutex(); } catch (ApplicationException) { }
+                _unownedMarker.Dispose();
             }
         }
     }
