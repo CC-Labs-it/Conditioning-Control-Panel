@@ -218,8 +218,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _engineGen++;
             _pendingUserEngineGen = null;
             if (onlyIfRunning && !CoreEngine.IsRunning) return;
-            Platform.DareHead.Interrupt();
-            App.Sessions?.Pause();
+            // Row C55: each of the three in its own try, so the engine's stop always runs.
+            try { Platform.DareHead.Interrupt(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Engine stop: the Dare's interrupt failed"); }
+            try { App.Sessions?.Pause(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Engine stop: the session's pause failed"); }
             CoreEngine.Stop();
         }
 

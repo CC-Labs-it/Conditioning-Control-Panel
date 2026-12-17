@@ -167,6 +167,37 @@ public sealed class MainShellChromeC5Tests
         }
     });
 
+    /// <summary>Row C55: the session's pause throws inside StopEngine (a stand-in Brain Drain stop, which the pause
+    /// calls bare); the engine's own stop still runs.</summary>
+    [Fact]
+    public Task AStopWhoseSessionPauseThrows_StillStopsTheEngine() => Run(_ =>
+    {
+        var oldSessions = global::ConditioningControlPanel.Avalonia.App.Sessions;
+        var oldDrain = CoreEngine.StopBrainDrain;
+        var running = typeof(CoreEngine).GetField("_running", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var runner = new SessionRunner(new SessionLogService());
+        var isRunning = typeof(SessionRunner).GetProperty(nameof(SessionRunner.IsRunning))!;
+        isRunning.SetValue(runner, true);   // a session running, not paused; its timeline never started
+        typeof(SessionRunner).GetProperty(nameof(SessionRunner.CurrentSession))!.SetValue(runner, new Session { Name = "c55", DurationMinutes = 10 });
+        try
+        {
+            global::ConditioningControlPanel.Avalonia.App.Sessions = runner;
+            CoreEngine.StopBrainDrain = () => throw new InvalidOperationException("a stand-in stop that throws");
+            running.SetValue(null, true);
+            MainShellWindow.StopEngine();
+            Assert.True(runner.IsPaused);         // the pause ran up to its throw
+            Assert.False(CoreEngine.IsRunning);   // and the engine's stop still ran
+        }
+        finally
+        {
+            CoreEngine.StopBrainDrain = oldDrain;
+            running.SetValue(null, false);
+            isRunning.SetValue(runner, false);
+            global::ConditioningControlPanel.Avalonia.App.Sessions = oldSessions;
+            if (CoreEngine.StopIncomplete) CoreEngine.Stop();
+        }
+    });
+
     /// <summary>Row C53: under a Lockdown, a press from the marked state with nothing running is no escape attempt (the
     /// refusal is for a running engine); the stop runs once more and Start comes back.</summary>
     [Fact]
