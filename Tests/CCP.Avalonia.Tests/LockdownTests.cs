@@ -300,6 +300,35 @@ public sealed class LockdownTests
         s.LockdownDisablePanicKey = disablePanic;
     }
 
+    /// <summary>Row C8: Settings > Devices holds the panic checkbox only when the Lockdown really switched the panic
+    /// key off; a Lockdown that could not write its recovery file forced nothing and holds nothing.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ThePanicCheckboxHoldFollowsWhatTheLockdownReallyForced(bool written)
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureApp();
+            Arm(forceStrict: true, disablePanic: true);
+            using var ld = LockdownService.Current = new LockdownService { RecoveryWriter = (_, _) => written };
+            var devices = new ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.DevicesSettingsSection();
+            try
+            {
+                ld.Activate(TimeSpan.FromMinutes(30));
+                devices.ApplyLockdownHold();
+                Assert.Equal(!written, devices.FindControl<CheckBox>("ChkNoPanic")!.IsEnabled);
+                Assert.Equal(written, ConditioningControlPanel.Services.LockdownStrictHold.HoldsNow);
+            }
+            finally
+            {
+                ld.Deactivate();
+                LockdownService.Current = null;
+            }
+            return Task.CompletedTask;
+        });
+    }
+
     [Fact]
     public async Task ExitInstructionsAreVisibleThroughoutAnActiveLockdown()
     {

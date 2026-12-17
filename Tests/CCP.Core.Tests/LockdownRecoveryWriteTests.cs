@@ -68,6 +68,36 @@ public sealed class LockdownRecoveryWriteTests
         }
     }
 
+    /// <summary>Row C8: the panel's Strict Lock hold reads what the Lockdown really forced, so a Lockdown that
+    /// could not write its recovery file (and so forced nothing) does not show or refuse a hold it never made.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheStrictHoldFollowsWhatTheLockdownReallyForced(bool written)
+    {
+        var (oldProvider, oldLockdown) = (CoreSettings.ServiceProvider, LockdownService.Current);
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = service.Current;
+        var ld = LockdownService.Current = new LockdownService { RecoveryWriter = (_, _) => written };
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey) = (false, true, true, true);
+            Assert.False(LockdownStrictHold.HoldsNow);
+            ld.Activate(TimeSpan.FromMinutes(30));
+            Assert.Equal(written, LockdownStrictHold.HoldsNow);
+            Assert.Equal(written, LockdownStrictHold.RefusesNow(turningOn: false));
+            Assert.False(LockdownStrictHold.RefusesNow(turningOn: true));
+            ld.Deactivate();
+            Assert.False(LockdownStrictHold.HoldsNow);
+        }
+        finally
+        {
+            ld.Dispose();
+            (CoreSettings.ServiceProvider, LockdownService.Current) = (oldProvider, oldLockdown);
+        }
+    }
+
     [Fact]
     public void TheWriterAnswersWhetherTheFileIsOnDisk()
     {

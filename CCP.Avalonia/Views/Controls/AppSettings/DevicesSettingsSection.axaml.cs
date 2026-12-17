@@ -149,7 +149,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         private LockdownService? _lockdown;
         private void OnLockdownChanged() => Dispatcher.UIThread.Post(ApplyLockdownHold);
 
-        private static bool NoPanicHeld => Windows.MainShellWindow.LockdownActive && CoreSettings.Current.LockdownDisablePanicKey;
+        // Row C8: held only when the Lockdown really switched the panic key off (not after a failed recovery write).
+        private static bool NoPanicHeld => Windows.MainShellWindow.LockdownActive && LockdownService.Current?.DisabledPanicKey == true;
 
         /// <summary>WPF MainWindow.Lab.cs:659-663 (activate) / 741-745 (deactivate).</summary>
         internal void ApplyLockdownHold() => Windows.MainShellWindow.HoldUnderLockdown(ChkNoPanic, NoPanicHeld);
