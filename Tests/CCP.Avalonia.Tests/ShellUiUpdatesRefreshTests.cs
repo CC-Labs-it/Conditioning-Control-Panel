@@ -104,8 +104,8 @@ public sealed class ShellUiUpdatesRefreshTests
 
             var videoPool = new PackMediaPool(ContentPackStore.VideoType, new Random(1), () => store);
             var bubblePool = new PackMediaPool(ContentPackStore.VideoType, new Random(1), () => store);
-            var videoScheduler = new MandatoryVideoScheduler(MandatoryVideoOverlay.Instance) { PackVideos = null };
-            var bubbleScheduler = new BubbleCountScheduler(BubbleCountHost.Instance) { PackVideos = null };
+            var videoScheduler = new MandatoryVideoScheduler(MandatoryVideoOverlay.Instance, library: MandatoryVideoScheduler.LocalLibrary) { PackVideos = null };
+            var bubbleScheduler = new BubbleCountScheduler(BubbleCountHost.Instance, library: BubbleCountScheduler.LocalLibrary) { PackVideos = null };
             MandatoryVideoOverlay.Instance.Scheduler = videoScheduler;
             BubbleCountHost.Instance.Scheduler = bubbleScheduler;
 

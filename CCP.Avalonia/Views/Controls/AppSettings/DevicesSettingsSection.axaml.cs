@@ -487,7 +487,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 {
                     var tag = Platform.WebcamScreens.Name(screen);
                     CmbWebcamMonitor.Items.Add(new ComboBoxItem { Content = Loc.GetF("webcam_monitor_item_fmt", n++, tag, screen.Bounds.Width, screen.Bounds.Height), Tag = tag });
-                    if (string.Equals(tag, CoreSettings.Current.WebcamCalibrationScreen, StringComparison.OrdinalIgnoreCase)) selected = CmbWebcamMonitor.Items.Count - 1;
+                    if (Platform.WebcamScreens.Matches(screen, CoreSettings.Current.WebcamCalibrationScreen)) selected = CmbWebcamMonitor.Items.Count - 1;
                 }
                 CmbWebcamMonitor.SelectedIndex = selected;
             }

@@ -532,8 +532,9 @@ public sealed class AssetsTabTests
         var overlay = global::ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
         var bubbles = BubbleCountHost.Instance;
         var (oldVideo, oldBubbles) = (overlay.Scheduler, bubbles.Scheduler);
-        overlay.Scheduler = new MandatoryVideoScheduler(overlay);
-        bubbles.Scheduler = new BubbleCountScheduler(bubbles);
+        // Scan the fixture synchronously so a cold async buffer cannot masquerade as an empty queue.
+        overlay.Scheduler = new MandatoryVideoScheduler(overlay, library: MandatoryVideoScheduler.LocalLibrary);
+        bubbles.Scheduler = new BubbleCountScheduler(bubbles, library: BubbleCountScheduler.LocalLibrary);
         try
         {
             // Both deal a two-clip queue and play one; one clip is left queued.
@@ -574,7 +575,7 @@ public sealed class AssetsTabTests
         void Dropped()
         {
             s.DisabledAssetPaths.Clear();
-            overlay.Scheduler = new MandatoryVideoScheduler(overlay);
+            overlay.Scheduler = new MandatoryVideoScheduler(overlay, library: MandatoryVideoScheduler.LocalLibrary);
             Assert.NotNull(overlay.Scheduler.PickNext());
             s.DisabledAssetPaths.Add("videos/v.mp4");
             s.DisabledAssetPaths.Add("videos/w.mp4");

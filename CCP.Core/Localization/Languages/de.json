@@ -6559,7 +6559,7 @@
   "tooltip_devices_wake_phrases": "Weckphrasen, durch Kommas getrennt. Zum Beispiel: hey bambi, hey bimbo. Kurze Alltagswörter werden am besten erkannt.",
   "tooltip_devices_ptt_key": "Klick, dann drück die Taste, die du für Push-to-Talk willst.",
   "set2_devices_mic_title": "Mikrofon",
-  "set2_devices_mic_sub": "offline · nichts wird aufgezeichnet oder gesendet",
+  "set2_devices_mic_sub": "Nichts wird aufgezeichnet oder gesendet",
   "set2_devices_mic_exclusive_hint": "Eine App, die das Mikrofon im Exklusivmodus hält (Discord, manche Spiele), blockiert es, und das Zuhören passiert dann einfach nicht. Schließe die App oder schalte ihren Exklusivmodus aus.",
   "set2_devices_safety_title": "Panik-Taste & Tastenkürzel",
   "set2_devices_mic_input": "Eingabegerät",

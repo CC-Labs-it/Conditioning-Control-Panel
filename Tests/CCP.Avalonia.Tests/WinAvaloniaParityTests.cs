@@ -100,8 +100,14 @@ public sealed class WinAvaloniaParityTests
         internal readonly ManualResetEventSlim Closed = new();
         private AutoResetEvent _ready = null!;
         private IntPtr _first;
+        internal ushort ChannelCount = 1;
+        internal ushort OpenedChannels;
+        public override ushort Channels(uint id) => ChannelCount;
         public override int Open(out IntPtr h, uint id, ref WinMmMicSource.WaveFormatEx fmt, AutoResetEvent ready)
-        { _ready = ready; h = Fail == "open" ? IntPtr.Zero : new IntPtr(1); return Fail == "open" ? 1 : 0; }
+        {
+            OpenedChannels = fmt.nChannels;
+            if (Fail == "stereo" && fmt.nChannels > 1) { h = IntPtr.Zero; return 32; }
+            _ready = ready; h = Fail == "open" ? IntPtr.Zero : new IntPtr(1); return Fail == "open" ? 1 : 0; }
         public override int Prepare(IntPtr h, IntPtr p)
         { if (Fail == "prepare" && Prepared == 1) return 1; if (Prepared++ == 0) _first = p; return 0; }
         public override int Add(IntPtr h, IntPtr p)
@@ -124,6 +130,22 @@ public sealed class WinAvaloniaParityTests
             Marshal.StructureToPtr(hdr, _first, false);
             _ready.Set();
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MultiInputCaptureMixesToMonoOrFallsBackOnBadFormat(bool rejectStereo)
+    {
+        var api = new Capture { ChannelCount = 2, Fail = rejectStereo ? "stereo" : null };
+        using var delivered = new ManualResetEventSlim();
+        byte[]? received = null;
+        using var session = new WinMmMicSource.Session(0, (pcm, n) =>
+        { received = pcm[..n]; delivered.Set(); }, api);
+        api.Complete();
+        Assert.True(delivered.Wait(TimeSpan.FromSeconds(5)));
+        Assert.Equal((ushort)(rejectStereo ? 1 : 2), api.OpenedChannels);
+        Assert.Equal(rejectStereo ? new byte[] { 1, 2, 3, 4 } : new byte[] { 2, 3 }, received);
     }
 
     [Theory]

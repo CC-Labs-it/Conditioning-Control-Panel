@@ -7120,7 +7120,7 @@
   "tooltip_devices_wake_phrases": "Wake phrases, separated by commas. For example: hey bambi, hey bimbo. Short everyday words get picked up best.",
   "tooltip_devices_ptt_key": "Click, then press the key you want for push-to-talk.",
   "set2_devices_mic_title": "Microphone",
-  "set2_devices_mic_sub": "offline · nothing is recorded or sent",
+  "set2_devices_mic_sub": "Nothing is recorded or sent",
   "set2_devices_mic_exclusive_hint": "An app holding the mic in exclusive mode (Discord, some games) blocks it, and listening quietly does nothing. Close that app or turn its exclusive mode off.",
   "set2_devices_safety_title": "Panic key & shortcuts",
   "set2_devices_mic_input": "Input device",

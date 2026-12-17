@@ -14,6 +14,63 @@ using ScreenPoint = Avalonia.Point;
 
 namespace ConditioningControlPanel.Avalonia.Platform
 {
+    // A stalled dispatcher may skip intermediate positions, never gestures or face transitions.
+    internal sealed class WebcamFrameQueue(Action<Action> post)
+    {
+        private readonly LinkedList<Action> _events = new();
+        private readonly Dictionary<string, LinkedListNode<Action>> _latest = new();
+        private bool _pending;
+        private int _frames;
+
+        internal void BeginFrame() { lock (_events) _frames++; }
+
+        internal void EndFrame()
+        {
+            lock (_events)
+            {
+                _frames--;
+                if (!Schedule()) return;
+            }
+            post(Drain);
+        }
+
+        internal void Enqueue(Action callback, string? channel = null)
+        {
+            lock (_events)
+            {
+                if (channel != null && _latest.Remove(channel, out var prior)) _events.Remove(prior);
+                var node = _events.AddLast(callback);
+                if (channel != null) _latest[channel] = node;
+                if (!Schedule()) return;
+            }
+            post(Drain);
+        }
+
+        private bool Schedule()
+        {
+            if (_frames != 0 || _pending || _events.Count == 0) return false;
+            return _pending = true;
+        }
+
+        private void Drain()
+        {
+            Action[] batch;
+            lock (_events)
+            {
+                _pending = false;
+                if (_frames != 0) return; // EndFrame will schedule the complete batch.
+                batch = _events.ToArray();
+                _events.Clear();
+                _latest.Clear();
+            }
+            foreach (var callback in batch)
+            {
+                try { callback(); }
+                catch (Exception ex) { Log.Warning(ex, "[Webcam] frame subscriber failed"); }
+            }
+        }
+    }
+
     /// <summary>Where frames come from. The only seam in the webcam engine: tests hand in a fake,
     /// the app an OpenCV capture. Frames are written into the caller's Mat and never leave memory.</summary>
     internal interface IFrameSource : IDisposable
@@ -311,6 +368,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// abandoned by a timed-out Stop still closes its own camera when the driver lets go.</summary>
         private sealed class Run
         {
+            public object? Owner;
             public volatile bool Stop;
             public IFrameSource? Source;
             public BlazeFaceDetector? Face;
@@ -353,8 +411,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <summary>Off the UI thread, as WPF StartWebcamOffUiThreadAsync: model load and camera
         /// negotiation can take seconds.</summary>
-        public Task<bool> StartAsync()
+        public Task<bool> StartAsync() => QueueStart(null);
+
+        // Owned starts never treat somebody else's running camera as their success.
+        internal Task<bool> StartOwnedAsync(object owner) => QueueStart(owner);
+
+        private Task<bool> QueueStart(object? owner)
         {
+            if (owner != null && (IsRunning || IsStarting)) return Task.FromResult(false);
             int gen = Volatile.Read(ref _gen);
             Interlocked.Increment(ref _queued);   // counts as starting before the pool picks it up
             return Task.Run(() =>
@@ -364,7 +428,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 {
                     StartHopForTest?.Invoke();
                     ownsQueued = false;
-                    return Start(gen, hasQueuedToken: true);
+                    return Start(gen, hasQueuedToken: true, owner: owner);
                 }
                 finally
                 {
@@ -385,6 +449,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (run != null) await Task.Run(() => JoinDetached(run));
             if (startTask != null && !startTask.IsCompleted)
                 await Task.WhenAny(startTask, Task.Delay(1000));
+        }
+
+        // The run identity is checked under the same gate as detachment. A stop
+        // followed by another feature's start cannot give the old caller ownership.
+        internal Task StopOwnedAsync(object owner)
+        {
+            var run = DetachForStop(shutdown: false, owner: owner);
+            return run == null ? Task.CompletedTask : Task.Run(() => JoinDetached(run));
         }
 
         internal static void HoldCameraOff(bool held)
@@ -412,13 +484,16 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return false;
         }
 
-        private bool Start(int gen, bool hasQueuedToken = false)
+        private bool Start(int gen, bool hasQueuedToken = false, object? owner = null)
         {
             try
             {
-                lock (_gate) { if (_disposed) return false; }
-                if (IsRunning) return true;
-                if (Interlocked.Exchange(ref _busy, 1) != 0) return false;
+                lock (_gate)
+                {
+                    if (_disposed) return false;
+                    if (IsRunning) return owner == null;
+                    if (Interlocked.Exchange(ref _busy, 1) != 0) return false;
+                }
             }
             finally
             {
@@ -426,7 +501,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
             var startDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_gate) { _startDone = startDone; }
-            var run = new Run();
+            var run = new Run { Owner = owner };
             bool began = false, published = false;
             var failureState = WebcamTrackingState.Error;
             try
@@ -665,12 +740,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
         // WPF WebcamTrackingService.Dispose: invalidate a pending open and reject later starts.
         internal void Shutdown() => StopCore(true);
 
-        private Run? DetachForStop(bool shutdown)
+        private Run? DetachForStop(bool shutdown, object? owner = null)
         {
             Run? run;
             CancellationTokenSource? openCts;
             lock (_gate)
             {
+                if (owner != null && !ReferenceEquals(_run?.Owner, owner)) return null;
                 if (shutdown) _disposed = true;
                 _gen++;
                 openCts = _openCts;
@@ -733,8 +809,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     }
                     fails = 0;
                     if (run.Stop) break;
+                    _events.BeginFrame();
                     try { ProcessFrame(run, frame); }
                     catch (Exception ex) { Interlocked.Increment(ref FrameErrors); Log.Warning(ex, "[Webcam] frame processing threw"); Thread.Sleep(50); }
+                    finally { _events.EndFrame(); }
                 }
             }
             catch (Exception ex)
@@ -808,6 +886,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 composed.X0, composed.X1, composed.Y0, composed.Y1, persist);
         }
 
+        private readonly WebcamFrameQueue _events = new(callback => Dispatcher.UIThread.Post(callback));
+        internal DateTime? BlinkAt { get; private set; }
+
         /// <summary>WPF ProcessFrame with mouth and tongue: face, mesh, face lost/found, head pose,
         /// iris, EAR blink, mouth MAR, then the shared gaze lock, follower and long-stare chain.</summary>
         private void ProcessFrame(Run run, Mat bgr)
@@ -822,20 +903,26 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (_gaze.FaceSeen())
             {
                 PublishIfCurrent(run, WebcamTrackingState.Tracking);
-                Dispatcher.UIThread.Post(() => OnFaceFound?.Invoke());
+                _events.Enqueue(() => OnFaceFound?.Invoke());
             }
             if (HeadPose(_gaze, lm, bgr.Width, bgr.Height) is { } pose)
-                Dispatcher.UIThread.Post(() => OnHeadPose?.Invoke(pose.Yaw, pose.Pitch));
+                _events.Enqueue(() => OnHeadPose?.Invoke(pose.Yaw, pose.Pitch), nameof(OnHeadPose));
             var left = run.Iris!.Detect(bgr, lm[FaceMeshDetector.LeftEyeOuterIdx], lm[FaceMeshDetector.LeftEyeInnerIdx], isRightEye: false);
             var right = run.Iris.Detect(bgr, lm[FaceMeshDetector.RightEyeOuterIdx], lm[FaceMeshDetector.RightEyeInnerIdx], isRightEye: true);
             if (left == null && right == null) return;
             if (left != null && right != null)
             {
+                var observed = DateTime.UtcNow;
                 var ev = _blink.Update(
                     BlinkDetector.ComputeEar(left.Contour, BlinkDetector.IrisContourEarIndices),
-                    BlinkDetector.ComputeEar(right.Contour, BlinkDetector.IrisContourEarIndices), DateTime.UtcNow);
-                if (ev == BlinkEvent.Blink) Dispatcher.UIThread.Post(() => OnBlink?.Invoke());
-                else if (ev == BlinkEvent.EyesClosedLong) Dispatcher.UIThread.Post(() => OnEyesClosedLong?.Invoke());
+                    BlinkDetector.ComputeEar(right.Contour, BlinkDetector.IrisContourEarIndices), observed);
+                if (ev == BlinkEvent.Blink) _events.Enqueue(() =>
+                {
+                    BlinkAt = observed;
+                    try { OnBlink?.Invoke(); }
+                    finally { BlinkAt = null; }
+                });
+                else if (ev == BlinkEvent.EyesClosedLong) _events.Enqueue(() => OnEyesClosedLong?.Invoke());
             }
             ProcessMouthLandmarks(lm, DateTime.UtcNow, run);   // WPF :1740 order: after blink, skipped when both irises are missing
             ProcessTongue(bgr, lm, DateTime.UtcNow, run);
@@ -846,9 +933,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (_gaze.CombineEyes(vl, vr) is not { } v || _blink.EyesClosed) return;   // eyes closed: hold, as WPF
 
             var (dx, dy) = _gaze.PreFilter(v.Dx, v.Dy);
-            Dispatcher.UIThread.Post(() => OnRawIris?.Invoke(dx, dy));
+            _events.Enqueue(() => OnRawIris?.Invoke(dx, dy), nameof(OnRawIris));
             var mapped = _gaze.Step(Calibration, dx, dy, GazeEngine.Now(), out var side);
-            Dispatcher.UIThread.Post(() => OnGazeSide?.Invoke(side));
+            _events.Enqueue(() => OnGazeSide?.Invoke(side), nameof(OnGazeSide));
             if (mapped is not { } m) return;
             EmitProjectedGaze(m.X, m.Y, DateTime.UtcNow);
         }
@@ -859,9 +946,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _lastPreLockGaze = new GazeSnapshot(x, y); // accuracy uses the uncontracted projection
             var locked = _gazeLock.Apply(x, y);
             var p = _gaze.Follow(locked.X, locked.Y);
-            Dispatcher.UIThread.Post(() => OnGazeMove?.Invoke(new ScreenPoint(p.X, p.Y)));
+            _events.Enqueue(() => OnGazeMove?.Invoke(new ScreenPoint(p.X, p.Y)), nameof(OnGazeMove));
             if (_longStare.Push(now, p.X, p.Y) is { } stare)
-                Dispatcher.UIThread.Post(() => OnLongStare?.Invoke(new ScreenPoint(stare.X, stare.Y)));
+                _events.Enqueue(() => OnLongStare?.Invoke(new ScreenPoint(stare.X, stare.Y)));
         }
 
         /// <summary>WPF UpdateHeadPose: solvePnP here (OpenCvSharp 4.13 takes SolvePnPMethod, see
@@ -895,7 +982,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private bool ProcessMouthLandmarks(float[][] landmarks, DateTime now, Run? run)
         {
             bool fired = _mouth.Update(MouthOpenDetector.ComputeMar(landmarks), now, CoreSettings.Current.WebcamSensitivity);
-            if (fired) Dispatcher.UIThread.Post(() => { if (run != null && ReferenceEquals(_run, run)) OnMouthOpen?.Invoke(); });
+            if (fired) _events.Enqueue(() => { if (run != null && ReferenceEquals(_run, run)) OnMouthOpen?.Invoke(); });
             return fired;
         }
 
@@ -907,7 +994,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (_gaze.FaceMissing())
             {
                 PublishIfCurrent(run, WebcamTrackingState.FaceLost);
-                Dispatcher.UIThread.Post(() => OnFaceLost?.Invoke());
+                _events.Enqueue(() => OnFaceLost?.Invoke());
             }
             _blink.CancelClosure();
             _mouth.FaceMissing();

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -22,16 +21,7 @@ internal static class KeywordHighlightOverlay
 {
     internal sealed record Target(PixelRect Bounds, double Scaling, string? Id = null);
     internal static Func<IReadOnlyList<Target>> Screens = () => MainShellWindow.Current is { } host
-        ? ScreenList.Enumerate(host).Select(s => new Target(s.Bounds, s.Scaling, ScreenId(s))).ToArray() : [];
-    // WinForms OCR uses MONITORINFOEX.szDevice; Avalonia's DisplayName may be a friendly name.
-    [DllImport("user32.dll", ExactSpelling = true)] private static extern bool GetMonitorInfoW(IntPtr monitor, IntPtr info);
-    private static string? ScreenId(Screen screen)
-    {
-        if (!OperatingSystem.IsWindows() || screen.TryGetPlatformHandle() is not { } handle) return screen.DisplayName;
-        var info = Marshal.AllocHGlobal(104); // MONITORINFOEXW: 40-byte header, 32 UTF-16 chars.
-        try { Marshal.WriteInt32(info, 104); return GetMonitorInfoW(handle.Handle, info) ? Marshal.PtrToStringUni(info + 40) : screen.DisplayName; }
-        finally { Marshal.FreeHGlobal(info); }
-    }
+        ? ScreenList.Enumerate(host).Select(s => new Target(s.Bounds, s.Scaling, WebcamScreens.DeviceName(s))).ToArray() : [];
     internal static Func<Window, PixelRect, bool> Configure = (w, b) => X11Overlay.IsCompositing &&
         X11Overlay.SetClickThrough(w, true) && X11Overlay.SetOverrideRedirect(w, b);
     private sealed class Entry(Window window, Canvas canvas)

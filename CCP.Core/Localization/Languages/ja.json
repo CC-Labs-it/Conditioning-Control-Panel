@@ -6559,7 +6559,7 @@
   "tooltip_devices_wake_phrases": "ウェイクフレーズをカンマ区切りで。例: hey bambi, hey bimbo。短くてありふれた語ほど拾われやすいです。",
   "tooltip_devices_ptt_key": "クリックしてから、プッシュトゥトークに使いたいキーを押してください。",
   "set2_devices_mic_title": "マイク",
-  "set2_devices_mic_sub": "オフライン · 録音も送信もしない",
+  "set2_devices_mic_sub": "録音も送信もしない",
   "set2_devices_mic_exclusive_hint": "他のアプリ（Discord や一部のゲーム）がマイクを排他モードで押さえていると、マイクを開けなくて、聞き取りは黙って何も起きないよ。そのアプリを閉じるか、排他モードを切ってね。",
   "set2_devices_safety_title": "パニックキーとショートカット",
   "set2_devices_mic_input": "入力デバイス",

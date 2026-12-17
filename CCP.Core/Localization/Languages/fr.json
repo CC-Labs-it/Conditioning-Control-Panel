@@ -6559,7 +6559,7 @@
   "tooltip_devices_wake_phrases": "Phrases d'activation, séparées par des virgules. Par exemple : hey bambi, hey bimbo. Les mots courts et courants passent le mieux.",
   "tooltip_devices_ptt_key": "Clique, puis appuie sur la touche que tu veux pour le push-to-talk.",
   "set2_devices_mic_title": "Microphone",
-  "set2_devices_mic_sub": "hors ligne · rien n'est enregistré ni envoyé",
+  "set2_devices_mic_sub": "Rien n'est enregistré ni envoyé",
   "set2_devices_mic_exclusive_hint": "Une appli qui garde le micro en mode exclusif (Discord, certains jeux) le bloque, et l'écoute ne fait alors rien du tout. Ferme cette appli ou désactive son mode exclusif.",
   "set2_devices_safety_title": "Touche panique et raccourcis",
   "set2_devices_mic_input": "Périphérique d'entrée",

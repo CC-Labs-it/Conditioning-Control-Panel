@@ -7061,7 +7061,7 @@
   "tooltip_devices_wake_phrases": "唤醒短语，用逗号隔开。比如：hey bambi, hey bimbo。短的日常词最容易被听出来。",
   "tooltip_devices_ptt_key": "先点一下，再按你想用来按键说话的那个键。",
   "set2_devices_mic_title": "麦克风",
-  "set2_devices_mic_sub": "离线 · 不录音、不上传",
+  "set2_devices_mic_sub": "不录音、不上传",
   "set2_devices_mic_exclusive_hint": "如果别的应用以独占模式占用麦克风（Discord、某些游戏），麦克风会被挡住，监听会静默地什么都不做。关掉那个应用，或者关掉它的独占模式。",
   "set2_devices_safety_title": "紧急键与快捷键",
   "set2_devices_mic_input": "输入设备",

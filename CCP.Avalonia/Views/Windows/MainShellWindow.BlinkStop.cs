@@ -57,7 +57,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void InitializeRapidBlinkStop()
         {
             var tracker = WebcamTracker.Instance;
-            Action onBlink = () => Dispatcher.UIThread.Post(() => OnRapidBlink(DateTime.UtcNow));
+            Action onBlink = () =>
+            {
+                var observed = tracker.BlinkAt ?? DateTime.UtcNow;
+                Dispatcher.UIThread.Post(() => OnRapidBlink(observed));
+            };
             Opened += (_, _) => { tracker.OnBlink -= onBlink; tracker.OnBlink += onBlink; };   // Opened fires on every Hide/Show
             Closed += (_, _) => tracker.OnBlink -= onBlink;
         }
@@ -102,26 +106,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 StopAllForRecalibration(this);
                 if (BlinkRecalOfferForTests != null) { await BlinkRecalOfferForTests(); return; }
 
-                // WPF :233-241: the capture loop may have stopped between the blink and here.
                 var tracker = WebcamTracker.Instance;
-                if (!tracker.IsRunning) await tracker.StartAsync();
-                if (!tracker.IsRunning)
-                {
-                    Log.Warning("Rapid-blink recal: webcam not running and could not be (re)started; aborting.");
-                    return;
-                }
-
-                // WPF :243-249 MessageBox YesNo, then the calibration window.
-                if (!await Dialogs.MessageDialog.AskYesNoAsync(this, "Recalibrate?",
-                        "You blinked to stop everything. Recalibrate webcam tracking now?", Dialogs.MessageIcon.Question))
-                    return;
-                await WebcamCalibrationWindow.ShowDialogWithRecalibrate(this);
+                var owner = new object();
+                await OfferBlinkCalibration(() => tracker.IsRunning, () => tracker.StartOwnedAsync(owner),
+                    () => tracker.StopOwnedAsync(owner), () => CoreSettings.Current.FocusGazeEnabled,
+                    () => Dialogs.MessageDialog.AskYesNoAsync(this, "Recalibrate?",
+                        "You blinked to stop everything. Recalibrate webcam tracking now?", Dialogs.MessageIcon.Question),
+                    () => WebcamCalibrationWindow.ShowDialogWithRecalibrate(this));
             }
             catch (Exception ex) { Log.Warning(ex, "Rapid-blink recalibration failed"); }
             finally
             {
                 _rapidBlinkRecalInProgress = false;
                 _rapidBlinkTimes.Clear();
+            }
+        }
+
+        internal static async Task OfferBlinkCalibration(Func<bool> running, Func<Task<bool>> start, Func<Task> stop,
+            Func<bool> focus, Func<Task<bool>> ask, Func<Task> calibrate)
+        {
+            var opened = !running() && await start();
+            var calibrated = false;
+            try
+            {
+                if (!running() || !await ask()) return;
+                await calibrate();
+                calibrated = true;
+            }
+            finally
+            {
+                if (opened && !calibrated && !focus()) await stop();
             }
         }
 

@@ -6559,7 +6559,7 @@
   "tooltip_devices_wake_phrases": "Frases de activación, separadas por comas. Por ejemplo: hey bambi, hey bimbo. Las palabras cortas y corrientes se reconocen mejor.",
   "tooltip_devices_ptt_key": "Haz clic y luego pulsa la tecla que quieras para pulsar-para-hablar.",
   "set2_devices_mic_title": "Micrófono",
-  "set2_devices_mic_sub": "sin conexión · no se graba ni se envía nada",
+  "set2_devices_mic_sub": "No se graba ni se envía nada",
   "set2_devices_mic_exclusive_hint": "Una app que retiene el micrófono en modo exclusivo (Discord, algunos juegos) lo bloquea, y la escucha no hace nada sin avisar. Cierra esa app o desactiva su modo exclusivo.",
   "set2_devices_safety_title": "Tecla de pánico y atajos",
   "set2_devices_mic_input": "Dispositivo de entrada",

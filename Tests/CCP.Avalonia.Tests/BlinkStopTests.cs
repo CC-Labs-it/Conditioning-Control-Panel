@@ -24,6 +24,31 @@ namespace CCP.Avalonia.Tests;
 /// opted in and never where the panic key could not stop either. And :477: the camera pill stops it.</summary>
 public sealed class BlinkStopTests
 {
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    public async Task Recalibration_only_returns_a_camera_it_started(bool running, bool focus, bool yes, bool expectStop)
+    {
+        bool stopped = false, calibrated = false;
+        await MainShellWindow.OfferBlinkCalibration(() => running, () => Task.FromResult(running = true),
+            () => { stopped = true; return Task.CompletedTask; }, () => focus, () => Task.FromResult(yes),
+            () => { calibrated = true; return Task.CompletedTask; });
+        Assert.Equal(yes, calibrated);
+        Assert.Equal(expectStop, stopped);
+    }
+
+    [Fact]
+    public async Task Recalibration_question_failure_releases_the_camera()
+    {
+        bool running = false, stopped = false;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => MainShellWindow.OfferBlinkCalibration(
+            () => running, () => Task.FromResult(running = true), () => { stopped = true; return Task.CompletedTask; },
+            () => false, () => throw new InvalidOperationException(), () => Task.CompletedTask));
+        Assert.True(stopped);
+    }
+
     private static void Setup()
     {
         if (Application.Current is null)

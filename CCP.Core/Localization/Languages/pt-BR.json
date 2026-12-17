@@ -6559,7 +6559,7 @@
   "tooltip_devices_wake_phrases": "Frases de ativação, separadas por vírgulas. Por exemplo: hey bambi, hey bimbo. Palavras curtas e comuns são captadas melhor.",
   "tooltip_devices_ptt_key": "Clique e depois aperte a tecla que você quer para o aperte-para-falar.",
   "set2_devices_mic_title": "Microfone",
-  "set2_devices_mic_sub": "offline · nada é gravado ou enviado",
+  "set2_devices_mic_sub": "Nada é gravado ou enviado",
   "set2_devices_mic_exclusive_hint": "Um app segurando o microfone em modo exclusivo (Discord, alguns jogos) bloqueia o acesso, e a escuta simplesmente não acontece. Feche esse app ou desligue o modo exclusivo dele.",
   "set2_devices_safety_title": "Tecla de pânico e atalhos",
   "set2_devices_mic_input": "Dispositivo de entrada",

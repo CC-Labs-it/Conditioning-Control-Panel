@@ -123,6 +123,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
         // Same checked WinMM calls used by WPF's NAudio WaveInEvent (SpeechService.cs:85-106).
         internal class CaptureApi
         {
+            public virtual ushort Channels(uint id)
+            {
+                var caps = new WaveInCaps();
+                return waveInGetDevCaps((UIntPtr)id, ref caps, (uint)Marshal.SizeOf<WaveInCaps>()) == 0
+                    && caps.wChannels is >= 1 and <= 32 ? caps.wChannels : (ushort)1;
+            }
+
             public virtual int Open(out IntPtr h, uint id, ref WaveFormatEx fmt, AutoResetEvent ready) => waveInOpen(out h, id, ref fmt, ready.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, CallbackEvent);
             public virtual int Prepare(IntPtr h, IntPtr p) => waveInPrepareHeader(h, p, HdrSize);
             public virtual int Add(IntPtr h, IntPtr p) => waveInAddBuffer(h, p, HdrSize);
@@ -135,6 +142,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal sealed class Session : IDisposable
         {
             private readonly CaptureApi _api;
+            private readonly int _channels;
             private readonly IntPtr _hwi;
             private readonly IntPtr[] _hdrs = new IntPtr[BufferCount];
             private readonly bool[] _prepared = new bool[BufferCount];
@@ -150,12 +158,25 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var fmt = CaptureFormat;
                 try
                 {
-                    Check(_api.Open(out _hwi, device, ref fmt, _ready), "open");
+                    // Some interfaces silently discard every input except the first when asked
+                    // for mono. Read the advertised channels and mix them before speech processing.
+                    fmt.nChannels = _api.Channels(device);
+                    fmt.nBlockAlign = (ushort)(2 * fmt.nChannels);
+                    fmt.nAvgBytesPerSec = (uint)(SampleRate * fmt.nBlockAlign);
+                    int result = _api.Open(out _hwi, device, ref fmt, _ready);
+                    if (result == 32 && _hwi == IntPtr.Zero && fmt.nChannels > 1) // WAVERR_BADFORMAT
+                    {
+                        fmt = CaptureFormat;
+                        result = _api.Open(out _hwi, device, ref fmt, _ready);
+                    }
+                    Check(result, "open");
+                    _channels = fmt.nChannels;
+                    int bufferBytes = BufferBytes * _channels;
                     for (var i = 0; i < BufferCount; i++)
                     {
                         _hdrs[i] = Marshal.AllocHGlobal((int)HdrSize);
                         Marshal.StructureToPtr(default(WaveHdr), _hdrs[i], false);
-                        var hdr = new WaveHdr { lpData = Marshal.AllocHGlobal(BufferBytes), dwBufferLength = BufferBytes };
+                        var hdr = new WaveHdr { lpData = Marshal.AllocHGlobal(bufferBytes), dwBufferLength = (uint)bufferBytes };
                         Marshal.StructureToPtr(hdr, _hdrs[i], false);
                         Check(_api.Prepare(_hwi, _hdrs[i]), "prepare");
                         _prepared[i] = true;
@@ -190,7 +211,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
                             {
                                 var buf = new byte[n];
                                 Marshal.Copy(hdr.lpData, buf, 0, n);
-                                try { onPcm(buf, n); }
+                                if (_channels > 1)
+                                {
+                                    var samples = MemoryMarshal.Cast<byte, short>(buf.AsSpan());
+                                    int frames = samples.Length / _channels;
+                                    for (int i = 0; i < frames; i++)
+                                    {
+                                        int total = 0;
+                                        for (int c = 0; c < _channels; c++) total += samples[i * _channels + c];
+                                        samples[i] = (short)(total / _channels);
+                                    }
+                                    n = frames * 2;
+                                }
+                                try { if (n > 0) onPcm(buf, n); }
                                 catch (Exception ex) { Log.Debug(ex, "WinMmMicSource: consumer threw"); }
                             }
                             if (!_stopping) Check(_api.Add(_hwi, p), "requeue");

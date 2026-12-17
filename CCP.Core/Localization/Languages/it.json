@@ -6738,7 +6738,7 @@
   "tooltip_devices_wake_phrases": "Frasi di attivazione, separate da virgole. Ad esempio: hey bambi, hey bimbo. Le parole brevi e comuni vengono riconosciute meglio.",
   "tooltip_devices_ptt_key": "Clicca, poi premi il tasto che vuoi usare per parlare.",
   "set2_devices_mic_title": "Microfono",
-  "set2_devices_mic_sub": "offline · niente viene registrato o inviato",
+  "set2_devices_mic_sub": "Niente viene registrato o inviato",
   "set2_devices_mic_exclusive_hint": "Se un'app usa il microfono in modalità esclusiva (Discord, alcuni giochi) lo blocca, e l'ascolto smette di funzionare senza avvisare. Chiudi quell'app o disattiva la modalità esclusiva.",
   "set2_devices_safety_title": "Tasto panico e scorciatoie",
   "set2_devices_mic_input": "Dispositivo di ingresso",

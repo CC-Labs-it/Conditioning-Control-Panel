@@ -282,11 +282,12 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- Exclusive-mode warning (WPF :353-360): an app holding the mic in exclusive
-                         mode makes the capture start throw, and nothing else reaches the UI. -->
-                    <TextBlock Text="{loc:Str set2_devices_mic_exclusive_hint}"
-                               Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
-                               TextWrapping="Wrap" Margin="0,0,0,10"/>
+                    <Expander Header="{loc:Str help_heading_tips}" HorizontalAlignment="Stretch"
+                              IsExpanded="False" Margin="0,0,0,10">
+                        <TextBlock Text="{loc:Str set2_devices_mic_exclusive_hint}"
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
+                                   TextWrapping="Wrap"/>
+                    </Expander>
 
                     <!-- Input device -->
                     <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6"
