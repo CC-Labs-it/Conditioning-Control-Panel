@@ -1233,6 +1233,9 @@ namespace ConditioningControlPanel.Services
             // TestExitWaitMs; each ends with its own zero after its last level), and only then the mixer's stop. The
             // caller waits no longer than it waited for the mixer's stop alone.
             try { _mixer.ClearAll(); } catch { }
+            // Row C54: the all-stop also goes out NOW, not waited for: a last stop that gives up after 500 ms (a crash,
+            // the dead-man switch) would otherwise end the process before any stop was sent. Not the one-shot below.
+            _ = Task.Run(async () => { try { await _mixer.FlushStopAsync(HapticMixer.ShutdownFlushCap).ConfigureAwait(false); } catch { } });
             var stop = Task.Run(() =>
             {
                 try { Task.WaitAll(tests, TestExitWaitMs); } catch { }

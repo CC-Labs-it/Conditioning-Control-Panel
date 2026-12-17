@@ -200,6 +200,39 @@ public sealed class HapticDrainTests
         }
     }
 
+    // Row C54: with a Test running, the exit stop waited up to 1 s for the Test before it sent any all-stop, but the
+    // crash handler's and the dead-man switch's last stop gives up after 500 ms (ToyLastStop.LimitMs) and the process
+    // ends, so no stop reached the toy at all. The Test's level is held on the wire here for the whole check, so the
+    // Test cannot end; the provider must still see an all-stop inside that same 500 ms bound.
+    [Fact]
+    public async Task With_a_test_held_the_exit_stop_reaches_the_toy_inside_the_last_stops_bound()
+    {
+        var (haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            var test = haptics.TestDeviceAsync("rec:Toy", durationMs: 8000);
+            await provider.WaitForAsync(() => provider.Last > 0, "the per-toy test never drove the toy");
+            provider.HoldLevels = true;
+            await provider.WaitForAsync(() => provider.LevelInFlight, "no level went in flight");
+            var stopsBefore = provider.Stops;
+            provider.StopSeen.Reset();
+
+            var exit = new Thread(haptics.ShutdownStop) { IsBackground = true };
+            exit.Start();
+            try
+            {
+                Assert.True(provider.StopSeen.Wait(500), "no all-stop reached the provider inside the last stop's 500 ms");
+                Assert.True(provider.LevelInFlight);   // the Test is still held: the stop did not wait for it
+                Assert.False(test.IsCompleted);
+                Assert.True(provider.Stops > stopsBefore);
+            }
+            finally { provider.Release(); }
+            Assert.True(exit.Join(5000));
+            await Task.WhenAny(test, Task.Delay(1000));
+            Assert.Equal(0, provider.Last);
+        }
+    }
+
     private static async Task<(HapticService, RecordingProvider)> ConnectAsync()
     {
         var settings = new HapticSettings { Enabled = true };
@@ -278,11 +311,18 @@ public sealed class HapticDrainTests
 
         public Task StopAllAsync()
         {
+            Interlocked.Increment(ref _stops);   // row C54
+            StopSeen.Set();
             // Row C40, only in the holding mode: the exit's stop is dropped behind a level in flight, and the app ends
             // with it, so nothing sent after it reaches the toy.
             if (HoldLevels) lock (_gate) { if (_inFlight == null) _last = 0; _gone = true; }
             return Task.CompletedTask;
         }
+
+        /// <summary>Row C54: how many all-stops reached the provider, and a gate set by the first.</summary>
+        public int Stops => Volatile.Read(ref _stops);
+        private int _stops;
+        public readonly ManualResetEventSlim StopSeen = new(false);
 
         /// <summary>Row C40: a level above zero stays in flight until <see cref="Release"/> (a slow Lovense POST).</summary>
         public volatile bool HoldLevels;
