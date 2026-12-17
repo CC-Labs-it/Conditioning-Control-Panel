@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mountMenuSnow, stepMenuSnow, MENU_SNOW_ID, MENU_BANDS, MENU_SNOW_SCALE, MENU_SNOW_SCALE_PHONE, menuSnowScale, MENU_NEAR, PHONE_BANDS, DESK_BANDS, CALM_EVERY } from '../ui/season-snow.js';
+import { mountMenuSnow, stepMenuSnow, MENU_SNOW_ID, MENU_BANDS, MENU_SNOW_SCALE, MENU_BANDS_PHONE, menuSnowBands, MENU_NEAR, PHONE_BANDS, DESK_BANDS, CALM_EVERY } from '../ui/season-snow.js';
 import { INK_RIM, INK_DROP } from '../ui/season-snow-paint.js';
 import { wantFor } from '../ui/season-snow-fall.js';
 import { FALL_CEILING } from '../ui/season-snow-fall.js';
@@ -223,7 +223,7 @@ test('the menu snow rests while the menu is still (covered or hidden) and comes 
   assert.match(menu, /const still = \(\) => \{[^}]*layerStop = holdLayer\(on, wornLayer, layerStop, open && !away\);\s*\};/);
 });
 
-/* Owner 2026-12-17 after the menu in the app: "make the menu snow stronger too". About double: bigger flakes (2 -> 3; 2.2 on a phone-wide menu, so more of them),
+/* Owner 2026-12-17 after the menu in the app: "make the menu snow stronger too". About double: bigger flakes (2 -> 3), more of them on a phone-wide menu,
  * denser (dust 2.5 -> 5, plane 2.5 -> 7, close 1 -> 6), the close flakes 3.5x stronger, and the menu's sprite filled and
  * shadowed (a darker rim, cast down and right, the sprite laid twice). The run's snow is untouched. */
 test('the stronger menu snow: the menu-only numbers, the flake counts at both sizes, the ceiling, and the run unchanged', () => {
@@ -235,12 +235,14 @@ test('the stronger menu snow: the menu-only numbers, the flake counts at both si
   /* the shadow ends inside its cell: the master's soft disc (radius 30 of 64) at INK_DROP.size, dropped and blurred */
   const reach = 0.5 + (30 / 64) * INK_DROP.size + Math.max(INK_DROP.x, INK_DROP.y) + INK_DROP.blur;
   assert.ok(reach <= 1, `the shadow reaches ${reach.toFixed(3)} of the cell`);
-  assert.equal(MENU_SNOW_SCALE_PHONE, 2.2);
-  assert.equal(menuSnowScale(1280), 3); assert.equal(menuSnowScale(620), 2.2); assert.equal(menuSnowScale(390), 2.2);
-  assert.match(code('../ui/season-snow.js'), /const k = menuSnowScale\(w\);/);
-  const at = (W, H) => wantFor(W / menuSnowScale(W), H / menuSnowScale(W), 1, MENU_BANDS);
+  assert.deepEqual({ ...MENU_BANDS_PHONE }, { dust: 9, plane: 13, close: 6 });
+  assert.equal(menuSnowBands(1280), MENU_BANDS); assert.equal(menuSnowBands(620), MENU_BANDS_PHONE); assert.equal(menuSnowBands(390), MENU_BANDS_PHONE);
+  assert.match(code('../ui/season-snow.js'), /scene\.fall\.bands = menuSnowBands\(w\);/);
+  const at = (W, H) => wantFor(W / MENU_SNOW_SCALE, H / MENU_SNOW_SCALE, 1, menuSnowBands(W));
   assert.deepEqual(at(1280, 800), { dust: 207, plane: 270, close: 3 });
-  assert.deepEqual(at(390, 844), { dust: 124, plane: 161, close: 2 });
+  assert.deepEqual(at(390, 844), { dust: 120, plane: 161, close: 1 });
+  const tall = at(620, 1400);
+  assert.ok(tall.dust + tall.plane <= FALL_CEILING, 'the ceiling holds on the biggest phone-wide page');
   const big = at(3840, 2160);
   assert.ok(big.dust + big.plane <= FALL_CEILING, 'the ceiling still holds on a 4K page');
   /* the run: its own bands, its atlas without ink, no near */

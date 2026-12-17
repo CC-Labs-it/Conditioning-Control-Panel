@@ -509,11 +509,11 @@ export const MENU_SNOW_ID = 'tc-menu-snow';
 /* Owner 2026-12-17 ("make the menu snow stronger too"): about double what it was (scale 2, bands 2.5 / 2.5 / 1, close
  * flakes as the run draws them), with the flakes filled and shadowed in the menu's own sprite (season-snow-paint.js ink). */
 export const MENU_SNOW_SCALE = 3;
-/** A phone-wide menu (the menu's own 620 px line) takes smaller flakes and so more of them: at 3x a 390 px page held only
- *  about 150, which read sparse. */
-export const MENU_SNOW_SCALE_PHONE = 2.2;
+/** A phone-wide menu (the menu's own 620 px line) keeps the same flakes and takes more of them: with the desktop bands a
+ *  390 px page held only about 150, which read sparse. The fall reads its bands every step, so a turned phone follows. */
+export const MENU_BANDS_PHONE = Object.freeze({ dust: 9, plane: 13, close: 6 });
 export const MENU_SNOW_PHONE_W = 620;
-export const menuSnowScale = (w) => (w <= MENU_SNOW_PHONE_W ? MENU_SNOW_SCALE_PHONE : MENU_SNOW_SCALE);
+export const menuSnowBands = (w) => (w <= MENU_SNOW_PHONE_W ? MENU_BANDS_PHONE : MENU_BANDS);
 export const MENU_BANDS = Object.freeze({ dust: 5, plane: 7, close: 6 });
 /** The menu's close, out-of-focus flakes drawn this much stronger than the run's (paintFrame near). */
 export const MENU_NEAR = 3.5;
@@ -577,7 +577,8 @@ export function mountMenuSnow({ doc = globalThis.document, win = doc?.defaultVie
     last = tms;
     const now = clock();
     size();
-    const k = menuSnowScale(w);
+    const k = MENU_SNOW_SCALE;
+    scene.fall.bands = menuSnowBands(w);
     stepMenuSnow(scene, now, dt, w / k, h / k);
     paintFrame(g, doc, atlas, scene, { dpr: dpr * k, capsA: 0, calm: false, now, w: w / k, h: h / k, blur: false, near: MENU_NEAR });
     canvas.classList.remove('tc-snow-off');
