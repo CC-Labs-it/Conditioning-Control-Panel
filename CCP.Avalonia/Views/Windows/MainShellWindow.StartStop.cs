@@ -101,13 +101,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (CoreEngine.IsRunning || !CoreEngine.StopIncomplete) return false;
             Serilog.Log.Information("Engine: the stop that did not finish runs once more");
-            try { StopEngine(); }
+            // Row C64: the engine's stop only (the generation bumped as StopEngine does), never the session's pause or
+            // StopEngine's Dare interrupt: after the scheduler's window end the session runs on, and a pause here would
+            // be counted against its XP with no question, under a Lockdown too.
+            _engineGen++;
+            _pendingUserEngineGen = null;
+            _engineStopKeepsSession = true;
+            try { CoreEngine.Stop(); }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Engine: the repeated stop failed"); }
             finally
             {
+                _engineStopKeepsSession = false;
                 CoreEngine.ClearStopIncomplete();
+                // Row C64: the surfaces that paint from the mark repaint after it is cleared (the stop's own event
+                // repainted them while it was still set).
                 try { UpdateStartButton(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Engine: repainting the Start button failed"); }
+                try { LauncherWindow.Instance?.RefreshStatus(); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Engine: repainting the launcher failed"); }
+                try { Tube?.UpdateQuickMenuState(); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Engine: repainting the tube's menu failed"); }
             }
             return true;
         }
