@@ -625,10 +625,28 @@ namespace ConditioningControlPanel.Services
         /// Master multiplier, master cap and the per-device trim are still applied, and the
         /// device is explicitly zeroed on the way out — a test must never leave a toy running.
         /// </summary>
-        public async Task<bool> TestDeviceAsync(string deviceKey,
-                                                VibrationMode mode = VibrationMode.Constant,
-                                                double intensity = 0.6, int durationMs = 700,
-                                                CancellationToken token = default)
+        public Task<bool> TestDeviceAsync(string deviceKey,
+                                          VibrationMode mode = VibrationMode.Constant,
+                                          double intensity = 0.6, int durationMs = 700,
+                                          CancellationToken token = default)
+        {
+            var run = TestDeviceCoreAsync(deviceKey, mode, intensity, durationMs, token);
+            if (run.IsCompleted) return run;
+            // Row C40: the exit stop waits for a running Test, so the Test's own final zero lands before the mixer's.
+            lock (_runningTests) _runningTests.Add(run);
+            run.ContinueWith(t => { lock (_runningTests) _runningTests.Remove(t); }, CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return run;
+        }
+
+        /// <summary>Row C40: the per-toy Tests playing now (they drive the provider around the mixer).</summary>
+        private readonly HashSet<Task<bool>> _runningTests = new();
+
+        /// <summary>Row C40: how long the exit stop waits for a running per-toy Test to end with its own zero.</summary>
+        internal const int TestExitWaitMs = 1000;
+
+        private async Task<bool> TestDeviceCoreAsync(string deviceKey, VibrationMode mode, double intensity,
+                                                     int durationMs, CancellationToken token)
         {
             // Row B91: after the exit stop began a Test never starts (it drives the provider past the mixer's refusal).
             if (_disposed || _mixer.IsDraining || string.IsNullOrEmpty(deviceKey)) return false;
@@ -740,6 +758,9 @@ namespace ConditioningControlPanel.Services
 
         private Task SendDeviceLevelAsync(HapticDevice device, double level, CancellationToken token)
         {
+            // Row C40: once the exit stop began only a zero goes out (the Test's loop checks too; this closes the gap
+            // between its check and its send).
+            if (level > 0 && _mixer.IsDraining) return Task.CompletedTask;
             var outputs = new List<ActuatorOutput>(device.Actuators.Count);
             foreach (var a in device.Actuators)
             {
@@ -1197,13 +1218,27 @@ namespace ConditioningControlPanel.Services
             // cancel runs the Test's cleanup inline, and that cleanup takes the device manager's lock, which a
             // frozen holder would keep from this (possibly last-stop) thread. Then the blocking mixer stop.
             try { _mixer.BeginDrain(); } catch { }
+            Task<bool>[] tests;
+            lock (_runningTests) { tests = new Task<bool>[_runningTests.Count]; _runningTests.CopyTo(tests); }
             try
             {
                 var test = Interlocked.Exchange(ref _aroundMixerCts, new CancellationTokenSource());
                 _ = Task.Run(() => { try { test.Cancel(); } catch { } });
             }
             catch { }
-            try { _mixer.ShutdownStopBlocking(); } catch { }
+            if (Array.TrueForAll(tests, t => t.IsCompleted)) { try { _mixer.ShutdownStopBlocking(); } catch { } return; }
+            // Row C40: a Test's level can already be in flight, and Lovense drops a command sent while an earlier one is
+            // in flight, so the mixer's zero sent now could be lost behind it. Every layer is cleared at once, as the
+            // mixer's stop does first; then, OFF the caller's thread, the running Tests are waited for (at most
+            // TestExitWaitMs; each ends with its own zero after its last level), and only then the mixer's stop. The
+            // caller waits no longer than it waited for the mixer's stop alone.
+            try { _mixer.ClearAll(); } catch { }
+            var stop = Task.Run(() =>
+            {
+                try { Task.WaitAll(tests, TestExitWaitMs); } catch { }
+                try { _mixer.ShutdownStopBlocking(); } catch { }
+            });
+            try { stop.Wait(HapticMixer.ShutdownFlushCap + TimeSpan.FromMilliseconds(250)); } catch { }
         }
 
         public void Dispose()

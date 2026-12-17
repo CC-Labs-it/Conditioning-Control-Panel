@@ -177,6 +177,29 @@ public sealed class HapticDrainTests
         }
     }
 
+    // Row C40: a per-toy Test's level is in flight when the exit stop begins. Lovense drops a command sent while an
+    // earlier one is in flight, and the app ends right after the exit's stop, so the stop waits for the Test: its
+    // level lands, then its own zero, then the mixer's stop. The toy ends at zero.
+    [Fact]
+    public async Task The_exit_stop_waits_for_a_tests_level_in_flight_so_the_toy_ends_at_zero()
+    {
+        var (haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            var test = haptics.TestDeviceAsync("rec:Toy", durationMs: 8000);
+            await provider.WaitForAsync(() => provider.Last > 0, "the per-toy test never drove the toy");
+            provider.HoldLevels = true;
+            await provider.WaitForAsync(() => provider.LevelInFlight, "no level went in flight");
+
+            var exit = Task.Run(haptics.ShutdownStop);
+            await provider.WaitForAsync(() => haptics.Mixer.IsDraining, "the exit stop never began");
+            provider.Release();   // the level on the wire lands
+            Assert.Same(exit, await Task.WhenAny(exit, Task.Delay(5000)));
+            await Task.WhenAny(test, Task.Delay(1000));
+            Assert.Equal(0, provider.Last);
+        }
+    }
+
     private static async Task<(HapticService, RecordingProvider)> ConnectAsync()
     {
         var settings = new HapticSettings { Enabled = true };
@@ -235,16 +258,46 @@ public sealed class HapticDrainTests
         {
             lock (_gate)
             {
+                if (_gone) return Task.CompletedTask;
                 if (outputs.Any(o => o.Type == ActuatorType.Position)) _positions++;
                 var levels = outputs.Where(o => o.Type != ActuatorType.Position).ToList();
                 if (levels.Count == 0) return Task.CompletedTask;
-                _last = levels.Max(o => o.Intensity);
-                _peak = Math.Max(_peak, _last);
+                if (_inFlight != null) return Task.CompletedTask;   // Lovense drops a command while one is in flight
+                var level = levels.Max(o => o.Intensity);
+                _peak = Math.Max(_peak, level);
+                if (HoldLevels && level > 0)
+                {
+                    // On the wire: it reaches the toy only when Release says so, whatever its token does.
+                    (_inFlight, _held) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), level);
+                    return _inFlight.Task;
+                }
+                _last = level;
             }
             return Task.CompletedTask;
         }
 
-        public Task StopAllAsync() => Task.CompletedTask;
+        public Task StopAllAsync()
+        {
+            // Row C40, only in the holding mode: the exit's stop is dropped behind a level in flight, and the app ends
+            // with it, so nothing sent after it reaches the toy.
+            if (HoldLevels) lock (_gate) { if (_inFlight == null) _last = 0; _gone = true; }
+            return Task.CompletedTask;
+        }
+
+        /// <summary>Row C40: a level above zero stays in flight until <see cref="Release"/> (a slow Lovense POST).</summary>
+        public volatile bool HoldLevels;
+        private TaskCompletionSource? _inFlight;
+        private double _held;
+        private bool _gone;
+        public bool LevelInFlight { get { lock (_gate) return _inFlight != null; } }
+
+        /// <summary>The level in flight lands on the toy.</summary>
+        public void Release()
+        {
+            TaskCompletionSource? landed;
+            lock (_gate) { landed = _inFlight; _inFlight = null; if (landed != null) _last = _held; }
+            landed?.TrySetResult();
+        }
         public Task<bool> PingAsync() { PingCalled = true; return PingHook?.Invoke() ?? Task.FromResult(_connected); }
 
         /// <summary>Row B91: a ping that answers when the test says (a slow network).</summary>
