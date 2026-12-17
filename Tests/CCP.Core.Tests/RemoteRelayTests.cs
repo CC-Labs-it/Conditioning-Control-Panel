@@ -777,6 +777,47 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C111: Easy whose toy rescale throws once (the remote haptic's sink, the stand-in) still raises the changed event
+    // once, and the rescale's error reaches the caller after it, the same object. Easy is applied once (x0.5).
+    [Fact]
+    public void Easy_whose_toy_rescale_throws_still_raises_the_changed_event_and_the_error_reaches_the_caller()
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        var armed = false;
+        var throws = 0;
+        var boom = new InvalidOperationException("stand-in rescale");
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, new PopQuizSchedulerTests.FakeClock())
+        { Sink = _ => { if (armed && throws++ == 0) throw boom; return null; } };
+        RemoteCommands.ResetEasy();
+        var eased = 0;
+        EventHandler onEased = (_, _) => eased++;
+        try
+        {
+            var s = settings.Current;
+            (s.SpiralEnabled, s.PinkFilterEnabled) = (false, false);
+            Assert.Null(RemoteCommands.Execute("haptic_level", JObject.Parse("{\"level\":80,\"ms\":3000}")));
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            armed = true;
+            RemoteCommands.EasyChanged += onEased;
+
+            var thrown = Assert.Throws<InvalidOperationException>(() => RemoteCommands.ApplyEasy());
+            Assert.Same(boom, thrown);
+            Assert.Equal(1, throws);
+            Assert.Equal(1, eased);
+            Assert.Equal(0.5, RemoteCommands.EasyFactor);
+        }
+        finally
+        {
+            RemoteCommands.EasyChanged -= onEased;
+            RemoteCommands.RemoteHaptics.Stop();
+            RemoteCommands.ResetEasy();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics) = old;
+        }
+    }
+
     // Row C96: a clock whose timer throws once on Dispose when armed, so the remote toy's Stop throws once, after its
     // player stopped and its pulses were cancelled (the stand-in for a stop that throws).
     private sealed class ThrowOnceOnStopClock : TimeProvider

@@ -111,7 +111,10 @@ namespace ConditioningControlPanel.Services
             }
             finally
             {
-                RemoteHaptics.Rescale();
+                // Row C111: a throw from the toy's rescale is kept in the same "first" (rethrown below), so the changed
+                // event still goes out.
+                try { RemoteHaptics.Rescale(); }
+                catch (Exception ex) { first ??= ex; }
                 EasyChanged?.Invoke(null, EventArgs.Empty);
             }
             if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
