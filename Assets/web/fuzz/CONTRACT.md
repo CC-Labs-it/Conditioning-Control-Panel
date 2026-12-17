@@ -77,6 +77,7 @@ caps: {
   shmCompositor: bool,         // optional (desktop host): true when WebKit uses SHM compositor readbacks (e.g. WEBKIT_DMABUF_RENDERER_FORCE_SHM=1)
   oggAudio: bool,              // optional (desktop host): false when host GStreamer lacks an Ogg demuxer so assets/audio/*.ogg picks .wav siblings up front
   endAnswer: bool,             // section 1 `end-answer`: the host counts the recap's one optional question; missing = the question never shows (the website only)
+  season: 'off' | 'christmas', // optional: the host switches the Christmas update off or on for this page load (sim/season.js setHostSeason, read once at init); any other value or none = the built-in dates; a local `?season=` preview still wins; a thing bought in a season stays owned under 'off'
 }
 mod: 'default' | 'bambi' | 'sissy' | 'locked' | 'drone'
 ```

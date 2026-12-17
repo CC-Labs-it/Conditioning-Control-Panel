@@ -4,7 +4,7 @@
  * CCP winter look, and they name the year on purpose: next winter is a new decision, not a repeat.
  *
  * Preview: `?season=christmas` turns it on and `?season=off` turns it off, only on a local or preview address
- * (ui/perf.js tuneHost), never on the live site. */
+ * (ui/perf.js tuneHost), never on the live site. The host can switch it too (setHostSeason below). */
 
 import { tuneHost } from '../ui/perf.js';
 
@@ -12,13 +12,30 @@ import { tuneHost } from '../ui/perf.js';
 export const CHRISTMAS_FROM = Object.freeze([2026, 11, 15]);
 export const CHRISTMAS_UNTIL = Object.freeze([2027, 0, 7]);
 
-export function isChristmas({ now = new Date(), hostname = globalThis.location?.hostname || '', search = globalThis.location?.search || '' } = {}) {
+/* ---- the host's switch (owner 2026-12-17, desktop 7.4.10): CONTRACT.md 3.1 caps.season ----
+ * The host's init may say `caps.season: 'off' | 'christmas'`; any other value, or none, means it said nothing. main.js hands
+ * it over ONCE, in onInit before start(), so every seasonal thing of one page load (several ask late: boxes, EMI, the radio,
+ * each Button Shop opening) gets one answer. The first call latches it for the page load; a later call changes nothing. */
+export const HOST_SEASONS = Object.freeze(['off', 'christmas']);
+let hostSeason = null, hostLatched = false;
+/** Takes the host's word once per page load. Answers what is latched: 'off', 'christmas' or null (the host said nothing). */
+export function setHostSeason(v) {
+  if (!hostLatched) { hostLatched = true; hostSeason = HOST_SEASONS.includes(v) ? v : null; }
+  return hostSeason;
+}
+/** Tests only: forgets the latch, as a reload does. */
+export function resetHostSeasonForTests() { hostLatched = false; hostSeason = null; }
+
+/** In this order: the preview query on a tune host, then the host's word when it spoke, then the built-in dates. */
+export function isChristmas({ now = new Date(), hostname = globalThis.location?.hostname || '', search = globalThis.location?.search || '', host = hostSeason } = {}) {
   if (tuneHost(hostname)) {
     let q = null;
     try { q = new URLSearchParams(search).get('season'); } catch { /* an odd query changes nothing */ }
     if (q === 'christmas') return true;
     if (q === 'off') return false;
   }
+  if (host === 'christmas') return true;
+  if (host === 'off') return false;
   const t = now.getTime();
   return t >= new Date(...CHRISTMAS_FROM).getTime() && t < new Date(...CHRISTMAS_UNTIL).getTime();
 }

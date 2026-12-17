@@ -58,6 +58,7 @@ import { createNotesDesk } from './ui/notes-card.js';
 import { startStaleCheck } from './ui/stale-check.js';
 import { BUILD_TREE } from './data/build-stamp.js';
 import { isChristmas } from './sim/season.js';   // lane X (Christmas): the one season switch
+import { setHostSeason } from './sim/season.js';   // the host's caps.season, latched once in onInit (CONTRACT.md 3.1)
 import { keepSeasonUps, markSeasonUp, seasonMarks } from './sim/season.js';   // lane UPGRADES (Christmas): the lifetime mark of a bought Christmas look
 
 const qs = new URLSearchParams(location.search);
@@ -114,6 +115,7 @@ bridge.on('expo-ready', (frame) => { expoArrived(frame?.base); });
 bridge.boot({ onInit: (init) => {
   /* Small or full (ui/edition.js): read once here, before anything draws. */
   const ed = setEdition(init, { hostname: location.hostname, search: location.search, hosted: bridge.isHosted, origin: location.origin });
+  setHostSeason(init?.caps?.season);   // once, before anything seasonal asks: one answer for the whole page load
   if (!sealedFor(init, Date.now(), location.hostname, qs.get('seal') === '1', ed)) return start(init);
   /* Sealed: only the notice. In the app its one button asks the host for the plan card, and the window still closes
    * cleanly (the game never started, so nothing else answers the host's close). */
