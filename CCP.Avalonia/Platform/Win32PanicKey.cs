@@ -123,6 +123,9 @@ internal static class Win32PanicKey
     }
 
     /// <summary>What a press reads and does, without installing anything (Start; tests).</summary>
+    /// <summary>Test seam (row C41): the binding in force, so a test can put back the one it found.</summary>
+    internal static (Func<string?> CurrentKey, Action OnPress) BindingForTest => (_currentKey, _onPress);
+
     internal static void Bind(Func<string?> currentKey, Action onPress)
     {
         _currentKey = currentKey;
