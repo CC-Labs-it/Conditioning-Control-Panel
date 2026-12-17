@@ -75,6 +75,26 @@ namespace ConditioningControlPanel.Services
         private long _lastWrittenSaveSequence;
         internal long LastWrittenSaveSequence => Interlocked.Read(ref _lastWrittenSaveSequence);
 
+        /// <summary>The number ISSUED to the most recent save when it started (row B144). A save that starts after
+        /// this is read gets a higher number, so it serialises whatever is in memory now; an older save still in
+        /// flight carries a lower or equal number whatever order it lands in. Read it right after a value is put back.</summary>
+        internal long IssuedSaveSequence => Interlocked.Read(ref _saveSequence);
+
+        /// <summary>Raised after a save reached disk, with the number issued to it when it started (row B144). Raised
+        /// outside the write lock, each subscriber on its own: one that throws never turns a written save into a
+        /// failed one. A save dropped because a newer one already landed never raises it.</summary>
+        public event Action<long>? SaveReachedDisk;
+
+        private void RaiseSaveReachedDisk(long sequence)
+        {
+            if (SaveReachedDisk is not { } handlers) return;
+            foreach (var d in handlers.GetInvocationList())
+            {
+                try { ((Action<long>)d)(sequence); }
+                catch (Exception ex) { Log.Warning("Settings: a save-reached-disk listener failed: {Error}", ex.Message); }
+            }
+        }
+
         // Bounded wait for the UI-thread re-serialize retry; a busy (or wedged) UI thread must
         // never stall the save path indefinitely.
         private static readonly TimeSpan SerializeMarshalTimeout = TimeSpan.FromSeconds(2);
@@ -1035,6 +1055,8 @@ namespace ConditioningControlPanel.Services
 
                     Interlocked.Exchange(ref _lastWrittenSaveSequence, sequence);
                 }
+                // Outside _saveLock (row B144): a listener may delete a crash record, and never holds up the next save.
+                RaiseSaveReachedDisk(sequence);
 
                 Log.Debug("Settings saved to {Path} (Triggers: {TriggerCount}, ActivePacks: {PackCount})",
                     _settingsPath, Current.CustomTriggers?.Count ?? 0, Current.ActivePackIds?.Count ?? 0);

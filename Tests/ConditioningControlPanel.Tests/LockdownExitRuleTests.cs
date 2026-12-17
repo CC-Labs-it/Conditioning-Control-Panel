@@ -130,7 +130,7 @@ public class LockdownExitRuleTests
         Assert.DoesNotContain("_activatedAt = DateTime.Now;", src);
         Assert.DoesNotContain("DateTime.Now - _startedAt", src);
         Assert.Contains("LockdownExitRule.UnreadableRecovery", src);
-        Assert.Contains("File.Move(tmp, RecoveryFilePath, overwrite: true)", src);
+        Assert.Contains("File.Move(tmp, path, overwrite: true)", src);   // the atomic write, now under KeptRecord (row B144)
     }
 
     [Fact]

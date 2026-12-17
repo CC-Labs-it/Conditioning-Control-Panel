@@ -58,12 +58,16 @@ public class LockdownService : IDisposable
     private bool _isDisposed;
 
     private static string RecoveryFilePath =>
-        Path.Combine(CorePaths.UserData, "lockdown_recovery.json");
+        RecoveryPathForTests ?? Path.Combine(CorePaths.UserData, "lockdown_recovery.json");
+
+    /// <summary>Tests point the recovery file at a folder of their own; restore what you found. Null is the real file.</summary>
+    internal static string? RecoveryPathForTests { get; set; }
 
     private sealed class RecoveryState
     {
         public bool StrictLockEnabled { get; set; }
-        public bool PanicKeyEnabled { get; set; }
+        // Row B144 (H10): a file without this field never reads as "panic key off".
+        public bool PanicKeyEnabled { get; set; } = true;
     }
 
     public event Action? LockdownActivated;
@@ -252,11 +256,14 @@ public class LockdownService : IDisposable
         var settings = CoreSettings.Current;
         settings.StrictLockEnabled = _preStrictLock;
         settings.PanicKeyEnabled = _prePanicKeyEnabled;
+        // Row B144: the record goes only with a save that reached disk after the values above were put back, armed
+        // BEFORE this end's own save is tried (a failed save keeps it for the next launch). In a try, so a throw here
+        // can never keep the Lockdown from ending below.
+        try { KeepUntilSaved(RecoveryFilePath, CoreSettings.Service); }
+        catch (Exception ex) { Log.Warning("Lockdown: recovery record not handed over: {Error}", ex.Message); }
         CoreSettings.SaveImmediate();
         trace.Mark("settings save");
         SyncPanicKeyUi();
-
-        DeleteRecoveryFile();
         trace.Mark("panic key ui + recovery file");
 
         // Capture how long this lockdown ran BEFORE clearing _isActive, so gamification
@@ -295,18 +302,30 @@ public class LockdownService : IDisposable
     /// killed/crashed mid-lockdown — restore the user's real PanicKeyEnabled / StrictLock
     /// values so the panic key isn't permanently stuck off.
     /// </summary>
-    public static void RecoverIfNeeded()
+    public static void RecoverIfNeeded() => RecoverIfNeeded(RecoveryFilePath, CoreSettings.Service);
+
+    /// <summary>The launch recovery against a given record and settings service (tests pass their own).
+    /// <paramref name="save"/> defaults to the service's immediate save. Row B144: the record is removed only by a
+    /// save that reached disk after the restored values are in memory, so a failed save keeps it for the next launch
+    /// (ordering 3); a record that could not be READ (an I/O or access error) is never removed (H9).</summary>
+    internal static void RecoverIfNeeded(string path, SettingsService? settings, Func<bool>? save = null)
     {
         try
         {
-            if (!File.Exists(RecoveryFilePath)) return;
+            if (!File.Exists(path)) return;
+            var current = settings?.Current ?? CoreSettings.Current;
 
-            RecoveryState? state;
-            try { state = JsonConvert.DeserializeObject<RecoveryState>(File.ReadAllText(RecoveryFilePath)); }
-            catch (Exception ex)
+            string? text = null;
+            try { text = File.ReadAllText(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Log.Warning("Lockdown recovery file unreadable: {Error}", ex.Message);
-                state = null;
+                Log.Warning("Lockdown recovery file could not be read ({Error}); kept for the next launch", ex.Message);
+            }
+            RecoveryState? state = null;
+            if (text != null)
+            {
+                try { state = JsonConvert.DeserializeObject<RecoveryState>(text); }
+                catch (Exception ex) { Log.Warning("Lockdown recovery file unreadable: {Error}", ex.Message); }
             }
             // An empty or broken file (a kill mid-write) still means a lockdown was interrupted, and
             // the settings on disk may carry its panic-off. Fail OPEN (WPF 605c451ae): panic on, strict off.
@@ -315,24 +334,30 @@ public class LockdownService : IDisposable
                 var (strict, panic) = LockdownExitRule.UnreadableRecovery;
                 state = new RecoveryState { StrictLockEnabled = strict, PanicKeyEnabled = panic };
             }
-            {
-                CoreSettings.Current.StrictLockEnabled = state.StrictLockEnabled;
-                CoreSettings.Current.PanicKeyEnabled = state.PanicKeyEnabled;
-                CoreSettings.SaveImmediate();
-                SyncPanicKeyUi();
-                Log.Information(
-                    "Lockdown recovery: restored PanicKeyEnabled={Panic}, StrictLockEnabled={Strict} from prior interrupted lockdown",
-                    state.PanicKeyEnabled, state.StrictLockEnabled);
-            }
+            current.StrictLockEnabled = state.StrictLockEnabled;
+            current.PanicKeyEnabled = state.PanicKeyEnabled;
+            // Armed before the save is tried; a file that was read and did not parse is removed like any other.
+            if (text != null) KeepUntilSaved(path, settings);
+            if (save != null) save(); else settings?.TrySaveImmediate();
+            SyncPanicKeyUi();
+            Log.Information(
+                "Lockdown recovery: restored PanicKeyEnabled={Panic}, StrictLockEnabled={Strict} from prior interrupted lockdown",
+                state.PanicKeyEnabled, state.StrictLockEnabled);
         }
         catch (Exception ex)
         {
             Log.Warning("Lockdown recovery failed: {Error}", ex.Message);
         }
-        finally
-        {
-            DeleteRecoveryFile();
-        }
+    }
+
+    /// <summary>Row B144: hands the record to <see cref="KeptRecord"/>, which removes it with the first save of
+    /// <paramref name="settings"/> issued from now on that reaches disk. Call it after the member's values are back in
+    /// memory and before the save is tried. With no settings service (a test or headless host) nothing can ever reach
+    /// a settings file, so the record goes at once, as it did before.</summary>
+    private static void KeepUntilSaved(string path, SettingsService? settings)
+    {
+        if (settings == null) { DeleteRecoveryFile(path); return; }
+        KeptRecord.RemoveAfterSave(path, settings, settings.IssuedSaveSequence);
     }
 
     /// <summary>
@@ -356,6 +381,14 @@ public class LockdownService : IDisposable
     internal static bool WriteRecoveryFile(bool strictLock, bool panicKey, string? path = null)
     {
         path ??= RecoveryFilePath;
+        // Row B144: under the record lock, and a write that landed moves the record's generation, so a removal armed
+        // for an older record never deletes this one.
+        var target = path;
+        return KeptRecord.Write(target, () => WriteRecoveryFileNow(strictLock, panicKey, target));
+    }
+
+    private static bool WriteRecoveryFileNow(bool strictLock, bool panicKey, string path)
+    {
         string? tmp = null;
         try
         {
@@ -390,13 +423,26 @@ public class LockdownService : IDisposable
     /// Forget the pre-lockdown values for good. The leash cut (Services/Leash/LeashCutSafety.cs)
     /// ends Lockdown and then forces Strict Lock off and the panic key on; a recovery file left on
     /// disk would let the next launch's <see cref="RecoverIfNeeded"/> put the old values back.
-    /// <see cref="Deactivate"/> already deletes it, this is the belt for a file that outlived it.
+    /// <see cref="Deactivate"/> already hands it over, this is the belt for a file that outlived it.
+    /// <para>Row B144 (H2): an existing file is OVERWRITTEN with "Strict Lock off, panic key on" and handed to the
+    /// same later-save removal, never deleted before the cut's own save reached disk: a deleted record plus a failed
+    /// save plus a crash left the panic key off. No file, nothing to do.</para>
     /// </summary>
-    public static void DiscardRecovery() => DeleteRecoveryFile();
-
-    private static void DeleteRecoveryFile()
+    public static void DiscardRecovery()
     {
-        try { if (File.Exists(RecoveryFilePath)) File.Delete(RecoveryFilePath); }
+        try
+        {
+            var path = RecoveryFilePath;
+            if (!File.Exists(path)) return;
+            if (WriteRecoveryFile(strictLock: false, panicKey: true, path)) KeepUntilSaved(path, CoreSettings.Service);
+            else Log.Warning("Lockdown: the leash cut could not overwrite the recovery record; the older one stays armed");
+        }
+        catch (Exception ex) { Log.Warning("Lockdown: recovery record not discarded: {Error}", ex.Message); }
+    }
+
+    private static void DeleteRecoveryFile(string path)
+    {
+        try { KeptRecord.Write(path, () => { if (File.Exists(path)) File.Delete(path); return false; }); }
         catch { }
     }
 

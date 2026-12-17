@@ -6,82 +6,79 @@ using Xunit;
 
 namespace CCP.Core.Tests;
 
-/// <summary>Review finding HB3 (row B43): the launch heal saves the healed values at once before it deletes the
-/// session journal. Row C11: when that save fails it is tried twice more, and the journal goes either way.</summary>
+/// <summary>Review finding HB3 (row B43): the launch heal saves the healed values at once. Row B144 (replacing the
+/// timer of row C11): the journal goes only with a save issued after the heal that reached disk; while no save
+/// reaches disk it stays for the next launch, which heals again. Every test ends on a RELOAD from disk.</summary>
+[Collection(SessionStatics.Name)]
 public sealed class SessionJournalHealOrderTests
 {
     [Theory]
-    [InlineData("saved")]
-    [InlineData("refused")]
-    [InlineData("threw")]
-    public void TheHealSavesBeforeItDeletesTheJournal(string save)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheJournalGoesOnlyWithASaveThatReachedDisk(bool saveFails)
     {
-        var dir = Directory.CreateTempSubdirectory("ccp-journal-order-").FullName;
-        try
-        {
-            var path = Path.Combine(dir, SessionSettingsJournal.FileName);
-            SessionSettingsJournal.Write(dir, SessionSettingsJournal.Build(new AppSettings { FlashFrequency = 20 }, null, null, null, null));
-            var onDisk = new AppSettings { FlashFrequency = 77 };
-            var fileAtSave = false;
-            Assert.True(SessionSettingsJournal.HealOnLaunch(dir, onDisk, () =>
-            {
-                fileAtSave |= File.Exists(path);
-                Assert.Equal(20, onDisk.FlashFrequency);   // the healed value is what gets saved
-                return save == "saved" ? true : save == "refused" ? false : throw new IOException("disk full");
-            }, out var deleted));
-            Assert.True(fileAtSave);
-            Assert.True(deleted.Wait(TimeSpan.FromSeconds(10)));
-            Assert.False(File.Exists(path));   // row C11: never kept past the launch that healed it
-        }
-        finally { Directory.Delete(dir, true); }
+        using var kit = new RecoveryRuleKit("ccp-journal-order-");
+        var path = kit.PathOf(SessionSettingsJournal.FileName);
+        kit.Service.Current.FlashFrequency = 77;   // the session's value, on disk
+        Assert.True(kit.Service.TrySaveImmediate());
+        SessionSettingsJournal.Write(kit.Dir, SessionSettingsJournal.Build(new AppSettings { FlashFrequency = 20 }, null, null, null, null));
+
+        kit.FailSaves = saveFails;
+        Assert.True(SessionSettingsJournal.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.Equal(20, kit.Service.Current.FlashFrequency);   // live in memory at once, either way
+        Assert.Equal(saveFails, File.Exists(path));
+        Assert.Equal(saveFails ? 77 : 20, kit.Reload().FlashFrequency);
+
+        // A crash here: the next launch heals the kept journal again and, with a working disk, lets it go.
+        kit.FailSaves = false;
+        kit.Relaunch();
+        if (saveFails) Assert.True(SessionSettingsJournal.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.False(File.Exists(path));
+        Assert.Equal(20, kit.Reload().FlashFrequency);
     }
 
-    // Row C11: a save that fails once is tried again a moment later, and then the journal goes.
+    // Row B144: a failed heal save keeps the journal; the first later save that reaches disk removes it.
     [Fact]
-    public void ASaveThatFailsOnceThenSucceedsKeepsNothing()
+    public void ALaterSaveThatReachesDiskRemovesTheKeptJournal()
     {
-        var dir = Directory.CreateTempSubdirectory("ccp-journal-order-").FullName;
-        var sink = new WarningSink();
-        var previous = Serilog.Log.Logger;
-        using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
-        Serilog.Log.Logger = logger;
-        try
-        {
-            var path = Path.Combine(dir, SessionSettingsJournal.FileName);
-            SessionSettingsJournal.Write(dir, SessionSettingsJournal.Build(new AppSettings { FlashFrequency = 20 }, null, null, null, null));
-            var saves = 0;
-            Assert.True(SessionSettingsJournal.HealOnLaunch(dir, new AppSettings { FlashFrequency = 77 },
-                () => ++saves > 1, out var deleted));
-            Assert.True(deleted.Wait(TimeSpan.FromSeconds(10)));
-            Assert.Equal(2, saves);
-            Assert.False(File.Exists(path));
-            Assert.DoesNotContain(sink.Lines, l => l.Contains("after three tries"));
-        }
-        finally { Serilog.Log.Logger = previous; Directory.Delete(dir, true); }
+        using var kit = new RecoveryRuleKit("ccp-journal-order-");
+        var path = kit.PathOf(SessionSettingsJournal.RampFileName);
+        kit.Service.Current.SpiralOpacity = 90;
+        Assert.True(kit.Service.TrySaveImmediate());
+        SessionSettingsJournal.WriteRamp(kit.Dir, "{\"at\":1,\"fields\":{\"SpiralOpacity\":30}}");
+
+        kit.FailSaves = true;
+        Assert.True(SessionSettingsJournal.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.True(File.Exists(path));
+        Assert.Equal(90, kit.Reload().SpiralOpacity);
+
+        kit.FailSaves = false;
+        Assert.True(kit.Service.TrySaveImmediate());   // any ordinary save later in the run
+        Assert.False(File.Exists(path));
+        Assert.Equal(30, kit.Reload().SpiralOpacity);
     }
 
-    // Row C11: a save that never works still deletes the journal after three tries, with a Warning.
     [Fact]
-    public void ASaveThatAlwaysFailsDeletesTheJournalAndWarns()
+    public void NothingToHealDeletesTheJournalWithoutASave()
     {
-        var dir = Directory.CreateTempSubdirectory("ccp-journal-order-").FullName;
-        var sink = new WarningSink();
-        var previous = Serilog.Log.Logger;
-        using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
-        Serilog.Log.Logger = logger;
-        try
-        {
-            var path = Path.Combine(dir, SessionSettingsJournal.FileName);
-            SessionSettingsJournal.Write(dir, SessionSettingsJournal.Build(new AppSettings { FlashFrequency = 20 }, null, null, null, null));
-            var saves = 0;
-            Assert.True(SessionSettingsJournal.HealOnLaunch(dir, new AppSettings { FlashFrequency = 77 },
-                () => { saves++; return false; }, out var deleted));
-            Assert.True(deleted.Wait(TimeSpan.FromSeconds(10)));
-            Assert.Equal(3, saves);
-            Assert.False(File.Exists(path));
-            Assert.Contains(sink.Lines, l => l.Contains("after three tries") && l.Contains("the session journal"));
-        }
-        finally { Serilog.Log.Logger = previous; Directory.Delete(dir, true); }
+        using var kit = new RecoveryRuleKit("ccp-journal-order-");
+        var path = kit.PathOf(SessionSettingsJournal.FileName);
+        SessionSettingsJournal.Write(kit.Dir, "{\"at\":1}");   // a journal with no fields
+        Assert.False(SessionSettingsJournal.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.Equal(0, kit.Service.LastWrittenSaveSequence);
+        Assert.False(File.Exists(path));
+        Assert.False(File.Exists(kit.SettingsPath));
+    }
+
+    // Point 8 of the third read: an unreadable journal is still deleted at once, as before.
+    [Fact]
+    public void AnUnreadableJournalIsStillDeletedAtOnce()
+    {
+        using var kit = new RecoveryRuleKit("ccp-journal-order-");
+        var path = kit.PathOf(SessionSettingsJournal.FileName);
+        File.WriteAllText(path, "{not json");
+        Assert.False(SessionSettingsJournal.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.False(File.Exists(path));
     }
 
     internal sealed class WarningSink : Serilog.Core.ILogEventSink
@@ -92,21 +89,5 @@ public sealed class SessionJournalHealOrderTests
         {
             if (e.Level == Serilog.Events.LogEventLevel.Warning) _lines.Enqueue(e.RenderMessage());
         }
-    }
-
-    [Fact]
-    public void NothingToHealDeletesTheJournalWithoutASave()
-    {
-        var dir = Directory.CreateTempSubdirectory("ccp-journal-order-").FullName;
-        try
-        {
-            var path = Path.Combine(dir, SessionSettingsJournal.FileName);
-            SessionSettingsJournal.Write(dir, "{\"at\":1}");   // a journal with no fields
-            var saves = 0;
-            Assert.False(SessionSettingsJournal.HealOnLaunch(dir, new AppSettings(), () => { saves++; return true; }));
-            Assert.Equal(0, saves);
-            Assert.False(File.Exists(path));
-        }
-        finally { Directory.Delete(dir, true); }
     }
 }

@@ -653,23 +653,43 @@ public sealed class LockdownTests
         Assert.False(CoreSettings.Current.StrictLockEnabled);
     }
 
+    /// <summary>Row B144: re-based on a settings service over a file of the test's own. The record now goes only
+    /// with a save that reached disk, so the test proves the deletion through a real save and reads the values back
+    /// from disk with a fresh service (it used to read memory with no settings service at all).</summary>
     [Fact]
     public void AKilledLockdownGetsThePanicKeyAndStrictLockBackOnTheNextStart()
     {
-        Arm(forceStrict: true, disablePanic: true);
-        var s = CoreSettings.Current;
+        var oldProvider = CoreSettings.ServiceProvider;
+        var dir = Directory.CreateTempSubdirectory("ccp-lockdown-killed-").FullName;
+        var settingsPath = Path.Combine(dir, "settings.json");
+        var record = Path.Combine(CorePaths.UserData, "lockdown_recovery.json");
+        var service = new SettingsService(settingsPath);
+        CoreSettings.ServiceProvider = () => service;
         var killed = new LockdownService();
-        killed.Activate(TimeSpan.FromMinutes(30));
-        Assert.False(s.PanicKeyEnabled);
-        Assert.True(s.StrictLockEnabled);
-        Assert.True(File.Exists(Path.Combine(CorePaths.UserData, "lockdown_recovery.json")));
+        try
+        {
+            Arm(forceStrict: true, disablePanic: true);
+            Assert.True(service.TrySaveImmediate());
+            killed.Activate(TimeSpan.FromMinutes(30));
+            Assert.True(service.TrySaveImmediate());   // an ordinary save puts the Lockdown's values on disk
+            Assert.False(new SettingsService(settingsPath).Current.PanicKeyEnabled);
+            Assert.True(File.Exists(record));
 
-        // The process dies here: no Deactivate. The next start runs the recovery first.
-        LockdownService.RecoverIfNeeded();
-        Assert.True(s.PanicKeyEnabled);
-        Assert.False(s.StrictLockEnabled);
-        Assert.False(File.Exists(Path.Combine(CorePaths.UserData, "lockdown_recovery.json")));
-        killed.Dispose();
+            // The process dies here: no Deactivate. The next start runs the recovery first.
+            service = new SettingsService(settingsPath);
+            LockdownService.RecoverIfNeeded();
+            Assert.False(File.Exists(record));
+            var disk = new SettingsService(settingsPath).Current;
+            Assert.True(disk.PanicKeyEnabled);
+            Assert.False(disk.StrictLockEnabled);
+        }
+        finally
+        {
+            killed.Dispose();
+            CoreSettings.ServiceProvider = oldProvider;
+            try { File.Delete(record); } catch { }
+            Directory.Delete(dir, true);
+        }
     }
 
     /// <summary>WPF 605c451ae: an empty or broken recovery file (a kill mid-write) still means a lockdown was
@@ -681,15 +701,31 @@ public sealed class LockdownTests
     [InlineData("null")]
     public void AnUnreadableRecoveryFile_FailsOpen(string content)
     {
-        var s = CoreSettings.Current;
-        (s.PanicKeyEnabled, s.StrictLockEnabled) = (false, true);   // a lockdown's own values, left on disk
+        // Row B144: re-based on a settings service of the test's own; the file goes with the save, read from disk.
+        var oldProvider = CoreSettings.ServiceProvider;
+        var dir = Directory.CreateTempSubdirectory("ccp-lockdown-unreadable-").FullName;
+        var settingsPath = Path.Combine(dir, "settings.json");
         var path = Path.Combine(CorePaths.UserData, "lockdown_recovery.json");
-        Directory.CreateDirectory(CorePaths.UserData);
-        File.WriteAllText(path, content);
-        LockdownService.RecoverIfNeeded();
-        Assert.True(s.PanicKeyEnabled);
-        Assert.False(s.StrictLockEnabled);
-        Assert.False(File.Exists(path));
+        var service = new SettingsService(settingsPath);
+        CoreSettings.ServiceProvider = () => service;
+        try
+        {
+            (service.Current.PanicKeyEnabled, service.Current.StrictLockEnabled) = (false, true);   // a lockdown's own values, left on disk
+            Assert.True(service.TrySaveImmediate());
+            Directory.CreateDirectory(CorePaths.UserData);
+            File.WriteAllText(path, content);
+            LockdownService.RecoverIfNeeded();
+            Assert.False(File.Exists(path));
+            var disk = new SettingsService(settingsPath).Current;
+            Assert.True(disk.PanicKeyEnabled);
+            Assert.False(disk.StrictLockEnabled);
+        }
+        finally
+        {
+            CoreSettings.ServiceProvider = oldProvider;
+            try { File.Delete(path); } catch { }
+            Directory.Delete(dir, true);
+        }
     }
 
     /// <summary>WPF 605c451ae LockdownExitRule.PhraseMatches: the same words typed full-width, with a doubled space
