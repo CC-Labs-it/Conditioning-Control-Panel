@@ -1473,6 +1473,27 @@ public sealed class RemoteRelayTests
         Assert.True(r.ControllerConnected);
     });
 
+    // Row C7: a throw while the status push is built (its UI call) after a good poll is not a failed poll, so it
+    // never brings the toy stop forward; failed poll requests still count, three in a row stop the toys.
+    [Fact]
+    public void A_status_push_that_throws_is_not_a_failed_poll() => WithSteppedHaptics((clock, sent) =>
+    {
+        var f = new FakeRelay();
+        using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, _ => { }, f) { AutoPoll = false };
+        r.StartAsync("full").Wait();
+        r.SessionsProvider = () => throw new InvalidOperationException("the status's UI call failed");
+        var d = RemoteCommands.RemoteHaptics;
+        Poll(f, Cmd("1", "haptic_pattern", Loop)); r.PollOnceAsync().Wait();   // a good poll; its status push throws
+        Assert.True(d.IsPlaying);
+
+        f.Answer = _ => Json(HttpStatusCode.InternalServerError, "{}");
+        r.PollOnceAsync().Wait();
+        r.PollOnceAsync().Wait();
+        Assert.True(d.IsPlaying);                  // two failed polls: the throw before them did not count as a third
+        r.PollOnceAsync().Wait();
+        Assert.False(d.IsPlaying);                 // the third failed poll: stopped
+    });
+
     // Row B22: the leave generation is noted before the controller state is applied, so a command of the poll
     // that carries the leave and lands late on the UI is refused as "the controller left".
     [Fact]

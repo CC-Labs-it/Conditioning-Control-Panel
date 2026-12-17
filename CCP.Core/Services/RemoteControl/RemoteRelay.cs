@@ -313,7 +313,12 @@ namespace ConditioningControlPanel.Services
                 // WPF RemoteControlService.cs:671: also push when the live preview moved, at most once a second.
                 var screen = ControllerConnected ? Remote.RemoteScreenFeed.BuildSafe() : null;
                 if (lastId != null || changed || (Now() - _lastStatusPush).TotalSeconds >= heartbeat || ScreenWantsPush(screen))
-                    await SendStatusAsync(lastId, lastAction, screen).ConfigureAwait(false);
+                {
+                    // Row C7: the poll itself succeeded; a throw while the status is built or sent (its UI call) is
+                    // not a failed poll and must not count toward the toy stop below. A failed poll request still does.
+                    try { await SendStatusAsync(lastId, lastAction, screen).ConfigureAwait(false); }
+                    catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Status update error"); }
+                }
                 if (!_pollBackedOff) PollInterval = PollBase;
             }
             catch (Exception ex)
