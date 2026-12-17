@@ -131,6 +131,28 @@ namespace ConditioningControlPanel.Services.Radio
             return (tracks, winter);
         }
 
+        /// <summary>The T&amp;C season block of radio.json (7.4.10): <c>"tc": { "christmas": "off" }</c> or <c>"on"</c>, exactly.
+        /// Anything else (no block, another shape, another value, a broken file) is <see cref="Tc.TcChristmas.Unset"/>.
+        /// Read apart from <see cref="ParseManifest"/> so the winter block's reading never changes. Never throws.</summary>
+        public static Tc.TcChristmas ParseTcChristmas(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return Tc.TcChristmas.Unset;
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) return Tc.TcChristmas.Unset;
+                if (!root.TryGetProperty("tc", out var tc) || tc.ValueKind != JsonValueKind.Object) return Tc.TcChristmas.Unset;
+                return Str(tc, "christmas") switch
+                {
+                    "off" => Tc.TcChristmas.Off,
+                    "on" => Tc.TcChristmas.On,
+                    _ => Tc.TcChristmas.Unset,
+                };
+            }
+            catch (Exception ex) { Serilog.Log.Debug("RadioCatalog.ParseTcChristmas: {E}", ex.Message); return Tc.TcChristmas.Unset; }
+        }
+
         /// <summary>Shipped tracks first, then manifest rows whose id is not shipped. Keeps the manifest order.</summary>
         public static List<RadioTrack> Merge(IEnumerable<RadioTrack> shipped, IEnumerable<RadioTrack> remote)
         {

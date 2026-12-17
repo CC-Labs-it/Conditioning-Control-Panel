@@ -73,10 +73,12 @@ internal static class TcHostRules
     /// <paramref name="lighter"/>, <paramref name="oggAudio"/>, and <paramref name="shmCompositor"/> emit optional
     /// <c>caps.lighter</c>, <c>caps.oggAudio</c>, and <c>caps.shmCompositor</c> booleans only when non-null
     /// (omitted on hosts that do not advertise them).
+    /// <paramref name="season"/> is the server's Christmas switch (<see cref="TcSeasonGate.Cap"/>, 7.4.10): <c>caps.season</c>
+    /// = <c>"off"</c> or <c>"christmas"</c>, and the key stays out for anything else (the game keeps its own dates).
     /// </summary>
     public static JObject InitFrame(string? lang, MotionLevel motion, bool gentle, string? activeModId, JObject v2Caps,
         bool picturesOn = false, bool sparkles = false, bool toys = false, bool toysConnected = false, bool ownMedia = true, bool offlineMode = false,
-        bool? lighter = null, bool? oggAudio = null, bool? shmCompositor = null)
+        bool? lighter = null, bool? oggAudio = null, bool? shmCompositor = null, string? season = null)
     {
         var caps = (JObject)v2Caps.DeepClone();
         caps["scrolller"] = TcMediaRules.ScrolllerCap(picturesOn);
@@ -89,6 +91,8 @@ internal static class TcHostRules
         if (lighter is { } lighterValue) caps["lighter"] = lighterValue;
         if (oggAudio is { } oggAudioValue) caps["oggAudio"] = oggAudioValue;
         if (shmCompositor is { } shmCompositorValue) caps["shmCompositor"] = shmCompositorValue;
+        caps.Remove("season");
+        if (season is TcSeasonGate.CapOff or TcSeasonGate.CapChristmas) caps["season"] = season;
         return new JObject
         {
             ["type"] = "init",

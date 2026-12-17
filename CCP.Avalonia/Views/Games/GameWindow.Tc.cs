@@ -117,6 +117,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _tcWatch.Tick += (_, _) => CheckTcWatch(DateTime.UtcNow);
             _tcWatch.Start();
             WatchTcFeel(true);
+            // 7.4.10: the server's Christmas switch rides on the radio manifest, read once per run; an open asks the same
+            // fetch again when the last one is 30 minutes old. Never waits: the next ready's init carries the newer word.
+            try { RadioService.RefreshManifestIfCreated(); } catch (Exception ex) { Diag.Swallowed(ex); }
             // WPF TcHostService.cs:148 _host.FocusWeb() at launch: the page's keys work before the first click.
             Dispatcher.UIThread.Post(() =>
             {
@@ -167,7 +170,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 _tcLastShmCompositor = shmCompositor;
                 Post(TcMediaInit(TcHostRules.InitFrame(LocalizationManager.Instance.CurrentLanguage, s.MotionLevel, GentleVisuals.On, CoreMods.ActiveModId, caps,
                     picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: true, toysConnected: TcToysReady, offlineMode: s.OfflineMode,
-                    lighter: lighter, oggAudio: oggAudio, shmCompositor: shmCompositor)));
+                    lighter: lighter, oggAudio: oggAudio, shmCompositor: shmCompositor, season: TcSeasonGate.Cap)));
             }
             catch (Exception ex) { Log.Warning("Tc: init post failed: {E}", ex.Message); }
             try { ActivateAndFocusWeb(this, Web); } catch (Exception ex) { Diag.Swallowed(ex); }   // WPF :233 FocusWeb after init

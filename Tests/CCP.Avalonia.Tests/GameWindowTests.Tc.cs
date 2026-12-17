@@ -467,4 +467,30 @@ public sealed partial class GameWindowTests
             s.LighterEffects = savedLighter;
         }
     });
+
+    /// <summary>7.4.10: the server's Christmas switch (radio.json "tc" block, held by TcSeasonGate) reaches the page as
+    /// <c>caps.season</c> on every ready, absent while the server said nothing.</summary>
+    [Fact]
+    public void Tc_EveryReadyCarriesTheServersSeasonWord() => RunTc("small", (_, w, sent) =>
+    {
+        var saved = TcSeasonGate.Server;
+        try
+        {
+            JObject Caps()
+            {
+                w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+                return (JObject)sent.Last(f => (string?)f["type"] == "init")["caps"]!;
+            }
+
+            TcSeasonGate.SetServer(TcChristmas.Unset);
+            Assert.Null(Caps()["season"]);
+            TcSeasonGate.SetServer(TcChristmas.Off);
+            Assert.Equal("off", (string?)Caps()["season"]);
+            TcSeasonGate.SetServer(TcChristmas.On);   // a flip between two readies (the Main menu reload) is picked up
+            Assert.Equal("christmas", (string?)Caps()["season"]);
+            TcSeasonGate.SetServer(TcChristmas.Unset);
+            Assert.Null(Caps()["season"]);
+        }
+        finally { TcSeasonGate.SetServer(saved); }
+    });
 }
