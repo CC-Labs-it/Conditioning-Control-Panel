@@ -65,9 +65,9 @@ namespace ConditioningControlPanel.Models
         {
             get
             {
-                if (string.IsNullOrEmpty(AudioFileName)) return false;
+                if (BareFileName(AudioFileName) is not { } name) return false;
                 var folder = AudioFolder ?? DefaultAudioFolder;
-                return File.Exists(Path.Combine(folder, AudioFileName));
+                return File.Exists(Path.Combine(folder, name));
             }
         }
 
@@ -78,12 +78,28 @@ namespace ConditioningControlPanel.Models
         {
             get
             {
-                if (string.IsNullOrEmpty(AudioFileName)) return null;
+                if (BareFileName(AudioFileName) is not { } name) return null;
                 var folder = AudioFolder ?? DefaultAudioFolder;
-                var path = Path.Combine(folder, AudioFileName);
+                var path = Path.Combine(folder, name);
                 return File.Exists(path) ? path : null;
             }
         }
+
+        /// <summary>
+        /// Row B51: a phrase's audio is a bare file name inside its folder, nothing else. An imported phrase file could
+        /// name a network share, a drive path or a climb out of the folder (<c>..\x</c>), and every reader combined it
+        /// with the folder unchecked. Returns the name, or null for anything with a separator (on Windows also a
+        /// backslash and a drive or stream colon), or a dot name. On Linux a backslash or colon is an ordinary name
+        /// character the editor itself keeps (a phrase "Note: hi" saves as "Note:_hi.mp3"), so those stay valid there.
+        /// </summary>
+        public static string? BareFileName(string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name is "." or "..") return null;            if (name.IndexOfAny(System.OperatingSystem.IsWindows() ? WindowsSeparators : UnixSeparators) >= 0) return null;
+            return name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ? null : name;
+        }
+
+        private static readonly char[] WindowsSeparators = { '/', '\\', ':' };
+        private static readonly char[] UnixSeparators = { '/' };
 
         public static string DefaultAudioFolder =>
             Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "Resources", "sounds", "companion_audio");

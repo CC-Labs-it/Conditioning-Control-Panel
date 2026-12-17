@@ -85,9 +85,9 @@ public static class CompanionVoiceLines
     {
         var result = GetRows(settings).Where(row => row.IsEnabled).Select(row => row.AudioFilePath!).ToList();
         foreach (var custom in settings.CustomCompanionPhrases)
-            if (custom.Category == "VoiceLine" && custom.Enabled && !string.IsNullOrEmpty(custom.AudioFileName))
+            if (custom.Category == "VoiceLine" && custom.Enabled && CompanionPhrase.BareFileName(custom.AudioFileName) is { } name)
             {
-                var path = Path.Combine(CompanionPhrase.DefaultAudioFolder, custom.AudioFileName);
+                var path = Path.Combine(CompanionPhrase.DefaultAudioFolder, name);
                 if (File.Exists(path)) result.Add(path);
             }
         return result;
