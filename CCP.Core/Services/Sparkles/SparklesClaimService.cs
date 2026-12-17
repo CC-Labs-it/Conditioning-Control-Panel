@@ -17,7 +17,9 @@ public sealed record SparklesClaimOutcome(SparklesReceipt? Receipt, string? Reas
 public sealed class SparklesClaimService
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(8);
-    public const int MaxAttempts = 4;
+    public const int MaxAttempts = 24;
+    private readonly Func<long> _nowMs;
+    private static readonly long RetryWindowMs = (long)TimeSpan.FromMinutes(9.5).TotalMilliseconds;
     public static readonly TimeSpan MinRetryWait = TimeSpan.FromMilliseconds(500);
     public static readonly TimeSpan MaxRetryWait = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan DefaultRetryWait = TimeSpan.FromMilliseconds(1500);
@@ -28,8 +30,9 @@ public sealed class SparklesClaimService
     private readonly Action<string, int>? _adoptSp;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     public SparklesClaimService(HttpClient? http = null, Func<(string UnifiedId, string Token)?>? identity = null,
-        string? baseUrl = null, Action<string, int>? adoptSp = null, Func<TimeSpan, CancellationToken, Task>? delay = null)
+        string? baseUrl = null, Action<string, int>? adoptSp = null, Func<TimeSpan, CancellationToken, Task>? delay = null, Func<long>? nowMs = null)
     {
+        _nowMs = nowMs ?? (() => ServerClock.UtcNow.ToUnixTimeMilliseconds());
         _http = http ?? SharedHttp;
         _identity = identity ?? BackRoomApi.AppIdentity;
         _baseUrl = baseUrl ?? BackRoomApi.BaseUrl;
@@ -60,9 +63,15 @@ public sealed class SparklesClaimService
         var sentFor = id.Value.UnifiedId;
         var body = claim.ToJson(sentFor).ToString(Formatting.None);
         var last = "unreachable";
+        var deadline = Math.Min(claim.EndedAt, _nowMs()) + RetryWindowMs;
         for (var attempt = 1; attempt <= MaxAttempts; attempt++)
         {
-            if (ct.IsCancellationRequested) break;
+            if (ct.IsCancellationRequested || _nowMs() >= deadline) break;
+            if (attempt > 1)
+            {
+                try { if (_identity() != id) break; }
+                catch { break; }
+            }
             var (status, reply) = await SendAsync(body, id.Value.Token, ct).ConfigureAwait(false);
             if (status == 401) return SparklesClaimOutcome.Refused("signin");
             if (reply != null && reply["ok"]?.Type == JTokenType.Boolean && (bool)reply["ok"]! && SparklesReceipt.Parse(reply) is { } receipt)
@@ -76,7 +85,12 @@ public sealed class SparklesClaimService
                 return new SparklesClaimOutcome(receipt, null, adopted);
             }
             TimeSpan wait;
-            if (reply != null && reply["pending"]?.Type == JTokenType.Boolean && (bool)reply["pending"]!)
+            if (status == 429 || status >= 500)
+            {
+                last = "unreachable";
+                wait = RetryWait(reply);
+            }
+            else if (reply != null && reply["pending"]?.Type == JTokenType.Boolean && (bool)reply["pending"]!)
             {
                 last = "pending";
                 wait = RetryWait(reply);
@@ -84,7 +98,7 @@ public sealed class SparklesClaimService
             else if (reply != null)
             {
                 var reason = reply.Value<string?>("reason");
-                if (reason != "busy") return SparklesClaimOutcome.Refused(string.IsNullOrEmpty(reason) ? "bad" : reason!);
+                if (reason is not ("busy" or "too_fast" or "too fast" or "rate_limited")) return SparklesClaimOutcome.Refused(string.IsNullOrEmpty(reason) ? "bad" : reason!);
                 last = "busy";
                 wait = DefaultRetryWait;
             }
@@ -93,7 +107,9 @@ public sealed class SparklesClaimService
                 last = "unreachable";
                 wait = DefaultRetryWait;
             }
-            if (attempt == MaxAttempts) break;
+            var minimum = TimeSpan.FromSeconds(Math.Min(30, 1.5 * Math.Pow(2, attempt - 1)));
+            if (wait < minimum) wait = minimum;
+            if (attempt == MaxAttempts || _nowMs() + wait.TotalMilliseconds >= deadline) break;
             try { await _delay(wait, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
         }
