@@ -17,7 +17,8 @@ namespace ConditioningControlPanel.Services
             Services.Haptics.LockdownDoseRecovery.RecoverIfNeeded(); // WPF App.xaml.cs:3479
             // WPF App.xaml.cs (main 4adc4c476): a Remote Control session the app died in hands the
             // controller's strict lock (and any held value) back to the wearer's own. After Lockdown's
-            // recovery, which can put a controller's strict lock back first (RemoteHoldings).
+            // recovery: a Lockdown record written by an older build can still put a controller's strict lock back
+            // first (this build records the member's own, row B145), and this heal takes it back (RemoteHoldings).
             try { ConditioningControlPanel.Services.Remote.RemoteWearer.HealOnLaunch(); }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Remote holdings heal failed (non-fatal)"); }
         }

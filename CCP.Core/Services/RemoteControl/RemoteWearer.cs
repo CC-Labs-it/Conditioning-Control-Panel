@@ -235,7 +235,9 @@ namespace ConditioningControlPanel.Services.Remote
         }
 
         /// <summary>Launch, after <see cref="LockdownService.RecoverIfNeeded"/>: the app died with a
-        /// controller's values in the settings. Saves when anything moved; returns the count.</summary>
+        /// controller's values in the settings. Saves when anything moved, except after a record it could not read
+        /// (three tries): then Strict Lock goes off in memory only and the record stays for the next launch. Returns the
+        /// count.</summary>
         public static int HealOnLaunch()
         {
             // Row B144: the file goes with the first save after the heal that reaches disk, never before (KeptRecord).
