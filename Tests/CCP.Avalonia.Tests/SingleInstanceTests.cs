@@ -1014,6 +1014,75 @@ namespace CCP.Avalonia.Tests
             }
         }
 
+        /// <summary>Row C97: the step-down drops the copy's proof BEFORE it stops its listener. A relaunch already waiting on
+        /// a copy whose show is stuck reads "no answer" the moment that listener stops and asks for the copy to be ended;
+        /// by then the proof must be gone, so a real kill would find nothing to end. A callback on the copy's own
+        /// cancellation token (reached by reflection, no new seam) runs on the copy's thread inside the step-down, after the
+        /// listener's wait for the show was cancelled, and holds the rest of the step-down until the kill stand-in has
+        /// looked, so a step-down that still held its proof at that moment is caught every time, not by chance. No process
+        /// is closed or killed: every seam is a stand-in, every name carries this test's suffix.</summary>
+        [Fact]
+        public void ARelaunchWaitingOnAClosingCopyFindsItsProofGone()
+        {
+            var saved = SaveSeams();
+            using var wedge = new ManualResetEventSlim();
+            using var asked = new ManualResetEventSlim();
+            using var looked = new ManualResetEventSlim();
+            using var me = System.Diagnostics.Process.GetCurrentProcess();
+            var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            LaunchThread? closing = null;
+            (Thread Thread, ManualResetEventSlim Done, System.Runtime.CompilerServices.StrongBox<SingleInstance?> Result)? relaunch = null;
+            int unownedKills = 0, proofAtKill = -1;   // -1: the kill stand-in never looked
+            CancellationTokenRegistration hold = default;
+            try
+            {
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                var tagged = suffix + SingleInstance.UnownedTag;
+                SingleInstance.KillStale = () => 0;
+                SingleInstance.KillUnowned = () =>
+                {
+                    Interlocked.Increment(ref unownedKills);
+                    Volatile.Write(ref proofAtKill, SingleInstance.HasProfileMarker(me, tagged) ? 1 : 0);
+                    looked.Set();
+                    return 0;
+                };
+                SingleInstance.CloseOlder = () => 0;
+                SingleInstance.ShowAckTimeoutMs = 3000;   // the relaunch is still waiting for the answer when the copy steps down
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
+                using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary!.EndStartupPhase();
+                closing = new LaunchThread(suffix, _ => { asked.Set(); return stuck.Task; });
+                Assert.NotNull(closing.Instance);
+                Assert.True(SingleInstance.HasProfileMarker(me, tagged));
+                // The hold: registered on the copy's own token before the listener's wait for the show is, so the cancel
+                // runs it after that wait has ended, on the copy's thread, inside the step-down.
+                var cts = typeof(SingleInstance).GetField("_cts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    ?.GetValue(closing.Instance) as CancellationTokenSource;
+                Assert.NotNull(cts);
+                hold = cts!.Token.Register(() => looked.Wait(TimeSpan.FromSeconds(10)));
+                relaunch = ClaimOnAThread(suffix, null);
+                Assert.True(asked.Wait(TimeSpan.FromSeconds(20)));      // the copy's show is stuck; the relaunch waits
+                closing.Run(instance => instance!.StepDown());
+                Assert.True(relaunch.Value.Done.Wait(TimeSpan.FromSeconds(20)));
+                Assert.Equal(1, Volatile.Read(ref unownedKills));       // the relaunch read no answer and asked for the end
+                Assert.Equal(0, Volatile.Read(ref proofAtKill));        // and the proof was already gone
+            }
+            finally
+            {
+                looked.Set();
+                hold.Dispose();
+                stuck.TrySetResult();
+                wedge.Set();
+                if (relaunch is { } r)
+                {
+                    if (r.Done.Wait(TimeSpan.FromSeconds(20))) r.Result.Value?.Dispose();
+                    r.Done.Dispose();
+                }
+                closing?.End();
+                RestoreSeams(saved);
+            }
+        }
+
         /// <summary>Row C89 T5: the new pipe is one character longer than the show pipe and never equal to it. On Unix .NET
         /// puts a pipe at the temp folder plus "CoreFxPipe_" plus its name, and a socket path holds 107 characters: with
         /// the default "/tmp/" a user name of 32 and a profile suffix of 13 still fit.</summary>
