@@ -432,14 +432,24 @@ namespace ConditioningControlPanel.Services
             var stopFailed = false;
             try { RemoteCommands.RemoteHaptics.Stop(); }
             catch (Exception ex) { stopFailed = true; Log.Warning(ex, "[RemoteControl] leave: remote haptic stop failed"); }
-            Remote.RemoteWearer.ReleaseSafetyState();
-            if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
-                try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
-            if (!stopFailed) return;
-            try { RemoteCommands.RemoteHaptics.Stop(); }
-            catch (Exception ex) { Log.Warning(ex, "[RemoteControl] leave: remote haptic stop failed again"); }
-            if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
-                try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed again"); }
+            // Row C125: the repeat sits in a finally, so it still runs when the release throws too; the release's error then
+            // leaves after it, as before.
+            try
+            {
+                Remote.RemoteWearer.ReleaseSafetyState();
+                if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
+                    try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
+            }
+            finally
+            {
+                if (stopFailed)
+                {
+                    try { RemoteCommands.RemoteHaptics.Stop(); }
+                    catch (Exception ex) { Log.Warning(ex, "[RemoteControl] leave: remote haptic stop failed again"); }
+                    if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
+                        try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed again"); }
+                }
+            }
         }
 
         private int _leaveGeneration;

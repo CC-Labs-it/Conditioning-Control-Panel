@@ -1182,6 +1182,68 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C125: on the posted route (the dispatcher's invoke answers not done, so the leave's pass is posted and runs once),
+    // a leave whose first toy stop throws AND whose release throws (a panic key subscriber, the key's value has landed)
+    // still repeats the toy stop: the dispose counter sees two stops in the pass, the toy is stopped, and the release's
+    // error still leaves the pass. Before, the release's throw left first and the toy got one attempt.
+    [Fact]
+    public async Task Controller_leave_whose_toy_stop_and_release_both_throw_still_repeats_the_toy_stop()
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+            CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        (CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current) = (null, null, null);
+        var posted = new List<Action>();
+        var clock = new ThrowOnceOnStopClock();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, clock)
+        { Sink = _ => null };
+        var s = settings.Current;
+        var panicThrows = 0;
+        System.ComponentModel.PropertyChangedEventHandler throwOnPanicKey = (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppSettings.PanicKeyEnabled) && panicThrows++ == 0) throw new InvalidOperationException("stand-in release");
+        };
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.StopEffectsOnRemoteDisconnect) = (false, true, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            Assert.True(r.ControllerConnected);
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            s.PanicKeyEnabled = false;   // the release turns it back on, and its subscriber throws then
+            s.PropertyChanged += throwOnPanicKey;
+
+            clock.Armed = true;
+            CoreDispatch.InvokeProvider = (_, _) => (false, null);   // the invoke answers not done without running the pass
+            CoreDispatch.PostProvider = posted.Add;
+            Poll(f, "{\"controller_connected\":false}");
+            await r.PollOnceAsync();
+            Assert.False(r.ControllerConnected);
+            var pass = Assert.Single(posted);
+            var disposesBeforePass = clock.Disposes;
+            var error = Assert.Throws<InvalidOperationException>(pass);
+            Assert.Equal("stand-in release", error.Message);   // the release's error still leaves the pass
+            Assert.Equal(1, clock.Throws);
+            Assert.Equal(1, panicThrows);
+            Assert.Equal(disposesBeforePass + 2, clock.Disposes);   // the first toy stop and its repeat
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.True(s.PanicKeyEnabled);
+        }
+        finally
+        {
+            s.PropertyChanged -= throwOnPanicKey;
+            RemoteCommands.ReleaseOverlayStop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+                CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current) = old;
+        }
+    }
+
     // Row C118: the unforced stop's guard (row C114) on the leave's route, with the member's "stop effects on disconnect"
     // switch on and no run of their own. Both toy stops of the leave's pass throw (the leave's own, then the effects stop's),
     // and the effects stop still goes on in that pass: the controller's browser video stops and the open cards close, the
