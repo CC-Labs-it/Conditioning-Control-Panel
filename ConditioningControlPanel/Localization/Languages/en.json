@@ -3337,6 +3337,7 @@
   "section_disc": "Disc.",
   "tooltip_send_discord_dm": "Send Discord DM",
   "section_seasons": "This Month",
+  "lb_chip_seasons": "seasons",
   "section_best_session": "Best Session",
   "label_min": "min",
   "section_best_streak": "Best Streak",
