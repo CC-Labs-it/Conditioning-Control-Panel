@@ -448,6 +448,80 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C93: the forced stop of the effects ends in the hand-back of the member's own values. A call before it that
+    // throws once (here the session read, the first of them) no longer skips it: the member's Strict Lock, spiral and
+    // panic key come back, the record lets the controller's Strict Lock go, the release ran once, and the error still
+    // travels on. Two routes: the wearer's Stop with the panic key allowed (the step runs once, nothing is posted again,
+    // the signal goes out) and the controller's panic command (the status says "error", as before).
+    [Theory]
+    [InlineData(false)]   // the wearer's Stop
+    [InlineData(true)]    // the controller's trigger_panic
+    public async Task Forced_stop_that_throws_before_its_hand_back_still_hands_the_members_values_back(bool controllerPanic)
+    {
+        var (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSync, oldSession, oldStopSession, oldChaster) = (CoreSettings.ServiceProvider,
+            LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider, CoreDispatch.PostProvider,
+            LockdownService.PanicKeyUiSync, RemoteCommands.IsSessionRemoteStarted, RemoteCommands.StopSession,
+            ConditioningControlPanel.Services.Safety.PanicChasterHold.Service);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        LockdownService.Current = null;
+        var s = settings.Current;
+        int sessionReads = 0, releases = 0;
+        var posted = new List<Action>();
+        RemoteCommands.RefreshOverlays = () => { };
+        RemoteCommands.StopSession = () => { };
+        ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => null;
+        try
+        {
+            (s.PanicKeyEnabled, s.StrictLockEnabled, s.SpiralEnabled) = (true, false, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+            Assert.Null(RemoteCommands.Execute("show_spiral", null));
+            Assert.True(s.StrictLockEnabled && s.SpiralEnabled);
+            Assert.True(ConditioningControlPanel.Services.Remote.RemoteWearer.ControllerStrictLock());
+            RemoteCommands.IsSessionRemoteStarted = () =>
+            {
+                if (sessionReads++ == 0) throw new InvalidOperationException("stand-in session read");
+                return false;
+            };
+            LockdownService.PanicKeyUiSync = () => releases++;
+            CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
+            CoreDispatch.PostProvider = a => { posted.Add(a); a(); };
+            if (controllerPanic)
+            {
+                Poll(f, Cmd("1", "trigger_panic"));
+                await r.PollOnceAsync();
+                var status = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["last_executed"]!;
+                Assert.Equal("fail", (string?)status["status"]);
+                Assert.Equal("error", (string?)status["reason"]);
+            }
+            else
+            {
+                Assert.True(await r.SendSignalAsync("stop"));
+                Assert.Empty(posted);
+                Assert.Equal(1, f.Seen.Count(x => x.Path == "/v2/remote/emote" && (string?)x.Body["text"] == "stop"));
+            }
+            Assert.Equal(1, sessionReads);   // the forced stop ran once
+            Assert.False(s.StrictLockEnabled);
+            Assert.False(s.SpiralEnabled);
+            Assert.True(s.PanicKeyEnabled);
+            Assert.Null(ConditioningControlPanel.Services.Remote.RemoteWearer.ControllerStrictLock());
+            Assert.Equal(1, releases);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            RemoteCommands.ReleaseOverlayStop();
+            (CoreSettings.ServiceProvider, LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider,
+                CoreDispatch.PostProvider, LockdownService.PanicKeyUiSync, RemoteCommands.IsSessionRemoteStarted, RemoteCommands.StopSession,
+                ConditioningControlPanel.Services.Safety.PanicChasterHold.Service)
+                = (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSync, oldSession, oldStopSession, oldChaster);
+        }
+    }
+
     // WPF RemoteControlService.V2.cs:87 ApplyEasy: a showing spiral and a controller-set pink halve, the remote
     // haptic replays at half, a later ask is eased, the floor is 0.25; session end hands the wearer's own back.
     [Fact]
