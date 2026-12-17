@@ -48,6 +48,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
         Mutex? _unownedMarker;
         Mutex? _unownedProfile;
 
+        /// <summary>Row C99: the listener's task, null for a copy that does not listen. Nothing in the app waits on it;
+        /// tests wait on it for an ended copy's pipe to close, as a process ending closes it.</summary>
+        internal readonly Task? Listener;
+
         SingleInstance(Mutex mutex, bool owned, string pipe, string suffix, Func<string?, Task> show, Mutex? unownedMarker = null)
         {
             _mutex = mutex;
@@ -55,14 +59,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _unownedMarker = unownedMarker;
             if (owned) _profileMarker = RegisterProfileMarker(suffix);
             // Only the mutex owner answers; an unowned run (wedged primary) would fight it for the pipe.
-            if (owned) _ = Task.Run(() => ListenAsync(pipe, show, () => _startupPhase, _cts.Token));
+            if (owned) Listener = Task.Run(() => ListenAsync(pipe, show, () => _startupPhase, _cts.Token));
             else if (unownedMarker != null)
             {
                 // Row C89: the copy that runs without the instance mutex proves its profile under the tagged marker and
                 // answers later launches on its own pipe, so a relaunch beside it brings it up instead of exiting.
                 try { _unownedProfile = RegisterProfileMarker(suffix + UnownedTag); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[LIFECYCLE] Could not register the profile marker of the copy running without the instance mutex"); }
-                _ = Task.Run(() => ListenAsync(UnownedPipe(suffix), show, () => _startupPhase, _cts.Token));
+                Listener = Task.Run(() => ListenAsync(UnownedPipe(suffix), show, () => _startupPhase, _cts.Token));
             }
         }
 

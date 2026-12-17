@@ -884,7 +884,9 @@ namespace CCP.Avalonia.Tests
         }
 
         /// <summary>Row C89 T2: a copy without the instance mutex whose show never finishes is ended (stood in here: its
-        /// thread disposes it, as the process ending would) and the relaunch takes its place, answering the next one.</summary>
+        /// thread disposes it, as the process ending would) and the relaunch takes its place, answering the next one.
+        /// Row C99: a process that ends closes its pipe at once; the stand-in returns only when the old listener has
+        /// ended, so the replacement's listener never finds the old pipe still open and backs off.</summary>
         [Fact]
         public void AHungCopyWithoutTheMutexIsEndedAndReplaced()
         {
@@ -893,10 +895,18 @@ namespace CCP.Avalonia.Tests
             var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             LaunchThread? unowned = null, replacement = null;
             int unownedKills = 0;
+            bool oldListenerEnded = false;
             try
             {
                 SingleInstance.KillStale = () => 0;
-                SingleInstance.KillUnowned = () => { Interlocked.Increment(ref unownedKills); unowned?.End(); return 1; };
+                SingleInstance.KillUnowned = () =>
+                {
+                    Interlocked.Increment(ref unownedKills);
+                    var old = unowned?.Instance;
+                    unowned?.End();
+                    Volatile.Write(ref oldListenerEnded, old?.Listener?.Wait(TimeSpan.FromSeconds(10)) == true);
+                    return 1;
+                };
                 SingleInstance.CloseOlder = () => 0;
                 SingleInstance.ShowAckTimeoutMs = 500;
                 SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
@@ -908,6 +918,7 @@ namespace CCP.Avalonia.Tests
                 replacement = new LaunchThread(suffix, _ => Task.CompletedTask);
                 Assert.NotNull(replacement.Instance);                   // it took the hung copy's place
                 Assert.Equal(1, Volatile.Read(ref unownedKills));
+                Assert.True(Volatile.Read(ref oldListenerEnded));       // the old pipe closed before the new one opened
                 var next = ClaimOnAThread(suffix, null);
                 Assert.True(next.Done.Wait(TimeSpan.FromSeconds(20)));
                 next.Done.Dispose();
@@ -925,7 +936,8 @@ namespace CCP.Avalonia.Tests
         }
 
         /// <summary>Row C89 T3: a copy without the instance mutex that is closing has stepped down (the first thing its exit
-        /// runs), so a relaunch runs as the new copy and never asks for it to be ended.</summary>
+        /// runs), so a relaunch runs as the new copy and never asks for it to be ended. Row C99: the relaunch starts once
+        /// the closing copy's listener has ended, not after a pause.</summary>
         [Fact]
         public void AClosingCopyWithoutTheMutexIsNeverEnded()
         {
@@ -946,6 +958,7 @@ namespace CCP.Avalonia.Tests
                 closing = new LaunchThread(suffix, _ => Task.CompletedTask);
                 Assert.NotNull(closing.Instance);
                 closing.Run(instance => instance!.StepDown());
+                Assert.True(closing.Instance!.Listener!.Wait(TimeSpan.FromSeconds(10)));   // its pipe is closed
                 replacement = new LaunchThread(suffix, _ => Task.CompletedTask);
                 Assert.NotNull(replacement.Instance);                   // runs as the new copy
                 Assert.Equal(0, Volatile.Read(ref unownedKills));       // the closing copy was never a target
