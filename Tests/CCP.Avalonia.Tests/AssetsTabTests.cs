@@ -194,9 +194,9 @@ public sealed class AssetsTabTests
     {
         var oldStore = ContentPackStore.Current;
         var assets = ConditioningControlPanel.CorePaths.EffectiveAssets;
-        var dir = Path.Combine(assets, ".packs", "test-guid");
+        var dir = Path.Combine(assets, ".packs", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         Directory.CreateDirectory(Path.Combine(dir, "content"));
-        var manifest = new InstalledPackManifest { PackId = "test-pack", PackGuid = "test-guid", PackName = "Test Pack" };
+        var manifest = new InstalledPackManifest { PackId = "test-pack", PackGuid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", PackName = "Test Pack" };
         foreach (var (name, type) in new[] { ("a.png", "image"), ("b.png", "image"), ("clip.mp4", "video") })
         {
             var obfuscated = name + ".enc";

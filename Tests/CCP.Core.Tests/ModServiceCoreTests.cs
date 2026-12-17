@@ -370,6 +370,27 @@ public sealed class ModServiceCoreTests
         Assert.Equal(new[] { "swap-mod" }, Directory.GetDirectories(Path.Combine(Root, "mods")).Select(Path.GetFileName));
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_failed_stage_rename_copies_or_restores_the_original(bool copyFails) => WithModService((mods, scratch) =>
+    {
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "old.txt")).GetAwaiter().GetResult().Success);
+        mods.MoveStaged = (_, _) => throw new IOException("rename refused");
+        if (copyFails) mods.CopyStaged = (_, dest) =>
+        {
+            Directory.CreateDirectory(dest);
+            File.WriteAllText(Path.Combine(dest, "partial.txt"), "partial");
+            throw new IOException("copy refused");
+        };
+        var result = mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "new.txt")).GetAwaiter().GetResult();
+        Assert.Equal(!copyFails, result.Success);
+        var dir = Path.Combine(Root, "mods", "swap-mod");
+        Assert.Equal(copyFails, File.Exists(Path.Combine(dir, "old.txt")));
+        Assert.Equal(!copyFails, File.Exists(Path.Combine(dir, "new.txt")));
+        Assert.False(File.Exists(Path.Combine(dir, "partial.txt")));
+    });
+
     [Fact]
     public void A_reinstall_swaps_the_whole_folder_and_leaves_nothing_beside_it() => WithModService((mods, scratch) =>
     {
@@ -456,7 +477,11 @@ public sealed class ModServiceCoreTests
         File.WriteAllText(sentinel, "stay");
         mods.ActivateMod("gone-mod");
 
+        var caller = Environment.CurrentManagedThreadId;
+        var activation = 0;
+        mods.ModChanged += (_, _) => activation = Environment.CurrentManagedThreadId;
         Assert.True(mods.UninstallMod("gone-mod"));
+        Assert.Equal(caller, activation);
 
         Assert.False(Directory.Exists(Path.Combine(Root, "mods", "gone-mod")));
         Assert.True(File.Exists(Path.Combine(Root, "mods", "kept-mod", "mod.json")));

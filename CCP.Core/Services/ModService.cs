@@ -1668,11 +1668,9 @@ namespace ConditioningControlPanel.Services
 
             // Create temp dir, write manifest, zip
             var tempDir = Path.Combine(Path.GetTempPath(), "ccp_mod_export_" + Guid.NewGuid().ToString("N")[..8]);
-            Directory.CreateDirectory(tempDir);
-            Directory.CreateDirectory(Path.Combine(tempDir, "resources"));
-
             try
             {
+                Directory.CreateDirectory(Path.Combine(tempDir, "resources"));
                 var json = JsonConvert.SerializeObject(manifest, Formatting.Indented);
                 await File.WriteAllTextAsync(Path.Combine(tempDir, "mod.json"), json);
 
@@ -1687,9 +1685,7 @@ namespace ConditioningControlPanel.Services
                 }
 
                 // Create the .ccpmod (zip)
-                if (File.Exists(outputPath))
-                    File.Delete(outputPath);
-                await Task.Run(() => ZipFile.CreateFromDirectory(tempDir, outputPath));
+                await Task.Run(() => LocalFileSafety.Replace(outputPath, tmp => ZipFile.CreateFromDirectory(tempDir, tmp)));
 
                 _log?.Information("Mod exported to {Path}", outputPath);
             }
@@ -2262,10 +2258,11 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         private void SwapInModFolder(string extracted, string installDir)
         {
-            var stagingRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_modsFolder))!, "mods-staging");
+            var stagingRoot = StagingRoot();
             var id = Path.GetFileName(installDir);
             if (Directory.Exists(stagingRoot))
-                foreach (var leftover in Directory.GetDirectories(stagingRoot, id + ".*")) TryDeleteTree(leftover);
+                foreach (var leftover in Directory.GetDirectories(stagingRoot, id + ".*" + StagingSuffix))
+                    if (LocalFileSafety.IsPlainChild(stagingRoot, leftover)) TryDeleteTree(leftover);
             var stamp = Guid.NewGuid().ToString("N")[..8];
             var staged = Path.Combine(stagingRoot, id + "." + stamp + StagingSuffix);
             var retired = Path.Combine(stagingRoot, id + "." + stamp + RetiredSuffix);
@@ -2278,7 +2275,22 @@ namespace ConditioningControlPanel.Services
                 try { Directory.Move(installDir, retired); }
                 catch { TryDeleteTree(staged); throw; }
             }
-            try { Directory.Move(staged, installDir); }
+            try
+            {
+                try { MoveStaged(staged, installDir); }
+                catch (IOException) when (!Directory.Exists(installDir) && !File.Exists(installDir))
+                {
+                    // A scanner can hold a staged file through the rename. Keep the retired tree until the copy succeeds.
+                    try { CopyStaged(staged, installDir); }
+                    catch
+                    {
+                        if (Directory.Exists(installDir) && LocalFileSafety.IsPlainChild(_modsFolder, installDir))
+                            TryDeleteTree(installDir);
+                        throw;
+                    }
+                    TryDeleteTree(staged);
+                }
+            }
             catch
             {
                 if (hadOld)
@@ -2293,6 +2305,17 @@ namespace ConditioningControlPanel.Services
                 _log?.Information("Mod install: the replaced folder {Path} still has locked files; the next install of this mod removes it", retired);
         }
 
+        internal Action<string, string> MoveStaged = Directory.Move;
+        internal Action<string, string> CopyStaged = CopyDirectory;
+
+        private string StagingRoot()
+        {
+            // When mods is a mounted folder, keep both retire and install renames on that volume.
+            var root = Path.GetFullPath(_modsFolder);
+            return Directory.Exists(root) && (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0
+                ? Path.Combine(root, ".ccp-staging") : Path.Combine(Path.GetDirectoryName(root)!, "mods-staging");
+        }
+
         /// <summary>Row B265 b: the file that marks a mod folder whose uninstall could not move it away. The loader never
         /// loads a folder carrying it and tries to delete the folder instead.</summary>
         internal const string UninstalledMarker = ".ccp-uninstalled";
@@ -2301,7 +2324,7 @@ namespace ConditioningControlPanel.Services
         /// and deletes it there; when the move is refused, marks the folder and leaves it whole.</summary>
         private void RetireModFolder(string installDir, string modId)
         {
-            var stagingRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_modsFolder))!, "mods-staging");
+            var stagingRoot = StagingRoot();
             var retired = Path.Combine(stagingRoot, Path.GetFileName(installDir) + "." + Guid.NewGuid().ToString("N")[..8] + RetiredSuffix);
             try
             {
@@ -2315,8 +2338,11 @@ namespace ConditioningControlPanel.Services
                 catch (Exception markEx) { _log?.Warning(markEx, "Mod uninstall: could not mark the folder of {ModId}", modId); }
                 return;
             }
-            if (!TryDeleteTree(retired))
-                _log?.Information("Mod uninstall: the folder {Path} still has locked files; the next install of this mod removes it", retired);
+            _ = Task.Run(() =>
+            {
+                if (LocalFileSafety.IsPlainChild(stagingRoot, retired) && !TryDeleteTree(retired))
+                    _log?.Information("Mod uninstall: the folder {Path} still has locked files", retired);
+            });
         }
 
         /// <summary>Row B265 b: deletes a marked folder with the marker last, so a delete stopped by a held file never
@@ -2698,6 +2724,7 @@ namespace ConditioningControlPanel.Services
 
             foreach (var dir in Directory.GetDirectories(_modsFolder))
             {
+                if (Path.GetFileName(dir) == ".ccp-staging") continue;
                 // Row B265 b: an uninstall that could not move this folder away marked it; never load it, try the delete.
                 if (File.Exists(Path.Combine(dir, UninstalledMarker)))
                 {

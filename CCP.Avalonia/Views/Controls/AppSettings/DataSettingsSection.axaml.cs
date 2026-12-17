@@ -290,15 +290,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 return;
             }
 
-            if (!PerformFactoryReset(out var failure))
+            IsEnabled = false;
+            string failure;
+            try
             {
-                // The WPF head's set2_reset_failed_* box. It matters because the reset LOOKS like
-                // it worked otherwise: the app keeps running with the settings the user asked to
-                // be rid of and nothing on screen says why.
-                await Dialogs.MessageDialog.ShowAsync(owner,
-                    Loc.Get("set2_reset_failed_title"),
-                    Loc.GetF("set2_reset_failed_body", failure), Dialogs.MessageIcon.Error);
+                await Platform.WallpaperHead.PrepareResetAsync(CorePaths.UserData, CoreSettings.Current, Platform.WallpaperHead.Service);
+                if (PerformFactoryReset(out failure)) return;
             }
+            catch (Exception ex) { failure = ex.Message; }
+            IsEnabled = true;
+            if (Platform.WallpaperHead.Service != null) Platform.WallpaperHead.Initialize();
+            await Dialogs.MessageDialog.ShowAsync(owner,
+                Loc.Get("set2_reset_failed_title"),
+                Loc.GetF("set2_reset_failed_body", failure), Dialogs.MessageIcon.Error);
         }
 
         /// <summary>

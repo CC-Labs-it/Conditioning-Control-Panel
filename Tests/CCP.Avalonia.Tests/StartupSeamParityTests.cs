@@ -185,7 +185,7 @@ public sealed class StartupSeamParityTests
             StaleCaches.ModuleFiles = () => new[] { @"C:\Windows\System32\kernel32.dll" };
             StaleCaches.OtherInstancesRunning = () => false;
             StaleCaches.CleanupOldPackages(temp, "ConditioningControlPanel");
-            Assert.False(Directory.Exists(velopack));
+            Assert.True(Directory.Exists(velopack));   // shared by other applications
             Assert.False(Directory.Exists(parked));
             Assert.False(Directory.Exists(helper));
             Assert.True(Directory.Exists(live));

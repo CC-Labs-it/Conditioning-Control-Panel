@@ -296,6 +296,7 @@ public sealed class ShellSettingsWiringTests
         {
             var apply = MainShellWindow.ApplyAssetsFolder(shell, selected, old, defaults);
             var offer = await Dialog<MessageDialog>(shell);
+            Assert.Null(await MainShellWindow.ApplyAssetsFolder(shell, selected, old, defaults));
             Assert.Equal(Loc.Get("title_move_downloaded_packs"), offer.Title);
             var question = offer.FindControl<TextBlock>("TxtMessage")!.Text!;
             Assert.Contains("Pack one", question); Assert.Contains("Pack two", question);
@@ -305,10 +306,10 @@ public sealed class ShellSettingsWiringTests
             Assert.Equal(selected, service.Current.CustomAssetsPath);
             Assert.True(Directory.Exists(Path.Combine(selected, "images")));
             Assert.True(Directory.Exists(Path.Combine(selected, "videos")));
-            Assert.Equal(move, Directory.Exists(Path.Combine(selected, ".packs", "one")));
-            Assert.Equal(move, Directory.Exists(Path.Combine(selected, ".packs", "two")));
-            Assert.Equal(!move, Directory.Exists(Path.Combine(old, ".packs", "one")));
-            Assert.Equal(!move, Directory.Exists(Path.Combine(defaults, ".packs", "two")));
+            Assert.Equal(move, Directory.Exists(Path.Combine(selected, ".packs", new string('1', 32))));
+            Assert.Equal(move, Directory.Exists(Path.Combine(selected, ".packs", new string('2', 32))));
+            Assert.Equal(!move, Directory.Exists(Path.Combine(old, ".packs", new string('1', 32))));
+            Assert.Equal(!move, Directory.Exists(Path.Combine(defaults, ".packs", new string('2', 32))));
             Assert.Equal(move ? 2 : 0, ContentPackStore.Current.GetActivePackIds().Count);
             done.Close();
             Assert.Equal(selected, await apply);
@@ -344,10 +345,11 @@ public sealed class ShellSettingsWiringTests
 
     private static void WritePack(string root, string id)
     {
-        var path = Path.Combine(root, ".packs", id);
+        var guid = id == "one" ? new string('1', 32) : new string('2', 32);
+        var path = Path.Combine(root, ".packs", guid);
         Directory.CreateDirectory(Path.Combine(path, "content"));
         File.WriteAllBytes(Path.Combine(path, "content", "one.enc"), PackEncryptionService.Encrypt(new byte[] { 1, 2, 3 }));
-        var manifest = new InstalledPackManifest { PackId = id, PackGuid = id, PackName = "Pack " + id,
+        var manifest = new InstalledPackManifest { PackId = id, PackGuid = guid, PackName = "Pack " + id,
             Files = new() { new PackFileEntry { OriginalName = "one.png", FileType = "image", Extension = ".png", ObfuscatedName = "one.enc" } } };
         PackEncryptionService.SaveEncryptedManifest(Newtonsoft.Json.JsonConvert.SerializeObject(manifest), Path.Combine(path, ".manifest.enc"));
     }

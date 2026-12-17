@@ -344,7 +344,7 @@ namespace ConditioningControlPanel.Services
                 return false;
 
             // Only allow deleting from custom folder for safety
-            if (!filePath.StartsWith(CustomSessionsPath, StringComparison.OrdinalIgnoreCase))
+            if (!LocalFileSafety.IsPlainChild(CustomSessionsPath, filePath))
                 return false;
 
             try

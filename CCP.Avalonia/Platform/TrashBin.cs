@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ConditioningControlPanel.Avalonia.Platform
 {
@@ -13,6 +14,35 @@ namespace ConditioningControlPanel.Avalonia.Platform
     {
         /// <summary>Tests point this at a temp folder so they never touch the real trash.</summary>
         internal static string? RootOverride;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct ShellOperation
+        {
+            public IntPtr Owner;
+            public uint Operation;
+            [MarshalAs(UnmanagedType.LPWStr)] public string From;
+            public IntPtr To;
+            public ushort Flags;
+            [MarshalAs(UnmanagedType.Bool)] public bool Aborted;
+            public IntPtr Mappings;
+            public IntPtr Title;
+        }
+
+        [DllImport("shell32.dll", EntryPoint = "SHFileOperationW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int ShellFileOperation(ref ShellOperation operation);
+
+        private static bool Recycle(string full)
+        {
+            // FO_DELETE, FOF_ALLOWUNDO, FOF_WANTNUKEWARNING, FOF_SILENT, FOF_NOCONFIRMATION and FOF_NOERRORUI.
+            var operation = new ShellOperation { Operation = 3, From = full + "\0\0", Flags = 0x40 | 0x4000 | 4 | 0x10 | 0x400 };
+            return ShellFileOperation(ref operation) == 0 && !operation.Aborted;
+        }
+
+        internal static void RecycleLocal(string full, Func<string, DriveType> driveType, Func<string, bool> recycle)
+        {
+            if (full.StartsWith(@"\\", StringComparison.Ordinal) || driveType(full) != DriveType.Fixed || !recycle(full))
+                throw new IOException("Unable to move the file to the Recycle Bin.");
+        }
 
         private static string Root
         {
@@ -30,6 +60,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static string Move(string path)
         {
             var full = Path.GetFullPath(path);
+            if (OperatingSystem.IsWindows() && RootOverride == null)
+            {
+                RecycleLocal(full, file => new DriveInfo(Path.GetPathRoot(file)!).DriveType, Recycle);
+                return full; // Windows owns the recycled name, undo is offered before this operation.
+            }
             var files = Path.Combine(Root, "files");
             var info = Path.Combine(Root, "info");
             Directory.CreateDirectory(files);

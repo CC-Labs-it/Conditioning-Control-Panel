@@ -28,8 +28,8 @@ public sealed class RemoteFlashLifetimeTests
         var s = new AppSettings { MediaSource = "mixed", RemoteMediaConsented = true, RemoteMediaRatio = 30 };
         try
         {
-            var dir = Directory.CreateDirectory(Path.Combine(root, ".packs", "pack-guid")).FullName;
-            var manifest = new InstalledPackManifest { PackId = "pack", PackGuid = "pack-guid" };
+            var dir = Directory.CreateDirectory(Path.Combine(root, ".packs", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).FullName;
+            var manifest = new InstalledPackManifest { PackId = "pack", PackGuid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
             manifest.Files.Add(new PackFileEntry { OriginalName = "a.png", FileType = "image", Extension = ".png" });
             PackEncryptionService.SaveEncryptedManifest(JsonConvert.SerializeObject(manifest), Path.Combine(dir, ContentPackStore.ManifestFileName));
             ContentPackStore.Current = new ContentPackStore(() => root, () => s, () => { });

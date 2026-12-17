@@ -357,13 +357,11 @@ public sealed class EmiState
                 var dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
                 var json = JsonConvert.SerializeObject(s, Formatting.Indented);
-                var tmp = path + ".tmp";
-                File.WriteAllText(tmp, json);
-                if (File.Exists(path)) File.Delete(path);
-                File.Move(tmp, path);
+                LocalFileSafety.Replace(path, tmp => File.WriteAllText(tmp, json));
             }
             catch (Exception ex)
             {
+                _dirty = true;
                 Log.Warning(ex, "[EmiDesk] state save failed");
             }
         }

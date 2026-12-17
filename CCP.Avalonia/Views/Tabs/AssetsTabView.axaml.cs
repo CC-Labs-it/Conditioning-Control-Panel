@@ -161,12 +161,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private async void BtnPickAssetsFolder_Click(object? sender, RoutedEventArgs e)
         {
+            BtnPickAssetsFolder.IsEnabled = false;
             try
             {
                 if (TopLevel.GetTopLevel(this) is Windows.MainShellWindow mw) await mw.RequestPickAssetsFolder();
                 PaintAssetsFolder();
             }
             catch (Exception ex) { Log.Debug("BtnPickAssetsFolder: {E}", ex.Message); }
+            finally { BtnPickAssetsFolder.IsEnabled = true; }
         }
 
         /// <summary>WPF ShowTab("assets"): RefreshAssetTree, InitializeAssetPresets, then the

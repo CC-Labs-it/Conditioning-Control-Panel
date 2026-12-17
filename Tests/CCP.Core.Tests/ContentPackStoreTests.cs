@@ -52,6 +52,59 @@ public sealed class ContentPackStoreTests : IDisposable
     }
 
     [Fact]
+    public void RefuseForeignTempAndUntrustedPackFolders()
+    {
+        var store = NewStore();
+        var victim = Path.Combine(_root, "member.txt");
+        File.WriteAllText(victim, "keep");
+        Assert.True(store.TryDeleteTempFile(victim));
+        foreach (var value in new[] { "..", ".", _root, "../other", "x" + new string('1', 31) })
+        {
+            _settings.PackGuidMap["p"] = value;
+            Assert.Null(store.GetPackFolder("p"));
+            store.UninstallPack("p");
+            Assert.True(File.Exists(victim));
+        }
+        Assert.True(ContentPackStore.IsPackGuid(new string('F', 32)));
+        Assert.False(LocalFileSafety.IsPlainChild(_root, _root));
+        if (OperatingSystem.IsWindows()) return; // Windows link creation requires Developer Mode or elevation
+        Directory.CreateDirectory(store.PacksFolder);
+        var link = new string('a', 32);
+        Directory.CreateSymbolicLink(Path.Combine(store.PacksFolder, link), _root);
+        _settings.PackGuidMap["p"] = link;
+        Assert.Null(store.GetPackFolder("p"));
+        store.UninstallPack("p");
+        Assert.True(Directory.Exists(Path.Combine(store.PacksFolder, link)));
+    }
+
+    [Fact]
+    public void FailedExportLeavesOriginalAndNoTemporaryArchive()
+    {
+        var target = Path.Combine(_root, "mine.ccpmod");
+        File.WriteAllText(target, "before");
+        Assert.Throws<IOException>(() => LocalFileSafety.Replace(target, tmp =>
+        {
+            File.WriteAllText(tmp, "partial");
+            throw new IOException("out of space");
+        }));
+        Assert.Equal("before", File.ReadAllText(target));
+        Assert.Single(Directory.GetFiles(_root));
+    }
+
+    [Fact]
+    public void SessionDeletionRejectsSiblingPrefixAndTraversal()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(_root, "mine")).FullName;
+        var other = Directory.CreateDirectory(root + "-other").FullName;
+        var file = Path.Combine(other, "x.session.json");
+        File.WriteAllText(file, "{}");
+        var sessions = new SessionFileService(root, _root);
+        Assert.False(sessions.DeleteCustomSession(file));
+        Assert.False(sessions.DeleteCustomSession(Path.Combine(root, "..", "mine-other", "x.session.json")));
+        Assert.True(File.Exists(file));
+    }
+
+    [Fact]
     public void Discovery_RegistersOrphanedPacks_AndActivatesThem()
     {
         var (guid, _) = WritePack(_root, "p1", "Pack One", ("a.png", "image"), ("b.jpg", "image"), ("c.mp4", "video"));

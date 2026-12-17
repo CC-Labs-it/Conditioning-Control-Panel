@@ -25,7 +25,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static string? PathToAdopt(string? installerPath, string defaultPath, string? currentCustom, Func<string, bool> exists)
         {
             if (string.IsNullOrWhiteSpace(installerPath)) return null;
-            if (!exists(installerPath)) return null;
+            if (AssetFolderSafety.IsPersonalFolderRoot(installerPath) || !exists(installerPath)) return null;
             if (string.Equals(installerPath, defaultPath, StringComparison.OrdinalIgnoreCase)) return null;
             if (!string.IsNullOrWhiteSpace(currentCustom)) return null;
             return installerPath;

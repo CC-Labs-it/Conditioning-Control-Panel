@@ -51,7 +51,7 @@ namespace ConditioningControlPanel.Services
         private readonly Func<string>? _tempDir;
         private readonly object _gate = new();
         private readonly Dictionary<string, InstalledPackManifest> _manifests = new(StringComparer.Ordinal);
-        private readonly ConcurrentDictionary<string, string> _tempIdentity = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, string> _tempIdentity = new(LocalFileSafety.Paths);
         private string _packsFolder = "";
 
         /// <summary>Raised after activation, uninstall or a rescan changed what the pools hold.</summary>
@@ -148,6 +148,7 @@ namespace ConditioningControlPanel.Services
                 foreach (var dir in Directory.GetDirectories(folder))
                 {
                     var guid = Path.GetFileName(dir);
+                    if (!IsPackGuid(guid) || !LocalFileSafety.IsPlainChild(folder, dir)) continue;
                     var manifestPath = Path.Combine(dir, ManifestFileName);
                     if (!File.Exists(manifestPath)) continue;
                     try
@@ -205,12 +206,21 @@ namespace ConditioningControlPanel.Services
         /// <summary>The installed pack's folder (<c>.packs/&lt;guid&gt;</c>), or null when unmapped.</summary>
         public string? GetPackFolder(string packId) => PackFolder(packId);
 
+        internal static bool IsPackGuid(string? value) =>
+            value is { Length: 32 } && Guid.TryParseExact(value, "N", out _);
+
         private string? PackFolder(string packId)
         {
             var map = _settings().PackGuidMap;
             if (string.IsNullOrEmpty(_packsFolder) || map == null || !map.TryGetValue(packId, out var guid)
-                || string.IsNullOrEmpty(guid)) return null;
-            return Path.Combine(_packsFolder, guid);
+                || !IsPackGuid(guid)) return null;
+            var path = Path.Combine(_packsFolder, guid);
+            // The folder name is already a single validated component. Avoid enumerating known personal
+            // folders on every media read. The full destructive-operation check runs at uninstall.
+            try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 ? null : path; }
+            catch (FileNotFoundException) { return path; }
+            catch (DirectoryNotFoundException) { return path; }
+            catch (Exception ex) { Log.Debug(ex, "ContentPacks: unreadable pack folder"); return null; }
         }
 
         private string? ManifestPath(string packId) =>
@@ -275,7 +285,11 @@ namespace ConditioningControlPanel.Services
             var folder = PackFolder(packId);
             try
             {
-                if (folder != null && Directory.Exists(folder)) Directory.Delete(folder, true);
+                if (folder != null && Directory.Exists(folder))
+                {
+                    if (!LocalFileSafety.IsPlainChild(_packsFolder, folder)) throw new IOException("Unsafe pack path");
+                    Directory.Delete(folder, true);
+                }
             }
             catch (Exception ex)
             {
@@ -370,6 +384,7 @@ namespace ConditioningControlPanel.Services
             {
                 var encrypted = GetEncryptedPath(packId, file);
                 if (encrypted == null) return null;
+                if (file.Extension?.IndexOfAny(new[] { '/', '\\', ':' }) >= 0) return null;
                 var temp = Path.GetFullPath(Path.Combine(MediaTempDir(), $"ccp_temp_{Guid.NewGuid():N}{file.Extension}"));
                 _decryptFileToFile(encrypted, temp);   // streamed: never the whole video in memory
                 _tempIdentity[temp] = SourceKey(packId, file);
@@ -392,6 +407,11 @@ namespace ConditioningControlPanel.Services
             try
             {
                 var full = Path.GetFullPath(tempPath);
+                if (!_tempIdentity.ContainsKey(full))
+                {
+                    Log.Warning("ContentPacks: refused to remove a file this store did not create");
+                    return true; // drop the caller's ledger entry, never retry a foreign path
+                }
                 try { File.Delete(full); }
                 catch (DirectoryNotFoundException) { /* The file is already gone with its directory. */ }
                 _tempIdentity.TryRemove(full, out _);

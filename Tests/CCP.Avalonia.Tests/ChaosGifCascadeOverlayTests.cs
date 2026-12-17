@@ -367,8 +367,8 @@ public sealed class ChaosGifCascadeOverlayTests
     public void PackBatchRetriesDuplicatesAcrossShuffleCyclesAndCapsAtPoolSize()
     {
         var root = Directory.CreateTempSubdirectory("ccp-cascade-packs-").FullName;
-        var dir = Directory.CreateDirectory(Path.Combine(root, ".packs", "pack", "content")).FullName;
-        var manifest = new InstalledPackManifest { PackId = "pack", PackGuid = "pack" };
+        var dir = Directory.CreateDirectory(Path.Combine(root, ".packs", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "content")).FullName;
+        var manifest = new InstalledPackManifest { PackId = "pack", PackGuid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
         for (int i = 0; i < 4; i++)
         {
             var name = $"{i}.enc";

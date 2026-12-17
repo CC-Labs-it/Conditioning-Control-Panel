@@ -12,6 +12,19 @@ namespace CCP.Core.Tests;
 [Collection(SessionStatics.Name)]
 public sealed class SessionJournalHealOrderTests
 {
+    [Fact]
+    public void ALockedJournalSurvivesUntilTheNextLaunch()
+    {
+        using var kit = new RecoveryRuleKit("ccp-journal-locked-");
+        var path = kit.PathOf(SessionSettingsJournal.FileName);
+        SessionSettingsJournal.Write(kit.Dir, SessionSettingsJournal.Build(new AppSettings { FlashFrequency = 20 }, null, null, null, null));
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.False(SessionSettingsJournal.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.True(File.Exists(path));
+        Assert.True(SessionSettingsJournal.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.Equal(20, kit.Service.Current.FlashFrequency);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

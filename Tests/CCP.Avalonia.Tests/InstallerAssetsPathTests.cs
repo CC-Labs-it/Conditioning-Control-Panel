@@ -47,6 +47,7 @@ public sealed class InstallerAssetsPathTests
         Assert.Null(InstallerAssetsPath.PathToAdopt(Default.ToUpperInvariant(), Default, null, yes)); // the default itself
         Assert.Null(InstallerAssetsPath.PathToAdopt("", Default, null, yes));
         Assert.Null(InstallerAssetsPath.PathToAdopt(null, Default, null, yes));
+        Assert.Null(InstallerAssetsPath.PathToAdopt(System.IO.Path.GetPathRoot(System.IO.Path.GetTempPath()), Default, null, yes));
     }
 
     [Fact]

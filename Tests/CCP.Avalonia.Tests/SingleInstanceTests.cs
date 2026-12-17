@@ -751,8 +751,9 @@ namespace CCP.Avalonia.Tests
             Assert.Equal("", Suffix(null));
             Assert.Equal("", Suffix(def));
             Assert.Equal("", Suffix(def + System.IO.Path.DirectorySeparatorChar));
-            Assert.Equal("", Suffix("relative-folder"));
-            Assert.Equal("", Suffix("   "));
+            Assert.Throws<ArgumentException>(() => Suffix("relative-folder"));
+            Assert.Throws<ArgumentException>(() => Suffix("   "));
+            Assert.Throws<ArgumentException>(() => Suffix(System.IO.Path.GetPathRoot(System.IO.Path.GetTempPath())));
             Assert.Equal(SingleInstance.PreviewSuffix, Suffix(def, preview: true));
 
             var sandbox = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-sandbox-" + Guid.NewGuid().ToString("N"));

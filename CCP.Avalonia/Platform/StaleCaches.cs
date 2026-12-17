@@ -14,7 +14,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// updater's download folder, where the last installer (about 1.2 GB) stays after an update. This head's
     /// <see cref="AppUpdater.DownloadDir"/> is the same folder and is only wiped before the next download.</item>
     /// <item><see cref="CleanupOldPackages"/>: UpdateService.CleanupOldPackages (Services/Update/UpdateService.cs:813-1100),
-    /// run in the background at launch (App.xaml.cs:2645-2655): the legacy <c>%TEMP%\Velopack</c> folder, the
+    /// run in the background at launch (App.xaml.cs:2645-2655): the
     /// extraction folders older single-file builds left under <c>%TEMP%\.net\&lt;exe name&gt;</c> (the Windows publish
     /// here is single-file with self-extracting natives too, one folder per build), parked folders a previous run
     /// could not finish, and the old <c>CCPUpdateHelper</c> cache. WPF's two hard rules stand: the live folder is
@@ -55,18 +55,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 var deleted = 0;
                 long freed = 0;
-                var velopack = Path.Combine(tempRoot, "Velopack");
-                if (Directory.Exists(velopack))
-                {
-                    try
-                    {
-                        freed += SizeOf(velopack);
-                        Directory.Delete(velopack, true);
-                        deleted++;
-                        Log.Debug("Cleanup: Deleted legacy Velopack temp at {Path}", velopack);
-                    }
-                    catch (Exception ex) { Log.Debug("Cleanup: Could not delete legacy Velopack temp: {Error}", ex.Message); }
-                }
                 if (!string.IsNullOrWhiteSpace(exeName))
                     CleanupDotNetTempCache(Path.Combine(tempRoot, ".net", exeName), ref deleted, ref freed);
                 CleanupHelperCache(Path.Combine(tempRoot, ".net", "CCPUpdateHelper"), ref deleted, ref freed);

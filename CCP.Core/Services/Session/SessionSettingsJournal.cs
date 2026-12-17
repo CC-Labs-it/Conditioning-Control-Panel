@@ -224,7 +224,7 @@ namespace ConditioningControlPanel.Services
         /// B144: the healed values are put back in memory, the journals are handed to <see cref="KeptRecord"/> and the
         /// save is tried; they go with the first save issued after the heal that reaches disk, never on a timer, so a
         /// kept journal is never applied again over values chosen since (any choice that reached disk is such a save).
-        /// A journal that cannot be read or parsed is still deleted at once, as before.</summary>
+        /// An unreadable journal survives for the next launch. Only a malformed record is discarded.</summary>
         public static bool HealOnLaunch(string dir, SettingsService settings) => Heal(dir, settings.Current, settings);
 
         private static bool Heal(string dir, AppSettings? current, SettingsService? settings)
@@ -235,15 +235,27 @@ namespace ConditioningControlPanel.Services
             {
                 var path = Path.Combine(dir, name);
                 if (!File.Exists(path)) continue;
+                string? text = null;
+                for (int attempt = 1; attempt <= 3; attempt++)
+                {
+                    try { text = File.ReadAllText(path); break; }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        if (attempt == 3) Log.Warning(ex, "[Session] {Journal} unreadable, keeping for next launch", name);
+                        else System.Threading.Thread.Sleep(25);
+                    }
+                }
+                if (text == null) continue;
                 try
                 {
-                    var o = JObject.Parse(File.ReadAllText(path));
+                    var o = JObject.Parse(text);
                     found.Add((name, o, (long?)o["at"] ?? 0));
                 }
                 catch (Exception ex)
                 {
-                    Log.Warning(ex, "[Session] {Journal} could not be read; left as is", name);
+                    Log.Warning(ex, "[Session] {Journal} invalid, discarding", name);
                     ClearFile(dir, name);
+                    continue;
                 }
                 if (settings == null) ClearFile(dir, name);
             }
