@@ -280,6 +280,36 @@ namespace CCP.Avalonia.Tests
         static string ThisFolder([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
             System.IO.Path.GetDirectoryName(here)!;
 
+        /// <summary>B253: a show that never finishes held the one pipe instance, so every later launch read "nobody
+        /// listening" and exited with no window. Now the show is bounded by the ack time, the connection is dropped
+        /// with no byte (read as "not shown"), and a request that arrives while that show runs is dropped at once
+        /// and queues no second show. Windows: a Unix socket queues the connect, so this proves nothing there.</summary>
+        [Fact]
+        public void AShowThatNeverFinishesLeavesLaterLaunchesAnsweredNotShown()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            var savedAck = SingleInstance.ShowAckTimeoutMs;
+            var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int shows = 0;
+            try
+            {
+                SingleInstance.ShowAckTimeoutMs = 500;
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+                using var primary = SingleInstance.Claim(suffix, _ => { Interlocked.Increment(ref shows); return never.Task; });
+                primary!.EndStartupPhase();
+                Assert.False(SingleInstance.RequestShow(pipe, null));
+                Assert.False(SingleInstance.RequestShow(pipe, "game:race"));   // today: null, nobody listening
+                Assert.False(SingleInstance.RequestShow(pipe, null));
+                Assert.Equal(1, Volatile.Read(ref shows));                     // no second show queued
+            }
+            finally
+            {
+                never.TrySetResult();
+                SingleInstance.ShowAckTimeoutMs = savedAck;
+            }
+        }
+
         [Fact]
         public void AFailedShowStillAcksSoTheSecondLaunchExits()
         {
