@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { keepSeasonUps, markSeasonUp, seasonMarks, seasonRowShows, setSeasonSwitch, SEASON_UPS, SEASON_UP_IDS, SEASON_UPS_KEY } from '../sim/season.js';
 import { chipRows, countsClear, LIGHTS, lightsHtml, lightsLayout, mountSeasonUps, revealed, shovelAsk, SNOW_EVENT, UPS_CHIPS, UPS_CSS, UPS_SCOPE } from '../ui/season-ups.js';
 import { LIFE_TALLIES, STICKER_BY_ID } from '../data/content/stickers.js';
-import { met, noteLife, shown, syncLife } from '../sim/stickers.js';
+import { met, noteLife, shown, syncLife, SEASON_STICKERS, SEASON_TALLIES } from '../sim/stickers.js';
 import { createLife, parse, serialize } from '../sim/save.js';
 import { createRun, quoteSideLump, sideLump } from '../sim/economy.js';
 import { CONFIG } from '../data/config.js';
@@ -171,6 +171,54 @@ test('second sticker: presses that knocked snow, fifty in a lifetime, in season 
   assert.match(code('../ui/season-ups.js'), /if \(on && countsClear\(d\)\) ctx\.stickers\.note\('snow'\);/, 'counted in season only');
 });
 
+/* An older game keeps only the sticker ids and counters it knows (its parseStickers and parseLifeTally), and keeps
+ * life.store as it is. This stands in for its first save without needing the older tree on disk. */
+function olderGameResave(raw) {
+  const data = JSON.parse(raw);
+  for (const id of SEASON_STICKERS) delete data.life.stickers[id];
+  for (const k of SEASON_TALLIES) delete data.life.tally[k];
+  return JSON.stringify(data);
+}
+
+test('christmas stickers: earned stickers and counts survive a save made by an older game, and nothing is lowered or granted', () => {
+  const life = createLife();
+  life.runs = 2;
+  noteLife(life, 'antler', 3);
+  for (let i = 0; i < SEASON_UPS.stickerClears + 4; i++) noteLife(life, 'snow');
+  assert.deepEqual(syncLife(life).sort(), ['x_antler', 'x_snow']);
+  assert.deepEqual(life.store[SEASON_UPS_KEY], { tally: { antler: 3, snow: SEASON_UPS.stickerClears + 4 }, stickers: { x_antler: 3, x_snow: 3 } });
+
+  const back = parse(olderGameResave(serialize(null, life, {})));
+  assert.equal(back.life.stickers.x_antler, 3, 'the first Christmas sticker is back, with its run');
+  assert.equal(back.life.stickers.x_snow, 3, 'the snow sticker is back');
+  assert.equal(back.life.tally.antler, 3);
+  assert.equal(back.life.tally.snow, SEASON_UPS.stickerClears + 4);
+  assert.ok(shown(back.life).some((s) => s.id === 'x_snow'));
+
+  /* a count is never lowered: the book's own higher count wins over an older mirror */
+  const ahead = JSON.parse(serialize(null, life, {}));
+  ahead.life.tally.snow = 200; ahead.life.store[SEASON_UPS_KEY].tally.snow = 7;
+  const kept = parse(JSON.stringify(ahead));
+  assert.equal(kept.life.tally.snow, 200);
+  assert.equal(kept.life.store[SEASON_UPS_KEY].tally.snow, 200, 'the mirror is brought up to date on load');
+
+  /* a mirrored count alone grants no sticker at load; only a mirrored id does */
+  const partial = createLife();
+  noteLife(partial, 'antler', 2);
+  const p = parse(olderGameResave(serialize(null, partial, {})));
+  assert.equal(p.life.tally.antler, 2);
+  assert.equal(p.life.stickers.x_antler, undefined);
+  /* odd mirror values change nothing */
+  const odd = createLife();
+  odd.store[SEASON_UPS_KEY] = { own: { lights: 1 }, stickers: { x_antler: -1, x_snow: 'x', t_bambi: 4 }, tally: { antler: NaN, snow: 0, golden: 9 } };
+  const o = parse(serialize(null, odd, {}));
+  assert.deepEqual(o.life.stickers, {});
+  assert.deepEqual(o.life.tally, {});
+  assert.deepEqual(seasonMarks(o.life), ['lights']);
+  /* a player with neither sticker nor count gets no mirror at all */
+  assert.equal(parse(serialize(null, createLife(), {})).life.store[SEASON_UPS_KEY], undefined);
+});
+
 test('season-only load: off season with no mark nothing is made; main.js fetches it in season or for a marked player', () => {
   const engine = { scopes: new Map(), stopped: false, life: createLife() };
   assert.equal(mountSeasonUps({ engine, on: false }), null);
@@ -253,7 +301,9 @@ test('saves: a save from this tree loads in the live game without losing the run
     const life = createLife();
     life.contract = true; life.runs = 4;
     for (const id of ['shovel', 'lights', 'bauble', 'snow_globe_2027']) markSeasonUp(life, id);
-    life.tally.snow = 12;
+    noteLife(life, 'snow', 12);
+    noteLife(life, 'antler', 3);
+    assert.ok(syncLife(life).includes('x_antler'));
     const mine = serialize(run, life, { again: 1 });
 
     const there = old.parse(mine);
@@ -262,11 +312,10 @@ test('saves: a save from this tree loads in the live game without losing the run
     assert.deepEqual(there.run.store[UPS_SCOPE], run.store[UPS_SCOPE], 'the run keeps what it bought');
     assert.equal(there.run.store.bubble.faces.bauble, true);
     assert.equal(there.run.sources.shovel, 77);
-    assert.deepEqual(there.life.store[SEASON_UPS_KEY], { own: { shovel: 1, lights: 1, bauble: 1, snow_globe_2027: 1 } }, 'the mark survives the live parser');
+    assert.deepEqual(there.life.store[SEASON_UPS_KEY].own, { shovel: 1, lights: 1, bauble: 1, snow_globe_2027: 1 }, 'the mark survives the live parser');
+    assert.deepEqual(there.life.store[SEASON_UPS_KEY].tally, { antler: 3, snow: 12 }, 'the mirror of the counters survives the live parser');
+    assert.deepEqual(there.life.store[SEASON_UPS_KEY].stickers, { x_antler: 5 }, 'the mirror of the sticker survives the live parser');
     assert.equal(there.life.runs, 4);
-    /* Known, and the same as for x_antler: the live parser keeps only the counters it knows, so a rollback forgets the
-     * snow count toward the sticker (the sticker itself, once earned, also needs this tree to be shown). */
-    assert.equal(there.life.tally.snow, undefined);
 
     /* the live game saves it again with its own code; this tree reads that back */
     const again = old.serialize(there.run, there.life, there.extras);
@@ -276,6 +325,9 @@ test('saves: a save from this tree loads in the live game without losing the run
     assert.deepEqual(back.run.store[UPS_SCOPE], run.store[UPS_SCOPE]);
     assert.equal(back.run.store.bubble.choice, 'bauble');
     assert.deepEqual(seasonMarks(back.life).sort(), ['bauble', 'lights', 'shovel', 'snow_globe_2027'], 'the mark is still there after the round trip');
+    assert.equal(back.life.tally.snow, 12, 'the snow count survives a rollback');
+    assert.equal(back.life.tally.antler, 3, 'the antler count survives a rollback');
+    assert.equal(back.life.stickers.x_antler, 5, 'the first Christmas sticker survives a rollback, with its run');
 
     /* the live game's button never wears a face it does not know: the pick falls back */
     const liveFaces = await import(pathToFileURL(join(live.fuzz, 'ui/button-faces.js')).href);

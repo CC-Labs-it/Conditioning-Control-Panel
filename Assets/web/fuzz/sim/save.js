@@ -11,7 +11,7 @@ import { MOODS } from './moods.js';
 import { cleanOff } from './switches.js';
 import { setupJourney } from './journey-effects.js';
 import { createPrestige, parsePrestige, parseStamp } from './prestige.js';
-import { cardSnapshot, parseCardSnapshot, parseLifeTally, parseStickers, syncLife } from './stickers.js';
+import { cardSnapshot, parseCardSnapshot, parseLifeTally, parseStickers, restoreSeason, syncLife } from './stickers.js';
 import { sleepsHere } from '../ui/edition.js';
 import { cleanVersion } from '../ui/notes-model.js';
 import { cleanChoice } from '../ui/picture-choice.js';
@@ -187,6 +187,7 @@ function parseLife(src) {
   life.prestige = parsePrestige(src.prestige);
   life.stickers = parseStickers(src.stickers);
   life.tally = parseLifeTally(src.tally);
+  restoreSeason(life);   // the Christmas stickers and counters an older game dropped come back from life.store (all year)
   life.adcard = parseCardSnapshot(src.adcard);
   life.notesRead = cleanVersion(src.notesRead);   // a save from before the notepad has none: it reads as returning
   life.pictures = cleanChoice(src.pictures);   // checked again against the host's catalog when the game starts
