@@ -1347,6 +1347,10 @@ public sealed class RemoteRelayTests
     [Fact]
     public void A_command_in_flight_never_outlives_a_panic_or_a_leave() => WithSteppedHaptics((clock, sent) =>
     {
+        // The assembly's sandbox profile folder is named and never created (RoadmapTestProfile), and the real app
+        // creates the profile folder at startup. Without the folder the hand-back record cannot reach disk, and a
+        // controller's Strict Lock is then refused (row B146), so this test passed only after a test that made it.
+        Directory.CreateDirectory(ConditioningControlPanel.Services.Remote.RemoteWearer.Dir());
         var s = CoreSettings.Current;
         var saved = (s.StrictLockEnabled, s.PanicKeyEnabled, CoreDispatch.InvokeProvider);
         Func<object?>? parked = null;
