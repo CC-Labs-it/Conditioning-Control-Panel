@@ -79,6 +79,23 @@ public class PreviewP1Tests
     }
 
     [Fact]
+    public void Floating_preview_stays_still_until_a_throw_is_demonstrated()
+    {
+        var s = VideoSettings();
+        s.MandatoryVideoFloating = true;
+        s.MandatoryVideoFloatingCount = 1;
+        using var scene = Video(s);
+        scene.Start();
+        Run(scene, 1);
+        var box = Assert.Single(scene.Videos).Rect;
+        scene.Tick(1 / 30.0);
+        Assert.Equal(box, Assert.Single(scene.Videos).Rect);
+        scene.Click(new SKPoint(box.MidX, box.MidY));
+        scene.Tick(1 / 30.0);
+        Assert.NotEqual(box, Assert.Single(scene.Videos).Rect);
+    }
+
+    [Fact]
     public void Video_full_screen_covers_the_band_and_floating_respects_most_at_once()
     {
         var s = VideoSettings();

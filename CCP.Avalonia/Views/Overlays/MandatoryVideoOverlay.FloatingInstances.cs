@@ -205,7 +205,12 @@ internal sealed partial class MandatoryVideoOverlay
                     ApplyInstanceVolume(f);
                 }));
                 Media? sinkMedia = null;
-                f.Sink = new VlcFrameSink(player, () => sinkMedia, bmp => f.Surface.Video.Source = bmp, () =>
+                f.Sink = new VlcFrameSink(player, () => sinkMedia, bmp =>
+                {
+                    if (f.Closed) return;
+                    FitFloatingFrame(f.Surface.Window, bmp.PixelSize);
+                    f.Surface.Video.Source = bmp;
+                }, () =>
                 {
                     f.FrameSeen = true;
                     if (f.Sink?.Bitmap is { } frame) UpdateFloatingFill(f, frame, s.VideoBlurredBackgroundEnabled);

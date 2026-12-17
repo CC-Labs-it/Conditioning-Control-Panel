@@ -72,7 +72,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// </summary>
     public partial class BubbleCountWindow : Window
     {
-        private bool _closed, _useBrowser, _browserFailed;
+        private bool _closed, _useBrowser, _browserFailed, _retry;
         private readonly BubbleCountWatchCredit _watch = new();
         internal Func<double> WatchNow = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         internal Action<double> WatchCredit = seconds => Dispatcher.UIThread.Post(() => CoreProgression.TrackVideoWatched(seconds));
@@ -81,7 +81,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             lock (_watch) _watch.MarkPlaying(WatchNow());
             // ccp-bugs #1777: the clip goes in the Media Log once, when it starts playing (native or browser).
-            if (System.Threading.Interlocked.Exchange(ref _clipLogged, 1) == 0) RecordClip(_videoPath);
+            if (System.Threading.Interlocked.Exchange(ref _clipLogged, 1) == 0)
+            {
+                if (_maxSeconds > 0) Dispatcher.UIThread.Post(StartLengthCap);
+                RecordClip(_videoPath);
+            }
         }
         private int _clipLogged;
         /// <summary>Test seam for the Media Log entry (thread-safe service; the native player calls from its own thread).</summary>
@@ -121,6 +125,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private int _bubbleCount = 0;
         private int _targetBubbleCount = 0;
         private double _videoDurationSeconds = 30;
+        private int _maxSeconds;
+        private DispatcherTimer? _lengthCap;
+
+        internal static double CappedDuration(double duration, int maximum) =>
+            maximum > 0 ? Math.Min(duration, maximum) : duration;
+
+        private void StartLengthCap()
+        {
+            if (!_isPrimary || _closed || _gameCompleted || _videoEnded || _isCleaningUp) return;
+            _lengthCap = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_maxSeconds) };
+            _lengthCap.Tick += (_, _) => { _lengthCap.Stop(); OnVideoEnded(); };
+            _lengthCap.Start();
+        }
         private bool _videoEnded = false;
         private bool _gameCompleted = false;
 
@@ -265,7 +282,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// count and, in strict mode, start the WRONG! WATCH AGAIN retry loop for a game the user
         /// never saw. When null, a skip falls back to the completion callback (old behaviour).</param>
         public static void ShowOnAllMonitors(string videoPath, Difficulty difficulty,
-            bool strictMode, Action<bool> onComplete, Action? onSkipped = null, Action<double>? onDuration = null)
+            bool strictMode, Action<bool> onComplete, Action? onSkipped = null, Action<double>? onDuration = null, bool retry = false)
         {
             // The completion callback must reach the caller EXACTLY once. Every window shares this
             // delegate and CloseAllWindows invokes it, which can happen INSIDE the Show() below
@@ -323,7 +340,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             BubbleCountWedgeWatchdog.Game.Arm();
             try
             {
-                var primaryWindow = new BubbleCountWindow(videoPath, difficulty, strictMode, complete, null, true, skip, onDuration);
+                var primaryWindow = new BubbleCountWindow(videoPath, difficulty, strictMode, complete, null, true, skip, onDuration) { _retry = retry };
                 primaryWindow._useBrowser = BrowserVideoSurface.TryAcquire(primaryWindow, videoPath);
                 if (primaryWindow._useBrowser) { _browserOwner = primaryWindow; BubbleCountWedgeWatchdog.Game.Disarm(); }
                 primaryWindow.Show();
@@ -355,7 +372,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch
             {
                 ForceCloseAll();
-                complete(false);
+                if (retry) skip(); else complete(false);
             }
         }
 
@@ -409,6 +426,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static IReadOnlyList<BubbleCountWindow> OpenWindows => _allWindows;
         internal Image VideoImage => _videoImage;
 
+        private void FailedToStart()
+        {
+            if (_closed || _gameCompleted || _isCleaningUp) return;
+            if (!_retry) { CloseAllWindows(false); return; }
+            ForceCloseAll();
+            _onSkipped();
+        }
+
         private void OnOpened(object? sender, EventArgs e)
         {
             if (!_useBrowser) BubbleCountWedgeWatchdog.Game.Register(this);
@@ -424,7 +449,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // WPF: a missing clip aborts the game (a loss, as there).
                 if (string.IsNullOrWhiteSpace(_videoPath) || !File.Exists(_videoPath))
                 {
-                    if (_isPrimary) CloseAllWindows(false);
+                    if (_isPrimary) FailedToStart();
                     return;
                 }
                 if (_useBrowser)
@@ -455,14 +480,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 void StartWhenLoaded(object? s, global::Avalonia.Interactivity.RoutedEventArgs args)
                 {
                     Loaded -= StartWhenLoaded;
-                    try { if (!_gameCompleted && !_isCleaningUp && IsVisible && !StartPlayback()) CloseAllWindows(false); }
-                    catch { CloseAllWindows(false); }
+                    try { if (!_gameCompleted && !_isCleaningUp && IsVisible && !StartPlayback()) FailedToStart(); }
+                    catch { FailedToStart(); }
                 }
                 Loaded += StartWhenLoaded;
             }
             catch
             {
-                if (_isPrimary) CloseAllWindows(false);
+                if (_isPrimary) FailedToStart();
             }
         }
 
@@ -473,6 +498,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void AdoptRealDuration(double seconds)
         {
             if (!_isPrimary || _closed || _gameCompleted || _videoEnded || _isCleaningUp) return;
+            seconds = CappedDuration(seconds, _maxSeconds);
             if (!double.IsFinite(seconds) || seconds <= 0 || seconds > TimeSpan.MaxValue.TotalSeconds - 120 || Math.Abs(seconds - _videoDurationSeconds) < 1.0) return;   // WPF BubbleCountWindow.xaml.cs:727 ignores sub-second changes
 
             _videoDurationSeconds = seconds;
@@ -507,7 +533,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // Keep strict failures on the existing retry flow; only media errors poison the file.
         private void InitializePlaybackClock()
         {
-            _videoDurationSeconds = ResolveVideoDurationSeconds(_videoPath);
+            // The same maximum as mandatory video. Keep long clips eligible but ask
+            // for the count when the limit expires. Metadata updates never restart it.
+            _maxSeconds = CoreSettings.Current.VideoMaxDurationSeconds;
+            _videoDurationSeconds = CappedDuration(ResolveVideoDurationSeconds(_videoPath), _maxSeconds);
             LastVideoDurationSeconds = _videoDurationSeconds;
             CalculateTargetBubbles();
             _sharedTargetCount = _targetBubbleCount;
@@ -545,7 +574,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Dispatcher.UIThread.Post(() =>
             {
                 if (_closed || _gameCompleted || _videoEnded) return;
-                if (played) OnVideoEnded(); else CloseAllWindows(false);
+                if (played) OnVideoEnded(); else FailedToStart();
             });
         }
 
@@ -579,7 +608,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (_closed || _gameCompleted || _videoEnded) return;
-                        if (_browser?.Playing == true) OnVideoEnded(); else CloseAllWindows(false);
+                        if (_browser?.Playing == true) OnVideoEnded(); else FailedToStart();
                     });
                     break;
                 case "key":
@@ -619,7 +648,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             player.Playing += (_, _) => onPlaying();
             // WPF 7.2.2 a0b6d5779 (#1549): the primary video names itself in the recent-sounds ring;
             // running = engine or session (WPF EngineOffAudioLog.cs:29), a paused session is not engine-off.
-            if (player.Play(media)) Services.Audio.RecentSounds.Shared.Note("bubblecount-video", _videoPath, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now);
+            if (!player.Play(media)) return false;
+            Services.Audio.RecentSounds.Shared.Note("bubblecount-video", _videoPath, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now);
             return true;
         }
 
@@ -688,7 +718,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
-        internal static bool StopNative(Action stop, Action dispose, Action freeSink, object resources, int budgetMs,
+        internal static async Task<bool> StopNative(Action stop, Action dispose, Action freeSink, object resources, int budgetMs,
             Action<Action>? post = null, Action? settled = null)
         {
             post ??= action => Dispatcher.UIThread.Post(action);
@@ -698,16 +728,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var sinkFailed = false;
             try
             {
-                if (pending.Wait(budgetMs))
-                {
-                    pending = Task.Run(dispose);
-                    needsDispose = false;
-                    if (pending.Wait(budgetMs))
-                    {
-                        try { freeSink(); settled?.Invoke(); return true; }
-                        catch { sinkFailed = true; }
-                    }
-                }
+                // Both waits yield to the dispatcher. Keep the captured UI context for bitmap
+                // release, as in the posted late-cleanup path below.
+                await pending.WaitAsync(TimeSpan.FromMilliseconds(budgetMs));
+                pending = Task.Run(dispose);
+                needsDispose = false;
+                await pending.WaitAsync(TimeSpan.FromMilliseconds(budgetMs));
+                try { freeSink(); settled?.Invoke(); return true; }
+                catch { sinkFailed = true; }
             }
             catch { /* Keep failed native resources rooted. */ }
 
@@ -782,7 +810,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             events.Playing += MarkWatchPlaying;
             events.TimeChanged += NoteWatchPosition;
-            events.Ended += () => Dispatcher.UIThread.Post(() => { if (isCurrent()) OnVideoEnded(); });
+            events.Ended += () => Dispatcher.UIThread.Post(() =>
+            {
+                if (!isCurrent()) return;
+                if (System.Threading.Volatile.Read(ref _clipLogged) == 0) FailedToStart(); else OnVideoEnded();
+            });
         }
 
         private static Task StopPlayer()
@@ -813,7 +845,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             foreach (var w in _allWindows) w._videoImage.Source = null;
             if (player == null && media == null && sink == null && vlc == null) return Task.CompletedTask;
             var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            StopNative(() => stopped.GetAwaiter().GetResult(), () =>
+            _ = StopNative(() => stopped.GetAwaiter().GetResult(), () =>
             {
                 player?.Dispose();
                 media?.Dispose();
@@ -857,7 +889,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _safetyTimer?.Stop();
                 if (!_closed && !_gameCompleted && !_videoEnded && !_isCleaningUp)
                 {
-                    if (_useBrowser && _browser?.Playing != true) CloseAllWindows(false); else OnVideoEnded();
+                    if ((_useBrowser && _browser?.Playing != true) || (!_useBrowser && System.Threading.Volatile.Read(ref _clipLogged) == 0)) FailedToStart(); else OnVideoEnded();
                 }
             };
             _safetyTimer.Start();
@@ -1015,7 +1047,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_closed || _gameCompleted || _videoEnded || _isCleaningUp) return;
             _videoEnded = true;
-
+            _lengthCap?.Stop();
             _safetyTimer?.Stop();
             _bubbleSpawnTimer?.Stop();
 
@@ -1148,6 +1180,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_isPrimary) CreditWatchTime();
             _allWindows.Remove(this);
             _closed = true;
+            _lengthCap?.Stop();
             _browser?.Dispose();
             _browser = null;
             // WPF OnClosed (BubbleCountWindow.xaml.cs:1524-1542) only unregisters: a round whose window was closed from

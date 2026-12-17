@@ -197,7 +197,11 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>WPF ForceReset (panic, every engine stop, remote stop, recalibration, Test Video's reset): the queue
         /// empties, a trigger already dequeued is retired, the watch stops, and <see cref="ResetHook"/> frees the web claim.</summary>
-        public void ForceReset()
+        public void ForceReset() => ForceReset(keepWatch: false);
+
+        /// <summary>A Test Video reset can leave a strict card or a Lockdown interaction up.
+        /// Keep that holder's existing timer and original start, without granting more time.</summary>
+        public void ForceReset(bool keepWatch)
         {
             int dropped;
             lock (_lock)
@@ -206,7 +210,7 @@ namespace ConditioningControlPanel.Services
                 _queue.Clear();
                 _generation++;
                 DisposePollLocked();
-                DisposeStuckLocked();
+                if (!keepWatch) DisposeStuckLocked();
             }
             try { ResetHook?.Invoke(); }
             catch (Exception ex) { Log.Debug("InteractionQueue: reset hook failed: {Error}", ex.Message); }

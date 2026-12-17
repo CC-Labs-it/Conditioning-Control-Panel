@@ -93,6 +93,7 @@ namespace ConditioningControlPanel.Services
         private readonly FypFeedDefer _feedDefer;
         private readonly TimeProvider _time;
         private readonly Func<IReadOnlyList<string>> _library;
+        private readonly VideoLibraryBuffer? _local;
         private readonly Random _random = new();
         private Queue<string> _queue = new();
         /// <summary>Both dealt queues were filled since the last refresh (WPF: they start empty and RefreshVideosPath clears both).</summary>
@@ -107,6 +108,12 @@ namespace ConditioningControlPanel.Services
         private bool _floatingRun, _cascadeJoinPending, _feedJoinPending;
         private bool _videoFreeze;   // this clip played a Freeze: its end finishes it (Reset or cancel)
         private int _retryGeneration, _noVideosShown;
+        private bool _strictFromLockdown;
+
+        // A forced switch borrows strictness only for the lifetime of that Lockdown.
+        // Leave the active window and explicit strict requests alone.
+        private bool ReplayStrict(bool strict) => strict && (!_strictFromLockdown
+            || LockdownService.Current?.IsActive == true || CoreSettings.Current.StrictLockEnabled);
         private int _chaosGeneration, _chaosToken, _playingChaosToken, _cascadeChaosToken, _bubbleChaosToken;
 
         /// <summary>The library came back empty for the first time this launch (WPF's "no videos"
@@ -169,6 +176,7 @@ namespace ConditioningControlPanel.Services
             _host = host;
             _time = time ?? TimeProvider.System;
             _library = library ?? LocalLibrary;
+            if (library == null) _local = new VideoLibraryBuffer();
             _feedDefer = new FypFeedDefer(_time, "VideoService", () => _host.FeedOwnsTheScreen);
         }
 
@@ -382,6 +390,7 @@ namespace ConditioningControlPanel.Services
         {
             if (_running) return;
             _running = true;
+            WarmLibrary();
             KickRemotePrefetch();
             ScheduleNext();
             Log.Information("VideoService started");
@@ -606,6 +615,16 @@ namespace ConditioningControlPanel.Services
                 WaitForBubbleCount(strictOverride, path, _running && chaosToken == 0, chaosToken);
                 return true;
             }
+            if (path == null && _local != null && _queue.Count == 0 && (PackVideos?.Left ?? 0) == 0)
+            {
+                WarmLibrary();
+                if (_local.WaitIfCold(() =>
+                {
+                    if (joinGeneration != _retryGeneration || scheduled && (!_running || !CoreSettings.Current.MandatoryVideosEnabled)) return;
+                    if (!Trigger(strictOverride, null, userInitiated, userEarned, scheduled, silentIfEmpty, freezeBeforePreroll, chaosToken)
+                        && scheduled && _running && !_playing) ScheduleNext();
+                })) return true;
+            }
             var specific = path != null;   // WPF PlaySpecificVideo freezes even behind a bubble count
             path ??= PickNext();
             if (path == null)
@@ -631,6 +650,8 @@ namespace ConditioningControlPanel.Services
             freezeBeforePreroll |= CoreSubliminal.BambiFreezeProvider != null
                 && !Video.MandatoryVideoPresentation.AttentionChecksApply(CoreSettings.Current.AttentionChecksEnabled, _host.IsFloating(strictPick))
                 && (specific || !(CoreEngine.BubbleCount?.IsBusy ?? false));
+            _strictFromLockdown = strictPick && (strictOverride == null || AttentionReplayPending && _strictFromLockdown)
+                && LockdownService.Current is { IsActive: true, ForcedStrictLock: true, RecordedStrictLock: false };
             IsStrict = strictPick;
             _playing = true;
             // WPF VideoService.cs:3061,3090: browser-eligible floating runs leave the previous title alone.
@@ -844,15 +865,12 @@ namespace ConditioningControlPanel.Services
 
             // WPF VideoService.cs:5883-5917: score first; off ends an ordinary video without a retry card.
             if (!Video.MandatoryVideoPresentation.ReplaysAfterCheck(
-                    s.MandatoryVideoReplayAfterFailedCheck, IsStrict, LockdownService.Current?.IsActive == true))
+                    s.MandatoryVideoReplayAfterFailedCheck, ReplayStrict(IsStrict), LockdownService.Current?.IsActive == true))
             {
                 Log.Information("VideoService: attention {Verdict} - no replay (setting off)", verdict);
                 End();
                 return;
             }
-
-            if (!Video.MandatoryVideoPresentation.ReplaysAfterCheck(s.MandatoryVideoReplayAfterFailedCheck,
-                IsStrict, LockdownService.Current?.IsActive == true)) { End(); return; }
 
             Penalties++;
             var mercy = Penalties >= s.MercyAfterFails && s.MercySystemEnabled;   // #1145: 2..10, default 3
@@ -868,8 +886,16 @@ namespace ConditioningControlPanel.Services
                 if (mercy) { RaiseFinished(path); AfterEnd(); return; }
                 // WPF VideoService.cs:5964-5965: retry directly, retaining strictness and the prior clip fallback.
                 // An attention retry is part of the current run, so it must not enter the feed hold.
+                var replayStrict = ReplayStrict(strict);
+                if (!Video.MandatoryVideoPresentation.ReplaysAfterCheck(CoreSettings.Current.MandatoryVideoReplayAfterFailedCheck,
+                    replayStrict, LockdownService.Current?.IsActive == true))
+                {
+                    _retryChaosToken = 0;
+                    AfterEnd();
+                    return;
+                }
                 var retryPath = PickNext() ?? LastVideoPath;
-                if (retryPath == null || !Trigger(strict, retryPath, chaosToken: retryToken)) { _retryChaosToken = 0; AfterEnd(); }
+                if (retryPath == null || !Trigger(replayStrict, retryPath, chaosToken: retryToken)) { _retryChaosToken = 0; AfterEnd(); }
                 else if (_cascadeDefer != null && !_playing) _deferIsReplay = true;   // held behind GIF rain
                 // WPF VideoService.cs:7930-7968: a failed replay must finish the run, even after queueing.
                 else if (_bubbleWait != null && !_playing) _waitEndsRun = true;
@@ -929,6 +955,7 @@ namespace ConditioningControlPanel.Services
         {
             try { VideoCancelled?.Invoke(); }
             catch (Exception ex) { Log.Debug("VideoCancelled handler failed: {Error}", ex.Message); }
+            _local?.CancelPending();
             _chaosToken = 0; _retryChaosToken = 0;
             if (_playing && _floatingRun) Dispose(ref _scheduler);
             _feedDefer.Reset(); // A panic cannot leave a held trigger behind.
@@ -1030,8 +1057,33 @@ namespace ConditioningControlPanel.Services
         {
             _queue = new Queue<string>();
             _queuesDealt = false;
+            _local?.Clear();
+            if (_running) WarmLibrary();
             PackVideos?.ResetShuffle();
         }
+
+        private Func<VideoLibraryBuffer.Snapshot> LibraryScan()
+        {
+            var settings = CoreSettings.Current;
+            var min = settings.VideoMinDurationSeconds;
+            var max = settings.VideoMaxDurationSeconds;
+            var loopOrFill = settings.MandatoryVideoLoopShortClips || settings.MandatoryVideoFillShortWithOthers;
+            var floating = _host.IsFloating(IsStrict);
+            var durationOf = DurationOf;
+            return () =>
+            {
+                var enabled = _library();
+                var kept = KeepByLength(enabled, min, max, durationOf == null ? null : f =>
+                {
+                    var duration = durationOf(f);
+                    return duration.HasValue && loopOrFill && !Video.VideoMinLoop.FilterDropsShortClip(true, min, floating, duration.Value)
+                        ? null : duration;
+                });
+                return new VideoLibraryBuffer.Snapshot(enabled.Count, kept);
+            };
+        }
+
+        private void WarmLibrary() => _local?.Warm(LibraryScan());
 
         /// <summary>WPF GetNextVideo, local half: a shuffled queue refilled when it runs dry.</summary>
         internal string? PickNext()
@@ -1042,21 +1094,14 @@ namespace ConditioningControlPanel.Services
             {
                 PackVideos?.ResetShuffle();
                 _queuesDealt = true;
-                var enabled = _library();
-                var settings = CoreSettings.Current;
-                var min = settings.VideoMinDurationSeconds;
-                var kept = KeepByLength(enabled, min, settings.VideoMaxDurationSeconds, DurationOf == null ? null : f =>
-                {
-                    var duration = DurationOf(f);
-                    var loopOrFill = settings.MandatoryVideoLoopShortClips || settings.MandatoryVideoFillShortWithOthers;
-                    return duration.HasValue && loopOrFill && !Video.VideoMinLoop.FilterDropsShortClip(true, min, _host.IsFloating(IsStrict), duration.Value)
-                        ? null : duration;
-                });
-                LastFunnelEnabled = enabled.Count;   // WPF _lastFunnelEnabled / _lastFunnelDuration (#1352)
+                var list = _local == null ? LibraryScan()() : _local.Take();
+                var kept = list?.Clips ?? Array.Empty<string>();
+                LastFunnelEnabled = list?.Enabled ?? 0;   // WPF _lastFunnelEnabled / _lastFunnelDuration (#1352)
                 LastFunnelDuration = kept.Count;
                 LocalFillPool = kept.ToArray();      // WPF VideoService.cs:9016 (_localFillPool)
                 _queue = new Queue<string>(kept.OrderBy(_ => _random.Next()));
             }
+            if (_queue.Count <= 3) WarmLibrary();
             // WPF GetNextVideo (VideoService.cs:7981-8005): try the ready remote pool first,
             // with the selected source and share; an empty pool falls back to local/pack.
             var s = CoreSettings.Current;

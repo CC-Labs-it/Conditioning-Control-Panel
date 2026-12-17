@@ -63,6 +63,13 @@ public sealed class BubbleCountDurationTests
         }
     }
 
+    [Theory]
+    [InlineData(300, 120, 120)]
+    [InlineData(60, 120, 60)]
+    [InlineData(300, 0, 300)]
+    public void Bubble_count_uses_the_selected_video_limit(double seconds, int maximum, double expected) =>
+        Assert.Equal(expected, BubbleCountWindow.CappedDuration(seconds, maximum));
+
     // WPF BubbleCountWindow.xaml.cs:727-750. Correction changes cadence, all targets and safety;
     // repeats below one second and reports after the video ends must leave the clock alone.
     [Fact]

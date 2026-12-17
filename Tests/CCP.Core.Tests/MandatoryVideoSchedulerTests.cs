@@ -16,6 +16,33 @@ namespace CCP.Core.Tests;
 [Collection(SessionStatics.Name)]
 public sealed class MandatoryVideoSchedulerTests
 {
+    [Fact]
+    public async System.Threading.Tasks.Task A_cold_library_pick_returns_before_the_walk_then_resumes_once()
+    {
+        var buffer = new VideoLibraryBuffer();
+        var entered = new System.Threading.Tasks.TaskCompletionSource(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new System.Threading.Tasks.TaskCompletionSource(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new System.Threading.ManualResetEventSlim();
+        buffer.Warm(() =>
+        {
+            entered.SetResult();
+            release.Wait(TimeSpan.FromSeconds(10));
+            return new VideoLibraryBuffer.Snapshot(1, new[] { "local.mp4" });
+        });
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(buffer.WaitIfCold(() => resumed.SetResult()));
+            Assert.Null(buffer.Take());
+            Assert.False(resumed.Task.IsCompleted);
+        }
+        finally { release.Set(); }
+        await resumed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("local.mp4", Assert.Single(buffer.Take()!.Clips));
+        buffer.Clear();
+        Assert.Null(buffer.Take());
+    }
+
     private sealed class Host : IMandatoryVideoHost
     {
         public int FloatingLimit => 1; public int FloatingUp => 0;
@@ -250,6 +277,43 @@ public sealed class MandatoryVideoSchedulerTests
             Assert.Equal(calls, host.FloatingTriggers);
         }
         finally { video.ForceCleanup(); }
+    });
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public void Lockdown_only_strictness_expires_before_or_during_a_retry_message(bool duringMessage, bool replay, bool ownStrict)
+        => With(60, ownStrict, () =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.AttentionChecksEnabled, s.MercySystemEnabled, s.MandatoryVideoReplayAfterFailedCheck, s.LockdownForceStrictLock);
+        var previous = LockdownService.Current;
+        using var hold = new LockdownService { RecoveryWriter = (_, _) => true };
+        var clock = new FakeClock(); var host = new Host();
+        using var v = new MandatoryVideoScheduler(host, clock, () => Clips);
+        try
+        {
+            LockdownService.Current = hold;
+            (s.AttentionChecksEnabled, s.MercySystemEnabled, s.MandatoryVideoReplayAfterFailedCheck, s.LockdownForceStrictLock) = (true, false, replay, true);
+            hold.Activate(TimeSpan.FromMinutes(10));
+            v.Trigger(); clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.True(Assert.Single(host.Shown).Strict);
+            if (!duringMessage) hold.Deactivate();
+            v.NoteSpawn(); v.Ended();
+            if (duringMessage) { hold.Deactivate(); host.Then!(); }
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Equal(ownStrict || replay ? 2 : 1, host.Shown.Count);
+            if (ownStrict || replay) Assert.Equal(ownStrict, host.Shown[1].Strict);
+            else Assert.False(v.IsPlaying);
+        }
+        finally
+        {
+            hold.Deactivate();
+            LockdownService.Current = previous;
+            (s.AttentionChecksEnabled, s.MercySystemEnabled, s.MandatoryVideoReplayAfterFailedCheck, s.LockdownForceStrictLock) = saved;
+        }
     });
 
     [Theory]

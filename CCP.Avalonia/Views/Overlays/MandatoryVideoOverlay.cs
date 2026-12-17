@@ -535,7 +535,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Media? sinkMedia = null;
             _sink = new VlcFrameSink(_player, () => sinkMedia, GuardPresentation<WriteableBitmap>(bmp =>
             {
-                foreach (var x in _surfaces) x.Video.Source = bmp;
+                foreach (var x in _surfaces)
+                {
+                    if (Floating) FitFloatingFrame(x.Window, bmp.PixelSize);
+                    x.Video.Source = bmp;
+                }
                 if (!blur) return;
                 // WPF BlurVmemSurface: the frame UniformToFill, blurred (radius 48), under a 90/255 black
                 // scrim, only where the clip's aspect leaves bars. Here the blur is a 64-px-wide copy
@@ -780,7 +784,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 w.AddHandler(InputElement.PointerPressedEvent, (_, _) => TouchFloating(w),
                     global::Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
                 Func<bool> audible = inst == null
-                    ? () => _player?.IsPlaying == true && !_userMuted && PlayerVolume > 0 && HasFloatingSound(w)
+                    ? () => _playback?.IsPlaying == true && !_userMuted && PlayerVolume > 0 && HasFloatingSound(w)
                     : () => inst.Playback?.IsPlaying == true && !_userMuted && !_externalMuted && !inst.Held && HasFloatingSound(w);
                 w.Opened += (_, _) =>
                 {
@@ -1182,7 +1186,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             SampleCutPlayback();
             var framed = FirstFrameMs >= 0;
             // A playing clip with no frame is revealed at the budget, as WPF FloatingFirstFrame.
-            if (UpdateFloatingReveal(_sinceReady.Elapsed.TotalSeconds, _player?.IsPlaying == true, _player?.IsPlaying == true ? _playback.Time : -1)
+            if (UpdateFloatingReveal(_sinceReady.Elapsed.TotalSeconds, _playback.IsPlaying, _playback.IsPlaying ? _playback.Time : -1)
                     == ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Skip) return;
             var played = (framed ? _sinceFrame.Elapsed.TotalSeconds : Elapsed) + PlayedSkew;
             var remote = VideoSelectionRules.IsRemoteMediaPath(_source);
@@ -1326,6 +1330,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             w.Position = new PixelPoint(area.X + (int)Math.Round(x * scale), area.Y + (int)Math.Round(y * scale));
             w.Width = width;
             w.Height = height;
+        }
+
+        // The provisional 16:9 placement is a size budget. Once the decoder knows the
+        // actual frame, fit it inside that box without moving its centre off the monitor.
+        internal static Size FloatingFrameSize(Size box, PixelSize video)
+        {
+            if (video.Width <= 0 || video.Height <= 0 || !(box.Width > 0 && box.Height > 0)) return box;
+            var scale = Math.Min(box.Width / video.Width, box.Height / video.Height);
+            return new Size(Math.Max(1, video.Width * scale), Math.Max(1, video.Height * scale));
+        }
+
+        private static void FitFloatingFrame(Window window, PixelSize video)
+        {
+            var box = new Size(window.Width, window.Height);
+            var fit = FloatingFrameSize(box, video);
+            if (Math.Abs(box.Width - fit.Width) < 1 && Math.Abs(box.Height - fit.Height) < 1) return;
+            var pos = window.Position;
+            var scale = window.RenderScaling;
+            window.Width = fit.Width;
+            window.Height = fit.Height;
+            window.Position = new PixelPoint(pos.X + (int)Math.Round((box.Width - fit.Width) * scale / 2),
+                pos.Y + (int)Math.Round((box.Height - fit.Height) * scale / 2));
         }
 
         internal const int FillWidth = 64;

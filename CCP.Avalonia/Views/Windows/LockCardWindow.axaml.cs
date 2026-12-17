@@ -1569,10 +1569,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// pop quiz and a non-strict card, unless Lockdown holds them.</summary>
         internal static void ForceResetInteractionQueue()
         {
-            Queue.ForceReset();
-            if (ConditioningControlPanel.Services.LockdownService.Current?.IsActive == true) return;
+            var lockdown = ConditioningControlPanel.Services.LockdownService.Current?.IsActive == true;
+            var strict = _allWindows.Any(w => w._strictMode);
+            Queue.ForceReset(keepWatch: lockdown || strict);
+            if (lockdown) return;
             PopQuizWindow.ForceCloseAll();
-            if (!_allWindows.Any(w => w._strictMode)) ForceCloseAll();
+            if (!strict) ForceCloseAll();
         }
         internal static bool DeferQuiz(Action run) => Dispatcher.UIThread.Invoke(() =>
             Queue.Defer(InteractionQueueCoordinator.InteractionType.PopQuiz, run));

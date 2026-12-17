@@ -462,6 +462,11 @@ public sealed class BubbleCountBrowserTests {
                 ok => { Assert.False(ok); game.Completed++; });
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();   // playback, and its failure, start on Loaded
             Assert.Equal(1, game.Completed);
+            var skipped = 0;
+            BubbleCountWindow.ShowOnAllMonitors(game.Clip + ".missing", BubbleCountScheduler.Difficulty.Easy, true,
+                _ => game.Completed++, () => skipped++, retry: true);
+            Assert.Equal(1, skipped);
+            Assert.Equal(1, game.Completed);
             Assert.True(BrowserVideoSurface.StoodDown);
             Assert.False(host.CanPlayPath(game.Clip));
             scheduler.Trigger(forceTest: true);
