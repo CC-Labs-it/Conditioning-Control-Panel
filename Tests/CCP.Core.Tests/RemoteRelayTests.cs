@@ -761,6 +761,8 @@ public sealed class RemoteRelayTests
             RemoteCommands.EasyChanged += onEased;
             // The saves asked for while the session started and the controller set pink have run their debounce.
             Assert.True(SpinWait.SpinUntil(() => !settings.HasPendingSave, TimeSpan.FromSeconds(5)));
+            // Row C118: from here a save waits for ever, so the check below never depends on the 500 ms debounce or a stalled runner.
+            settings.SaveDebounceDueTimeMilliseconds = Timeout.Infinite;
             Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(log).CreateLogger();
 
             Assert.True(r.SendSignalAsync("easy").Result);
@@ -844,19 +846,24 @@ public sealed class RemoteRelayTests
     }
 
     // Row C96: a clock whose timer throws once on Dispose when armed, so the remote toy's Stop throws once, after its
-    // player stopped and its pulses were cancelled (the stand-in for a stop that throws).
+    // player stopped and its pulses were cancelled (the stand-in for a stop that throws). Row C118: Disposes counts every
+    // dispose, so a toy stop that reaches the timer is seen (a throw leaves the timer in place, so the next stop disposes it
+    // again); ThrowsLeft lets one arming throw on more than one stop in a row.
     private sealed class ThrowOnceOnStopClock : TimeProvider
     {
         public bool Armed;
+        public int ThrowsLeft = 1;
         public int Throws;
+        public int Disposes;
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new StopTimer(this);
         private sealed class StopTimer(ThrowOnceOnStopClock clock) : ITimer
         {
             public bool Change(TimeSpan dueTime, TimeSpan period) => true;
             public void Dispose()
             {
+                clock.Disposes++;
                 if (!clock.Armed) return;
-                clock.Armed = false;
+                if (--clock.ThrowsLeft <= 0) clock.Armed = false;
                 clock.Throws++;
                 throw new InvalidOperationException("stand-in toy stop");
             }
@@ -988,6 +995,7 @@ public sealed class RemoteRelayTests
             Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
             Assert.True(s.StrictLockEnabled);
             Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            s.PanicKeyEnabled = false;   // row C118: the release must turn it back on, so the assert below says something
 
             clock.Armed = true;
             CoreDispatch.InvokeProvider = (fn, _) => (true, fn());   // a throw leaves the provider: CoreDispatch reads not done
@@ -1001,7 +1009,9 @@ public sealed class RemoteRelayTests
             Assert.True(s.PanicKeyEnabled);
             Assert.Single(posted);   // the leave runs again from the post
 
+            var disposesBeforePost = clock.Disposes;
             posted[0]();
+            Assert.Equal(disposesBeforePost + 1, clock.Disposes);   // row C118: the post stops the toy a second time
             Assert.Single(posted);
             Assert.Equal(1, clock.Throws);
             Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
@@ -1014,6 +1024,67 @@ public sealed class RemoteRelayTests
             ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
             (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
                 CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current) = old;
+        }
+    }
+
+    // Row C118: the unforced stop's guard (row C114) on the leave's route, with the member's "stop effects on disconnect"
+    // switch on and no run of their own. Both toy stops of the leave's pass throw (the leave's own, then the effects stop's),
+    // and the effects stop still goes on in that pass: the controller's browser video stops and the open cards close, the
+    // toy is stopped, the member's Strict Lock is theirs again and the panic key is on.
+    [Fact]
+    public async Task Controller_leave_with_stop_effects_on_goes_on_with_its_effects_stop_when_that_toy_stop_throws()
+    {
+        var old = (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+            CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current, RemoteCommands.IsSessionRemoteStarted,
+            RemoteCommands.StopBrowserVideo, CoreLockCard.CloseAllHandler);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        RemoteCommands.RefreshOverlays = () => { };
+        (CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current, RemoteCommands.IsSessionRemoteStarted)
+            = (null, null, null, null);
+        int videoStops = 0, cardCloses = 0;
+        RemoteCommands.StopBrowserVideo = () => videoStops++;
+        CoreLockCard.CloseAllHandler = () => cardCloses++;
+        var posted = new List<Action>();
+        var clock = new ThrowOnceOnStopClock();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, clock)
+        { Sink = _ => null };
+        var s = settings.Current;
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.StopEffectsOnRemoteDisconnect) = (false, true, true);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            Assert.True(r.ControllerConnected);
+            Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+            Assert.False(CoreEngine.IsRunning);
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            s.PanicKeyEnabled = false;
+
+            (clock.Armed, clock.ThrowsLeft) = (true, 2);
+            CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
+            CoreDispatch.PostProvider = posted.Add;
+            Poll(f, "{\"controller_connected\":false}");
+            await r.PollOnceAsync();
+            Assert.Equal(2, clock.Throws);   // the leave's toy stop and the effects stop's toy stop
+            Assert.False(r.ControllerConnected);
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.Equal(1, videoStops);
+            Assert.Equal(1, cardCloses);
+            Assert.False(s.StrictLockEnabled);
+            Assert.True(s.PanicKeyEnabled);
+            Assert.Single(posted);
+        }
+        finally
+        {
+            RemoteCommands.ReleaseOverlayStop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (CoreSettings.ServiceProvider, RemoteCommands.RefreshOverlays, RemoteCommands.RemoteHaptics,
+                CoreDispatch.InvokeProvider, CoreDispatch.PostProvider, LockdownService.Current, RemoteCommands.IsSessionRemoteStarted,
+                RemoteCommands.StopBrowserVideo, CoreLockCard.CloseAllHandler) = old;
         }
     }
 
