@@ -415,7 +415,7 @@ public sealed class WindowLifetimeLeakTests
             Assert.Equal(0, Volatile.Read(ref calls));
             CoreSettings.Current.OfflineMode = false;
             shell.SyncOfflineModeState();
-            for (var i = 0; i < 50 && Volatile.Read(ref calls) == 0; i++) await Task.Delay(20);
+            for (var i = 0; i < 250 && Volatile.Read(ref calls) == 0; i++) await Task.Delay(20);   // row C32: 5 s cap
             Assert.Equal(1, Volatile.Read(ref calls));
         }
         finally

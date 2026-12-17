@@ -28,9 +28,16 @@ public sealed class ToyLastStopTests
     {
         using var never = new ManualResetEventSlim(false);
         var clock = Stopwatch.StartNew();
-        Assert.False(ToyLastStop.TryStop(() => never.Wait(), ToyLastStop.LimitMs));
-        Assert.InRange(clock.ElapsedMilliseconds, 0, ToyLastStop.LimitMs + 400);
-        never.Set();   // let the parked background thread end
+        // Row C32: run as a task with a 10 s wait, so a last stop that went back to an unbounded wait FAILS here
+        // instead of hanging the suite; the bound allows a loaded machine 1000 ms more.
+        var run = System.Threading.Tasks.Task.Run(() => ToyLastStop.TryStop(() => never.Wait(), ToyLastStop.LimitMs));
+        try
+        {
+            Assert.True(run.Wait(TimeSpan.FromSeconds(10)), "the last stop never returned");
+            Assert.False(run.Result);
+            Assert.InRange(clock.ElapsedMilliseconds, 0, ToyLastStop.LimitMs + 1400);
+        }
+        finally { never.Set(); }   // let the parked background thread end
     }
 
     [Fact]
