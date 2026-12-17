@@ -140,8 +140,13 @@ internal static class PanicWatchdog
                 });
             }
             catch (Exception ex) { try { Log.Warning(ex, "Panic OCR recovery could not be queued"); } catch { } }
+            try { FallbackEndedForTest?.Invoke(); } catch { }
         }
     }
+
+    /// <summary>Row C77 a, test seam (no product code assigns it): each fallback that ran a teardown, once its running
+    /// mark is cleared, so a count read here never races the next fallback.</summary>
+    internal static Action? FallbackEndedForTest;
 
     /// <summary>WPF RunEmergencyPanicTeardown: ONLY thread-safe steps, each guarded on its own. No overlay
     /// hiding: overlays are the UI thread's to drop when it comes back and runs the real handler.</summary>

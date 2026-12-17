@@ -186,11 +186,10 @@ public sealed class PanicAftermathHeadTests
         int zeros = 0, teardowns = 0;
         var pump = new ConditioningControlPanel.Avalonia.Views.Overlays.VlcVolumePump();
         var video = pump.Add(level => { if (level == 0) Interlocked.Increment(ref zeros); }, 60);
-        var realTeardown = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown;
-        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown = () =>
-        {
-            try { realTeardown(); } finally { Interlocked.Increment(ref teardowns); }
-        };
+        // Row C77 a: counted from the watchdog's own finally, after its running mark is cleared. Counted inside the
+        // teardown, the count ticked first, and a second fallback started in that gap returned early and was lost.
+        var realEnded = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.FallbackEndedForTest;
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.FallbackEndedForTest = () => Interlocked.Increment(ref teardowns);
         var aftermath = PanicAftermath.SnapshotForTest();
         try
         {
@@ -199,7 +198,7 @@ public sealed class PanicAftermathHeadTests
         }
         finally
         {
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown = realTeardown;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.FallbackEndedForTest = realEnded;
             PanicAftermath.RestoreForTest(aftermath);
             video.CloseAsync().Wait(TimeSpan.FromSeconds(5));
             service.Shutdown();
@@ -283,6 +282,36 @@ public sealed class PanicAftermathHeadTests
         Assert.Empty(stops);
         Assert.Equal(0, probe.Radio.Raises);
     });
+
+    /// <summary>Row C77 a: the count the fallback tests wait on ticks only once the next fallback can run. A second
+    /// fallback asked for from the count's own callback runs its teardown, so a test's second count of two is reached.</summary>
+    [Fact]
+    public void TheFallbackCountTicksOnlyOnceTheNextFallbackCanRun()
+    {
+        var (realTeardown, realEnded, realRecovery) = (ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown,
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.FallbackEndedForTest,
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.PostRecovery);
+        int ran = 0, ended = 0;
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown = () => Interlocked.Increment(ref ran);
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.PostRecovery = a => a();
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.FallbackEndedForTest = () =>
+        {
+            if (Interlocked.Increment(ref ended) == 1)
+                ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunFallback("row C77 a, the second fallback");
+        };
+        try
+        {
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunFallback("row C77 a, the first fallback");
+            Assert.Equal(2, ran);
+            Assert.Equal(2, ended);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown = realTeardown;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.FallbackEndedForTest = realEnded;
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.PostRecovery = realRecovery;
+        }
+    }
 
     private static bool SpinUntil(Func<bool> done)
     {
