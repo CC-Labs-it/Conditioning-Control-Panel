@@ -137,6 +137,31 @@ public class RemoteHoldingsTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // Review finding HB3 (row B43, owner call 41): an unreadable hand-back file fails open, as Lockdown's does.
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("")]
+    [InlineData("null")]
+    public void An_unreadable_hand_back_file_switches_strict_lock_off(string content)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-remote-holdings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, RemoteHoldings.FileName);
+            File.WriteAllText(path, content);
+            var onDisk = new AppSettings { StrictLockEnabled = true, SpiralEnabled = true, PanicKeyEnabled = true };
+            var saves = 0;
+            Assert.Equal(1, RemoteHoldings.HealOnLaunch(dir, onDisk, () => { saves++; return true; }));
+            Assert.False(onDisk.StrictLockEnabled);
+            Assert.True(onDisk.SpiralEnabled);       // nothing else is guessed at
+            Assert.True(onDisk.PanicKeyEnabled);
+            Assert.Equal(1, saves);
+            Assert.False(File.Exists(path));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // Review finding HB3 (row B43): the healed values are saved before the file goes; a failed save keeps it.
     [Theory]
     [InlineData("saved")]

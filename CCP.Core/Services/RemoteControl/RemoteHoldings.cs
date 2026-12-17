@@ -191,13 +191,26 @@ namespace ConditioningControlPanel.Services.Remote
             var keep = false;
             try
             {
-                var h = FromJson(File.ReadAllText(path));
-                if (h == null) return 0;
-                var n = h.HandBackAllButStrict(current);
-                if (h.HandBack(RemoteHeld.StrictLock, Read(current, RemoteHeld.StrictLock)) is int v)
+                RemoteHoldings? h = null;
+                try { h = FromJson(File.ReadAllText(path)); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] {File} could not be read", FileName); }
+                int n;
+                if (h == null)
                 {
-                    Write(current, RemoteHeld.StrictLock, v);
-                    n++;
+                    // An empty or broken file (a power cut mid-write) still means a controller may have left Strict
+                    // Lock on. Fail OPEN, as Lockdown's recovery does (LockdownExitRule.UnreadableRecovery): strict off.
+                    n = current.StrictLockEnabled ? 1 : 0;
+                    current.StrictLockEnabled = false;
+                    Serilog.Log.Warning("[RemoteControl] {File} unreadable; Strict Lock switched off", FileName);
+                }
+                else
+                {
+                    n = h.HandBackAllButStrict(current);
+                    if (h.HandBack(RemoteHeld.StrictLock, Read(current, RemoteHeld.StrictLock)) is int v)
+                    {
+                        Write(current, RemoteHeld.StrictLock, v);
+                        n++;
+                    }
                 }
                 Serilog.Log.Information("[RemoteControl] The last remote session did not end cleanly; handed back {Count} of the wearer's settings", n);
                 if (n > 0 && saveNow != null && !SavedNow(saveNow))
@@ -209,7 +222,7 @@ namespace ConditioningControlPanel.Services.Remote
             }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "[RemoteControl] {File} could not be read; left as is", FileName);
+                Serilog.Log.Warning(ex, "[RemoteControl] {File} could not be applied; left as is", FileName);
                 return 0;
             }
             finally { if (!keep) Clear(dir); }
