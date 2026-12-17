@@ -168,4 +168,26 @@ public sealed class WinterSeasonTests : IDisposable
         }
         finally { WinterAudio.MutedChanged -= onMuted; }
     }
+
+    // Row B215: the change is raised from the engine's start and stop hooks and the session's stopped event; a subscriber
+    // that throws no longer skips the subscribers after it, nor escapes the raise.
+    [Fact]
+    public void A_throwing_change_subscriber_never_skips_a_later_one()
+    {
+        var later = 0;
+        Action thrower = () => throw new InvalidOperationException("stand-in subscriber");
+        Action counter = () => later++;
+        WinterSeason.Changed += thrower;
+        WinterSeason.Changed += counter;
+        try
+        {
+            WinterSeason.RaiseChanged();
+            Assert.Equal(1, later);
+        }
+        finally
+        {
+            WinterSeason.Changed -= thrower;
+            WinterSeason.Changed -= counter;
+        }
+    }
 }

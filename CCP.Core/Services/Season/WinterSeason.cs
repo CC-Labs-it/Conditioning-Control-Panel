@@ -66,7 +66,17 @@ namespace ConditioningControlPanel.Services.Season
 
         /// <summary>Raised when anything above may have changed. Listeners re-read the properties.</summary>
         public static event Action? Changed;
-        public static void RaiseChanged() => Changed?.Invoke();
+        public static void RaiseChanged()
+        {
+            // Row B215: each subscriber in its own try. The engine's start and stop hooks and the session's stopped event
+            // raise this, so one subscriber that throws never skips the others or the steps after the raise.
+            if (Changed is not { } changed) return;
+            foreach (var handler in changed.GetInvocationList())
+            {
+                try { ((Action)handler)(); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Winter: a change subscriber failed"); }
+            }
+        }
 
         /// <summary>From the radio manifest: on/off and an optional window. Null dates keep the built-in window.</summary>
         public static void SetServer(bool on, DateTime? from = null, DateTime? to = null)
