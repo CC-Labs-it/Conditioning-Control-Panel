@@ -522,6 +522,90 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C116: a GUARD of the forced stop, not proof of a fix (it passed before any fix of the rows around it). A toy that
+    // plays is stopped through the real stop method, and the panic counter moves exactly once, on both routes: the wearer's
+    // Stop with the panic key on and the controller's trigger_panic. The hand-back's spiral subscriber throws once (its
+    // value has landed), so it also keeps the member's Strict Lock, spiral and panic key coming back when the hand-back
+    // throws, and the controller's panic answering "fail" when the throw comes from the hand-back. It fails when the forced
+    // branch's toy stop (RemoteCommands.StopEffects, StopHaptics) is deleted. Its text is row C107's, at 3024d2d71a.
+    [Theory]
+    [InlineData(false)]   // the wearer's Stop
+    [InlineData(true)]    // the controller's trigger_panic
+    public async Task Forced_stop_guard_a_playing_toy_stops_and_the_panic_counter_moves_once_on_both_routes(bool controllerPanic)
+    {
+        var (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSync, oldStopSession, oldChaster, oldHaptics) = (CoreSettings.ServiceProvider,
+            LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider, CoreDispatch.PostProvider,
+            LockdownService.PanicKeyUiSync, RemoteCommands.StopSession,
+            ConditioningControlPanel.Services.Safety.PanicChasterHold.Service, RemoteCommands.RemoteHaptics);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        LockdownService.Current = null;
+        var s = settings.Current;
+        int throws = 0, releases = 0;
+        var posted = new List<Action>();
+        RemoteCommands.RefreshOverlays = () => { };
+        RemoteCommands.StopSession = () => { };
+        ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => null;
+        var levels = new List<double>();
+        RemoteCommands.RemoteHaptics = new ConditioningControlPanel.Services.Remote.CoreRemoteHapticDriver(() => RemoteCommands.EasyFactor, new PopQuizSchedulerTests.FakeClock())
+        { Sink = steps => { levels.Add(steps[0].Pulse.Intensity); return null; } };
+        System.ComponentModel.PropertyChangedEventHandler throwOnSpiral = (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppSettings.SpiralEnabled) && throws++ == 0) throw new InvalidOperationException("stand-in subscriber");
+        };
+        try
+        {
+            (s.PanicKeyEnabled, s.StrictLockEnabled, s.SpiralEnabled) = (true, false, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("full");
+            Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+            Assert.Null(RemoteCommands.Execute("show_spiral", null));
+            Poll(f, Cmd("1", "haptic_level", "{\"level\":80,\"ms\":3000}"));
+            await r.PollOnceAsync();
+            Assert.True(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.True(s.StrictLockEnabled && s.SpiralEnabled);
+            var generation = RemoteCommands.PanicGeneration;
+            LockdownService.PanicKeyUiSync = () => releases++;
+            CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
+            CoreDispatch.PostProvider = a => { posted.Add(a); a(); };
+            s.PropertyChanged += throwOnSpiral;
+            if (controllerPanic)
+            {
+                Poll(f, Cmd("2", "trigger_panic"));
+                await r.PollOnceAsync();
+                var status = f.Seen.Last(x => x.Path == "/v2/remote/status").Body["last_executed"]!;
+                Assert.Equal("fail", (string?)status["status"]);
+                Assert.Equal("error", (string?)status["reason"]);
+            }
+            else
+            {
+                Assert.True(await r.SendSignalAsync("stop"));
+                Assert.Empty(posted);
+                Assert.Equal(1, f.Seen.Count(x => x.Path == "/v2/remote/emote" && (string?)x.Body["text"] == "stop"));
+            }
+            Assert.Equal(1, throws);   // the throw came in the hand-back, after the toy stop
+            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
+            Assert.Equal(generation + 1, RemoteCommands.PanicGeneration);
+            Assert.False(s.StrictLockEnabled);
+            Assert.False(s.SpiralEnabled);
+            Assert.True(s.PanicKeyEnabled);
+            Assert.Equal(1, releases);
+        }
+        finally
+        {
+            s.PropertyChanged -= throwOnSpiral;
+            RemoteCommands.RemoteHaptics.Stop();
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            RemoteCommands.ReleaseOverlayStop();
+            (CoreSettings.ServiceProvider, LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider,
+                CoreDispatch.PostProvider, LockdownService.PanicKeyUiSync, RemoteCommands.StopSession,
+                ConditioningControlPanel.Services.Safety.PanicChasterHold.Service, RemoteCommands.RemoteHaptics)
+                = (old, prevLd, oldRefresh, oldInvoke, oldPost, oldSync, oldStopSession, oldChaster, oldHaptics);
+        }
+    }
+
     // WPF RemoteControlService.V2.cs:87 ApplyEasy: a showing spiral and a controller-set pink halve, the remote
     // haptic replays at half, a later ask is eased, the floor is 0.25; session end hands the wearer's own back.
     [Fact]
