@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import * as Ld from '../ui/season-snow-ledge.js';
 import * as Sc from '../ui/season-snow-scene.js';
 import { wantFor, DUST_PER_MP, PLANE_PER_MP, CLOSE_PER_MP } from '../ui/season-snow-fall.js';
-import { mountSeasonSnow, SNOW_EVENT, SNOW_FPS, frameDue, knockDetail, knockShare, roomAbove, pickEdges, snowKey, PHONE_EDGES, WALK_EVERY } from '../ui/season-snow.js';
+import { mountSeasonSnow, SNOW_EVENT, SNOW_FPS, frameDue, knockDetail, knockShare, roomAbove, pickEdges, snowKey, PHONE_EDGES, WALK_EVERY, CALM_EVERY, CALM_SOON_MS } from '../ui/season-snow.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const src = ['../ui/season-snow.js', '../ui/season-snow-ledge.js', '../ui/season-snow-fall.js', '../ui/season-snow-scene.js', '../ui/season-snow-paint.js'].map(read).join('\n');
@@ -218,7 +218,7 @@ function fakePage({ hidden = false, ended = false } = {}) {
     CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o.detail; } },
     dispatchEvent(e) { events.push(e); return true; },
   };
-  return { doc, win, rafs, timers, events, listeners, flush() { const t = timers.splice(0); for (const x of t) x.f(); } };
+  return { doc, win, rafs, timers, events, listeners, winListeners, flush() { const t = timers.splice(0); for (const x of t) x.f(); } };
 }
 
 test('no frame clock while hidden, paused, ended or calm; a frame clock when playing', () => {
@@ -255,6 +255,40 @@ test('a press on a pile sends one tc:snow-knocked event with the four fields; an
   down(20, 20);
   assert.equal(p.events.length, 1, 'no edge there: no event');
   api.stop();
+});
+
+test('calm snow follows a scroll: a layout hint brings one calm repaint within 100 ms, a burst gives one, stop clears it', () => {
+  const p = fakePage();
+  const live = new Map();
+  let id = 0;
+  p.win.setTimeout = (f, ms) => { live.set(++id, { f, ms }); return id; };
+  p.win.clearTimeout = (k) => { live.delete(k); };
+  const fire = () => { const all = [...live.values()]; live.clear(); for (const t of all) t.f(); };
+  const api = mountSeasonSnow({ doc: p.doc, win: p.win, gentle: () => true });
+  fire(); fire();   // the first resume, then the first calm step
+  assert.deepEqual([...live.values()].map((t) => t.ms), [CALM_EVERY * 1000], 'calm: only the slow timer');
+  assert.equal(p.rafs.length, 0, 'no frame clock');
+  assert.ok(CALM_SOON_MS <= 100);
+  for (let i = 0; i < 6; i++) for (const f of p.winListeners.resize) f();
+  assert.deepEqual([...live.values()].map((t) => t.ms), [CALM_SOON_MS], 'one repaint, soon, for the whole burst');
+  fire();
+  assert.deepEqual([...live.values()].map((t) => t.ms), [CALM_EVERY * 1000], 'then the slow timer again');
+  for (const f of p.winListeners.resize) f();
+  assert.deepEqual([...live.values()].map((t) => t.ms), [CALM_SOON_MS], 'the next hint brings the next one');
+  assert.equal(p.rafs.length, 0, 'still no frame clock');
+  api.stop();
+  assert.equal(live.size, 0, 'stop clears the timer');
+  /* the scroll path reaches the same hint */
+  const snow = read('../ui/season-snow.js').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(snow, /function onScroll\(e\) \{[^}]*\n[\s\S]*?walkSoon\(\);\r?\n  \}/);
+  assert.match(snow, /const walkSoon = [^\n]*calmSoon\(\); \};/);
+  /* playing (not calm): a hint never starts a timer */
+  const q = fakePage();
+  const qa = mountSeasonSnow({ doc: q.doc, win: q.win });
+  q.flush();
+  for (const f of q.winListeners.resize) f();
+  assert.equal(q.timers.length, 0);
+  qa.stop();
 });
 
 test('without a document it does nothing', () => {

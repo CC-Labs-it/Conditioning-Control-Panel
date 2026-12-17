@@ -42,6 +42,8 @@ export const SNOW_FPS = 30;
 export const WALK_EVERY = 1.2, LAYOUT_WALK = 0.4;
 /** Calm (gentle visuals, reduced motion): the still caps are stepped and re-drawn this often (CCP QuietWalkEvery). */
 export const CALM_EVERY = 4;
+/** Calm: a scroll or a layout hint brings the next calm repaint this close (ms), once per burst, so the caps follow. */
+export const CALM_SOON_MS = 100;
 /** A press fades the snow off over this long when calm (300 ms or longer by the house rule). */
 export const CALM_FADE = 0.6;
 /** Live edges at most: a phone, everything else (CCP SnowEdges.MaxEdges is 160 for a whole window). */
@@ -133,7 +135,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
   const sheetOpen = () => doc.documentElement.getAttribute('data-phone-sheet') === 'shop';
   const clock = () => win.performance.now() / 1000;
 
-  let stopped = false, raf = 0, last = 0, poll = 0, calmTimer = 0, burstUntil = 0;
+  let stopped = false, raf = 0, last = 0, poll = 0, calmTimer = 0, calmSoonDue = false, burstUntil = 0;
   let w = 0, h = 0, dpr = 1, capsA = 0, lastWalk = -10, walkSoonAt = Infinity, turn = null, sheet = false;
   const els = new Map();          // edge key -> element (the press target test and the drag test)
   const clipEls = new WeakMap();  // a tile box -> its scrolling box
@@ -287,7 +289,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     }
     Sc.endWalk(scene, now);
   }
-  const walkSoon = (now = clock()) => { walkSoonAt = Math.min(walkSoonAt, Math.max(now + 0.1, lastWalk + LAYOUT_WALK)); };
+  const walkSoon = (now = clock()) => { walkSoonAt = Math.min(walkSoonAt, Math.max(now + 0.1, lastWalk + LAYOUT_WALK)); calmSoon(); };
 
   /* ---- the clock ---- */
   const standingDown = () => stopped || doc.hidden || frozen() || ending();
@@ -347,7 +349,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
 
   /* gentle visuals / reduced motion: no frame clock; the caps are stepped and drawn once every CALM_EVERY seconds */
   function calmStep() {
-    calmTimer = 0;
+    calmTimer = 0; calmSoonDue = false;
     if (stopped) return;
     if (standingDown()) { wakeLater(); return; }
     if (!calm()) { startLoop(); return; }
@@ -364,7 +366,15 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     stopLoop();
     if (!calmTimer) calmTimer = win.setTimeout(calmStep, 0);
   }
-  function stopCalm() { if (calmTimer) win.clearTimeout(calmTimer); calmTimer = 0; }
+  function stopCalm() { if (calmTimer) win.clearTimeout(calmTimer); calmTimer = 0; calmSoonDue = false; }
+  /** Calm only: a scroll or a layout hint brings the waiting calm repaint to within CALM_SOON_MS, once per burst (the
+   *  events after the first wait for that one repaint). Nothing new moves: it is the same calmStep, sooner. */
+  function calmSoon() {
+    if (stopped || !calmTimer || calmSoonDue || !calm()) return;
+    win.clearTimeout(calmTimer);
+    calmSoonDue = true;
+    calmTimer = win.setTimeout(calmStep, CALM_SOON_MS);
+  }
   /** A short burst of frames for a calm knock's fade (no clock otherwise). */
   function burst(now) {
     burstUntil = now + CALM_FADE + 0.05;
