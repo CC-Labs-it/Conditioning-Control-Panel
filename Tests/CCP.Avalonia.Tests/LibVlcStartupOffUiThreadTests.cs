@@ -53,13 +53,30 @@ public sealed class LibVlcStartupOffUiThreadTests
     [Fact]
     public async Task The_real_engine_built_in_the_background_seeds_the_shared_engine()
     {
-        var native = await LibVlcAudio.StartNative(new[] { "--aout=dummy" });
-        Assert.Null(native.Error);
-        Assert.NotNull(native.Engine);
-        Assert.Equal("--aout=dummy", native.Options[0]);
-        _ = new LibVlcAudio(native);
-        Assert.NotNull(LibVlcAudio.Shared);   // this engine, or the one an earlier test in the process already set
-        Assert.Contains("--no-video-title-show", LibVlcAudio.SharedOptions);
+        // Row C30: the shared engine and its options are process-wide; both are saved, cleared so this engine is the
+        // one published, and put back in the finally, and the engine made here is disposed.
+        var optionsField = typeof(LibVlcAudio).GetField("_sharedOptions",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var (savedShared, savedOptions) = (LibVlcAudio.Shared, (string[])optionsField.GetValue(null)!);
+        LibVLCSharp.Shared.LibVLC? made = null;
+        LibVlcAudio.Shared = null;
+        try
+        {
+            var native = await LibVlcAudio.StartNative(new[] { "--aout=dummy" });
+            made = native.Engine;
+            Assert.Null(native.Error);
+            Assert.NotNull(native.Engine);
+            Assert.Equal("--aout=dummy", native.Options[0]);
+            _ = new LibVlcAudio(native);
+            Assert.Same(native.Engine, LibVlcAudio.Shared);   // this engine is the shared one
+            Assert.Contains("--no-video-title-show", LibVlcAudio.SharedOptions);
+        }
+        finally
+        {
+            LibVlcAudio.Shared = savedShared;
+            optionsField.SetValue(null, savedOptions);
+            made?.Dispose();
+        }
     }
 
     /// <summary>Row C33 (review TEST-HEALTH TH8, completed in part 6): the fix for the #1932 start-up freeze is pinned
