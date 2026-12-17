@@ -1,0 +1,88 @@
+using System;
+using System.IO;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Services;
+using Xunit;
+
+namespace CCP.Core.Tests;
+
+/// <summary>Review finding HB2 (row B42): a Lockdown whose recovery file could not be written borrows nothing, so a
+/// crash can never leave the panic key off with no record to heal it from.</summary>
+[Collection(SessionStatics.Name)]
+public sealed class LockdownRecoveryWriteTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFailedRecoveryWriteLeavesThePanicKeyAndStrictLockAlone(bool strictOwn)
+    {
+        var (oldProvider, oldLockdown) = (CoreSettings.ServiceProvider, LockdownService.Current);
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = service.Current;
+        var ld = LockdownService.Current = new LockdownService { RecoveryWriter = (_, _) => false };
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey) = (strictOwn, true, true, true);
+            ld.Activate(TimeSpan.FromMinutes(30));
+            Assert.True(ld.IsActive);                 // the Lockdown still runs
+            Assert.True(s.PanicKeyEnabled);
+            Assert.Equal(strictOwn, s.StrictLockEnabled);
+            Assert.False(ld.ForcedStrictLock);
+            Assert.False(ld.DisabledPanicKey);
+
+            ld.Deactivate();
+            Assert.True(s.PanicKeyEnabled);           // the end restores nothing
+            Assert.Equal(strictOwn, s.StrictLockEnabled);
+        }
+        finally
+        {
+            ld.Dispose();
+            (CoreSettings.ServiceProvider, LockdownService.Current) = (oldProvider, oldLockdown);
+        }
+    }
+
+    [Fact]
+    public void AWrittenRecoveryFileStillLetsTheLockdownBorrow()
+    {
+        var (oldProvider, oldLockdown) = (CoreSettings.ServiceProvider, LockdownService.Current);
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = service.Current;
+        var ld = LockdownService.Current = new LockdownService { RecoveryWriter = (_, _) => true };
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey) = (false, true, true, true);
+            ld.Activate(TimeSpan.FromMinutes(30));
+            Assert.False(s.PanicKeyEnabled);
+            Assert.True(s.StrictLockEnabled);
+            Assert.True(ld.ForcedStrictLock && ld.DisabledPanicKey);
+            ld.Deactivate();
+            Assert.True(s.PanicKeyEnabled);
+            Assert.False(s.StrictLockEnabled);
+        }
+        finally
+        {
+            ld.Dispose();
+            (CoreSettings.ServiceProvider, LockdownService.Current) = (oldProvider, oldLockdown);
+        }
+    }
+
+    [Fact]
+    public void TheWriterAnswersWhetherTheFileIsOnDisk()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-lockdown-recovery-").FullName;
+        try
+        {
+            var good = Path.Combine(dir, "lockdown_recovery.json");
+            Assert.True(LockdownService.WriteRecoveryFile(true, false, good));
+            Assert.Contains("\"PanicKeyEnabled\":false", File.ReadAllText(good));
+            Assert.False(File.Exists(good + ".tmp"));
+
+            var blocker = Path.Combine(dir, "a-file");
+            File.WriteAllText(blocker, "x");
+            Assert.False(LockdownService.WriteRecoveryFile(true, false, Path.Combine(blocker, "lockdown_recovery.json")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}

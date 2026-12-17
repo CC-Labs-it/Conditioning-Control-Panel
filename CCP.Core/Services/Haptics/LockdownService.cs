@@ -197,15 +197,19 @@ public class LockdownService : IDisposable
         // Persist pre-lockdown values to a recovery file BEFORE overriding. If the app
         // crashes / is killed mid-lockdown, App.OnStartup -> RecoverIfNeeded() restores
         // these so the panic key isn't stuck off forever.
-        WriteRecoveryFile(_preStrictLock, _prePanicKeyEnabled);
+        // No record on disk, nothing borrowed (review HB2, the rule the Lockdown dose follows): a failed write
+        // leaves the panic key and Strict Lock alone, as the Safeties toggles switched off do; the Lockdown runs.
+        var recorded = RecoveryWriter(_preStrictLock, _prePanicKeyEnabled);
+        if (!recorded)
+            Log.Information("Lockdown: runs without its safeties, the panic key and Strict Lock are left as they are");
 
         // Force lockdown settings — do NOT call Save() so these are never persisted. Since the
         // Possession rework these are the default-on "Safeties" toggles on the Lockdown card; a
         // toggle the user switched off leaves the real value alone (and restore is then a no-op).
-        ForcedStrictLock = settings.LockdownForceStrictLock;
-        DisabledPanicKey = settings.LockdownDisablePanicKey;
-        if (settings.LockdownForceStrictLock) settings.StrictLockEnabled = true;
-        if (settings.LockdownDisablePanicKey) settings.PanicKeyEnabled = false;
+        ForcedStrictLock = recorded && settings.LockdownForceStrictLock;
+        DisabledPanicKey = recorded && settings.LockdownDisablePanicKey;
+        if (ForcedStrictLock) settings.StrictLockEnabled = true;
+        if (DisabledPanicKey) settings.PanicKeyEnabled = false;
         // Move the keyboard hook and the Settings ▸ Devices checkbox with the flag. Without this
         // the hook stays armed (the panic key still works during lockdown) and the stale checkbox
         // is what SaveSettings used to read back on START, undoing the lockdown.
@@ -344,11 +348,18 @@ public class LockdownService : IDisposable
         });
     }
 
-    private static void WriteRecoveryFile(bool strictLock, bool panicKey)
+    /// <summary>Writes the recovery file; tests swap it for one that fails. True when the file is on disk.</summary>
+    internal Func<bool, bool, bool> RecoveryWriter { get; set; } = (strict, panic) => WriteRecoveryFile(strict, panic);
+
+    /// <summary>True when the recovery file reached the disk (flushed as <see cref="Haptics.LockdownDoseRecovery"/>
+    /// does). <paramref name="path"/> is for tests; null is the real file.</summary>
+    internal static bool WriteRecoveryFile(bool strictLock, bool panicKey, string? path = null)
     {
+        path ??= RecoveryFilePath;
+        string? tmp = null;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(RecoveryFilePath)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var json = JsonConvert.SerializeObject(new RecoveryState
             {
                 StrictLockEnabled = strictLock,
@@ -356,13 +367,22 @@ public class LockdownService : IDisposable
             });
             // Temp file + move: a kill between File.WriteAllText's truncate and its write left an
             // EMPTY recovery file, which the next launch could not read.
-            var tmp = RecoveryFilePath + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, RecoveryFilePath, overwrite: true);
+            tmp = path + ".tmp";
+            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
+            {
+                writer.Write(json);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(tmp, path, overwrite: true);
+            return true;
         }
         catch (Exception ex)
         {
+            if (tmp != null) try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
             Log.Warning("Lockdown: failed to write recovery file: {Error}", ex.Message);
+            return false;
         }
     }
 
