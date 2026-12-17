@@ -694,6 +694,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             if (_draining && value > 0) return;
             lock (_gate)
             {
+                if (_draining && value > 0) return;   // row C2: the exit stop may have cleared while this waited
                 var i = (int)layer;
                 _layerEnvelopes[i] = null;                       // an explicit set wins over a running envelope
                 _layerValues[i] = value;
@@ -728,10 +729,12 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 }
             }
 
-            if (_draining && (shared.Value > 0 || copy?.Values.Any(t => t.Value > 0) == true)) return;
+            var drives = shared.Value > 0 || copy?.Values.Any(t => t.Value > 0) == true;
+            if (_draining && drives) return;
             bool live;
             lock (_gate)
             {
+                if (_draining && drives) return;   // row C2
                 var i = (int)layer;
                 _layerEnvelopes[i] = null;
                 _layerValues[i] = shared.Value;
@@ -822,6 +825,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
 
             lock (_gate)
             {
+                if (_draining && scalar > 0) return;   // row C2
                 var i = (int)layer;
                 _layerEnvelopes[i] = null;
                 _layerSplits[i] = copy;
@@ -901,6 +905,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             for (int i = 0; i < copy.Length; i++) copy[i] = Math.Clamp(values[i], 0, 1);
             lock (_gate)
             {
+                if (_draining) return;   // row C2
                 var i = (int)layer;
                 _layerEnvelopes[i] = new LayerEnvelope
                 {
@@ -976,6 +981,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             HapticSequence seq;
             lock (_gate)
             {
+                if (_draining) return HapticSequence.Completed();   // row C2
                 var id = _nextSeqId++;
                 seq = new HapticSequence(this, id);
                 long end = now;

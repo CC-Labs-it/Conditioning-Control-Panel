@@ -50,6 +50,57 @@ public sealed class HapticDrainTests
         }
     }
 
+    // Row C2: a drive call that passed the cheap draining check and then waited on the mixer's lock while the exit
+    // stop cleared everything must not write its level afterwards. The test holds the mixer's lock (reflection, the
+    // lock is private) so the call is parked on it, runs the real exit stop on the same thread (the lock is
+    // re-entrant), then lets the call go.
+    [Theory]
+    [InlineData("SetLayer")]
+    [InlineData("SetLayerByToy")]
+    [InlineData("SetLayerPerActuator")]
+    [InlineData("PlayLayerEnvelope")]
+    [InlineData("Play")]
+    public async Task A_drive_call_parked_on_the_lock_through_the_exit_stop_sends_nothing(string call)
+    {
+        var (haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            var mixer = haptics.Mixer;
+            var gate = typeof(HapticMixer).GetField("_gate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .GetValue(mixer)!;
+            HapticSequence? seq = null;
+            var driver = new Thread(() =>
+            {
+                switch (call)
+                {
+                    case "SetLayer": mixer.SetLayer(HapticLayer.AudioSync, 1.0); break;
+                    case "SetLayerByToy": mixer.SetLayerByToy(HapticLayer.AudioSync, 1.0, null,
+                        new Dictionary<string, ToyLayerValue> { ["rec:Toy"] = new ToyLayerValue(1.0, null) }); break;
+                    case "SetLayerPerActuator": mixer.SetLayerPerActuator(HapticLayer.AudioSync, new[] { 1.0, 1.0 }); break;
+                    case "PlayLayerEnvelope": mixer.PlayLayerEnvelope(HapticLayer.AudioSync, new[] { 1.0, 1.0, 1.0 }, 2000); break;
+                    case "Play": seq = mixer.Post(new HapticPulse(1.0, 0, 800, 0)); break;
+                }
+            }) { IsBackground = true };
+
+            Monitor.Enter(gate);
+            try
+            {
+                driver.Start();
+                var waited = System.Diagnostics.Stopwatch.StartNew();
+                while ((driver.ThreadState & ThreadState.WaitSleepJoin) == 0 && waited.ElapsedMilliseconds < 5000) Thread.Sleep(1);
+                Assert.True((driver.ThreadState & ThreadState.WaitSleepJoin) != 0, "the drive call never reached the mixer's lock");
+                mixer.ShutdownStopBlocking(TimeSpan.FromMilliseconds(50));   // the exit stop: flag up, everything cleared
+            }
+            finally { Monitor.Exit(gate); }
+            Assert.True(driver.Join(5000));
+
+            await Task.Delay(600);   // several ticks of the output loop
+            Assert.Equal(0, provider.Peak);
+            Assert.Equal(0, mixer.GetLayer(HapticLayer.AudioSync));
+            if (call == "Play") Assert.True(seq!.Completion.IsCompleted);
+        }
+    }
+
     private static async Task<(HapticService, RecordingProvider)> ConnectAsync()
     {
         var settings = new HapticSettings { Enabled = true };
