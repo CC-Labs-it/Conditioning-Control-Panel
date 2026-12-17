@@ -413,4 +413,54 @@ public sealed class FlashClipPlayerTests
         Assert.Equal(0, FlashClipPlayer.Budget.Live);
     });
 
+    [Fact]
+    public Task StagedFlashBindsClipBeatToVisibleStageWindowAndIsNotParked() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var oldFactory = FlashClipPlayer.Create;
+        var oldConfigure = SharedOverlayHost.Configure;
+        var file = Path.GetTempFileName();
+        var windows = new List<FlashOverlayWindow>();
+        var starts = 0;
+        using var frame = Picture();
+        try
+        {
+            SharedOverlayHost.Configure = (stage, _) => { stage.Width = 400; stage.Height = 300; return true; };
+            FlashClipPlayer.Create = (_, _, _, show) => { starts++; show(frame); return new Fake(); };
+
+            var screen = new PixelRect(0, 0, 400, 300);
+            var rect = new PixelRect(10, 10, 120, 120);
+            for (var i = 0; i < 9; i++)
+            {
+                var poster = Picture();
+                var w = new FlashOverlayWindow(poster);
+                Assert.True(w.TryStage(screen, 1, rect, unified: true));
+                w.Show();
+                windows.Add(w);
+                FlashOverlay.StartClip(w, poster, file, 100, 1);
+            }
+            Assert.Equal(8, starts);
+            Assert.NotSame(frame, windows[8].Picture);
+            var stageWindow = windows[0].StageWindow;
+            Assert.NotNull(stageWindow);
+            var loop = Assert.Single(BeatLoop.Running, l => ReferenceEquals(l.Owner, stageWindow));
+            Assert.False(loop.Parked);
+            Assert.True(loop.IsTicking);
+
+            // Closing one staged flash frees a slot; the active beat upgrades the 9th staged flash from its poster.
+            windows[0].Close();
+            BeatLoop.StepAll();
+            Assert.Equal(9, starts);
+            Assert.Same(frame, windows[8].Picture);
+        }
+        finally
+        {
+            foreach (var w in windows) w.Close();
+            SharedOverlayHost.Configure = oldConfigure;
+            FlashClipPlayer.Create = oldFactory;
+            File.Delete(file);
+            for (var i = 0; i < 200 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10);
+        }
+        Assert.Equal(0, FlashClipPlayer.Budget.Live);
+    });
+
 }

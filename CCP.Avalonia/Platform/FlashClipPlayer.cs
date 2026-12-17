@@ -20,9 +20,10 @@ internal sealed class FlashClipPlayer : IDisposable
     private static readonly SemaphoreSlim TeardownSlots = new(MaxTearingDown);
     internal static int TearingDown => Volatile.Read(ref _tearingDown);
     internal static bool CanStartFlash => TearingDown < MaxTearingDown && Budget.CanAcquireFor(true);
-    internal static Func<string, int, double, Action<Bitmap>, IDisposable> Create =
+    internal static readonly Func<string, int, double, Action<Bitmap>, IDisposable> DefaultCreate =
         (path, width, speed, show) => new NativePlayer(
             LibVlcAudio.Shared ?? throw new InvalidOperationException("LibVLC unavailable"), path, width, speed, show);
+    internal static Func<string, int, double, Action<Bitmap>, IDisposable> Create = DefaultCreate;
 
     private readonly ClipSlotBudget.Lease _lease;
     private IDisposable? _native;
@@ -36,8 +37,19 @@ internal sealed class FlashClipPlayer : IDisposable
     internal static FlashClipPlayer? TryStart(string? path, int width, double speed, Action<Bitmap> show, Action evicted, out bool atCap, bool flash = false)
     {
         atCap = false;
-        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+        {
+            if (!string.IsNullOrEmpty(path)) Serilog.Log.Debug("Flash clip skipped (file missing): {Path}", Path.GetFileName(path));
+            return null;
+        }
         if (TearingDown >= MaxTearingDown) { atCap = true; return null; }
+        // A retired shared LibVLC rebuilds asynchronously; retry on a later beat instead of giving up permanently.
+        if (ReferenceEquals(Create, DefaultCreate) && LibVlcAudio.IsRebuildPending)
+        {
+            _ = LibVlcAudio.Shared;
+            atCap = true;
+            return null;
+        }
         FlashClipPlayer? result = null;
         var lease = Budget.TryAcquire(() => { try { evicted(); } finally { result?.Dispose(); } }, out _, reserved: flash);
         if (lease == null) { atCap = true; return null; }
@@ -47,8 +59,9 @@ internal sealed class FlashClipPlayer : IDisposable
             result._native = Create(path, width, speed, frame => { if (!result.IsDisposed) show(frame); });
             return result;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Serilog.Log.Warning("Flash clip failed to start ({Path}): {Error}", Path.GetFileName(path), ex.Message);
             Interlocked.Exchange(ref result._disposed, 1);
             lease.Dispose();
             return null;
@@ -75,9 +88,12 @@ internal sealed class FlashClipPlayer : IDisposable
         private readonly MediaPlayer _player;
         private readonly Media _media;
         private readonly VlcFrameSink _sink;
+        private readonly string _name;
         internal NativePlayer(LibVLC vlc, string path, int width, double speed, Action<Bitmap> show)
         {
+            _name = Path.GetFileName(path);
             _player = new MediaPlayer(vlc) { EnableHardwareDecoding = false };
+            _player.EncounteredError += (_, _) => Serilog.Log.Warning("Flash clip LibVLC playback error ({Path})", _name);
             _media = new Media(vlc, path, FromType.FromPath);
             _media.AddOption(ConditioningControlPanel.Services.LibVlcSilence.NoAudioOption);
             _media.AddOption(":input-repeat=65535");
@@ -89,11 +105,12 @@ internal sealed class FlashClipPlayer : IDisposable
                 if (!_player.Play(_media)) throw new InvalidOperationException("Clip playback refused");
                 _player.SetRate(rate);
             }
-            catch { _player.Dispose(); _media.Dispose(); _sink.Free(); throw; }
+            catch { _sink.Detach(); _player.Dispose(); _media.Dispose(); _sink.Free(); throw; }
         }
         public void Dispose()
         {
-            // A failed Stop leaves the buffer alive: a native callback may still use it.
+            // Detach UI blits before stopping, and keep the buffer alive if Stop fails.
+            _sink.Detach();
             _player.Stop();
             _player.Dispose();
             _media.Dispose();
