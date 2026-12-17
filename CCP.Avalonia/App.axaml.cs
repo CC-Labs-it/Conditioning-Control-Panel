@@ -1138,6 +1138,8 @@ namespace ConditioningControlPanel.Avalonia
         /// (tests, PanicCheck, VideoCheck) starts synchronously without one, as before.</summary>
         internal static bool SplashOnStartup;
         internal static Action? DesktopStartupCompleted;
+        /// <summary>Set by Program.Main (row C89): the single-instance step-down, the first thing the desktop exit runs.</summary>
+        internal static Action? DesktopExiting;
         /// <summary>Set by Program.Main: second-launch handoffs, routed to the shell once it has opened.</summary>
         internal static Platform.HandoffQueue? Handoffs;
 
@@ -2572,6 +2574,10 @@ namespace ConditioningControlPanel.Avalonia
 
         private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)
         {
+            // Row C89: a copy running without the instance mutex lets go of its marker first, so a relaunch during
+            // this exit runs as the new copy and never ends this one.
+            try { DesktopExiting?.Invoke(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the single-instance step-down failed"); }
             try { Platform.RaceEngineDownload.Cancel(); } catch (AggregateException) { }
             // Row B219: a throw in these two bare lines skipped the whole exit, the toys' stop included.
             try { Views.Games.LinuxRaceHost.DisposeAll(); }

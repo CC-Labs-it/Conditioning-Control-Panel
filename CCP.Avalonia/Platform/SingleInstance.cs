@@ -23,9 +23,21 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public const string MutexName = "ConditioningControlPanel_SingleInstance_Mutex";
         internal static int ShowAckTimeoutMs = 10000;                // WPF App.xaml.cs:68; tests shorten it
         /// <summary>WPF KillStaleInstances (App.xaml.cs:4157); tests swap it so nothing real is killed.</summary>
-        internal static Func<int> KillStale = KillStaleInstances;
+        internal static Func<int> KillStale = () => KillStaleInstances("");
+        /// <summary>Row C89: the same takeover for the copy that runs without the instance mutex; it looks only for the
+        /// tagged profile marker, so it can never end the copy that holds the mutex. Tests swap it.</summary>
+        internal static Func<int> KillUnowned = () => KillStaleInstances(UnownedTag);
         static readonly TimeSpan LegacyTakeoverWait = TimeSpan.FromSeconds(8);   // WPF App.xaml.cs:2099
         internal static TimeSpan StaleTakeoverWait = TimeSpan.FromSeconds(3);    // WPF App.xaml.cs:2151; tests shorten it
+
+        /// <summary>Row C89: the name tag of the copy that runs without the instance mutex, on its marker mutex and on
+        /// its profile marker.</summary>
+        internal const string UnownedTag = "_unowned";
+
+        /// <summary>Row C89: the pipe the copy that runs without the instance mutex answers on. Its prefix differs from
+        /// the show pipe's, so no user name makes the two names equal.</summary>
+        internal static string UnownedPipe(string suffix) =>
+            "ConditioningControlPanel_ShowWindow_Unowned_" + Environment.UserName + suffix;
 
         readonly Mutex _mutex;
         readonly bool _owned;
@@ -33,7 +45,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         readonly CancellationTokenSource _cts = new();
         volatile bool _startupPhase = true;
 
-        readonly Mutex? _unownedMarker;
+        Mutex? _unownedMarker;
+        Mutex? _unownedProfile;
 
         SingleInstance(Mutex mutex, bool owned, string pipe, string suffix, Func<string?, Task> show, Mutex? unownedMarker = null)
         {
@@ -43,6 +56,32 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (owned) _profileMarker = RegisterProfileMarker(suffix);
             // Only the mutex owner answers; an unowned run (wedged primary) would fight it for the pipe.
             if (owned) _ = Task.Run(() => ListenAsync(pipe, show, () => _startupPhase, _cts.Token));
+            else if (unownedMarker != null)
+            {
+                // Row C89: the copy that runs without the instance mutex proves its profile under the tagged marker and
+                // answers later launches on its own pipe, so a relaunch beside it brings it up instead of exiting.
+                try { _unownedProfile = RegisterProfileMarker(suffix + UnownedTag); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "[LIFECYCLE] Could not register the profile marker of the copy running without the instance mutex"); }
+                _ = Task.Run(() => ListenAsync(UnownedPipe(suffix), show, () => _startupPhase, _cts.Token));
+            }
+        }
+
+        /// <summary>Row C89: the copy that runs without the instance mutex steps down at the start of its exit, before the
+        /// save: first its profile proof goes, so a relaunch can no longer end it, then its listener, then the marker, so
+        /// the next launch runs as the new copy. Call on the thread that claimed. Does nothing for an owned copy.</summary>
+        public void StepDown()
+        {
+            if (_unownedMarker == null) return;
+            if (_unownedProfile != null)
+            {
+                try { _unownedProfile.ReleaseMutex(); } catch (ApplicationException) { }
+                _unownedProfile.Dispose();
+            }
+            _cts.Cancel();
+            try { _unownedMarker.ReleaseMutex(); } catch (ApplicationException) { }
+            _unownedMarker.Dispose();
+            _unownedProfile = null;
+            _unownedMarker = null;
         }
 
         /// <summary>WPF App.xaml.cs:4069-4074: called after successful desktop initialization. Until then the listener
@@ -128,20 +167,45 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 catch (AbandonedMutexException) { owned = true; }
                 if (!owned && acked == null) { mutex.Dispose(); return null; }
                 // C79: a hung copy that cannot be ended (another install folder, an elevated copy) let every later
-                // relaunch run as one more copy without the mutex. One unowned run per profile holds this marker; a
-                // launch that would run unowned beside it exits as a handed-over one does.
+                // relaunch run as one more copy without the mutex. One unowned run per profile holds this marker.
+                // Row C89: a launch beside it hands its request to that copy and exits only when the copy acknowledged;
+                // a copy that does not answer is ended as a hung owner is, and this launch takes its place; one that
+                // cannot be ended leaves this launch running beside it without the marker.
                 Mutex? unowned = null;
                 if (!owned)
                 {
-                    bool first = true;
-                    try { unowned = CreateMutex(MutexName + suffix + "_unowned", out bool created); first = created; }
-                    catch (Exception ex) { Serilog.Log.Warning(ex, "[LIFECYCLE] Could not check for another copy running without the mutex"); }
-                    if (!first)
+                    Mutex? marker = null;
+                    Exception? failed = null;
+                    try
                     {
-                        Serilog.Log.Warning("[LIFECYCLE] A copy already runs without the instance mutex beside a hung one; this launch exits");
-                        unowned?.Dispose();
-                        mutex.Dispose();
-                        return null;
+                        marker = CreateMutex(MutexName + suffix + UnownedTag, out bool holds);
+                        if (holds) { unowned = marker; marker = null; }
+                        else
+                        {
+                            bool? heard = SendShow(UnownedPipe(suffix), payload);
+                            if (heard == true)
+                            {
+                                Serilog.Log.Information("[LIFECYCLE] The copy running without the instance mutex acknowledged the show request; this launch exits");
+                                marker.Dispose();
+                                mutex.Dispose();
+                                return null;
+                            }
+                            if (heard == false)
+                            {
+                                try { KillUnowned(); }
+                                catch (Exception ex) { Serilog.Log.Warning(ex, "[LIFECYCLE] Takeover of the copy running without the instance mutex failed"); }
+                            }
+                            bool held;
+                            try { held = marker.WaitOne(heard == null ? LegacyTakeoverWait : StaleTakeoverWait); }
+                            catch (AbandonedMutexException) { held = true; }
+                            if (held) { unowned = marker; marker = null; }
+                        }
+                    }
+                    catch (Exception ex) { failed = ex; }
+                    if (unowned == null)
+                    {
+                        Serilog.Log.Warning(failed, "[LIFECYCLE] The copy running without the instance mutex did not answer and could not be ended; this launch runs beside it");
+                        marker?.Dispose();
                     }
                 }
                 // Built before the gate opens, so the listener of a replacement starts first.
@@ -326,14 +390,16 @@ namespace ConditioningControlPanel.Avalonia.Platform
         static extern int SendSignal(int pid, int signal);
 
         /// <summary>WPF App.xaml.cs:4157-4217: terminate every OTHER process running our exact executable;
-        /// returns how many were actually terminated. Each verdict is logged.</summary>
-        static int KillStaleInstances()
+        /// returns how many were actually terminated. Each verdict is logged. Row C89: <paramref name="tag"/> is empty for
+        /// the copy that holds the instance mutex and <see cref="UnownedTag"/> for the one that runs without it; the
+        /// proof is the same for both.</summary>
+        static int KillStaleInstances(string tag)
         {
             int killed = 0;
             try
             {
                 string? self = Normalize(Environment.ProcessPath);
-                string suffix = _claimedSuffix ?? SandboxSuffix();
+                string suffix = (_claimedSuffix ?? SandboxSuffix()) + tag;
                 if (!IsAppExecutable(self))
                 {
                     Serilog.Log.Warning("[LIFECYCLE] Takeover aborted: we run {Self}, not the app executable, so no other process can be confirmed to be this build", self);
@@ -516,6 +582,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Call on the thread that claimed: a mutex is released by its owning thread (WPF OnExit 6135).</summary>
         public void Dispose()
         {
+            StepDown();
             _cts.Cancel();
             if (_owned) try { _mutex.ReleaseMutex(); } catch (ApplicationException) { }
             _mutex.Dispose();
@@ -523,11 +590,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 try { _profileMarker.ReleaseMutex(); } catch (ApplicationException) { }
                 _profileMarker.Dispose();
-            }
-            if (_unownedMarker != null)
-            {
-                try { _unownedMarker.ReleaseMutex(); } catch (ApplicationException) { }
-                _unownedMarker.Dispose();
             }
         }
     }

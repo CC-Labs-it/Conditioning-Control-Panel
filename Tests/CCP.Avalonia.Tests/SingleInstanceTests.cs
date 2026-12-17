@@ -54,6 +54,7 @@ namespace CCP.Avalonia.Tests
             var savedKill = SingleInstance.KillStale;
             var savedAck = SingleInstance.ShowAckTimeoutMs;
             var savedWait = SingleInstance.StaleTakeoverWait;
+            var (savedKillUnowned, savedClose) = (SingleInstance.KillUnowned, SingleInstance.CloseOlder);
             int kills = 0;
             SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); return 1; };
             SingleInstance.ShowAckTimeoutMs = 500;
@@ -61,6 +62,8 @@ namespace CCP.Avalonia.Tests
             using var wedge = new ManualResetEventSlim();
             try
             {
+                SingleInstance.KillUnowned = () => 0;   // row C89: stand-ins, nothing real is ended
+                SingleInstance.CloseOlder = () => 0;
                 // Healthy: acked, no kill.
                 var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
                 using (var healthy = SingleInstance.Claim(suffix, _ => Task.CompletedTask))
@@ -105,6 +108,7 @@ namespace CCP.Avalonia.Tests
                 SingleInstance.KillStale = savedKill;
                 SingleInstance.ShowAckTimeoutMs = savedAck;
                 SingleInstance.StaleTakeoverWait = savedWait;
+                (SingleInstance.KillUnowned, SingleInstance.CloseOlder) = (savedKillUnowned, savedClose);
             }
         }
 
@@ -123,8 +127,11 @@ namespace CCP.Avalonia.Tests
             SingleInstance? second = null;
             Thread? launch = null;
             int kills = 0;
+            var (savedKillUnowned, savedClose) = (SingleInstance.KillUnowned, SingleInstance.CloseOlder);
             try
             {
+                SingleInstance.KillUnowned = () => 0;   // row C89: stand-ins, nothing real is ended
+                SingleInstance.CloseOlder = () => 0;
                 SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); throw new InvalidOperationException("denied"); };
                 SingleInstance.ShowAckTimeoutMs = 500;
                 SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
@@ -156,6 +163,7 @@ namespace CCP.Avalonia.Tests
                 SingleInstance.KillStale = savedKill;
                 SingleInstance.ShowAckTimeoutMs = savedAck;
                 SingleInstance.StaleTakeoverWait = savedWait;
+                (SingleInstance.KillUnowned, SingleInstance.CloseOlder) = (savedKillUnowned, savedClose);
             }
         }
 
@@ -405,8 +413,11 @@ namespace CCP.Avalonia.Tests
             var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             int shows = 0, kills = 0;
             var launches = new System.Collections.Generic.List<SingleInstance?>();
+            var (savedKillUnowned, savedClose) = (SingleInstance.KillUnowned, SingleInstance.CloseOlder);
             try
             {
+                SingleInstance.KillUnowned = () => 0;   // row C89: stand-ins, nothing real is ended
+                SingleInstance.CloseOlder = () => 0;
                 SingleInstance.ShowAckTimeoutMs = 500;
                 SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); return 0; };
                 SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
@@ -431,6 +442,7 @@ namespace CCP.Avalonia.Tests
                 SingleInstance.ShowAckTimeoutMs = savedAck;
                 SingleInstance.KillStale = savedKill;
                 SingleInstance.StaleTakeoverWait = savedWait;
+                (SingleInstance.KillUnowned, SingleInstance.CloseOlder) = (savedKillUnowned, savedClose);
             }
         }
 
@@ -780,6 +792,229 @@ namespace CCP.Avalonia.Tests
                 second!.Dispose();
             }
             finally { Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", saved); }
+        }
+
+        /// <summary>Row C89: a launch on its own thread that stays alive, as a process would (the marker mutex belongs to
+        /// the thread that took it). Work handed to <see cref="Run"/> runs on that thread; <see cref="End"/> disposes the
+        /// instance there and lets the thread finish, as the process ending would.</summary>
+        sealed class LaunchThread
+        {
+            readonly System.Collections.Concurrent.BlockingCollection<Action> _work = new();
+            readonly Thread _thread;
+            public SingleInstance? Instance;
+            public Exception? Failure;
+
+            public LaunchThread(string suffix, Func<string?, Task> show, string? payload = null)
+            {
+                using var claimed = new ManualResetEventSlim();
+                _thread = new Thread(() =>
+                {
+                    try
+                    {
+                        try { Instance = SingleInstance.Claim(suffix, show, payload); Instance?.EndStartupPhase(); }
+                        finally { claimed.Set(); }
+                        foreach (var action in _work.GetConsumingEnumerable()) action();
+                        Instance?.Dispose();
+                    }
+                    catch (Exception ex) { Failure = ex; }
+                }) { IsBackground = true };
+                _thread.Start();
+                Assert.True(claimed.Wait(TimeSpan.FromSeconds(30)));
+                Assert.Null(Failure);
+            }
+
+            public void Run(Action<SingleInstance?> action)
+            {
+                using var done = new ManualResetEventSlim();
+                _work.Add(() => { try { action(Instance); } finally { done.Set(); } });
+                Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+            }
+
+            public void End()
+            {
+                if (!_work.IsAddingCompleted) _work.CompleteAdding();
+                _thread.Join(TimeSpan.FromSeconds(10));
+            }
+        }
+
+        static (Func<int> Kill, Func<int> KillUnowned, Func<int> Close, int Ack, TimeSpan Wait) SaveSeams() =>
+            (SingleInstance.KillStale, SingleInstance.KillUnowned, SingleInstance.CloseOlder, SingleInstance.ShowAckTimeoutMs, SingleInstance.StaleTakeoverWait);
+
+        static void RestoreSeams((Func<int> Kill, Func<int> KillUnowned, Func<int> Close, int Ack, TimeSpan Wait) s) =>
+            (SingleInstance.KillStale, SingleInstance.KillUnowned, SingleInstance.CloseOlder, SingleInstance.ShowAckTimeoutMs, SingleInstance.StaleTakeoverWait)
+                = (s.Kill, s.KillUnowned, s.Close, s.Ack, s.Wait);
+
+        /// <summary>Row C89 T1: a hung copy that cannot be ended (the kill stand-in ends nothing) leaves the first relaunch
+        /// running without the instance mutex; a later relaunch is handed to that copy, which shows its request, and exits.
+        /// No process is closed or killed: every seam is a stand-in, every name carries this test's suffix.</summary>
+        [Fact]
+        public void ARelaunchBesideTheCopyWithoutTheMutexIsHandedToIt()
+        {
+            var saved = SaveSeams();
+            using var wedge = new ManualResetEventSlim();
+            LaunchThread? unowned = null;
+            int kills = 0, unownedKills = 0;
+            try
+            {
+                SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); return 0; };
+                SingleInstance.KillUnowned = () => { Interlocked.Increment(ref unownedKills); return 0; };
+                SingleInstance.CloseOlder = () => 0;
+                SingleInstance.ShowAckTimeoutMs = 500;
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary!.EndStartupPhase();
+                var shown = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+                unowned = new LaunchThread(suffix, p => { shown.Enqueue(p); return Task.CompletedTask; });
+                Assert.NotNull(unowned.Instance);                       // the first relaunch still runs
+                var relaunch = ClaimOnAThread(suffix, "game:race");
+                Assert.True(relaunch.Done.Wait(TimeSpan.FromSeconds(20)));
+                relaunch.Done.Dispose();
+                Assert.Null(relaunch.Result.Value);                     // handed over: the launch exits
+                Assert.Equal(new string?[] { "game:race" }, shown.ToArray());   // and the copy showed its request
+                Assert.Equal(0, Volatile.Read(ref unownedKills));
+                Assert.Equal(2, Volatile.Read(ref kills));
+            }
+            finally
+            {
+                wedge.Set();
+                unowned?.End();
+                RestoreSeams(saved);
+            }
+        }
+
+        /// <summary>Row C89 T2: a copy without the instance mutex whose show never finishes is ended (stood in here: its
+        /// thread disposes it, as the process ending would) and the relaunch takes its place, answering the next one.</summary>
+        [Fact]
+        public void AHungCopyWithoutTheMutexIsEndedAndReplaced()
+        {
+            var saved = SaveSeams();
+            using var wedge = new ManualResetEventSlim();
+            var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            LaunchThread? unowned = null, replacement = null;
+            int unownedKills = 0;
+            try
+            {
+                SingleInstance.KillStale = () => 0;
+                SingleInstance.KillUnowned = () => { Interlocked.Increment(ref unownedKills); unowned?.End(); return 1; };
+                SingleInstance.CloseOlder = () => 0;
+                SingleInstance.ShowAckTimeoutMs = 500;
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary!.EndStartupPhase();
+                unowned = new LaunchThread(suffix, _ => never.Task);
+                Assert.NotNull(unowned.Instance);
+                replacement = new LaunchThread(suffix, _ => Task.CompletedTask);
+                Assert.NotNull(replacement.Instance);                   // it took the hung copy's place
+                Assert.Equal(1, Volatile.Read(ref unownedKills));
+                var next = ClaimOnAThread(suffix, null);
+                Assert.True(next.Done.Wait(TimeSpan.FromSeconds(20)));
+                next.Done.Dispose();
+                Assert.Null(next.Result.Value);                         // the replacement answers
+                Assert.Equal(1, Volatile.Read(ref unownedKills));
+            }
+            finally
+            {
+                never.TrySetResult();
+                wedge.Set();
+                replacement?.End();
+                unowned?.End();
+                RestoreSeams(saved);
+            }
+        }
+
+        /// <summary>Row C89 T3: a copy without the instance mutex that is closing has stepped down (the first thing its exit
+        /// runs), so a relaunch runs as the new copy and never asks for it to be ended.</summary>
+        [Fact]
+        public void AClosingCopyWithoutTheMutexIsNeverEnded()
+        {
+            var saved = SaveSeams();
+            using var wedge = new ManualResetEventSlim();
+            LaunchThread? closing = null, replacement = null;
+            int unownedKills = 0;
+            try
+            {
+                SingleInstance.KillStale = () => 0;
+                SingleInstance.KillUnowned = () => { Interlocked.Increment(ref unownedKills); return 0; };
+                SingleInstance.CloseOlder = () => 0;
+                SingleInstance.ShowAckTimeoutMs = 500;
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary!.EndStartupPhase();
+                closing = new LaunchThread(suffix, _ => Task.CompletedTask);
+                Assert.NotNull(closing.Instance);
+                closing.Run(instance => instance!.StepDown());
+                replacement = new LaunchThread(suffix, _ => Task.CompletedTask);
+                Assert.NotNull(replacement.Instance);                   // runs as the new copy
+                Assert.Equal(0, Volatile.Read(ref unownedKills));       // the closing copy was never a target
+                var next = ClaimOnAThread(suffix, null);
+                Assert.True(next.Done.Wait(TimeSpan.FromSeconds(20)));
+                next.Done.Dispose();
+                Assert.Null(next.Result.Value);                         // the new copy answers
+            }
+            finally
+            {
+                wedge.Set();
+                replacement?.End();
+                closing?.End();
+                RestoreSeams(saved);
+            }
+        }
+
+        /// <summary>Row C89 T4: the takeover's proof stays apart: the copy that holds the instance mutex carries the plain
+        /// profile marker and not the tagged one, the copy without the mutex carries the tagged one, gone after it steps
+        /// down.</summary>
+        [Fact]
+        public void TheCopyWithoutTheMutexCarriesOnlyItsOwnProof()
+        {
+            var saved = SaveSeams();
+            using var wedge = new ManualResetEventSlim();
+            using var me = System.Diagnostics.Process.GetCurrentProcess();
+            LaunchThread? unowned = null;
+            try
+            {
+                SingleInstance.KillStale = () => 0;
+                SingleInstance.KillUnowned = () => 0;
+                SingleInstance.CloseOlder = () => 0;
+                SingleInstance.ShowAckTimeoutMs = 500;
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                var tagged = suffix + SingleInstance.UnownedTag;
+                using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary!.EndStartupPhase();
+                Assert.True(SingleInstance.HasProfileMarker(me, suffix));
+                Assert.False(SingleInstance.HasProfileMarker(me, tagged));
+                unowned = new LaunchThread(suffix, _ => Task.CompletedTask);
+                Assert.NotNull(unowned.Instance);
+                Assert.True(SingleInstance.HasProfileMarker(me, tagged));
+                unowned.Run(instance => instance!.StepDown());
+                Assert.False(SingleInstance.HasProfileMarker(me, tagged));
+                Assert.True(SingleInstance.HasProfileMarker(me, suffix));   // the owned copy keeps its own
+            }
+            finally
+            {
+                wedge.Set();
+                unowned?.End();
+                RestoreSeams(saved);
+            }
+        }
+
+        /// <summary>Row C89 T5: the new pipe is one character longer than the show pipe and never equal to it. On Unix .NET
+        /// puts a pipe at the temp folder plus "CoreFxPipe_" plus its name, and a socket path holds 107 characters: with
+        /// the default "/tmp/" a user name of 32 and a profile suffix of 13 still fit.</summary>
+        [Fact]
+        public void ThePipeOfTheCopyWithoutTheMutexFits()
+        {
+            var suffix = SingleInstance.SuffixFor("/home/u/ccp-profile", preview: false);
+            Assert.Equal(13, suffix.Length);
+            var show = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+            var pipe = SingleInstance.UnownedPipe(suffix);
+            Assert.Equal(show.Length + 1, pipe.Length);
+            Assert.NotEqual(show, pipe);
+            int forAUserOf32 = pipe.Length - Environment.UserName.Length + 32;
+            Assert.True("/tmp/CoreFxPipe_".Length + forAUserOf32 <= 107, $"{forAUserOf32}");
         }
 
         /// <summary>Review R4: on Unix a plain mutex name is per Unix session, so an autostart launch and a

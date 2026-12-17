@@ -82,6 +82,7 @@ public sealed class SplashStartupTests
         var savedAck = SingleInstance.ShowAckTimeoutMs;
         var savedWait = SingleInstance.StaleTakeoverWait;
         var savedKill = SingleInstance.KillStale;
+        var (savedKillUnowned, savedClose) = (SingleInstance.KillUnowned, SingleInstance.CloseOlder);
         using var blocked = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         var suffix = "_test_" + Guid.NewGuid().ToString("N");
@@ -100,6 +101,8 @@ public sealed class SplashStartupTests
             SingleInstance.ShowAckTimeoutMs = 10000;
             SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(10);
             SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); return 0; };
+            SingleInstance.KillUnowned = () => 0;   // row C89: stand-ins, nothing real is ended
+            SingleInstance.CloseOlder = () => 0;
             bool pumped = false, completed = false;
             Dispatcher.UIThread.Post(() => pumped = true);
             var launchResult = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -152,6 +155,7 @@ public sealed class SplashStartupTests
                 SingleInstance.ShowAckTimeoutMs = savedAck;
                 SingleInstance.StaleTakeoverWait = savedWait;
                 SingleInstance.KillStale = savedKill;
+                (SingleInstance.KillUnowned, SingleInstance.CloseOlder) = (savedKillUnowned, savedClose);
                 Dispatcher.UIThread.RunJobs();
             }
         }

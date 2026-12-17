@@ -554,7 +554,7 @@ namespace ConditioningControlPanel.Avalonia
                 Services.Deeper.DeeperFileOpen.Encode(args) ?? Services.Launcher.LauncherHandoff.Encode(args));
             if (instance is null)
             {
-                Serilog.Log.Information("Another instance is running; asked it to show its window");
+                Serilog.Log.Information("Another instance holds this profile; this launch exits");
                 return Views.Windows.MainShellWindow.TrayCheck ? 2 : 0;   // the check proved nothing
             }
 
@@ -567,6 +567,9 @@ namespace ConditioningControlPanel.Avalonia
                     global::Avalonia.Threading.DispatcherPriority.ApplicationIdle);
             };
             App.Handoffs = handoffs;
+            // Row C89: a copy running without the instance mutex steps down at the start of its exit (the UI thread is
+            // this thread, which owns its mutexes).
+            App.DesktopExiting = instance.StepDown;
             var app = BuildAvaloniaApp().AfterPlatformServicesSetup(_ => Platform.CrashLog.RegisterDispatcherLast());
 #if DEBUG
             // Keincheck MCP server on http://127.0.0.1:3001, Debug builds only. Kept out of
