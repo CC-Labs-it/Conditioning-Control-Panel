@@ -54,11 +54,13 @@ internal static class EmiOffers
     {
         try
         {
-            var dir = Path.Combine(CorePaths.EffectiveAssets, "videos");
+            var root = CorePaths.EffectiveAssets;
+            var dir = Path.Combine(root, "videos");
+            // Row B75: a video the member unticked in the Assets tab never reaches the Desk.
             return Directory.Exists(dir)
-                ? Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
+                ? AssetFolderExclusion.Enabled(Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
                     .Where(f => VideoExts.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
-                    .Take(4000).ToList()
+                    .ToList(), root, CoreSettings.Current).Take(4000).ToList()
                 : new();
         }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] video scan failed"); return new(); }
