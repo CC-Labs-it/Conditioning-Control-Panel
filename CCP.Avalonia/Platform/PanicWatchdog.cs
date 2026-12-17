@@ -175,7 +175,8 @@ internal static class PanicWatchdog
         // BoundedStepMs in all, not four times over.
         // Row C70 (design B): the radio mute and the video mute ALWAYS land, and nothing in the watchdog ever raises a
         // level again. A sound silenced here comes back only where its own player next sets its own level (the next
-        // track or clip, a volume slider, pause then play); a press that stopped nothing can leave it silent until then.
+        // track or its volume slider for the radio, its next clip or its volume control for a video); a press that stopped
+        // nothing can leave it silent until then.
         BoundedSteps(
             ("radio", RadioService.MuteForPanic),
             ("companion voice", CompanionEffects.StopAudio),
