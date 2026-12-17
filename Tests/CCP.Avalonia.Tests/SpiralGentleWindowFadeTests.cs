@@ -83,7 +83,7 @@ public sealed class SpiralGentleWindowFadeTests
                 callbacks[1](nextFrame);
                 Assert.Same(firstFrame, window.Spiral.Source);
                 Assert.Same(nextFrame, replacement.Spiral.Source);
-                await Task.Delay(450);
+                await SpiralSharedStageTests.UntilAsync(() => !window.IsVisible);   // row C28: the fade's end, 3 s cap
                 Assert.False(window.IsVisible);
                 Assert.True(replacement.IsVisible);
                 Assert.True(SpiralOverlay.IsShowing);
@@ -91,7 +91,7 @@ public sealed class SpiralGentleWindowFadeTests
                 Assert.Equal(1, stopped);
                 s.SpiralEnabled = false;
                 SpiralOverlay.Refresh(host);
-                await Task.Delay(450);
+                await SpiralSharedStageTests.UntilAsync(() => !SpiralOverlay.IsShowing && !replacement.IsVisible);   // row C28
                 Assert.False(SpiralOverlay.IsShowing);
                 Assert.False(replacement.IsVisible);
                 Assert.Equal(2, stopped);

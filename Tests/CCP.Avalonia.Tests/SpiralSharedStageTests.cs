@@ -20,6 +20,14 @@ namespace CCP.Avalonia.Tests;
 [Collection(RunsAloneCollection.Name)]
 public sealed class SpiralSharedStageTests
 {
+    /// <summary>Row C28: waits for a fade's end state, polling, for at most <paramref name="capMs"/>; the caller's own
+    /// assertions after it say whether the end state came.</summary>
+    internal static async Task UntilAsync(Func<bool> done, int capMs = 3000)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!done() && clock.ElapsedMilliseconds < capMs) await Task.Delay(20);
+    }
+
     // 4x4, three 30 ms frames.
     private const string TinyGif =
         "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAAwAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEA/wAAAAAAAAAAAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7";
@@ -322,7 +330,9 @@ public sealed class SpiralSharedStageTests
         s.SpiralEnabled = true;
         SpiralOverlay.Refresh(host);
         Assert.Equal(1, root.GetBaseValue(Visual.OpacityProperty).Value);
-        await Task.Delay(400);   // past the fade: a non-reversed fade would have released the stage
+        // Row C28: a NEGATIVE check, so a fixed wait stays, at three times the 300 ms fade floor: a non-reversed fade
+        // would have released the stage by then.
+        await Task.Delay(1000);
         Assert.True(SpiralOverlay.IsShowing);
         Assert.True(stage()!.IsVisible);
         Assert.Same(root, Hosted(stage()!).Root);
@@ -330,7 +340,7 @@ public sealed class SpiralSharedStageTests
 
         s.SpiralEnabled = false;
         SpiralOverlay.Refresh(host);
-        await Task.Delay(400);
+        await UntilAsync(() => !SpiralOverlay.IsShowing && !stage()!.IsVisible);   // row C28: the fade's end, 3 s cap
         Assert.False(SpiralOverlay.IsShowing);
         Assert.False(stage()!.IsVisible);
         s.GentleVisuals = false;
@@ -359,7 +369,7 @@ public sealed class SpiralSharedStageTests
             Assert.Equal(0, root.GetBaseValue(Visual.OpacityProperty).Value);
             SpiralOverlay.Refresh(host);                                          // a reconcile mid fade does not revive it
             Assert.Equal(0, root.GetBaseValue(Visual.OpacityProperty).Value);
-            await Task.Delay(400);
+            await UntilAsync(() => !SpiralOverlay.IsShowing && !stage()!.IsVisible);   // row C28: the fade's end, 3 s cap
             Assert.False(SpiralOverlay.IsShowing);
             Assert.False(stage()!.IsVisible);
 
