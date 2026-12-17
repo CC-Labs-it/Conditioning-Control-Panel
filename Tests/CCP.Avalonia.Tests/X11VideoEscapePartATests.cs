@@ -174,7 +174,9 @@ public sealed class X11VideoEscapePartATests
             X11PanicKey.RouteRawKey(true, 9, 9, ref down,
                 () => videoOwns = X11PanicKey.QueueVideoEscape(), () => panic++);
             Assert.True(videoOwns);
-            Assert.Equal(0, panic);
+            // Row C38: the panic route runs first on every press, as on Windows; with the panic key off or under a
+            // Lockdown its queued handler refuses the press, so the video still has it.
+            Assert.Equal(1, panic);
             Dispatcher.UIThread.RunJobs();
             Assert.True(o.GracePaused || !o.Scheduler.IsPlaying);
         }
@@ -291,11 +293,35 @@ public sealed class X11VideoEscapePartATests
             int requests = 0, panic = 0;
             X11PanicKey.Leashed = () => false;
             X11PanicKey.RouteRawKey(true, 9, 9, ref down, () => { requests++; return true; }, () => panic++);
-            Assert.Equal((1, 0), (requests, panic));   // the video owns a plain press
+            // Row C38: the panic route runs first on every press (its handler refuses a press with the panic key off
+            // unless leashed), and the video still takes the plain press.
+            Assert.Equal((1, 1), (requests, panic));
             X11PanicKey.RouteRawKey(false, 9, 9, ref down, () => true, () => panic++);
             X11PanicKey.Leashed = () => true;
             X11PanicKey.RouteRawKey(true, 9, 9, ref down, () => { requests++; return true; }, () => panic++);
-            Assert.Equal((2, 1), (requests, panic));   // leashed: the hold-to-cut press still runs
+            Assert.Equal((2, 2), (requests, panic));   // leashed: the hold-to-cut press still runs
+        }
+        finally { X11PanicKey.BindKeycodeForTest(code); X11PanicKey.Leashed = leashed; (s.PanicKeyEnabled, s.PanicKey) = saved; }
+    }
+
+    // Row C38: a video Escape door that throws (here on a leash with the panic key off and Escape bound) never
+    // swallows the panic press: the panic route runs first, and the door has its own try.
+    [Fact]
+    public void AThrowingVideoDoorNeverSwallowsThePanicPress()
+    {
+        var code = X11PanicKey.BoundKeycode;
+        var leashed = X11PanicKey.Leashed;
+        var s = CoreSettings.Current;
+        var saved = (s.PanicKeyEnabled, s.PanicKey);
+        (s.PanicKeyEnabled, s.PanicKey) = (false, "Escape");
+        X11PanicKey.BindKeycodeForTest(9);
+        try
+        {
+            bool down = false;
+            int panic = 0;
+            X11PanicKey.Leashed = () => true;
+            X11PanicKey.RouteRawKey(true, 9, 9, ref down, () => throw new InvalidOperationException("door"), () => panic++);
+            Assert.Equal(1, panic);
         }
         finally { X11PanicKey.BindKeycodeForTest(code); X11PanicKey.Leashed = leashed; (s.PanicKeyEnabled, s.PanicKey) = saved; }
     }
