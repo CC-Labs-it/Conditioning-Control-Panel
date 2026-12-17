@@ -38,6 +38,7 @@ internal static class SharedOverlayHost
             .OrderBy(w => Array.IndexOf(ReassertedEffects, w.GetType()))
             .ToArray())
         {
+            if (w is FlashOverlayWindow flash && FlashOverlay.DesktopDrags.Contains(flash) && FlashOverlay.AnchorAboveFlashes) continue;
             try { raiseOne(w); }
             catch (Exception ex) { Serilog.Log.Debug(ex, "Effect raise failed"); }
         }
@@ -142,6 +143,10 @@ internal static class SharedOverlayHost
         var videos = Anchors();
         if (videos.Count == 0) return;
         var above = DeeperOverlayBandActive;
+        // A draggable flash may already span monitors when a video or held round starts.
+        foreach (var flash in FlashOverlay.DesktopDrags.ToArray())
+            if (flash.IsVisible)
+                try { if (above) Raise(flash); else StackBelow(flash, videos); } catch { }
         IEnumerable<Window> tints = PinkFilterOverlay.Shown, spirals = SpiralOverlay.Shown;
         // Last one placed ends nearest the video: an "over" tint goes last (RefreshPinkFilterOrder).
         var order = CoreSettings.Current.PinkFilterUnderEffects ? tints.Concat(spirals) : spirals.Concat(tints);

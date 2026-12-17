@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Compositor;
@@ -616,12 +619,183 @@ public sealed class FlashSharedStageTests
             Assert.Equal(classic + 1, FlashOverlay.Active.Count);
         }, stageAvailable: false));
 
-    private static Screen MakeScreen(PixelRect bounds)
+    // #1953: only the cards that can actually be dragged across displays need a native window.
+    [Theory]
+    [InlineData(true, true, true, false, true)]    // single screen
+    [InlineData(true, false, true, true, true)]    // drag disabled
+    [InlineData(true, true, false, true, true)]    // no motion prize
+    [InlineData(false, true, true, true, true)]    // passive
+    [InlineData(true, true, true, true, false)]    // legacy Solid is always click-through
+    public void Cards_that_cannot_cross_displays_keep_the_shared_stage(bool clickable, bool drag, bool owns, bool multiple, bool unified)
+        => AvaloniaTestDispatcher.Run(() => WithStage((_, stage) =>
+        {
+            var s = CoreSettings.Current;
+            var saved = (ScreenList.QueryOverride, s.FlashDraggable);
+            try
+            {
+                var primary = new Window().Screens.All[0];
+                var secondary = MakeScreen(new PixelRect(-1280, -100, 1280, 1024));
+                ScreenList.QueryOverride = _ => multiple ? new[] { primary, secondary } : new[] { primary };
+                PrizeOwnership.IsGranted = id => owns && id == PrizeOwnership.FlashDriftBounce;
+                (s.FlashClickable, s.FlashDraggable, s.UnifiedOverlayHost, s.FlashSolidMode) = (clickable, drag, unified, !unified);
+                Assert.True(ShowOne(clickable));
+                Assert.NotNull(stage());
+                if (clickable && unified)
+                {
+                    var (card, _) = Assert.Single(FlashOverlay.Active);
+                    Assert.True(card.Staged && card.TakesClicks);
+                }
+                else
+                {
+                    Assert.Single(FlashOverlay.Hosted);
+                    Assert.Empty(SharedOverlayHost.InputOf(stage()!));
+                }
+            }
+            finally { (ScreenList.QueryOverride, s.FlashDraggable) = saved; }
+        }));
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void A_draggable_flash_can_cross_and_return_before_the_next_frame(bool unified, bool deck)
+        => AvaloniaTestDispatcher.Run(() => WithStage((_, stage) =>
+        {
+            var s = CoreSettings.Current;
+            var saved = (ScreenList.QueryOverride, s.FlashDraggable, s.MotionLevel, FlashOverlay.DeckOn, FlashOverlay.DeckPicture);
+            try
+            {
+                var left = MakeScreen(new PixelRect(-1280, -100, 1280, 1024), scale: 1.5);
+                var right = MakeScreen(new PixelRect(0, 0, 2560, 1440));
+                ScreenList.QueryOverride = _ => new[] { left, right };
+                PrizeOwnership.IsGranted = id => id == PrizeOwnership.FlashDriftBounce;
+                (s.FlashClickable, s.FlashDraggable, s.UnifiedOverlayHost, s.MotionLevel) = (true, true, unified, MotionLevel.Off);
+                FlashOverlay.DeckOn = () => deck;
+                FlashOverlay.DeckPicture = (_, _) => System.Threading.Tasks.Task.FromResult<(Bitmap, string)?>(
+                    (new WriteableBitmap(new PixelSize(300, 400), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul), "tall.png"));
+                FlashOverlay.Present = (window, rect, clickable) =>
+                {
+                    Assert.True(clickable);
+                    (window.Position, window.Width, window.Height) = (rect.Position, rect.Width, rect.Height);
+                    return true;
+                };
+                Assert.True(FlashOverlay.Show(Picture(), new PixelRect(100, 100, 400, 300), "sample.png", right,
+                    0.6, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), true, ambient: false, hydraGeneration: 0));
+                var (w, _) = Assert.Single(FlashOverlay.Active);
+                Assert.Null(stage());
+                Assert.False(w.Staged);
+                Assert.True(((Window)w).IsVisible && w.TakesClicks);
+                Assert.Equal(deck, w.Deck != null);
+                w.UpdateLayout();
+
+                void DragTo(Screen destination, int x)
+                {
+                    var grab = new Point(w.GlowPadPx + 80, w.GlowPadPx + 60);
+                    w.MouseDown(grab, MouseButton.Left);
+                    w.MouseMove(w.PointToClient(new PixelPoint(x + 150, 300)));
+                    _now += TimeSpan.FromMilliseconds(20);
+                    FlashOverlay.DriftTick();
+                    Assert.Equal(x + 70, w.Position.X + w.GlowPadPx);
+                    // The release moves another 70 px with no intervening drift tick.
+                    w.MouseUp(w.PointToClient(new PixelPoint(x + 80, 300)), MouseButton.Left);
+                    Assert.Same(destination, w.SpawnScreen);
+                    Assert.Equal(new PixelRect(x, 240, 400, 300), Assert.Single(FlashOverlay.Active).Rect);
+                    Assert.Equal(new PixelPoint(x - w.GlowPadPx, 240 - w.GlowPadPx), w.Position);
+                    if (deck) Assert.Equal(destination.Bounds, w.DeckBounds);
+                }
+
+                DragTo(left, -800);
+                DragTo(right, -80);   // release at x = 0 belongs to the right-hand display
+                DragTo(right, 1100);
+                if (!deck) return;
+                // The next flip still owns its shape after a grab, including the taller face (#1936).
+                w.Deck!.BreakAt = 6;
+                var center = new Point(w.Width / 2, w.Height / 2);
+                w.MouseDown(center, MouseButton.Left);
+                w.MouseUp(center, MouseButton.Left);
+                for (int i = 0; i < 80; i++)
+                {
+                    _now += TimeSpan.FromMilliseconds(20);
+                    FlashOverlay.DeckTick();
+                }
+                // Headless posts the window resize to the dispatcher. Let the client area catch up
+                // with the added Deck padding before measuring the face in the rendered frame.
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                w.UpdateLayout();
+                w.InvalidateVisual();
+                using var frame = w.CaptureRenderedFrame();
+                Assert.Equal("tall.png", w.SourcePath);
+                Assert.Equal(new PixelRect(1150, 190, 300, 400), Assert.Single(FlashOverlay.Active).Rect);
+                Assert.Equal(400 + 2 * w.GlowPadPx, w.ClientSize.Height);
+                Assert.Equal(new Size(300, 400), w.DeckLookBox().Fit.Size);
+            }
+            finally { (ScreenList.QueryOverride, s.FlashDraggable, s.MotionLevel, FlashOverlay.DeckOn, FlashOverlay.DeckPicture) = saved; }
+        }));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Desktop_cards_respect_the_window_budget_and_follow_video_or_round_anchors(bool heldRound)
+        => AvaloniaTestDispatcher.Run(() => WithStage((_, stage) =>
+        {
+            var s = CoreSettings.Current;
+            var saved = (ScreenList.QueryOverride, s.FlashDraggable, s.HydraLimit, FlashOverlay.DeckOn,
+                SharedOverlayHost.LiveVideos, SharedOverlayHost.HeldRound, SharedOverlayHost.StackBelow);
+            var anchor = new Window();
+            try
+            {
+                var primary = new Window().Screens.All[0];
+                var secondary = MakeScreen(new PixelRect(-1280, 0, 1280, 1024));
+                ScreenList.QueryOverride = _ => new[] { primary, secondary };
+                PrizeOwnership.IsGranted = id => id == PrizeOwnership.FlashDriftBounce;
+                (s.FlashClickable, s.FlashDraggable, s.HydraLimit) = (true, true, 20);
+                FlashOverlay.DeckOn = () => false;
+                for (int i = 0; i < 10; i++) Assert.True(ShowOne(clickable: true));
+                Assert.Null(stage());
+                Assert.Equal(10, FlashOverlay.DesktopDrags.Count);
+                Assert.True(ShowOne(clickable: true));
+                var overflow = FlashOverlay.Active[^1].Window;
+                Assert.True(overflow.Staged && overflow.TakesClicks);
+                // A 100 px drag from just inside the edge moves the grab point only two visible pixels.
+                // A quick release must still place the card instead of popping or flipping it.
+                var motion = FlashOverlay.MotionForDrag(overflow);
+                var edge = overflow.StageBounds.X;
+                var drag = FlashDrag.Begin(motion, edge + 2, 150, 0);
+                Assert.Equal(new PixelPoint(edge, 150), overflow.SampleDrag(drag, new PixelPoint(edge - 98, 150), 100));
+                Assert.Equal(100d, drag.MaxTravelPx);
+                Assert.Equal(FlashDragOutcome.Place, FlashDrag.Release(motion, 100, MotionLevel.Full));
+                FlashOverlay.Active[0].Window.Close();
+                Assert.Equal(9, FlashOverlay.DesktopDrags.Count);
+
+                var below = new List<Window>();
+                SharedOverlayHost.LiveVideos = () => heldRound ? Array.Empty<Window>() : new[] { anchor };
+                SharedOverlayHost.HeldRound = () => heldRound ? new[] { anchor } : Array.Empty<Window>();
+                SharedOverlayHost.StackBelow = (w, _) => { below.Add(w); return true; };
+                SharedOverlayHost.ReassertVideoOrder();
+                Assert.All(FlashOverlay.DesktopDrags, w => Assert.Contains(w, below));
+                Assert.True(ShowOne(clickable: true));
+                Assert.True(FlashOverlay.Active[^1].Window.Staged);
+                var raised = new List<Window>();
+                FlashOverlay.RaiseAll(raised.Add);
+                SharedOverlayHost.ReassertEffects(() => FlashOverlay.DesktopDrags, raised.Add);
+                Assert.Empty(raised);
+                FlashOverlay.CloseAll(final: false);
+                Assert.Empty(FlashOverlay.DesktopDrags);
+            }
+            finally
+            {
+                (ScreenList.QueryOverride, s.FlashDraggable, s.HydraLimit, FlashOverlay.DeckOn,
+                    SharedOverlayHost.LiveVideos, SharedOverlayHost.HeldRound, SharedOverlayHost.StackBelow) = saved;
+                anchor.Close();
+            }
+        }));
+
+    private static Screen MakeScreen(PixelRect bounds, double scale = 1)
     {
         var screen = (Screen)Activator.CreateInstance(typeof(PlatformScreen), new object[] { new PlatformHandle(new IntPtr(2), "headless-test") })!;
         typeof(Screen).GetProperty(nameof(Screen.Bounds))!.SetValue(screen, bounds);
         typeof(Screen).GetProperty(nameof(Screen.WorkingArea))!.SetValue(screen, bounds);
-        typeof(Screen).GetProperty(nameof(Screen.Scaling))!.SetValue(screen, 1d);
+        typeof(Screen).GetProperty(nameof(Screen.Scaling))!.SetValue(screen, scale);
         return screen;
     }
 

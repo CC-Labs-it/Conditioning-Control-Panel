@@ -213,7 +213,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (index >= 0) children.Move(index, children.Count - 1);
                 return;
             }
-            X11Overlay.Raise(this);
+            if (!FlashOverlay.DesktopDrags.Contains(this) || !FlashOverlay.AnchorAboveFlashes)
+                X11Overlay.Raise(this);
         }
 
         private PixelRect? _pictureLocal, _motionLocal;

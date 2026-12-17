@@ -64,17 +64,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static readonly List<HostedFlash> Hosted = new();
         internal static int OnScreen => Active.Count + Hosted.Count;
 
+        // A native card lives through its exit. Keep it in the window budget and under any
+        // video or held round until it actually closes, including after it has left Active.
+        internal static readonly HashSet<FlashOverlayWindow> DesktopDrags = new();
+        internal static bool AnchorAboveFlashes => !SharedOverlayHost.DeeperOverlayBandActive
+            && (CoreEngine.Video?.IsPlaying == true || SharedOverlayHost.Anchors().Count > 0);
+
         // WPF FlashService.cs:342-375: lift visible non-fading flash windows, then each visible shared stage once
         // for non-fading hosted flashes (skipping unified stages while a mandatory video is playing, #497).
         internal static void RaiseAll(Action<Window> raise)
         {
-            var videoPlaying = CoreEngine.Video?.IsPlaying == true || SharedOverlayHost.LiveVideos().Count > 0;
+            var videoPlaying = AnchorAboveFlashes;
             HashSet<Window>? stages = null;
             // A staged flash has no window of its own (WPF UsesLayer): its stage is raised once, never over a video (:364).
             foreach (var (window, _) in Active)
             {
                 if (!window.IsVisible || window.IsFadingOut) continue;
-                if (!window.Staged) raise(window);
+                if (!window.Staged)
+                {
+                    if (!videoPlaying || !DesktopDrags.Contains(window)) raise(window);
+                }
                 else if (!(videoPlaying && CoreSettings.Current.UnifiedOverlayHost) && window.StageWindow is { IsVisible: true } st
                     && (stages ??= new()).Add(st)) raise(st);
             }
@@ -849,12 +858,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static bool Spawn(FlashOverlayWindow w, PixelRect rect, PixelRect screen, double scaling, FlashGlowLook glow,
             double alpha, TimeSpan fade, TimeSpan lifetime, bool clickable)
         {
-            // WPF FlashService.cs:1702-1773: with the compositor on, EVERY flash (clickable, glowing, gazed, moving, a
-            // card) is a layer item on the monitor's one host, and its FlashWindow is a state bag never shown. Staged
-            // first, so the click and deck handlers below attach to the stage slot. Refused: the classic window.
+            // #1953: a stage clips at the monitor edge. A draggable picture that can cross that edge needs
+            // its own window from the start, so the pointer stays captured and the Deck tree stays attached.
+            // Choose the host before connecting the click and Deck handlers to their target.
             var s0 = CoreSettings.Current;
-            var staged = (s0.UnifiedOverlayHost || s0.FlashSolidMode) && SharedOverlayHost.CanUseHost
+            // Stay mode permits 40 cards on a host, but only ten independent layered windows.
+            // Keep overflow and priority-layer cards on their stage, still clickable and flippable.
+            var multiDrag = s0.UnifiedOverlayHost && clickable && w.CanDrag && ScreenList.Enumerate(w).Count > 1;
+            var desktopDrag = multiDrag && DesktopDrags.Count < MaxConcurrentWindows && !AnchorAboveFlashes;
+            var staged = !desktopDrag && (s0.UnifiedOverlayHost || s0.FlashSolidMode) && SharedOverlayHost.CanUseHost
                 && w.TryStage(screen, scaling, rect, s0.UnifiedOverlayHost);
+            if (multiDrag && !desktopDrag && !staged) { w.Close(); return false; }
             var effectiveScaling = staged && w.DesktopScaling > 0 ? w.DesktopScaling : (scaling > 0 ? scaling : 1);
             var pad = w.ApplyGlow(glow, effectiveScaling);
             w.ApplyCorners(FlashCorners.Resolve(CoreSettings.Current.FlashRoundedCorners, PrizeOwnership.OwnsFlashV2(), glow.HasGlow,
@@ -881,6 +895,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // A card's grown margin stays click-through: only the picture and its glow take the mouse.
             // Windows: polled by the deck tick (DeckInput). Staged: the stage's input takes the card rect.
             if (!staged && w.DeckInputPx is { } input) X11Overlay.SetInputRect(w, input[0]);
+            if (desktopDrag)
+            {
+                DesktopDrags.Add(w);
+                w.Closed += (_, _) => DesktopDrags.Remove(w);
+            }
             var entry = (w, rect);
             w.Closed += (_, _) => { Active.RemoveAll(e => e.Window == w); if (w.Staged) RefreshStageInput(); };
             Active.Add(entry);
@@ -995,17 +1014,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (w is not FlashOverlayWindow { Exit: not null } && w is not FlashOverlayWindow { Shatter: not null }
                     && w is not FlashOverlayWindow { DeckShatter: not null }
                     && FlashMotion.Step(m, dt))   // a leaving flash holds still
-                {
-                    var p = new PixelPoint((int)Math.Round(m.X), (int)Math.Round(m.Y));
-                    var pad = (w as FlashOverlayWindow)?.GlowPadPx ?? 0;   // the glow card sits round the picture
-                    if (w is FlashOverlayWindow flash && m.Style == FlashMotionStyle.Pendulum) flash.ApplyMotion(m);
-                    else if (w is FlashOverlayWindow moved) moved.Position = new PixelPoint(p.X - pad, p.Y - pad);   // staged: the slot moves
-                    else w.Position = new PixelPoint(p.X - pad, p.Y - pad);
-                    // The overlap check of later bursts reads the LIVE rect, as WPF reads MotionState X/Y.
-                    for (var i = 0; i < Active.Count; i++)   // a loop, not FindIndex: no closure per frame
-                        if (Active[i].Window == w) Active[i] = (Active[i].Window, new PixelRect(p, new PixelSize((int)Math.Ceiling(m.W), (int)Math.Ceiling(m.H))));
-                }
+                    PositionMotion(w, m);
             }
+        }
+
+        internal static void PositionMotion(Window w, FlashMotionState m)
+        {
+            var p = new PixelPoint((int)Math.Round(m.X), (int)Math.Round(m.Y));
+            var pad = (w as FlashOverlayWindow)?.GlowPadPx ?? 0;   // the glow card sits round the picture
+            if (w is FlashOverlayWindow flash && m.Style == FlashMotionStyle.Pendulum) flash.ApplyMotion(m);
+            else if (w is FlashOverlayWindow moved) moved.Position = new PixelPoint(p.X - pad, p.Y - pad);   // staged: the slot moves
+            else w.Position = new PixelPoint(p.X - pad, p.Y - pad);
+            // The overlap check of later bursts reads the LIVE rect, as WPF reads MotionState X/Y.
+            for (var i = 0; i < Active.Count; i++)   // a loop, not FindIndex: no closure per frame
+                if (Active[i].Window == w) Active[i] = (Active[i].Window, new PixelRect(p, new PixelSize((int)Math.Ceiling(m.W), (int)Math.Ceiling(m.H))));
         }
 
         /// <summary>Close every flash on screen and drop the spawns still queued. <paramref name="final"/>
