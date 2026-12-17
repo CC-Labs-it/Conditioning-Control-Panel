@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -9,6 +10,7 @@ using SkiaSharp;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Flash;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Features;   // ScreenList
@@ -86,22 +88,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var targets = want.Select(i => screens[i].Bounds).ToArray();
             // The pick and the decode run off the UI thread: a pack pick decrypts (WPF :45-58).
             RemoteFlashSource.EnsurePrefetch();
-            LastShow = Wash.ShowAsync(targets, durationMs, opacity, () => Pick(files, root, s));
+            LastShow = Wash.ShowAsync(targets, durationMs, opacity, () => PickMedia(files, root, s));
         }
 
-        internal static (string? Path, bool Remote) Pick(IReadOnlyList<string> files, string root, ConditioningControlPanel.Models.AppSettings s)
+        internal static (string? Path, bool Remote, string? ClipPath) PickMedia(IReadOnlyList<string> files, string root, AppSettings s)
         {
             var enabled = AssetFolderExclusion.Enabled(files.ToList(), root, s);
             var remote = FlashSourceRules.ShouldDrawRemote(s, FlashOverlay.HasLocalImages(enabled.Count), FlashOverlay.Rng)
                 ? RemoteFlashSource.TryTake(FlashOverlay.Rng) : null;
-            return remote is { } item ? (item.PosterPath, true) : (FlashOverlay.NextFlashPath(enabled), false);
+            return remote is { } item
+                ? (item.PosterPath, true, string.IsNullOrEmpty(item.ClipPath) ? null : item.ClipPath)
+                : (FlashOverlay.NextFlashPath(enabled), false, null);
+        }
+
+        internal static (string? Path, bool Remote) Pick(IReadOnlyList<string> files, string root, AppSettings s)
+        {
+            var picked = PickMedia(files, root, s);
+            return (picked.Path, picked.Remote);
         }
 
         /// <summary>A wash of one given file (tests and a future caller that picked its own).</summary>
         internal static Task ShowPath(IReadOnlyList<PixelRect> targets, string path, int durationMs, double opacity)
-            => ShowPick(targets, () => (path, false), durationMs, opacity);
+            => ShowPick(targets, () => (path, false, (string?)null), durationMs, opacity);
 
         internal static Task ShowPick(IReadOnlyList<PixelRect> targets, Func<(string? Path, bool Remote)> pick, int durationMs, double opacity)
+            => ShowPick(targets, () => { var picked = pick(); return (picked.Path, picked.Remote, (string?)null); }, durationMs, opacity);
+
+        internal static Task ShowPick(IReadOnlyList<PixelRect> targets, Func<(string? Path, bool Remote, string? ClipPath)> pick, int durationMs, double opacity)
             => LastShow = Wash.ShowAsync(targets, durationMs, opacity, pick);
 
         /// <summary>Back Room gif-full: a separate local-only surface, spanning every screen.</summary>
@@ -113,13 +126,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (gen != _heroPostGen || !CanShow) return;
                 var targets = ScreenList.Enumerate(host).Select(s => s.Bounds).ToArray();
-                LastHeroShow = Hero.ShowAsync(targets, durationMs, opacity, () => (path, false), still, shown);
+                LastHeroShow = Hero.ShowAsync(targets, durationMs, opacity, () => (path, false, (string?)null), still, shown);
             });
         }
 
         internal static Task ShowHeroPath(IReadOnlyList<PixelRect> targets, string path, bool still, Action? shown = null)
             => Hero.ShowAsync(targets, 10000, .1, () =>
-                (System.IO.Path.IsPathFullyQualified(path) ? path : null, false), still, shown);
+                (System.IO.Path.IsPathFullyQualified(path) ? path : null, false, (string?)null), still, shown);
 
         public static void StopHero()
         {
@@ -199,23 +212,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private sealed class Surface
         {
-            private int _gen, _request;
+            private int _gen, _request, _clipGen;
             internal readonly List<SpiralOverlayWindow> Windows = new();
             private List<Bitmap> _frames = new();
             private int _index;
             private DispatcherTimer? _gifTimer;
+            private FlashClipPlayer? _clipPlayer;
             internal PixelRect Bounds { get; private set; }
             internal bool IsShowing => Windows.Count > 0 && _frames.Count > 0;
-            internal bool IsAnimating => _gifTimer is not null;
+            internal bool IsAnimating => _gifTimer is not null || _clipPlayer is not null;
             internal double Alpha { get; private set; }
 
             internal async Task ShowAsync(IReadOnlyList<PixelRect> targets, int durationMs, double opacity,
-                Func<(string? Path, bool Remote)> pick, bool still = false, Action? shown = null)
+                Func<(string? Path, bool Remote, string? ClipPath)> pick, bool still = false, Action? shown = null)
             {
                 if (targets.Count == 0) return;
                 var request = ++_request;
                 var bounds = StageBounds(targets);
-                (string? Path, bool Remote) selected;
+                (string? Path, bool Remote, string? ClipPath) selected;
                 try { selected = await Task.Run(pick); }
                 catch (Exception ex) { Log.Debug("ChaosFlash: pick failed: {E}", ex.Message); return; }
                 var path = selected.Path;
@@ -224,6 +238,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var topmost = this == Hero || !ChaosRunHost.IsDescending || CoreSettings.Current.ChaosPinOnTop;
 
                 var gen = ++_gen;
+                var fadingOut = false;
                 ClearImage();
                 if (Windows.Count > 0 && Bounds != bounds) CloseWindows();
                 Bounds = bounds;
@@ -263,10 +278,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 foreach (var (at, alpha) in ChaosFlashWash.Keyframes(plan))
                 {
                     var last = at == plan.EndMs;
+                    var isFadeOut = at > plan.FadeOutAtMs;
                     Schedule(() =>
                     {
                         if (gen != _gen) return;
                         if (last) { Idle(cancelPending: false); return; }
+                        if (isFadeOut)
+                        {
+                            fadingOut = true;
+                            if (_clipPlayer is { } player) player.Evictable = true;
+                        }
                         SetAlpha(alpha);
                     }, TimeSpan.FromMilliseconds(at));
                 }
@@ -286,12 +307,108 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 (_frames, _index) = (frames, 0);
                 if (frames.Count == 0) return;
                 if (selected.Remote && !ScrolllerCreditChip.Hold(this, bounds)) { ClearImage(); return; }
-                foreach (var w in Windows) w.Spiral.Source = frames[0];
+                SetSource(frames[0]);
                 if (frames.Count > 1)
                 {
                     _gifTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = delay };
                     _gifTimer.Tick += (_, _) => NextFrame();
                     _gifTimer.Start();
+                }
+                else if (this != Hero
+                    && selected.Remote
+                    && !still
+                    && !fadingOut
+                    && !RenderProof.Rendering
+                    && !string.IsNullOrEmpty(selected.ClipPath)
+                    && CoreSettings.Current.MotionLevel != MotionLevel.Off)
+                {
+                    StartClip(gen, selected.ClipPath, bounds.Width);
+                }
+            }
+
+            private void StartClip(int gen, string clipPath, int width)
+            {
+                var clipGen = Interlocked.Increment(ref _clipGen);
+                var player = FlashClipPlayer.TryStart(
+                    clipPath,
+                    width,
+                    1,
+                    frame => OnClipFrame(gen, clipGen, frame),
+                    () => OnClipEvictedCallback(gen, clipGen),
+                    out _,
+                    flash: false);
+                if (player == null)
+                {
+                    if (gen == _gen && _frames.Count > 0) SetSource(_frames[0]);
+                    return;
+                }
+                if (gen != _gen || Volatile.Read(ref _clipGen) != clipGen)
+                    player.Dispose();
+                else
+                    _clipPlayer = player;
+            }
+
+            private void OnClipFrame(int gen, int clipGen, Bitmap frame)
+            {
+                if (Dispatcher.UIThread.CheckAccess()) ApplyClipFrame(gen, clipGen, frame);
+                else PostClipFrame(gen, clipGen, frame);
+            }
+
+            private void PostClipFrame(int gen, int clipGen, Bitmap frame)
+                => Dispatcher.UIThread.Post(() => ApplyClipFrame(gen, clipGen, frame));
+
+            private void OnClipEvictedCallback(int gen, int clipGen)
+            {
+                Interlocked.CompareExchange(ref _clipGen, clipGen + 1, clipGen);
+                if (Dispatcher.UIThread.CheckAccess()) OnClipEvicted(gen);
+                else PostClipEvicted(gen);
+            }
+
+            private void PostClipEvicted(int gen)
+                => Dispatcher.UIThread.Post(() => OnClipEvicted(gen));
+
+            private void ApplyClipFrame(int gen, int clipGen, Bitmap frame)
+            {
+                if (gen != _gen || Volatile.Read(ref _clipGen) != clipGen) return;
+                if (CoreSettings.Current.MotionLevel == MotionLevel.Off)
+                {
+                    StopClipAndRevert();
+                    return;
+                }
+                SetSource(frame, invalidate: true);
+            }
+
+            private void OnClipEvicted(int gen)
+            {
+                if (gen != _gen) return;
+                _clipPlayer = null;
+                if (_frames.Count > 0) SetSource(_frames[0]);
+            }
+
+            private void StopClipAndRevert()
+            {
+                Interlocked.Increment(ref _clipGen);
+                if (_frames.Count > 0) SetSource(_frames[0]);
+                var player = _clipPlayer;
+                _clipPlayer = null;
+                player?.Dispose();
+            }
+
+            private void SetSource(Bitmap? source, bool invalidate = false)
+            {
+                for (var i = 0; i < Windows.Count; i++)
+                {
+                    var w = Windows[i];
+                    w.Spiral.Source = source;
+                    if (!invalidate) continue;
+                    // VlcFrameSink reuses one WriteableBitmap across frames, so bound tiles need explicit invalidation.
+                    if (w.Content is Panel layers)
+                    {
+                        var children = layers.Children;
+                        for (var j = 0; j < children.Count; j++)
+                            children[j].InvalidateVisual();
+                    }
+                    else w.Spiral.InvalidateVisual();
                 }
             }
 
@@ -299,7 +416,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (_frames.Count == 0) return;
                 _index = (_index + 1) % _frames.Count;
-                foreach (var w in Windows) w.Spiral.Source = _frames[_index];
+                SetSource(_frames[_index]);
             }
 
             private void SetAlpha(double alpha)
@@ -326,10 +443,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             private void ClearImage()
             {
+                Interlocked.Increment(ref _clipGen);
                 ScrolllerCreditChip.Release(this);
                 _gifTimer?.Stop();
                 _gifTimer = null;
-                foreach (var w in Windows) w.Spiral.Source = null;
+                SetSource(null);
+                var player = _clipPlayer;
+                _clipPlayer = null;
+                player?.Dispose();
                 foreach (var frame in _frames) frame.Dispose();
                 _frames.Clear();
             }
