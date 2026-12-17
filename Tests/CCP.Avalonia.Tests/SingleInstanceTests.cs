@@ -108,6 +108,57 @@ namespace CCP.Avalonia.Tests
             }
         }
 
+        /// <summary>Row C83 b (rows C73 and C83): the send gate is held across the takeover; a kill that throws while the
+        /// gate is held still releases it, so a launch queued behind it gets the gate while the claiming launch runs on.
+        /// The claiming thread stays alive, so an unreleased gate is held, not abandoned.</summary>
+        [Fact]
+        public void AThrowingKillOnTheGatePathStillReleasesTheSendGate()
+        {
+            var savedKill = SingleInstance.KillStale;
+            var savedAck = SingleInstance.ShowAckTimeoutMs;
+            var savedWait = SingleInstance.StaleTakeoverWait;
+            using var wedge = new ManualResetEventSlim();
+            using var claimed = new ManualResetEventSlim();
+            using var leave = new ManualResetEventSlim();
+            SingleInstance? second = null;
+            Thread? launch = null;
+            int kills = 0;
+            try
+            {
+                SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); throw new InvalidOperationException("denied"); };
+                SingleInstance.ShowAckTimeoutMs = 500;
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+                using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary!.EndStartupPhase();
+                // A queued launch's handle, open before the takeover: the gate outlives the claiming launch's own handle.
+                using var gate = SingleInstance.UnixMutexOptions() is { } options
+                    ? new Mutex(false, pipe + "_send", options) : new Mutex(false, pipe + "_send");
+                launch = new Thread(() => { second = SingleInstance.Claim(suffix, _ => Task.CompletedTask); claimed.Set(); leave.Wait(); })
+                    { IsBackground = true };
+                launch.Start();
+                Assert.True(claimed.Wait(TimeSpan.FromSeconds(20)));
+                Assert.Equal(1, Volatile.Read(ref kills));
+                Assert.NotNull(second);
+                bool taken;
+                try { taken = gate.WaitOne(TimeSpan.FromSeconds(10)); }
+                catch (AbandonedMutexException) { taken = false; }   // held by a launch that never let go
+                Assert.True(taken);
+                gate.ReleaseMutex();
+            }
+            finally
+            {
+                leave.Set();
+                launch?.Join(TimeSpan.FromSeconds(10));
+                second?.Dispose();
+                wedge.Set();
+                SingleInstance.KillStale = savedKill;
+                SingleInstance.ShowAckTimeoutMs = savedAck;
+                SingleInstance.StaleTakeoverWait = savedWait;
+            }
+        }
+
         /// <summary>WPF App.xaml.cs:2177-2185: a cold start acks before its UI can show the request.</summary>
         [Fact]
         public void ColdStartupAcksBeforeShowingWithoutKillingThePrimary()
