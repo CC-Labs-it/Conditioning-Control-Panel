@@ -159,6 +159,62 @@ namespace CCP.Avalonia.Tests
             }
         }
 
+        /// <summary>Row C90 a: the test above pins the release on the normal return (its throwing kill is caught inside
+        /// the takeover). Here a throw leaves Claim while the send gate is held: the wait for the mutex after the
+        /// takeover is handed a timeout it refuses (the existing <see cref="SingleInstance.StaleTakeoverWait"/> seam),
+        /// so only the finally can let the gate go. The claiming thread stays alive, so an unreleased gate is held, not
+        /// abandoned. No process is closed or killed: both seams are stand-ins.</summary>
+        [Fact]
+        public void AThrowOutOfTheTakeoverStillReleasesTheSendGate()
+        {
+            var (savedKill, savedClose, savedAck, savedWait) = (SingleInstance.KillStale, SingleInstance.CloseOlder,
+                SingleInstance.ShowAckTimeoutMs, SingleInstance.StaleTakeoverWait);
+            using var wedge = new ManualResetEventSlim();
+            using var claimed = new ManualResetEventSlim();
+            using var leave = new ManualResetEventSlim();
+            Exception? thrown = null;
+            Thread? launch = null;
+            int kills = 0;
+            try
+            {
+                SingleInstance.KillStale = () => { Interlocked.Increment(ref kills); return 0; };
+                SingleInstance.CloseOlder = () => 0;
+                SingleInstance.ShowAckTimeoutMs = 500;
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+                using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary!.EndStartupPhase();
+                // A queued launch's handle, open before the takeover: the gate outlives the claiming launch's own handle.
+                using var gate = SingleInstance.UnixMutexOptions() is { } options
+                    ? new Mutex(false, pipe + "_send", options) : new Mutex(false, pipe + "_send");
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(-2);   // WaitOne refuses it and throws
+                launch = new Thread(() =>
+                {
+                    try { SingleInstance.Claim(suffix, _ => Task.CompletedTask)?.Dispose(); }
+                    catch (Exception ex) { thrown = ex; }
+                    claimed.Set();
+                    leave.Wait();
+                }) { IsBackground = true };
+                launch.Start();
+                Assert.True(claimed.Wait(TimeSpan.FromSeconds(20)));
+                Assert.Equal(1, Volatile.Read(ref kills));                  // the takeover ran with the gate held
+                Assert.IsType<ArgumentOutOfRangeException>(thrown);          // and the throw left Claim
+                bool taken;
+                try { taken = gate.WaitOne(TimeSpan.FromSeconds(10)); }
+                catch (AbandonedMutexException) { taken = false; }   // held by a launch that never let go
+                Assert.True(taken);
+                gate.ReleaseMutex();
+            }
+            finally
+            {
+                leave.Set();
+                launch?.Join(TimeSpan.FromSeconds(10));
+                wedge.Set();
+                (SingleInstance.KillStale, SingleInstance.CloseOlder, SingleInstance.ShowAckTimeoutMs, SingleInstance.StaleTakeoverWait)
+                    = (savedKill, savedClose, savedAck, savedWait);
+            }
+        }
+
         /// <summary>WPF App.xaml.cs:2177-2185: a cold start acks before its UI can show the request.</summary>
         [Fact]
         public void ColdStartupAcksBeforeShowingWithoutKillingThePrimary()

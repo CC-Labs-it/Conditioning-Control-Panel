@@ -371,22 +371,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return killed;
         }
 
-        /// <summary>true = acked, false = connected but no ack in time, null = nobody listening.</summary>
-        internal static bool? RequestShow(string pipe, string? payload)
-        {
-            // One sender at a time. The listener serves one request at a time, so a launch racing another
-            // (several files opened at once) timed out connecting and its request was lost.
-            using var gate = CreateMutex(pipe + "_send", out bool ownsGate);
-            try
-            {
-                ownsGate = TakeSendGate(gate, ownsGate);
-                return SendShow(pipe, payload);
-            }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show request failed"); return null; }
-            finally { if (ownsGate) gate.ReleaseMutex(); }
-        }
-
-        /// <summary><see cref="RequestShow"/> for a caller that already holds the send gate.</summary>
+        /// <summary>The show request, for a caller that already holds the send gate (one sender at a time: the listener
+        /// serves one request at a time). true = acked, false = connected but no ack in time, null = nobody listening.</summary>
         static bool? SendShow(string pipe, string? payload)
         {
             var bytes = Encoding.UTF8.GetBytes(payload ?? "");
