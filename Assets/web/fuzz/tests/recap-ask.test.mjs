@@ -127,7 +127,8 @@ test('wiring: main.js hands the hook, the recap mounts it last in Next run, the 
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.match(main, /endAnswer: endAnswerHook\(\{ caps: init\.caps, hosted: bridge\.isHosted, send: bridge\.send, extras, save: persist, runNo: \(\) => life\.runs \}\)/);
   const recap = readFileSync(new URL('../ui/recap/recap.js', import.meta.url), 'utf8');
-  assert.match(recap, /if \(hooks\.endAnswer\) mountAsk\(\{ doc, parent: next, hook: hooks\.endAnswer, calm \}\);/);
+  assert.match(recap, /if \(hooks\.endAnswer\) \{ try \{ mountAsk\(\{ doc, parent: next, hook: hooks\.endAnswer, calm \}\); \} catch \(err\) \{ console\.warn\('end-of-run question:', err\); \} \}/, 'a fault in the question never breaks the end-of-run card');
+  assert.equal(recap.split('mountAsk(').length - 1, 1, 'the one call, guarded');
   const contract = readFileSync(new URL('../CONTRACT.md', import.meta.url), 'utf8');
   assert.match(contract, /\| `end-answer` \| `pick` \|/);
   assert.match(contract, /endAnswer: bool,/);

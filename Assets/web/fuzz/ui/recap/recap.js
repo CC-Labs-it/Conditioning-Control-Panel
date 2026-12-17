@@ -239,7 +239,7 @@ export function openRunRecap({ cards, doc, id, run, life, hooks, audio, name = '
   sureYes.addEventListener('click', () => { closeSure(); sure.yes(); });
   sureNo.addEventListener('click', () => { sure.no(); closeSure(); });
   /* The one optional question (ui/recap/ask.js): last in the Next run panel, small, only for a host that counts it. */
-  if (hooks.endAnswer) mountAsk({ doc, parent: next, hook: hooks.endAnswer, calm });
+  if (hooks.endAnswer) { try { mountAsk({ doc, parent: next, hook: hooks.endAnswer, calm }); } catch (err) { console.warn('end-of-run question:', err); } }   // never breaks the card
 
   // 5 poster or hero, stickers, credit
   h('div', 'rr-pshadow', null, posterCol).setAttribute('aria-hidden', 'true');
