@@ -347,6 +347,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         /// <summary>WPF ChaosWebViewHost.cs:1686-1697, 1721-1732: consume page logs before
         /// dispatching game messages. Missing and unknown levels are debug; failures stay visible.</summary>
+        internal const int PageLogMaxChars = 2048;
         internal static bool HandlePageLog(Newtonsoft.Json.Linq.JObject message, string tag)
         {
             if ((string?)message["type"] != "log") return false;
@@ -357,7 +358,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 "info" or "information" => Serilog.Events.LogEventLevel.Information,
                 _ => Serilog.Events.LogEventLevel.Debug,
             };
-            Log.Write(level, "{Tag}[page]: {Msg}", tag, (string?)message["msg"]);
+            var msg = (string?)message["msg"];   // row B50: a page's line is cut at 2 KB
+            Log.Write(level, "{Tag}[page]: {Msg}", tag, msg is { Length: > PageLogMaxChars } ? msg[..PageLogMaxChars] : msg);
             return true;
         }
 

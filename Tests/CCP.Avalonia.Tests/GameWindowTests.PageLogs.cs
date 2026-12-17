@@ -77,6 +77,25 @@ public sealed class WebHostPageLogTests
         finally { Log.Logger = previous; }
     }
 
+    // Row B50 (review finding BR5): a page's log line is cut at 2 KB, so a page cannot fill the log with one message.
+    [Fact]
+    public void APageLogLineIsCutAtTwoKilobytes()
+    {
+        var sink = new Sink();
+        var previous = Log.Logger;
+        using var logger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(sink).CreateLogger();
+        try
+        {
+            Log.Logger = logger;
+            Assert.True(WebHost.HandlePageLog(new JObject { ["type"] = "log", ["level"] = "error", ["msg"] = new string('x', 100_000) }, "probe"));
+            var msg = ((ScalarValue)Assert.Single(sink.Events).Properties["Msg"]).Value as string;
+            Assert.Equal(new string('x', 2048), msg);
+            Assert.True(WebHost.HandlePageLog(new JObject { ["type"] = "log", ["msg"] = "short line" }, "probe"));
+            Assert.Equal("short line", ((ScalarValue)sink.Events[1].Properties["Msg"]).Value);
+        }
+        finally { Log.Logger = previous; }
+    }
+
     private sealed class Sink : ILogEventSink
     {
         internal readonly List<LogEvent> Events = new();
