@@ -154,13 +154,15 @@ public sealed class ToyTimingTests
         var (_, haptics, provider) = await ConnectAsync();
         using (haptics)
         {
-            haptics.AudioSyncHoldMs = 400;
+            // Row C27: a hold of 1000 ms against a resend every 100 ms, so one stall of a few hundred ms on a loaded
+            // machine is no drop; a resent level that is not taken still drops the toy within the loop.
+            haptics.AudioSyncHoldMs = 1000;
             await SendLoud(haptics, path);
             await provider.WaitForAsync(() => provider.Last("Edge") > 0.5 && provider.Last("Domi") > 0.5,
                 "both toys should be running while the page reports");
             // The same level, resent at a slow but normal pace, for three times the hold.
             var clock = Stopwatch.StartNew();
-            while (clock.ElapsedMilliseconds < 1200)
+            while (clock.ElapsedMilliseconds < 3000)
             {
                 await Task.Delay(100);
                 await SendLoud(haptics, path);
