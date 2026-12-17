@@ -165,12 +165,12 @@ namespace ConditioningControlPanel.Services
             {
                 if (_starting is { IsCompleted: false })
                     return _startingTier == tier && _startingAccount == _unifiedId() ? _starting : Task.FromResult<string?>(null);
-                if (IsActive) return Task.FromResult(SessionCode);
+                if (IsActive && _stopping.IsCompleted) return Task.FromResult(SessionCode);
                 var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _startingTier = tier;
                 _startingAccount = _unifiedId();
                 _starting = result.Task;
-                _ = StartOnceAsync(tier, _startingAccount, _stopping, result);
+                _ = StartOnceAsync(tier, _startingAccount, Task.WhenAll(_stopping, _uiCleanup), result);
                 return result.Task;
             }
         }
@@ -179,6 +179,8 @@ namespace ConditioningControlPanel.Services
         private Task<string?>? _starting;
         private string? _startingTier, _startingAccount;
         private Task _stopping = Task.CompletedTask;
+        // StopAsync can finish while a stalled dispatcher still owns the old wearer's snapshot.
+        private Task _uiCleanup = Task.CompletedTask;
         private int _exitStopSent;
 
         private async Task StartOnceAsync(string tier, string? account, Task previousStop, TaskCompletionSource<string?> result)
@@ -268,12 +270,14 @@ namespace ConditioningControlPanel.Services
 
         public void EndSessionNow() => _ = EndLocal(true);
 
-        private Task EndLocal(bool leashCut)
+        private Task EndLocal(bool leashCut, int? expiredSession = null)
         {
-            TaskCompletionSource finished;
+            TaskCompletionSource finished, released;
             lock (_lifecycle)
             {
-                if (!IsActive && _starting is { IsCompleted: false } pending)
+                if (expiredSession.HasValue && (!IsActive || !_stopping.IsCompleted || expiredSession.Value != Volatile.Read(ref _sessionGeneration)))
+                    return Task.CompletedTask;
+                if ((!IsActive || !_stopping.IsCompleted) && _starting is { IsCompleted: false } pending)
                 {
                     _starting = null;
                     // A subsequent start must wait for the late reply and its server stop.
@@ -283,12 +287,15 @@ namespace ConditioningControlPanel.Services
                 _starting = null;
                 finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 _stopping = finished.Task;
+                released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                _uiCleanup = released.Task;
             }
-            var uid = _unifiedId();
-            try { Cleanup(leashCut); }
+            var uid = expiredSession.HasValue ? null : _unifiedId();
+            try { Cleanup(leashCut, released); }
             finally
             {
-                _ = Task.Run(async () =>
+                if (expiredSession.HasValue) finished.TrySetResult();
+                else _ = Task.Run(async () =>
                 {
                     try { await NotifyStopAsync(uid).ConfigureAwait(false); }
                     finally { finished.TrySetResult(); }
@@ -316,9 +323,8 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>WPF CleanupSession: everything the controller started stops; the subject's own run stays.</summary>
-        private void Cleanup(bool leashCut = false)
+        private void Cleanup(bool leashCut, TaskCompletionSource released)
         {
-            if (!IsActive) return;
             Interlocked.Increment(ref _leaveGeneration); // cancel commands delayed past session end
             // Row C14: first, so a stop still waiting on the UI is refused before the hand-back below runs.
             Interlocked.Increment(ref _sessionGeneration);
@@ -343,8 +349,17 @@ namespace ConditioningControlPanel.Services
                 Remote.RemoteWearer.Drop();
                 RemoteCommands.ResetEasy();   // WPF ResetV2SessionState
             }
-            var (done, _) = CoreDispatch.Invoke(() => { StopEffects(); return 0; }, TimeSpan.FromSeconds(10));
-            if (!done) CoreDispatch.Post(StopEffects);
+            // An Invoke that timed out after starting can still finish as the posted retry drains.
+            // Only one callback may drop the snapshot, even after the next session has begun.
+            int claimed = 0;
+            void ReleaseOnce()
+            {
+                if (Interlocked.Exchange(ref claimed, 1) != 0) return;
+                StopEffects();
+                released.TrySetResult();
+            }
+            var (done, _) = CoreDispatch.Invoke(() => { ReleaseOnce(); return 0; }, TimeSpan.FromSeconds(10));
+            if (!done) CoreDispatch.Post(ReleaseOnce);
             (ControllerName, ControllerConnectedSinceUtc) = (null, null);
             if (ControllerConnected) { ControllerConnected = false; ControllerConnectedChanged?.Invoke(this, EventArgs.Empty); }
             SessionEnded?.Invoke(this, EventArgs.Empty);
@@ -372,14 +387,14 @@ namespace ConditioningControlPanel.Services
                 {
                     _consecutiveFailures++;
                     StopToysAfterFailedPolls();
-                    if (resp.StatusCode == HttpStatusCode.NotFound) { Log.Warning("[RemoteControl] Session expired during poll"); Cleanup(); }
+                    if (resp.StatusCode == HttpStatusCode.NotFound) { Log.Warning("[RemoteControl] Session expired during poll"); _ = EndLocal(false, session); }
                     else if ((int)resp.StatusCode == 429)
                     {   // from at least 5 s, so hot mode backs off as hard as cold (WPF d39969827)
                         _pollBackedOff = true;
                         PollInterval = Math.Min(Math.Max(PollInterval, PollIntervalSeconds) * 2, MaxBackoffSeconds);
                     }
                     else if (resp.StatusCode == HttpStatusCode.Unauthorized && _consecutiveFailures >= 3)
-                    { Log.Error("[RemoteControl] 3 consecutive auth failures - terminating session"); Cleanup(); }
+                    { Log.Error("[RemoteControl] 3 consecutive auth failures - terminating session"); _ = EndLocal(false, session); }
                     else Log.Warning("[RemoteControl] Poll failed: {Status}", resp.StatusCode);
                     return;
                 }

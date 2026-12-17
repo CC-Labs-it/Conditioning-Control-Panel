@@ -192,6 +192,41 @@ public sealed class RemoteRelayTests
         Assert.Equal("light", r.Tier);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RestartWaitsForPostedWearerCleanupEvenAfterServerExpiry(bool expired)
+    {
+        var saved = (CoreDispatch.InvokeProvider, CoreDispatch.PostProvider);
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        var normal = f.Answer;
+        f.Answer = path => path == "/v2/remote/poll" ? Json(HttpStatusCode.NotFound, "{}") : normal(path);
+        Assert.NotNull(await r.StartAsync("full"));
+        var posted = new List<Action>();
+        Func<object?>? lateInvoke = null;
+        try
+        {
+            CoreDispatch.InvokeProvider = (fn, _) => { lateInvoke = fn; return (false, null); };
+            CoreDispatch.PostProvider = posted.Add;
+            if (expired) await r.PollOnceAsync();
+            else await r.StopAsync();
+            Assert.False(r.IsActive);
+            var restart = r.StartAsync("light");
+            Assert.False(restart.IsCompleted);
+            Assert.Single(f.Seen.Where(x => x.Path == "/v2/remote/start"));
+            Assert.Equal(expired ? 0 : 1, f.Seen.Count(x => x.Path == "/v2/remote/stop"));
+            (CoreDispatch.InvokeProvider, CoreDispatch.PostProvider) = saved;
+            Assert.Single(posted)();
+            Assert.NotNull(await restart);
+            lateInvoke!();
+            Assert.Single(_stops);
+            Assert.True(r.IsActive);
+            Assert.Equal("light", r.Tier);
+        }
+        finally { (CoreDispatch.InvokeProvider, CoreDispatch.PostProvider) = saved; }
+    }
+
     [Fact]
     public async Task CancelledFullStartCannotOpenFeedsOrBecomeTheNextLightSession()
     {
