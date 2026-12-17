@@ -178,7 +178,14 @@ public sealed class RemoteRelayTests
 
     // RemoteWearer is one static session per app: a test that started a relay and never ended it must not
     // hand a stale snapshot to the next one.
-    public RemoteRelayTests() => ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+    // Row C84: the assembly's sandbox profile folder is named and never created (RoadmapTestProfile), and the real app
+    // creates the profile folder at startup. Without the folder the hand-back record cannot reach disk, and a
+    // controller's Strict Lock is then refused (row B146), so each test that lets one land needs the folder first.
+    public RemoteRelayTests()
+    {
+        Directory.CreateDirectory(ConditioningControlPanel.Services.Remote.RemoteWearer.Dir());
+        ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+    }
 
     [Theory]
     [InlineData(true, false, 1)]
@@ -1347,10 +1354,6 @@ public sealed class RemoteRelayTests
     [Fact]
     public void A_command_in_flight_never_outlives_a_panic_or_a_leave() => WithSteppedHaptics((clock, sent) =>
     {
-        // The assembly's sandbox profile folder is named and never created (RoadmapTestProfile), and the real app
-        // creates the profile folder at startup. Without the folder the hand-back record cannot reach disk, and a
-        // controller's Strict Lock is then refused (row B146), so this test passed only after a test that made it.
-        Directory.CreateDirectory(ConditioningControlPanel.Services.Remote.RemoteWearer.Dir());
         var s = CoreSettings.Current;
         var saved = (s.StrictLockEnabled, s.PanicKeyEnabled, CoreDispatch.InvokeProvider);
         Func<object?>? parked = null;
