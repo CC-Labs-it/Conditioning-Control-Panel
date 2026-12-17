@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { menuRadio, menuRadioWanted, MENU_RADIO_KEY } from '../ui/menu-radio.js';
 import { RADIO_SOURCE, LOFI_BASE } from '../ui/unlocks/lofi-player.js';
-import { RADIO_FADE_MS } from '../ui/main-menu.js';
+import { RADIO_FADE_MS, openMainMenu } from '../ui/main-menu.js';
 import { createMixer } from '../audio/mixer.js';
 import { BY_ID } from '../data/items.js';
 import { parse, serialize, createLife } from '../sim/save.js';
@@ -281,4 +281,96 @@ test('no new words: the menu radio shows only the in-game player\'s strings', ()
   const radio = code('../ui/menu-radio.js');
   const strings = (radio.match(/'[^'\n]*'/g) || []).filter((s) => /[A-Za-z]{3}/.test(s) && /\s|^'[A-Z]/.test(s));
   assert.deepEqual(strings.sort(), ["'Lo-fi Radio'", "'NotAllowedError'", "'menu radio:'"].sort(), 'the item name (the mixer label it already has), an error name and a console tag');
+});
+
+/* ---- the whole menu on a fake page (ui/main-menu.js openMainMenu), with the real menu radio on the fake kit ---- */
+function pageEl(doc) {
+  const kids = new Map();
+  const e = Object.assign(new EventTarget(), {
+    ownerDocument: doc, style: { setProperty() {}, cssText: '', transform: '' }, dataset: {}, hidden: false, textContent: '', title: '',
+    firstChild: null, disabled: false, removed: false, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute() {}, getAttribute: () => null, append() {}, appendChild: (c) => c, insertBefore: (c) => c, replaceChildren() {},
+    remove() { e.removed = true; }, focus() {}, cloneNode: () => pageEl(doc),
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }),
+    getContext: () => new Proxy({}, { get: () => () => {} }),
+    querySelector(sel) { if (!kids.has(sel)) kids.set(sel, pageEl(doc)); return kids.get(sel); },
+  });
+  return e;
+}
+async function menuPage() {
+  const FM = await loadPlayer();
+  const kit = fakeKit({ armed: true });
+  const present = new Set(), intervals = [], timeouts = new Map();
+  let ids = 0, now = 0;
+  const win = Object.assign(fakeWin(), { innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {},
+    setTimeout: (f) => { timeouts.set(++ids, f); return ids; }, clearTimeout: (k) => { timeouts.delete(k); },
+    setInterval: (f) => { intervals.push(f); return intervals.length; }, clearInterval() {}, performance: { now: () => now } });
+  const doc = { hidden: false, defaultView: win, head: { appendChild() {}, append() {} }, body: { appendChild() {}, classList: { add() {}, remove() {} } },
+    getElementById: () => null, addEventListener() {}, removeEventListener() {},
+    querySelector: (sel) => (sel.startsWith('link') ? {} : sel.split(',').some((s) => present.has(s.trim())) ? {} : null) };
+  doc.createElement = () => pageEl(doc);
+  const radio = menuRadio({ audio: kit, extras: {}, christmas: () => false, load: () => Promise.resolve(FM) });
+  const rows = () => ['continue', 'new', 'stickers', 'renewal'].map((id) => ({ id, label: id }));
+  const menu = openMainMenu({ doc, win, rows, gentle: () => true, edTag: null, radio });
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick(); };
+  await settle();
+  const live = () => kit.streams.filter((s) => !s.dead);
+  const playing = () => live().filter((s) => !s.el.paused);
+  const row = () => kit.mixer.sources().some((s) => s.id === RADIO_SOURCE);
+  return { kit, win, menu, present, settle, live, playing, row,
+    still: () => intervals.forEach((f) => f()),
+    later: (ms) => { now += ms; const due = [...timeouts]; timeouts.clear(); for (const [, f] of due) f(); } };
+}
+
+test('New run on an ended run: the leave that does not come back stops the radio before the Renewal Sky opens', async () => {
+  const m = await menuPage();
+  assert.equal(m.playing().length, 1, 'the radio plays on the menu');
+  assert.equal(m.win.rafs.size, 1);
+  await m.menu.leave('new');
+  assert.equal(m.live().length, 0, 'no stream left');
+  assert.equal(m.win.rafs.size, 0, 'no frame loop left');
+  assert.equal(m.row(), false, 'no mixer row left');
+  /* newRun opens the Sky over the menu without close(): nothing comes back under it */
+  m.present.add('#ps-sky');
+  m.still(); await m.settle();
+  assert.equal(m.live().length, 0);
+  assert.equal(m.win.rafs.size, 0);
+  m.menu.close();
+});
+
+test('the Renewal row: the Sky stops the held radio in full, a resume finds nothing to restart, and the menu\'s return mounts it again', async () => {
+  const m = await menuPage();
+  await m.menu.leave('renewal', { back: true });
+  m.present.add('#renewal-menu:not([hidden])');
+  m.still(); m.later(150); await m.settle();
+  assert.equal(m.live().length, 1, 'a sheet over the menu only holds the radio, as before');
+  m.present.add('#ps-sky');
+  m.still(); await m.settle();
+  assert.equal(m.live().length, 0, 'the Sky: no stream');
+  assert.equal(m.win.rafs.size, 0, 'the Sky: no frame loop');
+  assert.equal(m.row(), false, 'the Sky: no mixer row');
+  m.kit.arm({ retryStreams: true });   // the game resumes under the Sky
+  m.still(); await m.settle();
+  assert.equal(m.kit.streams.filter((s) => !s.dead).length, 0, 'nothing restarts under the Sky');
+  /* the Sky and the Renewal menu go: the menu is really back, so the radio is too */
+  m.present.clear();
+  m.later(150); await m.settle();
+  assert.equal(m.playing().length, 1, 'back on the menu, the radio plays again');
+  assert.equal(m.win.rafs.size, 1);
+  m.menu.close();
+  assert.equal(m.live().length, 0);
+});
+
+test('the Sticker Book over the menu keeps today\'s behaviour: the same stream is held, never stopped or doubled', async () => {
+  const m = await menuPage();
+  const first = m.live()[0];
+  await m.menu.leave('stickers', { back: true });
+  m.present.add('#sticker-book:not([hidden])');
+  m.still(); m.later(150); await m.settle();
+  assert.deepEqual(m.live(), [first]);
+  m.present.clear();
+  m.later(150); await m.settle();
+  assert.deepEqual(m.live(), [first], 'the return keeps the one radio');
+  assert.equal(m.win.rafs.size, 1);
+  m.menu.close();
 });

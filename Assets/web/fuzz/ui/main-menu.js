@@ -450,7 +450,9 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     });
     await done(an(el, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.28)', opacity: 1, offset: .45 }, { transform: 'scale(.2)', opacity: 0 }], { duration: 420, delay: 160, easing: 'ease-in-out', fill: 'forwards' }));
     if (my !== token) return;
-    if (back) returnWhenUncovered(my);
+    /* A leave that does not come back (New run, Continue): the radio ends here, the same full stop as hide(), so nothing
+       the door opens next (the Renewal Sky over a New run) plays over it. */
+    if (back) returnWhenUncovered(my); else stopRadio();
   }
   /* A sheet or card the door opened: wait to see it (up to 1.5 s, the book loads its art first), then for it to go. */
   function returnWhenUncovered(my) {
@@ -459,7 +461,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     const look = () => {
       if (my !== token || !open || away) return;
       if (covered()) seen = true;
-      else if (seen || win.performance.now() - t0 > 1500) { enter().then(() => els[sel]?.focus({ preventScroll: true })); return; }
+      else if (seen || win.performance.now() - t0 > 1500) { enter().then(() => els[sel]?.focus({ preventScroll: true })); mountRadio(); return; }
       timers.push(win.setTimeout(look, 150));
     };
     look();
@@ -467,8 +469,11 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
 
   /* ---- cover and hidden: keys stand down, idle motion holds ---- */
   const covered = () => !!doc.querySelector('.backdrop:not([hidden]):not(.clear), #sticker-book:not([hidden]), #renewal-menu:not([hidden]), #ps-sky');
+  /* The Renewal Sky over the menu (a New run's nudge, or the Renewal row's door) has its own sound: the radio stops in full
+     while it is there, and mounts again only when the menu is really back (show(), or the door's return above). */
   const still = () => {
     const on = !!doc.hidden || covered();
+    if (doc.querySelector('#ps-sky')) stopRadio();
     root.classList.toggle('mm-still', on);
     for (const f of flying) f.hold(on);
     layerStop = holdLayer(on, wornLayer, layerStop, open && !away);
