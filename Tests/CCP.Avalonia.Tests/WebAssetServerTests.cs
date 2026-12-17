@@ -568,9 +568,11 @@ public class WebAssetServerTests
             using var http = Client();
             var res = await http.GetAsync(server.RaceAtlasAssetUrl("clip.mp4", 256) + "&ccp_t=" + server.Token);
             Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-            Assert.Equal("1", Assert.Single(res.Headers.GetValues("X-Atlas-Frames")));
-            Assert.Equal("1", Assert.Single(res.Headers.GetValues("X-Atlas-Cols")));
-            Assert.Equal("0", Assert.Single(res.Headers.GetValues("X-Atlas-Fps")));
+            int frames = int.Parse(Assert.Single(res.Headers.GetValues("X-Atlas-Frames")), CultureInfo.InvariantCulture);
+            Assert.InRange(frames, 2, 16);
+            Assert.Equal("4", Assert.Single(res.Headers.GetValues("X-Atlas-Cols")));
+            double fps = double.Parse(Assert.Single(res.Headers.GetValues("X-Atlas-Fps")), CultureInfo.InvariantCulture);
+            Assert.InRange(fps, 0.5, 18.0);
             Assert.Equal("256", Assert.Single(res.Headers.GetValues("X-Atlas-TilePx")));
 
             var bytes = await res.Content.ReadAsByteArrayAsync();
