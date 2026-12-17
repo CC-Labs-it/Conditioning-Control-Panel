@@ -206,17 +206,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (_slot != null) { _slot.IsHitTestVisible = true; FlashOverlay.RefreshStageInput(); }
             double NowMs() => FlashOverlay.Clock.GetElapsedTime(0).TotalMilliseconds;
             FlashMotionState? dragged = null;
-            if (!Staged) ScalingChanged += (_, _) =>
+            // Windows applies its proposed size after ScalingChanged. Refit once the move returns,
+            // using the latest drag position in case another pointer sample arrived during the move.
+            if (!Staged) ScalingChanged += (_, _) => Dispatcher.UIThread.Post(() =>
             {
-                // Keep the grab offset, card and input box in the same physical pixels across a DPI change.
-                if (dragged == null || _closed || Exit != null || Shatter != null || DeckShatter != null) return;
+                if (dragged == null || _closed || !IsVisible || IsFadingOut || Exit != null || Shatter != null || DeckShatter != null
+                    || Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) return;
                 var k = DeckScaling;
-                Width = (dragged.W + 2 * GlowPadPx) / k;
-                Height = (dragged.H + 2 * GlowPadPx) / k;
-                _card.Margin = _deckRest = new Thickness(GlowPadPx / k);
+                var pad = GlowPadPx;
+                var px = new PixelRect((int)Math.Round(dragged.X) - pad, (int)Math.Round(dragged.Y) - pad,
+                    (int)Math.Ceiling(dragged.W) + 2 * pad, (int)Math.Ceiling(dragged.H) + 2 * pad);
+                Width = px.Width / k;
+                Height = px.Height / k;
+                _card.Margin = _deckRest = new Thickness(pad / k);
                 SizeDraggedPicture(dragged, k);
                 if (DeckShapeFrom != null) ShapeCard();
-            };
+                if (OperatingSystem.IsWindows()) Win32Overlay.FitVideoScreen(this, px, k);
+                else X11Overlay.TrackPhysicalBounds(this, px);
+            }, DispatcherPriority.Normal);
             target.PointerPressed += (_, e) =>
             {
                 // WPF FlashService.cs:5401-5408 routes only left and right mouse presses to the flash.
