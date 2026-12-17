@@ -55,7 +55,11 @@ globalThis.FuzzFM = (() => {
         </div>
       </div><span class="fm-sr" role="status"></span>`;
     host.append(root);
+    /* The opening menu's radio (ui/menu-radio.js, owner 2026-12-17): options.art === false keeps the pill alone, so no desk
+     * canvas and no pose pictures; options.start opens the queue on that track. The in-game radio passes neither. */
+    const pillOnly=options.art===false;
     const art=root.querySelector(".fm-art");
+    if(pillOnly) art.remove();
     const stage=art.getContext("2d");
     const wave=root.querySelector(".fm-wave"), meter=wave.getContext("2d");
     const previous=root.querySelector(".fm-prev"), toggle=root.querySelector(".fm-toggle");
@@ -89,7 +93,7 @@ globalThis.FuzzFM = (() => {
       stage.clearRect(x-70,y-60,w,h);
       stage.drawImage(poses[state],x-70,y-60);
     }
-    Promise.all(["rest",...Object.keys(meta.poses)].map(async state=>
+    if(!pillOnly) Promise.all(["rest",...Object.keys(meta.poses)].map(async state=>
       [state,await getImage(prefix+"art/"+skin+"/"+state+".webp")])).then(entries=>{
       if (!dead) {poses=Object.fromEntries(entries);paintPose("rest");}
     }).catch(()=>{if(!dead) info.textContent="Radio artwork unavailable";});
@@ -202,9 +206,14 @@ globalThis.FuzzFM = (() => {
         tape.style.transform=travel ? "translateX("+(-50*travel)+"%)" : "";
       }
     }
-    if(queue.length) select(0,!!options.autoplay);
+    if(queue.length) select(Number.isInteger(options.start) ? options.start : 0,!!options.autoplay);
     else {previous.disabled=toggle.disabled=next.disabled=true;transport();}
-    return {tick, destroy(){
+    return {tick,
+      /* Start as the play button does, without counting as the player's own press (no onIntent). */
+      play(){if(dead || intent || !queue.length) return; if(failed) select(current,true); else start();},
+      get index(){return current;},
+      get playing(){return intent;},
+      destroy(){
       dead=true;
       const old=stream;stream=null;old?.stop();
       previous.onclick=toggle.onclick=next.onclick=null;root.remove();

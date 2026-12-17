@@ -21,6 +21,9 @@ export function createMixer() {
       labels.set(id, next);
       emit();
     },
+    /** A source offered no longer (the opening menu's radio when the menu goes): its row leaves the list before a run can
+     *  show it, its saved level stays for the day the run plays it. */
+    unregister(id) { if (labels.delete(id)) emit(); },
     setVolume(id, volume) { if (Number.isFinite(volume)) change(id, { volume: Math.max(0, Math.min(1, volume)) }); },
     setMuted(id, muted) { change(id, { muted: !!muted }); },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
