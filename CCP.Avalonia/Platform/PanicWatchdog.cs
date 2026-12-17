@@ -47,8 +47,19 @@ internal static class PanicWatchdog
     {
         HookShutdown();
         DispatcherOperation op;
+        int press;
+        lock (SoundGate) press = ++_pressQueued;   // row C35: a new press, not yet settled by its handler
         Interlocked.Increment(ref _pending);
-        try { op = Dispatcher.UIThread.InvokeAsync(() => { try { handler(); } finally { Interlocked.Decrement(ref _pending); } }); }
+        try
+        {
+            op = Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                var outer = _pressRunning;
+                _pressRunning = press;
+                try { handler(); }
+                finally { _pressRunning = outer; Interlocked.Decrement(ref _pending); }
+            });
+        }
         catch (Exception ex)
         {
             Interlocked.Decrement(ref _pending);
@@ -117,6 +128,7 @@ internal static class PanicWatchdog
                     (int)Timeout.TotalMilliseconds);
             }
             catch { }
+            _mutesFollowPress = reason == null;   // row C35: only the watchdog's fallback answers to a press
             Teardown();
         }
         catch (Exception ex)
@@ -161,10 +173,14 @@ internal static class PanicWatchdog
         // Row B88 (review PK1 b): the sounds the panic pass stops on the window's thread. Each runs bounded, as
         // ToyLastStop does, since each ends in a LibVLC call or a lock a frozen window thread may hold. None posts to
         // or waits on the window's thread, none touches a window, and none mutes the app in the Windows mixer.
-        BoundedStep("radio", RadioService.MuteForPanic);
-        BoundedStep("companion voice", CompanionEffects.StopAudio);
-        BoundedStep("whispers", Views.Overlays.SubliminalWhisperShow.StopWhisperAudioForPanic);
-        BoundedStep("video volume", () => Views.Overlays.VlcVolumePump.SilenceAllForPanic());
+        // Row C35: the four start together and are joined once, so a wedged player holds the steps after them up
+        // BoundedStepMs in all, not four times over; the two MUTES are undone by the press's handler when it
+        // decides the press stops nothing (SettlePress).
+        BoundedSteps(
+            ("radio", () => MuteUnlessSettled(RadioService.MuteForPanic)),
+            ("companion voice", CompanionEffects.StopAudio),
+            ("whispers", Views.Overlays.SubliminalWhisperShow.StopWhisperAudioForPanic),
+            ("video volume", () => MuteUnlessSettled(() => Views.Overlays.VlcVolumePump.SilenceAllForPanic())));
         // Conditional, as WPF (#668): with the standalone Audio Layers master on, the bed is the user's.
         Step("audio layers", () => { if (!CoreSettings.Current.AudioLayersEnabled) LayeredAudio.Instance?.Stop(); });
         Step("brain drain", () => BrainDrainPlayer.Instance?.Stop());
@@ -192,6 +208,130 @@ internal static class PanicWatchdog
         }
         catch (Exception ex) { try { Log.Warning("PANIC FALLBACK: {Step} step could not start: {Error}", name, ex.Message); } catch { } }
     }
+
+    /// <summary>Row C35: several bounded steps started together, each on its own background thread, and joined ONCE
+    /// against one deadline of <see cref="BoundedStepMs"/> in all; a step still running then is left behind with a
+    /// Warning, as <see cref="BoundedStep"/> does.</summary>
+    private static void BoundedSteps(params (string Name, Action Step)[] steps)
+    {
+        var started = new System.Collections.Generic.List<(string Name, Thread Thread)>(steps.Length);
+        foreach (var (name, step) in steps)
+            try
+            {
+                var thread = new Thread(() => Step(name, step)) { IsBackground = true, Name = "CCP panic fallback: " + name };
+                thread.Start();
+                started.Add((name, thread));
+            }
+            catch (Exception ex) { try { Log.Warning("PANIC FALLBACK: {Step} step could not start: {Error}", name, ex.Message); } catch { } }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var (name, thread) in started)
+        {
+            var left = Math.Max(0, BoundedStepMs - (int)clock.ElapsedMilliseconds);
+            bool done;
+            try { done = thread.Join(left); } catch { done = false; }
+            if (done) continue;
+            try { StepLeftBehind?.Invoke(name); } catch { }
+            try { Log.Warning("PANIC FALLBACK: {Step} step did not finish within {Ms}ms; left behind", name, BoundedStepMs); } catch { }
+        }
+    }
+
+    /// <summary>Test seam: the name of each grouped step left behind at the shared deadline.</summary>
+    internal static Action<string>? StepLeftBehind { get; set; }
+
+    // ---- Row C35: the fallback's mutes never outlive a press that stopped nothing ----
+    // The watchdog fires when the handler has not FINISHED in 2 s, so a busy window counts, and the handler may then
+    // take the press as a grace pause, a game's pause, a lock card, the palette, a hand-off or a Chaos descent: nothing
+    // is stopped, and a clip or the radio left at volume 0 by the fallback would play silent. The handler settles its
+    // press in a finally (SettlePress); a mute that comes after a no-stop settle is skipped, and one that was landing
+    // while the handler settled is undone again on the window's thread.
+    private static readonly object SoundGate = new();
+    private static int _pressQueued;            // the latest press queued through QueueWatched
+    private static int _pressSettledNoStop = -1; // the latest press whose handler decided it stops nothing
+    private static bool _soundsMuted;            // the fallback muted, and no handler has settled since
+    [ThreadStatic] private static int _pressRunning;   // the watched press whose handler runs on this thread (0: none)
+
+    /// <summary>Test seam: puts back the member's own video and radio levels (window's thread).</summary>
+    internal static Action RestoreSounds { get; set; } = RestoreSoundsNow;
+
+    private static void RestoreSoundsNow()
+    {
+        // The overlay's own volume push keeps the member's mute; the radio's gain on the existing instance only.
+        try { RadioService.RestoreGainAfterPanicFallback(); }
+        catch (Exception ex) { try { Log.Warning(ex, "Panic: radio gain restore failed"); } catch { } }
+        try { if (Views.Overlays.VlcVolumePump.AnyLive) Views.Overlays.MandatoryVideoOverlay.Instance.UpdateVolume(); }
+        catch (Exception ex) { try { Log.Warning(ex, "Panic: video volume restore failed"); } catch { } }
+    }
+
+    /// <summary>True while the teardown runs for a watched press (the watchdog); false for another caller (the
+    /// Lockdown fail-safe), whose mutes are never skipped and never undone by a press.</summary>
+    private static volatile bool _mutesFollowPress = true;
+
+    private static void MuteUnlessSettled(Action mute)
+    {
+        if (!_mutesFollowPress) { mute(); return; }
+        int press;
+        lock (SoundGate)
+        {
+            if (_pressSettledNoStop == _pressQueued)
+            {
+                try { Log.Information("PANIC FALLBACK: mute skipped, the press was already settled with nothing stopped"); } catch { }
+                return;
+            }
+            press = _pressQueued;
+            _soundsMuted = true;
+        }
+        mute();
+        bool undo;
+        lock (SoundGate) undo = _pressSettledNoStop == press;   // the handler settled while this mute was landing
+        if (undo) PostRecovery(RestoreSoundsGuarded);
+    }
+
+    private static void RestoreSoundsGuarded()
+    {
+        try { RestoreSounds(); }
+        catch (Exception ex) { try { Log.Warning(ex, "Panic: sound restore failed"); } catch { } }
+    }
+
+    /// <summary>Row C35: called in a finally of the panic handler on every path. <paramref name="stoppedAll"/> says
+    /// whether the press ran the stop of everything. A press that stopped nothing puts back the levels the fallback
+    /// muted (only when it is the latest press queued, so a newer press's fallback is left for that press).</summary>
+    internal static void SettlePress(bool stoppedAll)
+    {
+        bool restore;
+        lock (SoundGate)
+        {
+            var press = _pressRunning;
+            if (press != 0 && press != _pressQueued) return;   // a newer press is queued: it settles itself
+            if (stoppedAll) { _soundsMuted = false; return; }
+            if (press != 0) _pressSettledNoStop = press;
+            restore = _soundsMuted;
+            _soundsMuted = false;
+        }
+        if (restore) RestoreSoundsGuarded();
+    }
+
+    /// <summary>Test seam: forget every press (the state is process-wide).</summary>
+    internal static void ResetPressStateForTest()
+    {
+        lock (SoundGate) { _pressQueued = 0; _pressSettledNoStop = -1; _soundsMuted = false; }
+        _pressRunning = 0;
+    }
+
+    /// <summary>Test seam: run <paramref name="handler"/> as the latest watched press queued.</summary>
+    internal static void RunAsQueuedPressForTest(Action handler)
+    {
+        int press;
+        lock (SoundGate) press = _pressQueued;
+        var outer = _pressRunning;
+        _pressRunning = press;
+        try { handler(); } finally { _pressRunning = outer; }
+    }
+
+    /// <summary>Test seam: a press queued whose handler has not run yet.</summary>
+    internal static void QueuePressForTest() { lock (SoundGate) ++_pressQueued; }
+
+    /// <summary>Test seam: the fallback's two mutes, gated as in the teardown.</summary>
+    internal static void MuteForTest(Action mute) => MuteUnlessSettled(mute);
 
     /// <summary>Test seam: each step's name as it starts, in order.</summary>
     internal static Action<string>? StepStarting { get; set; }
