@@ -97,7 +97,7 @@ test('Christmas: off season no queue holds a seasonal row, and the queue is the 
   }
 });
 
-test('Christmas: in season a station opens with its first song and has the second in the middle of its own set, never in another set', () => {
+test('Christmas: in season a station opens on its own first track, the first seasonal song follows it, the second sits in the middle of its own set, never in another set', () => {
   for (const skin of SKINS) {
     const q = [...PLAYER.queueFor(skin, TRACKS, 'christmas')];
     const gifts = q.filter((t) => t.season);
@@ -105,7 +105,12 @@ test('Christmas: in season a station opens with its first song and has the secon
     if (HOME[skin] || skin === 'goon') { assert.equal(gifts.length, 0, `${skin} gets none`); continue; }
     assert.equal(gifts.length, 2, skin);
     for (const g of gifts) assert.equal(g.station, home, skin);
-    assert.equal(q[0].season, 'christmas', `${skin} opens with one`);
+    const plainQ = [...PLAYER.queueFor(skin, TRACKS, null)];
+    assert.equal(q[0].season, undefined, `${skin} opens on a song that ships`);
+    assert.equal(q[0].id, plainQ[0].id, `${skin} opens on the same track as off season`);
+    assert.equal(q[1], gifts[0], `${skin}: the first seasonal song comes second`);
+    assert.deepEqual(q.filter((t) => !t.season).map((t) => t.id), plainQ.map((t) => t.id), `${skin}: the rest of the order is unchanged`);
+    assert.equal(q.slice(0, q.indexOf(gifts[1])).filter((t) => !t.season).length, Math.ceil((plainQ.filter((t) => t.station === home).length) / 2), `${skin}: the second follows half the own set, as before`);
     const own = q.filter((t) => t.station === home).length;
     const second = q.indexOf(gifts[1]);
     assert.ok(second > 1 && second < own - 1, `${skin}: the second sits inside its own set (${second} of ${own})`);
