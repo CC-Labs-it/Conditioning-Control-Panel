@@ -9672,5 +9672,8 @@
   "promo_ends_in": "剩余",
   "promo_days": "天",
   "promo_hours": "小时",
-  "promo_minutes": "分钟"
+  "promo_minutes": "分钟",
+  "promo_spot_eyebrow": "合作伙伴优惠",
+  "promo_spot_btn_code": "复制代码并打开",
+  "promo_spot_btn_open": "打开优惠"
 }

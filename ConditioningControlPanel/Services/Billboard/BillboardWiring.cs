@@ -72,6 +72,9 @@ namespace ConditioningControlPanel.Services.Billboard
                 catch (Exception ex) { App.Logger?.Warning(ex, "Billboard: board art did not register"); }
                 try { Showcase.ShowcaseArtRegistration.Register(); }
                 catch (Exception ex) { App.Logger?.Warning(ex, "Billboard: clip art did not register"); }
+                BillboardArt.Register(Promo.PromoSpotProvider.ArtKey, d => new PromoArtView(d as Promo.PromoArt));
+                try { Add(new Promo.PromoSpotProvider()); }
+                catch (Exception ex) { App.Logger?.Warning(ex, "Billboard: promo provider did not start"); }
                 try { Add(new Board.BoardProvider()); }
                 catch (Exception ex) { App.Logger?.Warning(ex, "Billboard: board provider did not start"); }
                 try { Add(new Showcase.ShowcaseProvider()); }

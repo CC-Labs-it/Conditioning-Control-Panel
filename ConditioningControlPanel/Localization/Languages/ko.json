@@ -9162,5 +9162,8 @@
   "promo_ends_in": "종료까지",
   "promo_days": "일",
   "promo_hours": "시간",
-  "promo_minutes": "분"
+  "promo_minutes": "분",
+  "promo_spot_eyebrow": "파트너 혜택",
+  "promo_spot_btn_code": "코드 복사하고 열기",
+  "promo_spot_btn_open": "혜택 열기"
 }

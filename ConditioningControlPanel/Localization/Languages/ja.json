@@ -9162,5 +9162,8 @@
   "promo_ends_in": "終了まで",
   "promo_days": "日",
   "promo_hours": "時間",
-  "promo_minutes": "分"
+  "promo_minutes": "分",
+  "promo_spot_eyebrow": "パートナー特典",
+  "promo_spot_btn_code": "コードをコピーして開く",
+  "promo_spot_btn_open": "特典を開く"
 }
