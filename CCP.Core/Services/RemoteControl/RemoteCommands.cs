@@ -325,14 +325,8 @@ namespace ConditioningControlPanel.Services
                 // WPF ReleaseRemoteHoldings stops the controller's browser video before handing back settings.
                 try { StopBrowserVideo?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] browser video stop failed"); }
                 // Row B213: the hand-back sets settings (synchronous subscribers) and starts or stops Brain Drain; a
-                // throw there never keeps the controller's Strict Lock or the panic key held.
-                int handedBack;
-                try { handedBack = Remote.RemoteWearer.HandBackAllButStrict(); }
-                finally { Remote.RemoteWearer.ReleaseSafetyState(); }
-                // WPF ReleaseRemoteHoldings ends with App.Overlay.RefreshOverlays(): the wearer's own pink/spiral repaint.
-                if (handedBack > 0)
-                    try { RefreshOverlays?.Invoke(); }
-                    catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] overlay restore refresh failed"); }
+                // throw there never keeps the controller's Strict Lock or the panic key held, nor skips the repaint.
+                HandBackAndRelease();
                 return;
             }
             var remoteSession = !controllerLeft && IsSessionRemoteStarted?.Invoke() == true;
@@ -391,12 +385,28 @@ namespace ConditioningControlPanel.Services
             // comes back on except while a running Lockdown holds it off; its own end restores it.
             // Restore the saved setting without restarting a player stopped for controller leave.
             // Row B213: the safety release runs even when the hand-back throws.
-            int restoredVisuals;
-            try { restoredVisuals = Remote.RemoteWearer.HandBackAllButStrict(playerStopped || controllerLeft); }
-            finally { Remote.RemoteWearer.ReleaseSafetyState(); } // WPF RemoteControlService.cs:1036-1043: safety before head refresh
-            if (restoredVisuals > 0)
+            HandBackAndRelease(playerStopped || controllerLeft);
+        }
+
+        /// <summary>Rows B213 and C67 b: the hand-back of the visuals, the safety release (the member's Strict Lock and
+        /// the panic key) and the overlay repaint each run whatever the one before did, the repaint also after a throw
+        /// (a value whose subscriber threw has landed); the first error is rethrown after all three. Returns how many
+        /// visuals went back.</summary>
+        internal static int HandBackAndRelease(bool playerStopped = false)
+        {
+            Exception? first = null;
+            int handedBack = 0;
+            try { handedBack = Remote.RemoteWearer.HandBackAllButStrict(playerStopped); }
+            catch (Exception ex) { first = ex; }
+            // WPF RemoteControlService.cs:1036-1043: safety before head refresh.
+            try { Remote.RemoteWearer.ReleaseSafetyState(); }
+            catch (Exception ex) { first ??= ex; }
+            // WPF ReleaseRemoteHoldings ends with App.Overlay.RefreshOverlays(): the wearer's own pink/spiral repaint.
+            if (handedBack > 0 || first != null)
                 try { RefreshOverlays?.Invoke(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] overlay restore refresh failed"); }
+            if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
+            return handedBack;
         }
 
         private static void SyncPanicUi() { try { LockdownService.PanicKeyUiSync?.Invoke(); } catch { } }

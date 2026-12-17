@@ -501,7 +501,7 @@ namespace ConditioningControlPanel.Services
             if (!IsActive || kind is not ("more" or "easy" or "stop")) return false;
             Action? local = kind == "easy" ? RemoteCommands.ApplyEasy
                 : kind == "stop" ? () => { if (Safety.VoicePanicReach.PanicKeyRuns(LockdownService.Current?.IsActive == true, CoreSettings.Current.PanicKeyEnabled)) _stopEffects(true, false, false);
-                    else { RemoteCommands.StopHaptics(); int visuals; try { visuals = Remote.RemoteWearer.HandBackAllButStrict(); } finally { Remote.RemoteWearer.ReleaseSafetyState(); } if (visuals > 0) try { RemoteCommands.RefreshOverlays?.Invoke(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] overlay restore failed"); } } }
+                    else { RemoteCommands.StopHaptics(); RemoteCommands.HandBackAndRelease(); } }
                 : null;
             if (local != null)
             {
