@@ -93,6 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             Web.WindowsBrowserArguments = TcBrowserArguments;
             Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, TcProfileFolder);
+            WireTcImport();   // the 7.4.7 save, seeded before the first navigation (GameWindow.Tc.Import.cs)
         }
 
         internal const string TcBrowserArguments = "--autoplay-policy=no-user-gesture-required";
