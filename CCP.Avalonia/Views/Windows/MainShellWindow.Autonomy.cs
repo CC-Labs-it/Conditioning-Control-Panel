@@ -149,7 +149,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // WPF RemoteControlService.cs:1476: start/stop the runtime, not the saved switch.
         private bool RemoteAutonomyCommand(bool start)
         {
-            if (start) return Autonomy.Start();
+            // Row B46 (owner call "panic ends Takeover"): after a panic only the member's own start brings her back,
+            // as every local start already asks; a controller's start is refused until then.
+            if (start) return !AutonomyStoppedForPanic && Autonomy.Start();
             Autonomy.Stop();
             CancelAutonomyPulses();
             return true;
