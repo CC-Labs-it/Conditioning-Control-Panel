@@ -1,16 +1,20 @@
 /* ui/season-ups.js - lane UPGRADES, the Christmas update round 2 (owner survey 2026-12-16: "Snow shovel, Fairy lights,
  * Bauble button, Second sticker"; after 6 January "Keep and still use"; snow sound "Stay silent").
  *
- * Two chips in the Looks row (#fz-tools: under the counter on a desktop, the Shop sheet's Looks tab on the phone), run by
+ * Three chips in the Looks row (#fz-tools: under the counter on a desktop, the Shop sheet's Looks tab on the phone), run by
  * one engine scope of their own, the way ui/season-antler.js runs the antler llama:
  *
  *   Snow Shovel   bought with Fuzz. Snow a player knocks off with a press pays about one tap's worth per full pile
  *                 (lane SNOW2's `tc:snow-knocked` event on window; this file only listens). A hover pays nothing.
+ *   Sleigh Bell   bought with Fuzz, early (owner 2026-12-17: a Christmas bell on the button press, "Early Christmas
+ *                 buy", "Jingle Bells, note by note"). Every hand press of the main button rings the next note of the
+ *                 tune on one bell file (sim/season.js BELL, BELL_TUNE); automatic presses never ring. The plain click
+ *                 stays Click Sound's, whose small wooden notes stay out while the bell is on.
  *   Fairy Lights  bought with Fuzz. A string of lights along the very top of the page, under every card and ending,
  *                 taking no presses. A slow twinkle in CSS (no frame loop), one dim every 3.4 to 5.8 s per bulb, steady
  *                 under Gentle visuals and reduced motion.
  *
- * Both are bought ONCE and kept forever (owner survey 2026-12-17, "Buy once, keep forever"): the purchase writes the
+ * All three are bought ONCE and kept forever (owner survey 2026-12-17, "Buy once, keep forever"): the purchase writes the
  * lifetime mark, and every later run starts with the thing owned, free, switched the way the player left it
  * (sim/season.js keepSeasonUps, called here before the first paint). After the purchase a chip switches on and off (the
  * Dark chip's way). The Bauble is a Button Shop style (ui/button-shop.js, ui/button-face-art.js), not here; the same call
@@ -20,20 +24,22 @@
  * In season every player gets the chips (each once the run's total reaches the shop's reveal rule for its price). Off
  * season main.js loads this file only for a player who bought one of the four in a season (the lifetime mark,
  * sim/season.js), and then only that player's own rows show; the shovel simply has no snow to pay for. Every number is
- * SEASON_UPS in sim/season.js. It never draws from ctx.rng. No sound of its own: a buy plays the Button Shop's own chime
- * and a switch its equip click, both only with Click Sound bought. */
+ * SEASON_UPS in sim/season.js. It never draws from ctx.rng. A buy plays the Button Shop's own chime and a switch its
+ * equip click, both only with Click Sound bought; the Sleigh Bell is a sound of its own and needs only its own switch. */
 
-import { makeContext } from './context.js';
+import { CLICK_SOURCE, makeContext } from './context.js';
 import { chip, sfx, squish } from './unlocks/basics/fx.js';
 import { whole } from '../sim/format.js';
 import { brandText } from '../data/brand.js';
-import { isChristmas, keepSeasonUps, markSeasonUp, seasonRowShows, setSeasonSwitch, SEASON_UPS, SEASON_UPS_KEY } from '../sim/season.js';
+import { BELL, createBellTune, isChristmas, keepSeasonUps, markSeasonUp, seasonRowShows, setSeasonSwitch, SEASON_UPS, SEASON_UPS_KEY } from '../sim/season.js';
 
 export const UPS_SCOPE = SEASON_UPS_KEY;
 export const SNOW_EVENT = 'tc:snow-knocked';
 
-/** The two chips. DRAFT copy for the owner; {cur} is filled by data/brand.js. */
+/** The three chips. DRAFT copy for the owner; {cur} is filled by data/brand.js. */
 export const UPS_CHIPS = Object.freeze([
+  Object.freeze({ id: 'bell', name: 'Sleigh Bell', price: SEASON_UPS.bellPrice,
+    what: 'Each press of the button rings a bell. Press in time and the bells play a tune.' }),
   Object.freeze({ id: 'shovel', name: 'Snow Shovel', price: SEASON_UPS.shovelPrice,
     what: 'Each pile of snow you knock off with a tap pays about one tap of {cur}. Snow falls only around Christmas.' }),
   Object.freeze({ id: 'lights', name: 'Fairy Lights', price: SEASON_UPS.lightsPrice,
@@ -99,7 +105,7 @@ export function lightsHtml(width) {
 }
 
 export const UPS_CSS = `
-/* lane UPGRADES (Christmas): the two chips and the fairy lights */
+/* lane UPGRADES (Christmas): the three chips and the fairy lights */
 #fz-tools .fz-chip.tc-xup { position: relative; isolation: isolate; overflow: hidden; }
 #fz-tools .fz-chip.tc-xup[data-price]::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--stamp) 22%, transparent);
   transform-origin: left; transform: scaleX(var(--fill, 0)); transition: transform .3s ease-out; }
@@ -174,6 +180,18 @@ function run(ctx, engine, on) {
   win.addEventListener('resize', onResize);
   ctx.cleanup(() => win.removeEventListener('resize', onResize));
 
+  /* ---- the Sleigh Bell: every hand press of the main button rings the next note of the tune ---- */
+  const tune = createBellTune();
+  const ringBell = () => {
+    const note = tune.press(win.performance?.now?.() ?? Date.now());
+    if (note) ctx.audio.play(BELL.file, { bus: 'sfx', gain: BELL.gain, rate: note.rate, source: CLICK_SOURCE[0], sourceLabel: CLICK_SOURCE[1] });
+  };
+  ctx.on('tap', (e) => { if (!e?.auto && isOn('bell')) ringBell(); });
+  ctx.on('pause', () => tune.reset());
+  /* decoded ahead of the first ring; the audio kit only loads once the page had its first press, so this is asked again */
+  let warm = false;
+  const warmBell = () => { if (!warm) warm = !!ctx.audio.preload(BELL.file); };
+
   /* ---- the chips ---- */
   const chips = new Map();
   let pointer = '';
@@ -227,7 +245,8 @@ function run(ctx, engine, on) {
     own()[c.id] = 1; ctx.store.set('own', own());
     live()[c.id] = true; ctx.store.set('on', live());
     syncMarks();
-    sfx(ctx, 'sfx/reveal_chime.mp3', 0.45);   // the Button Shop's own buy chime
+    if (c.id === 'bell') { tune.reset(); ringBell(); }   // the bell answers its own purchase with its first note
+    else sfx(ctx, 'sfx/reveal_chime.mp3', 0.45);   // the Button Shop's own buy chime
     squish(ctx, el, 0.8);
     paintChip(c, el);
     if (c.id === 'lights') paintLights();
@@ -267,7 +286,7 @@ function run(ctx, engine, on) {
   syncMarks();
   paintChips();
   paintLights();
-  ctx.every(1000, () => { paintChips(); syncMarks(); });
+  ctx.every(1000, () => { paintChips(); syncMarks(); if (own().bell || chips.has('bell')) warmBell(); });
 
   /* Dev door (window.fuzz exists only where the debug door is on): what the captures and drives read. */
   if (win.fuzz) {

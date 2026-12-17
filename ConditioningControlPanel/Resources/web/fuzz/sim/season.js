@@ -37,14 +37,17 @@ export const SEASON_UPS = Object.freeze({
   lightsPrice: 7500,
   /** Bauble, a Button Shop style: priced like Human Check, the other still face there. */
   baublePrice: 1500,
+  /** Sleigh Bell, a chip in the Looks row (owner 2026-12-17: a Christmas bell on the button press, "an early unlock for
+   *  the santa season"): cheap, so it shows in the first minutes of a run (Click Sound is 40, Colour is 60). */
+  bellPrice: 250,
   /** The second Christmas sticker (x_snow): presses that knocked snow off, in a lifetime. data/content/stickers.js
    *  writes the same number in its `when` ('life.snow:50'); tests/season-ups.test.mjs keeps the two equal. */
   stickerClears: 50,
   /** A press counts toward the sticker only if it knocked off at least this share of one full pile. */
   clearMin: 0.1,
 });
-/** The ids of the four, as the lifetime mark writes them. The sticker is not bought, so it has no mark. */
-export const SEASON_UP_IDS = Object.freeze(['shovel', 'lights', 'bauble']);
+/** The ids of the bought things, as the lifetime mark writes them. The sticker is not bought, so it has no mark. */
+export const SEASON_UP_IDS = Object.freeze(['shovel', 'lights', 'bauble', 'bell']);
 /** Where the lifetime mark lives: life.store.season_ups.own = { [id]: 1 }. Both save parsers keep life.store as it is. */
 export const SEASON_UPS_KEY = 'season_ups';
 
@@ -107,4 +110,47 @@ export function keepSeasonUps(run, life) {
     }
   }
   return changed;
+}
+
+/* ---- the Sleigh Bell (owner survey 2026-12-17: "Early Christmas buy", "Jingle Bells, note by note") ----
+ * One bell file, re-pitched by the audio kit's playback rate. Every hand press of the main button rings the next note of
+ * the Jingle Bells chorus (a tune from 1857, free to use), so pressing in time plays the tune. The file's own note is
+ * sung as the tune's E, the note the chorus starts on and returns to most: most presses play the file as it was recorded
+ * and no press moves it by more than four semitones. */
+const BELL_LINE = [0, 0, 0, 0, 0, 0, 0, 3, -4, -2, 0];                 // E E E, E E E, E G C D E
+export const BELL_TUNE = Object.freeze([
+  ...BELL_LINE, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, -2, -2, 0, -2, 3,          // F F F F F E E E E E D D E D G
+  ...BELL_LINE, 1, 1, 1, 1, 1, 0, 0, 0, 0, 3, 3, 1, -2, -4,              // F F F F F E E E E G G F D C
+]);
+export const BELL = Object.freeze({
+  file: 'assets/audio/sfx/sleigh_bell.wav',
+  /** Beside the plain click (0.18 on the same bus) and a little over the buy chime (0.45). */
+  gain: 0.5,
+  /** A pause this long starts the tune from its first note again. */
+  idleMs: 2500,
+  /** Presses closer together than this ring once (the plain click's own floor is 40 ms). */
+  gapMs: 60,
+});
+/** Is the Sleigh Bell owned and switched on in this run. Click Sound reads it: while the bell rings, the small wooden
+ *  notes of the plain click stay out, so two tunes never play over each other. */
+export function seasonBellOn(run) {
+  const s = run?.store?.[SEASON_UPS_KEY];
+  return !!s?.own?.bell && s?.on?.bell !== false;
+}
+/** The tune's place for one player: press(now, in ms) answers the note to ring, or null for a press inside the floor. */
+export function createBellTune({ tune = BELL_TUNE, idleMs = BELL.idleMs, gapMs = BELL.gapMs } = {}) {
+  let step = 0, last = -Infinity;
+  return {
+    press(now) {
+      const t = Number(now);
+      if (!Number.isFinite(t)) return null;
+      if (t < last) last = -Infinity;          // a clock that went back never silences the bell
+      if (t - last < gapMs) return null;
+      if (t - last > idleMs) step = 0;
+      last = t;
+      const index = step++ % tune.length;
+      return { index, semis: tune[index], rate: 2 ** (tune[index] / 12) };
+    },
+    reset() { step = 0; last = -Infinity; },
+  };
 }

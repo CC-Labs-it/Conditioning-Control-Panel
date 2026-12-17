@@ -8,7 +8,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { keepSeasonUps, markSeasonUp, seasonMarks, seasonRowShows, setSeasonSwitch, SEASON_UPS, SEASON_UP_IDS, SEASON_UPS_KEY } from '../sim/season.js';
+import { BELL, BELL_TUNE, createBellTune, keepSeasonUps, markSeasonUp, seasonBellOn, seasonMarks, seasonRowShows, setSeasonSwitch, SEASON_UPS, SEASON_UP_IDS, SEASON_UPS_KEY } from '../sim/season.js';
+import { BELL_GAP_MS, BELL_VOICES, cuePolicy } from '../audio/repetition.js';
 import { chipRows, countsClear, LIGHTS, lightsHtml, lightsLayout, mountSeasonUps, revealed, shovelAsk, SNOW_EVENT, UPS_CHIPS, UPS_CSS, UPS_SCOPE } from '../ui/season-ups.js';
 import { LIFE_TALLIES, STICKER_BY_ID } from '../data/content/stickers.js';
 import { met, noteLife, shown, syncLife } from '../sim/stickers.js';
@@ -25,9 +26,9 @@ const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const code = (p) => src(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 test('numbers: one place, small, and the sticker line says the same count', () => {
-  assert.deepEqual(SEASON_UP_IDS, ['shovel', 'lights', 'bauble']);
+  assert.deepEqual(SEASON_UP_IDS, ['shovel', 'lights', 'bauble', 'bell']);
   assert.equal(SEASON_UPS.shovelTapsPerPile, 1, 'about one tap per pile');
-  assert.ok(SEASON_UPS.shovelPrice > 0 && SEASON_UPS.lightsPrice > 0 && SEASON_UPS.baublePrice > 0);
+  assert.ok(SEASON_UPS.shovelPrice > 0 && SEASON_UPS.lightsPrice > 0 && SEASON_UPS.baublePrice > 0 && SEASON_UPS.bellPrice > 0);
   const x = STICKER_BY_ID.x_snow;
   assert.ok(x, 'the second Christmas sticker');
   assert.equal(x.when, `life.snow:${SEASON_UPS.stickerClears}`);
@@ -39,6 +40,7 @@ test('numbers: one place, small, and the sticker line says the same count', () =
   assert.ok(LIFE_TALLIES.includes('snow'));
   assert.equal(UPS_CHIPS.find((c) => c.id === 'shovel').price, SEASON_UPS.shovelPrice);
   assert.equal(UPS_CHIPS.find((c) => c.id === 'lights').price, SEASON_UPS.lightsPrice);
+  assert.equal(UPS_CHIPS.find((c) => c.id === 'bell').price, SEASON_UPS.bellPrice);
   assert.equal(FACE_STYLES.find((s) => s.id === 'bauble').price, SEASON_UPS.baublePrice);
 });
 
@@ -56,7 +58,7 @@ test('visibility: in season every player sees the rows, off season only a player
   assert.equal(revealed(SEASON_UPS.lightsPrice, SEASON_UPS.lightsPrice / 1.5), true);
   assert.equal(revealed(SEASON_UPS.lightsPrice, SEASON_UPS.lightsPrice / 1.5 - 1), false);
   assert.deepEqual(chipRows({ on: true, life: createLife(), total: 0 }).map((c) => c.id), []);
-  assert.deepEqual(chipRows({ on: true, life: createLife(), total: 1e9 }).map((c) => c.id), ['shovel', 'lights']);
+  assert.deepEqual(chipRows({ on: true, life: createLife(), total: 1e9 }).map((c) => c.id), ['bell', 'shovel', 'lights']);
   assert.deepEqual(chipRows({ on: false, life: createLife(), total: 1e9 }).map((c) => c.id), [], 'off season, no mark: nothing');
   assert.deepEqual(chipRows({ on: false, life, total: 1e9 }).map((c) => c.id), ['lights'], 'off season: only what this player bought');
   assert.deepEqual(chipRows({ on: true, own: { shovel: 1 }, life: createLife(), total: 0 }).map((c) => c.id), ['shovel']);
@@ -304,4 +306,68 @@ test('saves: a save from the live game loads in this tree whole, with no mark an
     assert.deepEqual(seasonMarks(here.life), []);
     assert.equal(here.run.store[UPS_SCOPE], undefined);
   } finally { rmSync(live.dir, { recursive: true, force: true }); }
+});
+
+test('the Sleigh Bell: an early buy that rings Jingle Bells note by note, on one recorded file', () => {
+  /* early: it shows in the first minutes of a run, long before the other two */
+  assert.equal(SEASON_UPS.bellPrice, 250);
+  assert.deepEqual(chipRows({ on: true, life: createLife(), total: 200 }).map((c) => c.id), ['bell']);
+  const copy = UPS_CHIPS.find((c) => c.id === 'bell');
+  assert.doesNotMatch(`${copy.name} ${copy.what}`, /[\u2014\u2013!]/);
+  /* the tune: 51 notes, E E E, E E E, E G C D E first, never far from the file's own note */
+  assert.equal(BELL_TUNE.length, 51);
+  assert.deepEqual(BELL_TUNE.slice(0, 11), [0, 0, 0, 0, 0, 0, 0, 3, -4, -2, 0]);
+  assert.deepEqual(BELL_TUNE.slice(-5), [3, 3, 1, -2, -4]);
+  assert.ok(BELL_TUNE.every((n) => Number.isInteger(n) && n >= -4 && n <= 3));
+  assert.ok(BELL_TUNE.filter((n) => n === 0).length > BELL_TUNE.length / 2, 'most presses play the file as recorded');
+  /* note by note: each press the next note, a press inside the floor is the same press, a long pause starts again */
+  const t = createBellTune();
+  assert.deepEqual([0, 300, 600].map((ms) => t.press(ms).index), [0, 1, 2]);
+  assert.equal(t.press(600 + BELL.gapMs - 1), null, 'inside the floor');
+  assert.equal(t.press(900).index, 3);
+  assert.equal(t.press(900 + BELL.idleMs + 1).index, 0, 'a long pause starts the tune again');
+  assert.equal(t.press(NaN), null);
+  const g = createBellTune();
+  for (let i = 0; i < 7; i++) g.press(i * 300);
+  const high = g.press(7 * 300);
+  assert.equal(high.semis, 3);
+  assert.ok(Math.abs(high.rate - 2 ** (3 / 12)) < 1e-12, 'the kit re-pitches the one file');
+  const round = createBellTune({ tune: [0, 2], idleMs: 1e9 });
+  assert.deepEqual([0, 100, 200].map((ms) => round.press(ms).semis), [0, 2, 0], 'the tune goes round');
+  const back = createBellTune();
+  back.press(5000);
+  assert.equal(back.press(100).index, 0, 'a clock that went back still rings');
+  /* owned and on */
+  assert.equal(seasonBellOn(null), false);
+  assert.equal(seasonBellOn({ store: {} }), false);
+  assert.equal(seasonBellOn({ store: { [SEASON_UPS_KEY]: { own: { bell: 1 }, on: { bell: true } } } }), true);
+  assert.equal(seasonBellOn({ store: { [SEASON_UPS_KEY]: { own: { bell: 1 }, on: { bell: false } } } }), false);
+  /* bought once, kept: the lifetime mark hands a later run the bell, switched the way it was left */
+  const life = createLife();
+  markSeasonUp(life, 'bell');
+  const run = { store: {} };
+  assert.equal(keepSeasonUps(run, life), true);
+  assert.equal(seasonBellOn(run), true);
+  setSeasonSwitch(life, 'bell', false);
+  const next = { store: {} };
+  keepSeasonUps(next, life);
+  assert.equal(seasonBellOn(next), false);
+  /* the file: a recorded sound shipped as a short WAV (it starts on the sample and carries no tags) */
+  assert.equal(BELL.file, 'assets/audio/sfx/sleigh_bell.wav');
+  const wav = readFileSync(new URL('../' + BELL.file, import.meta.url));
+  assert.equal(wav.subarray(0, 4).toString('latin1'), 'RIFF');
+  assert.equal(wav.subarray(8, 12).toString('latin1'), 'WAVE');
+  assert.equal(wav.subarray(36, 40).toString('latin1'), 'data', 'no tag chunk before the sound');
+  const seconds = wav.readUInt32LE(40) / wav.readUInt32LE(28);
+  assert.ok(seconds > 0.3 && seconds <= 0.8, `a short ding (${seconds.toFixed(2)} s)`);
+  assert.ok(wav.length < 120000);
+  /* it overlaps itself like the plain click, so a fast player hears every note */
+  assert.deepEqual(cuePolicy(BELL.file), { group: 'sleigh_bell.wav', gap: BELL_GAP_MS, scale: 1, voices: BELL_VOICES, steal: true });
+  assert.ok(BELL_GAP_MS <= BELL.gapMs, 'the kit never refuses a press the tune let through');
+  /* wiring: only hand presses ring, under Click Sound's own mixer row; Click Sound keeps its click and drops its notes */
+  const ups = code('../ui/season-ups.js');
+  assert.match(ups, /ctx\.on\('tap', \(e\) => \{ if \(!e\?\.auto && isOn\('bell'\)\) ringBell\(\); \}\)/);
+  assert.match(ups, /source: CLICK_SOURCE\[0\], sourceLabel: CLICK_SOURCE\[1\]/);
+  assert.doesNotMatch(ups, /speechSynthesis|createOscillator/);
+  assert.match(code('../ui/unlocks/basics.js'), /if \(cue\.note != null && !seasonBellOn\(ctx\.state\)\) pluck\(cue\.note, \.16\)/);
 });

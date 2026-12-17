@@ -45,6 +45,9 @@ const AUDIO_SOURCES = {
   a_tick: ['metronome', 'Metronome'], a_whisp: ['whispers', 'Whispers'],
 };
 
+/** The mixer row of the main button's own sounds (Click Sound). The Sleigh Bell plays under it too. */
+export const CLICK_SOURCE = Object.freeze(AUDIO_SOURCES.sound);
+
 export function makeContext(engine, scope) {
   const { ui, audio, host } = engine;
   const item = scope.item;
