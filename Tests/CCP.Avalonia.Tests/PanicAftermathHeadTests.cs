@@ -89,7 +89,8 @@ public sealed class PanicAftermathHeadTests
     });
 
     /// <summary>Row C48: a rung of the full-stop path that throws before the stop pass (here the achievement count,
-    /// with no lock card open) counts as a stop for the fallback's mutes: they stay, as they did before row C35.</summary>
+    /// with no lock card open) counts as a stop for the fallback's mutes: they stay, as they did before row C35.
+    /// Row C58: the count's throw no longer ends the press, so the stop pass runs (C48 asserted nothing stopped).</summary>
     [Fact]
     public void APressWhoseRungThrows_KeepsTheFallbacksMutes() => WithShell((shell, stops) =>
     {
@@ -112,10 +113,9 @@ public sealed class PanicAftermathHeadTests
             running.SetValue(null, true);   // the count only runs for a running engine
             ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueuePressForTest();
             ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.MuteForTest(() => { });   // the fallback, window busy
-            Assert.ThrowsAny<NullReferenceException>(() =>
-                ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunAsQueuedPressForTest(
-                    () => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1))));
-            Assert.Empty(stops);       // the throw came before the stop pass
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunAsQueuedPressForTest(
+                () => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1)));
+            Assert.Single(stops);      // row C58: the count's throw is caught, the stop pass runs
             Assert.Equal(0, restored); // and the mutes stay
         }
         finally
