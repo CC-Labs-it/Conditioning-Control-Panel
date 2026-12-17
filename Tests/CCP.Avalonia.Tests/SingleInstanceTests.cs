@@ -1131,6 +1131,73 @@ namespace CCP.Avalonia.Tests
             }
         }
 
+        /// <summary>Row C108: a step-down whose proof release throws a kind it does not swallow (stood in by a disposed
+        /// mutex put in the proof's private field by reflection, the reach the C97 and C100 tests use, no new seam) still
+        /// cancels the listener while the marker is held, and then lets the marker go. The real proof is kept aside and
+        /// released on the copy's own thread. No process is closed or killed: every seam is a stand-in, every name carries
+        /// this test's suffix.</summary>
+        [Fact]
+        public void AProofReleaseThatThrowsStillCancelsAndThenLetsTheMarkerGo()
+        {
+            var saved = SaveSeams();
+            using var wedge = new ManualResetEventSlim();
+            LaunchThread? unowned = null;
+            CancellationTokenRegistration probe = default;
+            try
+            {
+                SingleInstance.KillStale = () => 0;
+                SingleInstance.KillUnowned = () => 0;
+                SingleInstance.CloseOlder = () => 0;
+                SingleInstance.ShowAckTimeoutMs = 500;
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                var markerName = SingleInstance.MutexName + suffix + SingleInstance.UnownedTag;
+                bool MarkerHeld()
+                {
+                    using var m = SingleInstance.UnixMutexOptions() is { } options
+                        ? new Mutex(false, markerName, options, out bool created) : new Mutex(false, markerName, out created);
+                    return !created;
+                }
+                using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary!.EndStartupPhase();
+                unowned = new LaunchThread(suffix, _ => Task.CompletedTask);
+                Assert.NotNull(unowned.Instance);
+                const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                var proofField = typeof(SingleInstance).GetField("_unownedProfile", Private);
+                Assert.True(proofField != null, "the test binds the private field name _unownedProfile of SingleInstance; it was renamed");
+                var cts = typeof(SingleInstance).GetField("_cts", Private)?.GetValue(unowned.Instance) as CancellationTokenSource;
+                Assert.True(cts != null, "the test binds the private field name _cts of SingleInstance; it was renamed");
+                int markerHeldAtCancel = -1;                             // -1: the cancel never ran
+                probe = cts!.Token.Register(() => Volatile.Write(ref markerHeldAtCancel, MarkerHeld() ? 1 : 0));
+                Exception? thrown = null;
+                unowned.Run(instance =>
+                {
+                    var real = proofField!.GetValue(instance) as Mutex;
+                    Assert.NotNull(real);
+                    var dead = new Mutex();
+                    dead.Dispose();
+                    proofField!.SetValue(instance, dead);                // its release throws ObjectDisposedException
+                    try { instance!.StepDown(); }
+                    catch (Exception ex) { thrown = ex; }
+                    finally
+                    {
+                        try { real!.ReleaseMutex(); } catch (ApplicationException) { }
+                        real!.Dispose();
+                    }
+                });
+                Assert.IsType<ObjectDisposedException>(thrown);          // the proof step did throw, unswallowed
+                Assert.Equal(1, Volatile.Read(ref markerHeldAtCancel)); // the cancel still ran, with the marker still held
+                Assert.False(MarkerHeld());                              // and then the marker was let go
+            }
+            finally
+            {
+                probe.Dispose();
+                wedge.Set();
+                unowned?.End();
+                RestoreSeams(saved);
+            }
+        }
+
         /// <summary>Row C98: the step-down is called at the start of the desktop exit, before the toy stop and the save, and
         /// Program hands the exit the claimed instance's own step-down. The exit cannot run in a test (it stops the toys
         /// and saves the settings of the profile it runs on), so the two files are read in order, comments left out.</summary>

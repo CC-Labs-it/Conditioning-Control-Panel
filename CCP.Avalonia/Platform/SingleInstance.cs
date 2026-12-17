@@ -74,7 +74,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// save: first its profile proof goes, so a relaunch can no longer end it, then its listener, then the marker, so
         /// the next launch runs as the new copy. Call on the thread that claimed. Does nothing for an owned copy.
         /// Row C100: each field is nulled right after its dispose and the marker goes in a finally, so a second call (the
-        /// one from Dispose) after a first that threw does nothing and cannot throw out of Main.</summary>
+        /// one from Dispose) after a first that threw does nothing and cannot throw out of Main.
+        /// Row C108: the three steps are nested, so a proof step that throws is still followed by the cancel and then the
+        /// marker, in that order; the marker is taken out of its field in one exchange, so it is released only once.</summary>
         public void StepDown()
         {
             if (_unownedMarker == null) return;
@@ -86,13 +88,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     _unownedProfile.Dispose();
                     _unownedProfile = null;
                 }
-                _cts.Cancel();
             }
             finally
             {
-                try { _unownedMarker.ReleaseMutex(); } catch (ApplicationException) { }
-                _unownedMarker.Dispose();
-                _unownedMarker = null;
+                try { _cts.Cancel(); }
+                finally
+                {
+                    var marker = Interlocked.Exchange(ref _unownedMarker, null);
+                    if (marker != null)
+                    {
+                        try { marker.ReleaseMutex(); } catch (ApplicationException) { }
+                        marker.Dispose();
+                    }
+                }
             }
         }
 
