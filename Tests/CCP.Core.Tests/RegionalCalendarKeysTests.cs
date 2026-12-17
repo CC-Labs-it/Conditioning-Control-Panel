@@ -119,6 +119,43 @@ public class RegionalCalendarKeysTests
     public void APlausibleKeyLiesBetween2020AndNextYear(string key, bool plausible) =>
         Assert.Equal(plausible, SeasonRollover.IsPlausibleKey(key, new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc)));
 
+    // Row B235: the local day keys a build stores are Gregorian on a Thai PC.
+    [Fact]
+    public void TheStoredDayKeysAreGregorian()
+    {
+        var day = new DateTime(2026, 12, 17, 10, 0, 0);
+        Assert.Equal("2026-12-17", UnderThai(() => KeywordTriggerChasterCap.DayKey(day)));
+        var s = new AppSettings();
+        UnderThai(() => AmbientBubbleXp.Take(s, 10));
+        Assert.StartsWith(DateTime.Now.Year.ToString(CultureInfo.InvariantCulture) + "-", s.AmbientBubbleXpDayKey);
+    }
+
+    // Row B235: a cap file an older build wrote today in the Thai form still counts as today, so the update never
+    // reopens a used-up trigger onto the member's real lock, and another trigger's record does not prune it.
+    [Fact]
+    public void AChasterCapRowStoredTodayInTheOldFormStillCounts()
+    {
+        var now = new DateTime(2026, 12, 17, 10, 0, 0);
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-b235-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        try
+        {
+            var path = System.IO.Path.Combine(dir, "cap.json");
+            UnderThai(() =>
+            {
+                var thaiToday = now.ToString("yyyy-MM-dd");   // what an older build stored on this PC
+                System.IO.File.WriteAllText(path, "{\"a\":{\"day\":\"" + thaiToday + "\",\"fires\":3,\"seconds\":180}}");
+                var cap = KeywordTriggerChasterCap.Load(path);
+                Assert.Equal(0, cap.Allowance("a", 60, now));
+                cap.Record("b", 60, now);
+                Assert.Equal(0, cap.Allowance("a", 60, now));
+                Assert.Equal(60, cap.Allowance("b", 60, now));
+                return 0;
+            });
+        }
+        finally { try { System.IO.Directory.Delete(dir, true); } catch { } }
+    }
+
     // A probe, not a fix: ModerationCounter parses its own "o" stamps with RoundtripKind and no culture.
     [Fact]
     public void ARoundTripStampReadsAsGregorianOnAThaiPc()

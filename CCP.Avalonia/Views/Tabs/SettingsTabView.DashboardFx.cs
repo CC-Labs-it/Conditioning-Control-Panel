@@ -21,7 +21,9 @@ public partial class SettingsTabView
     private BeatLoop? _mysteryBreath, _mysteryFlip, _logoDecoration;
     private bool _decorationAmbient, _decorationTransitions, _mysteryShown, _mysteryWanted;
     private string? _mysteryArtKey;
-    private string TodayStamp => DateTime.Now.ToString("yyyy-MM-dd");
+    // Row B235: a Gregorian stamp; one an older build wrote today in the member's own calendar still counts as opened.
+    private static string TodayStamp => ConditioningControlPanel.Services.LocalDayKey.For(DateTime.Now);
+    private static bool OpenedToday => ConditioningControlPanel.Services.LocalDayKey.IsSameDay(CoreSettings.Current.DailyGiftLastRevealDate, DateTime.Now);
     private ScaleTransform BadgeScale => (ScaleTransform)((TransformGroup)MysteryBadge.RenderTransform!).Children[0];
 
     private void InitializeDashboardDecoration()
@@ -49,7 +51,7 @@ public partial class SettingsTabView
         _decorationAmbient = ambient;
         _decorationTransitions = transitions;
         RefreshMysteryFace();
-        bool unopened = CoreSettings.Current.DailyGiftLastRevealDate != TodayStamp;
+        bool unopened = !OpenedToday;
         MysteryBadge.IsVisible = unopened;
         bool visible = IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { WindowState: not WindowState.Minimized };
         if (!visible) { _mysteryWanted = false; SettleMysteryFace(false); }
@@ -122,7 +124,7 @@ public partial class SettingsTabView
         _mysteryWanted = reveal;
         if (reveal)
         {
-            if (CoreSettings.Current.DailyGiftLastRevealDate != TodayStamp)
+            if (!OpenedToday)
             {
                 CoreSettings.Current.DailyGiftLastRevealDate = TodayStamp;
                 CoreSettings.Save();

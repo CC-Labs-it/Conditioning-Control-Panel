@@ -200,7 +200,7 @@ internal static class VideoDiag
                 using var fs = new FileStream(_path, FileMode.Append, FileAccess.Write,
                     FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.WriteThrough);
                 using var sw = new StreamWriter(fs, Encoding.UTF8);
-                var today = DateTime.Now.ToString("yyyy-MM-dd");
+                var today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);   // row B235
                 if (fs.Length == 0 || _headerDate != today)
                 {
                     _headerDate = today;
