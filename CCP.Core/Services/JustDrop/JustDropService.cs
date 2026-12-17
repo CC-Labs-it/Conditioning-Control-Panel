@@ -115,6 +115,8 @@ namespace ConditioningControlPanel.Services.JustDrop
         public static async Task RefreshAvailabilityAsync()
         {
             if (Withheld) return;   // nothing the server can say would matter
+            // Offline Mode cuts every connection (review PV2): leave the flag as an unreachable server does.
+            if (CoreSettings.Current.OfflineMode) return;
 
             try
             {

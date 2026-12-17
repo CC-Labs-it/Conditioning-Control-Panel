@@ -45,6 +45,30 @@ public sealed class ServerBannerFeedTests
         Assert.Null(await Banner("{\"enabled\":true,\"version\":\"9.0\"}", HttpStatusCode.InternalServerError));
     }
 
+    /// <summary>Review finding PV2 (row B40): in Offline Mode the three config getters send nothing and answer as
+    /// an unreachable server does.</summary>
+    [Fact]
+    public async Task OfflineModeSendsNoConfigRequest()
+    {
+        var offline = new ConditioningControlPanel.Models.AppSettings { OfflineMode = true };
+        var announcement = new Feed("{\"enabled\":true,\"id\":\"a1\",\"title\":\"Hello\"}");
+        Assert.Null(await new V2AuthService(() => offline, announcement).GetAnnouncementAsync("uid-1"));
+        Assert.Null(announcement.Path);
+        var banner = new Feed("{\"enabled\":true,\"version\":\"9.0.0\"}");
+        Assert.Null(await new V2AuthService(() => offline, banner).GetUpdateBannerAsync(Current));
+        Assert.Null(banner.Path);
+        var marquee = new Feed("{\"message\":\"Spiral night\"}");
+        var bodies = 0;
+        Assert.Null(await new V2AuthService(() => offline, marquee).GetMarqueeMessageAsync(_ => bodies++));
+        Assert.Null(marquee.Path);
+        Assert.Equal(0, bodies);
+
+        // The same answers online reach the network.
+        var online = new ConditioningControlPanel.Models.AppSettings { OfflineMode = false };
+        Assert.NotNull(await new V2AuthService(() => online, announcement).GetAnnouncementAsync("uid-1"));
+        Assert.Equal("/config/announcement", announcement.Path);
+    }
+
     [Fact]
     public async Task MarqueeFeedReturnsTheMessageOrNull()
     {

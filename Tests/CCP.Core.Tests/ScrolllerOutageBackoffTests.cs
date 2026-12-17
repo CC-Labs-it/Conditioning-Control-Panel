@@ -41,6 +41,28 @@ public sealed class ScrolllerOutageBackoffTests : IDisposable
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
+    /// <summary>Review findings PV2 and Z4 (row B40): Offline Mode asks Scrolller for no post list.</summary>
+    [Fact]
+    public async Task OfflineModeSendsNoPostListRequest()
+    {
+        var settings = ConditioningControlPanel.CoreSettings.Current;
+        var wasOffline = settings.OfflineMode;
+        int calls = 0;
+        ScrolllerSource.SendGraphQlOverride = (_, _) =>
+        {
+            calls++;
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{\"data\":{\"getSubreddit\":{\"id\":\"1\",\"url\":\"/r/test\",\"title\":\"t\",\"isNsfw\":false,\"videoCount\":5,\"children\":{\"iterator\":null,\"items\":[]}}}}"));
+        };
+        try
+        {
+            settings.OfflineMode = true;
+            Assert.Null(await new ScrolllerSource().FetchPageAsync(new FeedChannelState { Name = "sub1" }, FeedMediaKind.Image, CancellationToken.None));
+            Assert.Equal(0, calls);
+            Assert.Equal(DateTime.MinValue, ScrolllerSource.OutageUntilUtc);
+        }
+        finally { settings.OfflineMode = wasOffline; }
+    }
+
     [Fact]
     public async Task Repeated522TripsOutageBackoffShortCircuitsCallsAndRecoversOn200()
     {

@@ -435,6 +435,8 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
         // Licence switch off: answer exactly like a failed request, so every caller falls back
         // the way it already does when the network is down. Nothing leaves the machine.
         if (!ScrolllerPolicy.Enabled) return null;
+        // Offline Mode cuts every connection (review PV2, Z4): the post list is asked for nothing either.
+        if (CoreSettings.Current.OfflineMode) return null;
         if (UtcNow().Ticks < Volatile.Read(ref _outageUntilTicks)) return null;
         await RequestGate.WaitAsync(ct).ConfigureAwait(false);
         try
