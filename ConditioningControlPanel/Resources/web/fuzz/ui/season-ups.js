@@ -10,8 +10,11 @@
  *                 taking no presses. A slow twinkle in CSS (no frame loop), one dim every 3.4 to 5.8 s per bulb, steady
  *                 under Gentle visuals and reduced motion.
  *
- * Both are bought per run like every other Look and switch on and off after that (the Dark chip's way). The Bauble is a
- * Button Shop style (ui/button-shop.js, ui/button-face-art.js), not here. The second sticker (x_snow) counts presses that
+ * Both are bought ONCE and kept forever (owner survey 2026-12-17, "Buy once, keep forever"): the purchase writes the
+ * lifetime mark, and every later run starts with the thing owned, free, switched the way the player left it
+ * (sim/season.js keepSeasonUps, called here before the first paint). After the purchase a chip switches on and off (the
+ * Dark chip's way). The Bauble is a Button Shop style (ui/button-shop.js, ui/button-face-art.js), not here; the same call
+ * puts a kept Bauble in the Button Shop's wardrobe. The second sticker (x_snow) counts presses that
  * knocked snow off, in season, through the same lifetime counter the antler sticker uses (sim/stickers.js noteLife).
  *
  * In season every player gets the chips (each once the run's total reaches the shop's reveal rule for its price). Off
@@ -24,7 +27,7 @@ import { makeContext } from './context.js';
 import { chip, sfx, squish } from './unlocks/basics/fx.js';
 import { whole } from '../sim/format.js';
 import { brandText } from '../data/brand.js';
-import { isChristmas, markSeasonUp, seasonRowShows, SEASON_UPS, SEASON_UPS_KEY } from '../sim/season.js';
+import { isChristmas, keepSeasonUps, markSeasonUp, seasonRowShows, setSeasonSwitch, SEASON_UPS, SEASON_UPS_KEY } from '../sim/season.js';
 
 export const UPS_SCOPE = SEASON_UPS_KEY;
 export const SNOW_EVENT = 'tc:snow-knocked';
@@ -198,6 +201,8 @@ function run(ctx, engine, on) {
     if (own()[c.id]) {
       live()[c.id] = !isOn(c.id);
       ctx.store.set('on', live());
+      setSeasonSwitch(engine.life, c.id, live()[c.id]);   // kept forever: the next run starts with the switch where it was left
+      engine.save?.();
       sfx(ctx, 'sfx/ui_equip.mp3', 0.4);
       squish(ctx, el, 0.6);
       paintChip(c, el);
@@ -257,6 +262,8 @@ function run(ctx, engine, on) {
   win.addEventListener(SNOW_EVENT, onKnock);
   ctx.cleanup(() => win.removeEventListener(SNOW_EVENT, onKnock));
 
+  /* buy once, keep forever: what the player bought in a season is this run's from its first second, at no price */
+  if (keepSeasonUps(engine.run, engine.life)) engine.save?.();
   syncMarks();
   paintChips();
   paintLights();

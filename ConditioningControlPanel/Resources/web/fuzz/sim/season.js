@@ -66,3 +66,45 @@ export function markSeasonUp(life, id) {
   bag.own[id] = 1;
   return true;
 }
+
+/* ---- buy once, keep forever (owner survey 2026-12-17: "Buy once, keep forever") ----
+ * A Christmas thing bought once in a season is owned from the start of every later run, free, all year. The lifetime mark
+ * above is the proof of the purchase; keepSeasonUps copies it into the run's own bags, so every reader of a run (the two
+ * chips, the Button Shop, the wardrobe) finds an owned thing and nothing asks for its price again. */
+const isBag = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+/** Remembers a kept Look's switch for later runs: a Look the player switched off starts the next run switched off. */
+export function setSeasonSwitch(life, id, on) {
+  if (!life || typeof id !== 'string' || !id) return;
+  life.store ||= {};
+  const bag = isBag(life.store[SEASON_UPS_KEY]) ? life.store[SEASON_UPS_KEY] : (life.store[SEASON_UPS_KEY] = {});
+  if (!isBag(bag.off)) bag.off = {};
+  if (on) delete bag.off[id]; else bag.off[id] = 1;
+}
+/** Hands this run what the player bought in a season: the two Looks into run.store.season_ups (owned, and switched the way
+ *  the player left them), the Bauble into the Button Shop's run.store.bubble.faces. A run that already owns a thing keeps
+ *  its own switch, and ids this game does not know are left alone. Answers true when the run changed. Never throws. */
+export function keepSeasonUps(run, life) {
+  if (!isBag(run)) return false;
+  const marks = seasonMarks(life);
+  if (!marks.length) return false;
+  const off = life.store[SEASON_UPS_KEY].off;
+  const store = isBag(run.store) ? run.store : (run.store = {});
+  let changed = false;
+  for (const id of marks) {
+    if (id === 'bauble') {
+      const bubble = isBag(store.bubble) ? store.bubble : (store.bubble = {});
+      if (bubble.faces?.bauble === true) continue;
+      bubble.faces = { ...(isBag(bubble.faces) ? bubble.faces : {}), bauble: true };
+      changed = true;
+    } else if (SEASON_UP_IDS.includes(id)) {
+      const mine = isBag(store[SEASON_UPS_KEY]) ? store[SEASON_UPS_KEY] : (store[SEASON_UPS_KEY] = {});
+      if (!isBag(mine.own)) mine.own = {};
+      if (mine.own[id]) continue;
+      mine.own[id] = 1;
+      if (!isBag(mine.on)) mine.on = {};
+      mine.on[id] = !(isBag(off) && off[id]);
+      changed = true;
+    }
+  }
+  return changed;
+}

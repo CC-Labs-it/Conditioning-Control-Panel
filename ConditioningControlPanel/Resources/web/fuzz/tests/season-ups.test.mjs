@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { markSeasonUp, seasonMarks, seasonRowShows, SEASON_UPS, SEASON_UP_IDS, SEASON_UPS_KEY } from '../sim/season.js';
+import { keepSeasonUps, markSeasonUp, seasonMarks, seasonRowShows, setSeasonSwitch, SEASON_UPS, SEASON_UP_IDS, SEASON_UPS_KEY } from '../sim/season.js';
 import { chipRows, countsClear, LIGHTS, lightsHtml, lightsLayout, mountSeasonUps, revealed, shovelAsk, SNOW_EVENT, UPS_CHIPS, UPS_CSS, UPS_SCOPE } from '../ui/season-ups.js';
 import { LIFE_TALLIES, STICKER_BY_ID } from '../data/content/stickers.js';
 import { met, noteLife, shown, syncLife } from '../sim/stickers.js';
@@ -80,6 +80,53 @@ test('the lifetime mark keeps ids it does not know', () => {
   assert.deepEqual(seasonMarks({ store: { [SEASON_UPS_KEY]: { own: [1, 2] } } }), []);
   const back = parse(serialize(null, life, {}));
   assert.deepEqual(seasonMarks(back.life).sort(), ['shovel', 'snow_globe_2027']);
+});
+
+test('buy once, keep forever: a thing bought in a season is owned from the start of every later run, at no price', () => {
+  const life = createLife();
+  const plain = { store: {} };
+  assert.equal(keepSeasonUps(plain, life), false, 'no mark: a run is left as it is');
+  assert.deepEqual(plain.store, {});
+  markSeasonUp(life, 'lights'); markSeasonUp(life, 'bauble');
+  life.store[SEASON_UPS_KEY].own.snow_globe_2027 = 1;
+  const run = { store: {} };
+  assert.equal(keepSeasonUps(run, life), true);
+  assert.deepEqual(run.store[SEASON_UPS_KEY], { own: { lights: 1 }, on: { lights: true } }, 'the Look is owned and on; the shovel was never bought, an unknown id is left alone');
+  assert.equal(run.store.bubble.faces.bauble, true, 'the Bauble is the run\'s own in the Button Shop');
+  assert.ok(wardrobeSkins({ owned: { bubble: 1 }, off: {}, store: run.store }).includes('bauble'));
+  assert.equal(keepSeasonUps(run, life), false, 'once per run');
+  assert.deepEqual(chipRows({ own: run.store[SEASON_UPS_KEY].own, on: false, life, total: 0 }).map((c) => c.id), ['lights'], 'shown owned from the first second, off season too');
+  /* faces and picks a run already has are kept */
+  const worn = { store: { bubble: { faces: { emi: true }, choice: 'emi' } } };
+  keepSeasonUps(worn, life);
+  assert.deepEqual(worn.store.bubble, { faces: { emi: true, bauble: true }, choice: 'emi' });
+  /* a Look the player switched off starts the next run off, and on again once they switch it on */
+  setSeasonSwitch(life, 'lights', false);
+  const next = { store: {} };
+  keepSeasonUps(next, life);
+  assert.equal(next.store[SEASON_UPS_KEY].on.lights, false);
+  /* the mark, the switch and the unknown id survive a save */
+  const back = parse(serialize(null, life, {}));
+  assert.deepEqual(seasonMarks(back.life).sort(), ['bauble', 'lights', 'snow_globe_2027']);
+  assert.deepEqual(back.life.store[SEASON_UPS_KEY].off, { lights: 1 });
+  setSeasonSwitch(life, 'lights', true);
+  const later = { store: {} };
+  keepSeasonUps(later, life);
+  assert.equal(later.store[SEASON_UPS_KEY].on.lights, true);
+  /* a run that already owns the Look keeps its own switch */
+  const only = createLife(); markSeasonUp(only, 'shovel');
+  const mid = { store: { [SEASON_UPS_KEY]: { own: { shovel: 1 }, on: { shovel: false } } } };
+  assert.equal(keepSeasonUps(mid, only), false);
+  assert.equal(mid.store[SEASON_UPS_KEY].on.shovel, false);
+  assert.equal(keepSeasonUps(null, life), false);
+  assert.equal(keepSeasonUps({}, null), false);
+  /* the mount hands the run its things before the first paint, and a switch is remembered for life */
+  const ups = code('../ui/season-ups.js');
+  assert.ok(ups.includes('if (keepSeasonUps(engine.run, engine.life)) engine.save?.();'), 'the mount keeps');
+  assert.ok(ups.indexOf('keepSeasonUps(engine.run, engine.life)') < ups.lastIndexOf('paintChips();'), 'before the first paint');
+  assert.ok(ups.includes('setSeasonSwitch(engine.life, c.id, live()[c.id]);'), 'a switch is remembered');
+  /* nothing is spent on a kept thing: the only spend is the first purchase */
+  assert.equal(ups.split('ctx.spend(').length - 1, 1);
 });
 
 test('shovel: a pile pays its whole ask outside the shared side budget, so no other prize shrinks', () => {
