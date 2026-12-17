@@ -72,12 +72,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             void Refresh() => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
+                // Row B81: the system-key block follows the Lockdown first and on its own, so a failing paint below
+                // (or the window's visuals already closed) never leaves Win, Alt+Tab and Alt+F4 blocked after the run.
+                try { Platform.Win32Input.ApplyLockdown(LockdownActive, CoreSettings.Current.LockdownBlockSystemKeys); }   // WPF Lab.cs:621/714
+                catch (System.Exception ex) { Serilog.Log.Warning(ex, "Lockdown: system-key block update failed"); }
                 if (_lockdownVisualsClosed) return;
                 if (Named<global::Avalonia.Controls.Button>("BtnBackToLauncher") is { } door) door.IsEnabled = !LockdownActive;
                 // WPF SetLockdownBadge (Lab.cs:672/753/794): the badge shows for the whole run, seeded.
                 if (Named<global::Avalonia.Controls.Border>("LockdownBadge") is { } badge) badge.IsVisible = LockdownActive;
                 PaintLockdownBadge();
-                Platform.Win32Input.ApplyLockdown(LockdownActive, CoreSettings.Current.LockdownBlockSystemKeys);   // WPF Lab.cs:621/714
                 ApplyLockdownTheme(LockdownActive);
                 RefreshLockdownGate();   // WPF 605c451ae: the padlock stands down for the run, back after it
             });
