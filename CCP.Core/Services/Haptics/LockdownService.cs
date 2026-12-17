@@ -298,6 +298,9 @@ public class LockdownService : IDisposable
         // Emergency Exit restarts could ever earn the long-lockdown achievement.
         LastActiveDuration = UtcNow() - _startedAt;
         _isActive = false;
+        // Row C43: what this Lockdown forced ends with it, so the two recorded-value accessors answer the live values
+        // again. Cleared only once the Lockdown no longer runs: every reader checks that a Lockdown runs first.
+        (ForcedStrictLock, DisabledPanicKey) = (false, false);
         RaiseRunningChanged(false);
 
         Log.Information("Lockdown deactivated after {Minutes:F1} minutes", LastActiveDuration.TotalMinutes);

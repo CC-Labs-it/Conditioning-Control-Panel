@@ -221,6 +221,23 @@ public sealed class RecoveryRuleOwnValueTests : IDisposable
         Assert.True(disk.PanicKeyEnabled);
     }
 
+    // Row C43: after the end, what the Lockdown forced is gone, so the recorded-value accessors answer the live values
+    // (the member's own choices made after the Lockdown), not the last Lockdown's record.
+    [Fact]
+    public void After_the_end_the_recorded_values_answer_the_live_ones()
+    {
+        MemberOwns(strict: false, panic: true);
+        var ld = Start();
+        Assert.True(ld.ForcedStrictLock);
+        Assert.True(ld.DisabledPanicKey);
+        ld.Deactivate();
+        (S.StrictLockEnabled, S.PanicKeyEnabled) = (true, false);   // the member's choices after the end
+        Assert.False(ld.ForcedStrictLock);
+        Assert.False(ld.DisabledPanicKey);
+        Assert.Equal(S.StrictLockEnabled, ld.RecordedStrictLock);
+        Assert.Equal(S.PanicKeyEnabled, ld.RecordedPanicKey);
+    }
+
     // C9 and the accessors: a Lockdown that forced nothing reports the live values as the member's own, so a preset
     // saved during it and a controller's write both read the member's current choice.
     [Fact]
