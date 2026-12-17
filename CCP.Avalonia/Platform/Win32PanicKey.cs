@@ -214,8 +214,7 @@ internal static class Win32PanicKey
                 _onPress();
         }
         catch (Exception ex) { Log.Warning(ex, "Panic key: the press handler failed"); }
-        try { KeyDown?.Invoke(vk, VirtualKeys.NameOf(vk)); }
-        catch (Exception ex) { Log.Warning(ex, "Panic key: a key-down listener failed"); }
+        RaiseEach(KeyDown, vk, "key-down");   // row C37: each subscriber on its own, in order
         // She's Listening push-to-talk rides the same hook (WPF GlobalKeyboardHook), as on X11.
         try
         {
@@ -236,7 +235,24 @@ internal static class Win32PanicKey
     /// <summary>One key-up on the listener thread.</summary>
     internal static void OnUp(int vk)
     {
-        if (vk == _boundVk) HeldPanic.Up();
-        KeyUp?.Invoke(vk, VirtualKeys.NameOf(vk));
+        // The panic key's own down flag first, then every subscriber on its own (row C37): one throwing key-up
+        // listener never leaves another's down flag (the Escape or pause hold, the leash's hold-to-cut) stuck.
+        try { if (vk == _boundVk) HeldPanic.Up(); }
+        catch (Exception ex) { Log.Warning(ex, "Panic key: clearing the held press failed"); }
+        RaiseEach(KeyUp, vk, "key-up");
+    }
+
+    /// <summary>Row C37: a key event's subscribers are raised one by one from its invocation list, in subscription
+    /// order, each in its own try, so one listener's throw never skips the next (the first-show Escape close, the
+    /// keyword trigger's key handler, the leash's hold-to-cut).</summary>
+    private static void RaiseEach(Action<int, string?>? handlers, int vk, string what)
+    {
+        if (handlers is null) return;
+        string? name;
+        try { name = VirtualKeys.NameOf(vk); }
+        catch (Exception ex) { Log.Warning(ex, "Panic key: naming key {Vk} failed", vk); name = null; }
+        foreach (var d in handlers.GetInvocationList())
+            try { ((Action<int, string?>)d)(vk, name); }
+            catch (Exception ex) { Log.Warning(ex, "Panic key: a {What} listener failed", what); }
     }
 }

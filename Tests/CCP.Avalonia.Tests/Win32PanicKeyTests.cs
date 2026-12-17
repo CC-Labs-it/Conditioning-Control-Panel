@@ -99,6 +99,37 @@ public sealed class Win32PanicKeyTests
         }
     }
 
+    // Row C37: the key-down and key-up subscribers are raised one by one, so the first one throwing never skips the
+    // second (on key-down the first-show Escape close or the keyword trigger; on key-up a down flag left stuck).
+    [Fact]
+    public void AThrowingKeySubscriberNeverSkipsTheNextOne()
+    {
+        var downs = new List<int>();
+        var held = false;
+        void Throws(int vk, string? n) => throw new InvalidOperationException("first listener");
+        void Down(int vk, string? n) { downs.Add(vk); held = true; }
+        void Up(int vk, string? n) => held = false;
+        Win32PanicKey.KeyDown += Throws;
+        Win32PanicKey.KeyDown += Down;
+        Win32PanicKey.KeyUp += Throws;
+        Win32PanicKey.KeyUp += Up;
+        try
+        {
+            Win32PanicKey.OnDown(VirtualKeys.Of("F22"), T0);
+            Assert.Equal(new[] { VirtualKeys.Of("F22") }, downs);
+            Assert.True(held);
+            Win32PanicKey.OnUp(VirtualKeys.Of("F22"));
+            Assert.False(held);
+        }
+        finally
+        {
+            Win32PanicKey.KeyDown -= Throws;
+            Win32PanicKey.KeyDown -= Down;
+            Win32PanicKey.KeyUp -= Throws;
+            Win32PanicKey.KeyUp -= Up;
+        }
+    }
+
     [Fact]
     public void LockdownConsentNamesTheBlockedKeysOnlyWhereTheyAreBlocked()
     {
