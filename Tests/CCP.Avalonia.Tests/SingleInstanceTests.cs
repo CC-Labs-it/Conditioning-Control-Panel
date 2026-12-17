@@ -1083,6 +1083,36 @@ namespace CCP.Avalonia.Tests
             }
         }
 
+        /// <summary>Row C98: the step-down is called at the start of the desktop exit, before the toy stop and the save, and
+        /// Program hands the exit the claimed instance's own step-down. The exit cannot run in a test (it stops the toys
+        /// and saves the settings of the profile it runs on), so the two files are read in order, comments left out.</summary>
+        [Fact]
+        public void TheDesktopExitStepsTheCopyDownBeforeTheToyStopAndTheSave()
+        {
+            var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(ThisFolder(), "..", ".."));
+            static string Code(string path) =>
+                System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(path), @"//[^\n]*", "");
+
+            var app = Code(System.IO.Path.Combine(root, "CCP.Avalonia", "App.axaml.cs"));
+            int start = app.IndexOf("private void OnDesktopExit(", StringComparison.Ordinal);
+            Assert.True(start >= 0, "App.axaml.cs no longer has OnDesktopExit");
+            var exit = app[start..];
+            int stepDown = exit.IndexOf("DesktopExiting?.Invoke()", StringComparison.Ordinal);
+            int toys = exit.IndexOf("StopHapticsForExit()", StringComparison.Ordinal);
+            int save = exit.IndexOf("SaveSettingsOnExit(", StringComparison.Ordinal);
+            Assert.True(stepDown > 0, "the desktop exit no longer calls the step-down");
+            Assert.True(toys > 0 && save > 0, "the toy stop or the save moved out of the desktop exit; update this test");
+            Assert.True(stepDown < toys, "the step-down must run before the toy stop");
+            Assert.True(stepDown < save, "the step-down must run before the save");
+
+            var program = Code(System.IO.Path.Combine(root, "CCP.Avalonia", "Program.cs"));
+            int claim = program.IndexOf("using var instance = Platform.SingleInstance.Claim(", StringComparison.Ordinal);
+            int assign = program.IndexOf("App.DesktopExiting = instance.StepDown;", StringComparison.Ordinal);
+            int run = program.IndexOf("StartWithClassicDesktopLifetime(", StringComparison.Ordinal);
+            Assert.True(claim >= 0 && run > claim, "Program no longer claims the instance before it runs the app; update this test");
+            Assert.True(assign > claim && assign < run, "Program must hand the exit the claimed instance's step-down before the app runs");
+        }
+
         /// <summary>Row C89 T5: the new pipe is one character longer than the show pipe and never equal to it. On Unix .NET
         /// puts a pipe at the temp folder plus "CoreFxPipe_" plus its name, and a socket path holds 107 characters: with
         /// the default "/tmp/" a user name of 32 and a profile suffix of 13 still fit.</summary>
