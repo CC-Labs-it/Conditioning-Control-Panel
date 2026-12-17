@@ -1017,10 +1017,12 @@ namespace CCP.Avalonia.Tests
         /// <summary>Row C97: the step-down drops the copy's proof BEFORE it stops its listener. A relaunch already waiting on
         /// a copy whose show is stuck reads "no answer" the moment that listener stops and asks for the copy to be ended;
         /// by then the proof must be gone, so a real kill would find nothing to end. A callback on the copy's own
-        /// cancellation token (reached by reflection, no new seam) runs on the copy's thread inside the step-down, after the
-        /// listener's wait for the show was cancelled, and holds the rest of the step-down until the kill stand-in has
-        /// looked, so a step-down that still held its proof at that moment is caught every time, not by chance. No process
-        /// is closed or killed: every seam is a stand-in, every name carries this test's suffix.</summary>
+        /// cancellation token (reached by reflection, no new seam) runs inside the cancel and holds the rest of the
+        /// step-down until the kill stand-in has looked, so a step-down that still held its proof at that moment is caught
+        /// every time, not by chance. Row C109: the test asserts the hold ran on the thread that called the step-down, so a
+        /// cancel moved off that thread cannot pass by timing; a relaunch that gave up before the step-down began fails
+        /// with its own message, not as an order failure. No process is closed or killed: every seam is a stand-in, every
+        /// name carries this test's suffix.</summary>
         [Fact]
         public void ARelaunchWaitingOnAClosingCopyFindsItsProofGone()
         {
@@ -1033,6 +1035,7 @@ namespace CCP.Avalonia.Tests
             LaunchThread? closing = null;
             (Thread Thread, ManualResetEventSlim Done, System.Runtime.CompilerServices.StrongBox<SingleInstance?> Result)? relaunch = null;
             int unownedKills = 0, proofAtKill = -1;   // -1: the kill stand-in never looked
+            int stepDownBegun = 0, killBeforeStepDown = -1, holdThread = 0, stepDownThread = 0;
             CancellationTokenRegistration hold = default;
             try
             {
@@ -1042,6 +1045,7 @@ namespace CCP.Avalonia.Tests
                 SingleInstance.KillUnowned = () =>
                 {
                     Interlocked.Increment(ref unownedKills);
+                    Volatile.Write(ref killBeforeStepDown, Volatile.Read(ref stepDownBegun) == 0 ? 1 : 0);
                     Volatile.Write(ref proofAtKill, SingleInstance.HasProfileMarker(me, tagged) ? 1 : 0);
                     looked.Set();
                     return 0;
@@ -1054,17 +1058,32 @@ namespace CCP.Avalonia.Tests
                 closing = new LaunchThread(suffix, _ => { asked.Set(); return stuck.Task; });
                 Assert.NotNull(closing.Instance);
                 Assert.True(SingleInstance.HasProfileMarker(me, tagged));
-                // The hold: registered on the copy's own token before the listener's wait for the show is, so the cancel
-                // runs it after that wait has ended, on the copy's thread, inside the step-down.
+                // The hold: a callback on the copy's own token, so the cancel runs it inside the step-down and the rest of
+                // the step-down waits until the kill stand-in has looked. Whether the cancel runs it before or after the
+                // listener's own callback on that token, the relaunch reads no answer while the hold waits (at once, or
+                // when its answer wait runs out), so the verdict does not rest on the order of the token's callbacks.
                 var cts = typeof(SingleInstance).GetField("_cts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
                     ?.GetValue(closing.Instance) as CancellationTokenSource;
-                Assert.NotNull(cts);
-                hold = cts!.Token.Register(() => looked.Wait(TimeSpan.FromSeconds(10)));
+                Assert.True(cts != null, "the test binds the private field name _cts of SingleInstance by reflection; it was renamed or retyped");
+                hold = cts!.Token.Register(() =>
+                {
+                    Volatile.Write(ref holdThread, Environment.CurrentManagedThreadId);
+                    looked.Wait(TimeSpan.FromSeconds(10));
+                });
                 relaunch = ClaimOnAThread(suffix, null);
                 Assert.True(asked.Wait(TimeSpan.FromSeconds(20)));      // the copy's show is stuck; the relaunch waits
-                closing.Run(instance => instance!.StepDown());
+                closing.Run(instance =>
+                {
+                    Volatile.Write(ref stepDownThread, Environment.CurrentManagedThreadId);
+                    Volatile.Write(ref stepDownBegun, 1);
+                    instance!.StepDown();
+                });
                 Assert.True(relaunch.Value.Done.Wait(TimeSpan.FromSeconds(20)));
                 Assert.Equal(1, Volatile.Read(ref unownedKills));       // the relaunch read no answer and asked for the end
+                Assert.True(Volatile.Read(ref killBeforeStepDown) == 0,
+                    "the relaunch gave up before the step-down released the proof (its answer wait ran out before the step-down began): a slow run, not an order failure");
+                Assert.True(Volatile.Read(ref holdThread) != 0 && Volatile.Read(ref holdThread) == Volatile.Read(ref stepDownThread),
+                    "the hold did not run on the thread that called the step-down, so it did not hold the step-down and the order below is not proven");
                 Assert.Equal(0, Volatile.Read(ref proofAtKill));        // and the proof was already gone
             }
             finally
@@ -1073,13 +1092,19 @@ namespace CCP.Avalonia.Tests
                 hold.Dispose();
                 stuck.TrySetResult();
                 wedge.Set();
-                if (relaunch is { } r)
+                try
                 {
-                    if (r.Done.Wait(TimeSpan.FromSeconds(20))) r.Result.Value?.Dispose();
-                    r.Done.Dispose();
+                    if (relaunch is { } r)
+                    {
+                        try { if (r.Done.Wait(TimeSpan.FromSeconds(20))) r.Result.Value?.Dispose(); }
+                        finally { r.Done.Dispose(); }
+                    }
                 }
-                closing?.End();
-                RestoreSeams(saved);
+                finally
+                {
+                    closing?.End();
+                    RestoreSeams(saved);
+                }
             }
         }
 
@@ -1107,8 +1132,8 @@ namespace CCP.Avalonia.Tests
                 Assert.NotNull(unowned.Instance);
                 var cts = typeof(SingleInstance).GetField("_cts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
                     ?.GetValue(unowned.Instance) as CancellationTokenSource;
-                Assert.NotNull(cts);
-                fault = cts!.Token.Register(() => throw new InvalidOperationException("the cancel failed"));
+                Assert.True(cts != null, "the test binds the private field name _cts of SingleInstance by reflection; it was renamed or retyped");
+                fault =cts!.Token.Register(() => throw new InvalidOperationException("the cancel failed"));
                 Exception? first = null, second = null;
                 unowned.Run(instance =>
                 {
