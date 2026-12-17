@@ -162,12 +162,13 @@ public class RemoteHoldingsTests
         finally { Directory.Delete(dir, true); }
     }
 
-    // Review finding HB3 (row B43): the healed values are saved before the file goes; a failed save keeps it.
+    // Review finding HB3 (row B43): the healed values are saved before the file goes. Row C11: a failed save is
+    // tried twice more and the file goes either way, so it never outlives the launch that healed it.
     [Theory]
     [InlineData("saved")]
     [InlineData("refused")]
     [InlineData("threw")]
-    public void The_launch_heal_saves_before_it_deletes_and_keeps_the_file_when_the_save_fails(string save)
+    public void The_launch_heal_saves_before_it_deletes_the_file(string save)
     {
         var dir = Path.Combine(Path.GetTempPath(), "ccp-remote-holdings-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -184,13 +185,44 @@ public class RemoteHoldingsTests
             var fileAtSave = false;
             Assert.Equal(1, RemoteHoldings.HealOnLaunch(dir, onDisk, () =>
             {
-                fileAtSave = File.Exists(path);
+                fileAtSave |= File.Exists(path);
                 Assert.True(onDisk.SpiralEnabled);   // the healed value is what gets saved
                 return save == "saved" ? true : save == "refused" ? false : throw new IOException("disk full");
-            }));
+            }, out var deleted));
             Assert.True(fileAtSave);
-            Assert.Equal(save != "saved", File.Exists(path));
+            Assert.True(deleted.Wait(TimeSpan.FromSeconds(10)));
+            Assert.False(File.Exists(path));
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    // Row C11: a save that fails once then works keeps nothing; one that always fails deletes the file and warns.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_failed_heal_save_is_tried_twice_more_and_the_file_goes_either_way(bool alwaysFails)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-remote-holdings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var sink = new global::CCP.Core.Tests.SessionJournalHealOrderTests.WarningSink();
+        var previous = Serilog.Log.Logger;
+        using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        Serilog.Log.Logger = logger;
+        try
+        {
+            var path = Path.Combine(dir, RemoteHoldings.FileName);
+            var s = new AppSettings { SpiralEnabled = true };
+            var h = TakeFrom(s);
+            ControllerWrites(h, s, RemoteHeld.Spiral, 0);
+            RemoteHoldings.Save(dir, h);
+            var saves = 0;
+            Assert.Equal(1, RemoteHoldings.HealOnLaunch(dir, new AppSettings { SpiralEnabled = false },
+                () => ++saves > 1 && !alwaysFails, out var deleted));
+            Assert.True(deleted.Wait(TimeSpan.FromSeconds(10)));
+            Assert.Equal(alwaysFails ? 3 : 2, saves);
+            Assert.False(File.Exists(path));
+            Assert.Equal(alwaysFails, sink.Lines.Any(l => l.Contains("after three tries") && l.Contains(RemoteHoldings.FileName)));
+        }
+        finally { Serilog.Log.Logger = previous; Directory.Delete(dir, true); }
     }
 }
