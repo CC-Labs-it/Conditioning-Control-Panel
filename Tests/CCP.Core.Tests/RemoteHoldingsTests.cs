@@ -162,6 +162,37 @@ public class RemoteHoldingsTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // Row C13: a file that cannot be READ (held by another process here) is left for the next launch and changes
+    // nothing: not the wearer's Strict Lock, not spiral. Only a file read and not parsed fails open (theory above).
+    [Fact]
+    public void A_hand_back_file_that_cannot_be_read_is_left_and_changes_nothing()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-remote-holdings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var s = new AppSettings { SpiralEnabled = true };
+            var h = TakeFrom(s);
+            ControllerWrites(h, s, RemoteHeld.Spiral, 0);
+            RemoteHoldings.Save(dir, h);
+            var path = Path.Combine(dir, RemoteHoldings.FileName);
+            var onDisk = new AppSettings { StrictLockEnabled = true, SpiralEnabled = false, PanicKeyEnabled = true };
+            var saves = 0;
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Assert.Equal(0, RemoteHoldings.HealOnLaunch(dir, onDisk, () => { saves++; return true; }));
+            Assert.True(onDisk.StrictLockEnabled);
+            Assert.False(onDisk.SpiralEnabled);
+            Assert.Equal(0, saves);
+            Assert.True(File.Exists(path));
+            // The next launch, with the file free again, hands spiral back as usual.
+            Assert.Equal(1, RemoteHoldings.HealOnLaunch(dir, onDisk, () => { saves++; return true; }));
+            Assert.True(onDisk.SpiralEnabled);
+            Assert.True(onDisk.StrictLockEnabled);
+            Assert.False(File.Exists(path));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // Review finding HB3 (row B43): the healed values are saved before the file goes. Row C11: a failed save is
     // tried twice more and the file goes either way, so it never outlives the launch that healed it.
     [Theory]
