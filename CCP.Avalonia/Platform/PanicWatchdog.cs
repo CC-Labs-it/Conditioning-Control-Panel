@@ -158,6 +158,13 @@ internal static class PanicWatchdog
         Step("ai follow-ups", () => ConditioningControlPanel.Services.Commands.AiCommandService.CancelAll());
         // The quiet the real handler arms (PanicAftermath, thread-safe): nothing AI-driven starts meanwhile.
         Step("panic quiet", () => ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet());
+        // Row B88 (review PK1 b): the sounds the panic pass stops on the window's thread. Each runs bounded, as
+        // ToyLastStop does, since each ends in a LibVLC call or a lock a frozen window thread may hold. None posts to
+        // or waits on the window's thread, none touches a window, and none mutes the app in the Windows mixer.
+        BoundedStep("radio", RadioService.MuteForPanic);
+        BoundedStep("companion voice", CompanionEffects.StopAudio);
+        BoundedStep("whispers", Views.Overlays.SubliminalWhisperShow.StopWhisperAudioForPanic);
+        BoundedStep("video volume", () => Views.Overlays.VlcVolumePump.SilenceAllForPanic());
         // Conditional, as WPF (#668): with the standalone Audio Layers master on, the bed is the user's.
         Step("audio layers", () => { if (!CoreSettings.Current.AudioLayersEnabled) LayeredAudio.Instance?.Stop(); });
         Step("brain drain", () => BrainDrainPlayer.Instance?.Stop());

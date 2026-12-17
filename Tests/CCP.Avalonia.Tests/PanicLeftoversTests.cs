@@ -53,6 +53,40 @@ public sealed class PanicLeftoversTests
         Assert.True(sync < fun && fun < mixer, string.Join(", ", order));
     });
 
+    /// <summary>Row B88 (review PK1 b): after every toy step the fallback silences the radio, the companion's voice,
+    /// the whispers and the videos.</summary>
+    [Fact]
+    public Task TheFallbackSilencesTheSoundsAfterTheToys() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var steps = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        PanicWatchdog.StepStarting = steps.Enqueue;
+        try { await Task.Run(PanicWatchdog.Teardown); }
+        finally { PanicWatchdog.StepStarting = null; }
+        var order = steps.ToArray();
+        var lastToy = Array.IndexOf(order, "remote haptics");
+        Assert.True(lastToy >= 0, string.Join(", ", order));
+        foreach (var name in new[] { "radio", "companion voice", "whispers", "video volume" })
+            Assert.True(Array.IndexOf(order, name) > lastToy, name + " missing or before the toys: " + string.Join(", ", order));
+    });
+
+    /// <summary>Row B88: a sound stop that hangs (here the companion's clip slot) is left behind after its bound and the
+    /// next step, the whisper stop, still runs at once.</summary>
+    [Fact]
+    public Task AHungSoundStepIsLeftBehindAndTheWhisperStopStillRuns() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var hold = new ManualResetEventSlim();
+        var whisperStopped = 0;
+        var whisperSlot = typeof(global::ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalWhisperShow)
+            .GetField("_stopWhisper", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        global::ConditioningControlPanel.Avalonia.CompanionEffects.TakeSoundSlot(() => hold.Wait(TimeSpan.FromSeconds(20)));
+        whisperSlot.SetValue(null, (Action)(() => Interlocked.Increment(ref whisperStopped)));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try { await Task.Run(PanicWatchdog.Teardown); }
+        finally { hold.Set(); whisperSlot.SetValue(null, null); }
+        Assert.Equal(1, Volatile.Read(ref whisperStopped));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(8), $"the fallback waited {clock.Elapsed} on a hung step");
+    });
+
     [Fact]
     public async Task WatchdogLeavesAThrownHandlerAlone()
     {

@@ -29,6 +29,36 @@ internal sealed class VlcVolumePump
     private int _worker;
     private bool _running;
 
+    // Row B88: every pump, so the panic fallback reaches every video player (the run's own and each floating one)
+    // without touching the overlay, whose players and floating list belong to the window's thread.
+    private static readonly object LiveGate = new();
+    private static readonly List<WeakReference<VlcVolumePump>> Live = new();
+
+    internal VlcVolumePump()
+    {
+        lock (LiveGate)
+        {
+            Live.RemoveAll(w => !w.TryGetTarget(out _));
+            Live.Add(new WeakReference<VlcVolumePump>(this));
+        }
+    }
+
+    /// <summary>Row B88: the panic fallback's video step, for a frozen window thread. Each pump's level goes to 0
+    /// through its own ordered worker, exactly as the video's mute button does (LibVLC player volume, never the
+    /// Windows mixer); the lists are copied under their locks and no native call is made on the caller's thread.
+    /// Returns how many players were registered.</summary>
+    internal static int SilenceAllForPanic()
+    {
+        var pumps = new List<VlcVolumePump>();
+        lock (LiveGate)
+            foreach (var w in Live)
+                if (w.TryGetTarget(out var pump)) pumps.Add(pump);
+        var players = 0;
+        foreach (var pump in pumps)
+            lock (pump._gate) { players += pump._players.Count; pump.SetVolume(0); }
+        return players;
+    }
+
     internal Player Add(Action<int> apply, int volume)
     {
         lock (_gate)

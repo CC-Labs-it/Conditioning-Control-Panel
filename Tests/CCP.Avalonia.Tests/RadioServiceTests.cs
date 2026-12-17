@@ -353,6 +353,24 @@ public sealed class RadioServiceTests : IDisposable
         Assert.False(svc.IsPlaying);
     }
 
+    /// <summary>Row B88: the panic fallback's radio step mutes the player and nothing else (the stop posts to the
+    /// window's thread, so it stays with the panic pass).</summary>
+    [Fact]
+    public void The_panic_fallback_mutes_the_radio_without_the_stop()
+    {
+        WriteShipped(("f-1", "F1", "drone"));
+        var player = new FakePlayer();
+        var svc = CreateService(player, new AppSettings { RadioPlaylist = "drone" });   // its UI post runs inline
+        using var _ = RadioService.UseInstanceForTests(svc);
+
+        svc.Play();
+        var stopsBefore = player.StopCount;
+        RadioService.MuteForPanic();
+        Assert.True(player.Muted);
+        Assert.Equal(stopsBefore, player.StopCount);   // no Stop: nothing went through the UI post
+        Assert.True(svc.IsPlaying);
+    }
+
     [Fact]
     public void App_exit_stops_and_disposes_radio_before_libvlc_shutdown()
     {
