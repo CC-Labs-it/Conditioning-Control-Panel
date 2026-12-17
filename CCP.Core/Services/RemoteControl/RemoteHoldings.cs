@@ -159,7 +159,15 @@ namespace ConditioningControlPanel.Services.Remote
             {
                 var path = Path.Combine(dir, FileName);
                 var tmp = path + ".tmp";
-                File.WriteAllText(tmp, h.ToJson());
+                // Flushed to the device before the move (review HB3), as the Lockdown file is: a power cut must
+                // not leave an empty hand-back file.
+                using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
+                {
+                    writer.Write(h.ToJson());
+                    writer.Flush();
+                    stream.Flush(flushToDisk: true);
+                }
                 File.Move(tmp, path, overwrite: true);
             }
             catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Could not write {File}", FileName); }
@@ -173,11 +181,14 @@ namespace ConditioningControlPanel.Services.Remote
 
         /// <summary>Launch, after Lockdown's own recovery: a file left behind means the app died with a
         /// controller's values in the settings. Hands every field back by the same rule. Returns how many
-        /// fields it wrote; the file is deleted either way.</summary>
-        public static int HealOnLaunch(string dir, AppSettings? current)
+        /// fields it wrote. With <paramref name="saveNow"/>, healed values are saved at once and the file is
+        /// kept when that save fails (review HB3), so a crash before the debounced save cannot lose them;
+        /// otherwise the file is deleted either way.</summary>
+        public static int HealOnLaunch(string dir, AppSettings? current, Func<bool>? saveNow = null)
         {
             var path = Path.Combine(dir, FileName);
             if (current == null || !File.Exists(path)) return 0;
+            var keep = false;
             try
             {
                 var h = FromJson(File.ReadAllText(path));
@@ -189,6 +200,11 @@ namespace ConditioningControlPanel.Services.Remote
                     n++;
                 }
                 Serilog.Log.Information("[RemoteControl] The last remote session did not end cleanly; handed back {Count} of the wearer's settings", n);
+                if (n > 0 && saveNow != null && !SavedNow(saveNow))
+                {
+                    keep = true;
+                    Serilog.Log.Warning("[RemoteControl] The handed-back settings did not reach disk; {File} is kept for the next launch", FileName);
+                }
                 return n;
             }
             catch (Exception ex)
@@ -196,7 +212,14 @@ namespace ConditioningControlPanel.Services.Remote
                 Serilog.Log.Warning(ex, "[RemoteControl] {File} could not be read; left as is", FileName);
                 return 0;
             }
-            finally { Clear(dir); }
+            finally { if (!keep) Clear(dir); }
+        }
+
+        /// <summary>Runs an immediate settings save; a throw counts as a failed save.</summary>
+        internal static bool SavedNow(Func<bool> saveNow)
+        {
+            try { return saveNow(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Immediate settings save failed"); return false; }
         }
     }
 }

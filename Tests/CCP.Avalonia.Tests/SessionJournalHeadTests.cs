@@ -15,7 +15,7 @@ public sealed class SessionJournalHeadTests
     {
         var app = File.ReadAllText(Path.Combine(Root(), "CCP.Avalonia", "App.axaml.cs"));
         var seeded = app.IndexOf("CoreSettings.ServiceProvider = () => Settings;", StringComparison.Ordinal);
-        var heal = app.IndexOf("SessionSettingsJournal.HealOnLaunch(CorePaths.UserData, Settings.Current)", StringComparison.Ordinal);
+        var heal = app.IndexOf("SessionSettingsJournal.HealOnLaunch(CorePaths.UserData, Settings.Current, () => Settings.TrySaveImmediate())", StringComparison.Ordinal);
         var language = app.IndexOf("LocalizationManager.Instance.SetLanguage(Settings.Current.Language);", StringComparison.Ordinal);
         Assert.True(seeded > 0 && heal > seeded && language > heal, "heal right after the settings load");
         Assert.Contains("JournalDir = CorePaths.UserData,", app);

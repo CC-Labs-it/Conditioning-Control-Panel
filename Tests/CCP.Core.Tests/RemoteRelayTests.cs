@@ -1222,6 +1222,11 @@ public sealed class RemoteRelayTests
     [Fact]
     public void A_crash_mid_session_heals_the_controllers_strict_lock_at_launch()
     {
+        // A real settings service: the heal now saves at once before the file goes (B43), and keeps the file
+        // when there is nothing to save to.
+        var oldProvider = CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
         var s = CoreSettings.Current;
         var strict = s.StrictLockEnabled;
         var dir = ConditioningControlPanel.Services.Remote.RemoteWearer.Dir;
@@ -1244,6 +1249,7 @@ public sealed class RemoteRelayTests
             ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
             ConditioningControlPanel.Services.Remote.RemoteWearer.Dir = dir;
             s.StrictLockEnabled = strict;
+            CoreSettings.ServiceProvider = oldProvider;
             System.IO.Directory.Delete(tmp, true);
         }
     }
