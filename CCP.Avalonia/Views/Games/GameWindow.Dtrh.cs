@@ -163,7 +163,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     // dispatcher (BeginInvoke), so a run started in between keeps the screen (#3540).
                     if (_closing) return true;
                     int fallbackEpoch = _dtrhPanicEpoch;   // #3984: a panic before the post runs cancels it
-                    Log.Warning("DtrhHost: page boot-error: {Msg}; opening classic game", (string?)o["msg"]);
+                    Log.Warning("DtrhHost: page boot-error: {Msg}; opening classic game", Controls.WebHost.CutPageLog((string?)o["msg"]));
                     Close();
                     Dispatcher.UIThread.Post(() =>
                     {

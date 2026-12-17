@@ -744,7 +744,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     });
                     break;
                 case "boot-error":
-                    Log.Warning("[Game] {Id}: page boot-error: {Msg}", Spec.Id, (string?)o["msg"]);
+                    Log.Warning("[Game] {Id}: page boot-error: {Msg}", Spec.Id, Controls.WebHost.CutPageLog((string?)o["msg"]));
                     if (Spec.Id == "arcademy") ArcademyBootFailed((string?)o["msg"]);
                     else Close();
                     break;

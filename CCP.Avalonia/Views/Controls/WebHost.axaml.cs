@@ -358,10 +358,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 "info" or "information" => Serilog.Events.LogEventLevel.Information,
                 _ => Serilog.Events.LogEventLevel.Debug,
             };
-            var msg = (string?)message["msg"];   // row B50: a page's line is cut at 2 KB
-            Log.Write(level, "{Tag}[page]: {Msg}", tag, msg is { Length: > PageLogMaxChars } ? msg[..PageLogMaxChars] : msg);
+            Log.Write(level, "{Tag}[page]: {Msg}", tag, CutPageLog((string?)message["msg"]));   // row B50: a page's line is cut at 2 KB
             return true;
         }
+
+        /// <summary>Rows B50 and C17: page text written into the app log is cut at <see cref="PageLogMaxChars"/>.
+        /// For the LOG argument only: a dialog that shows the page's words keeps them whole.</summary>
+        internal static string? CutPageLog(string? msg) => msg is { Length: > PageLogMaxChars } ? msg[..PageLogMaxChars] : msg;
 
         /// <summary>
         /// WPF BrowserService.cs:479-488 forwards a subframe message only when BrowserFrameRules allows it.
