@@ -474,6 +474,96 @@ public sealed class AppUpdaterTests
         });
     }
 
+    /// <summary>A feed that holds every request until the test lets go, then refuses it.</summary>
+    private sealed class HeldFeed : HttpMessageHandler
+    {
+        public int Requests;
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Requests);
+            await Release.Task;
+            throw new HttpRequestException("refused by the test");
+        }
+    }
+
+    // Row C82: a Lockdown that STARTS while the installer downloads found every window hidden until the download ended.
+    // Now its start shows them back at once; the download itself is left to end as before.
+    [Fact]
+    public async Task ALockdownStartingMidDownloadShowsTheHiddenWindowsBack()
+    {
+        if (!OperatingSystem.IsWindows()) return;   // off Windows Install only opens the release page
+        var (latest, handler, lockdown, recovery) = (AppUpdater.Latest, AppUpdater.Handler, LockdownService.Current, LockdownService.RecoveryPathForTests);
+        var tmp = Directory.CreateTempSubdirectory("ccp-c82-").FullName;
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var lifetimeField = typeof(Application).GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .Single(f => typeof(global::Avalonia.Controls.ApplicationLifetimes.IApplicationLifetime).IsAssignableFrom(f.FieldType));
+            var oldLifetime = Application.Current!.ApplicationLifetime;
+            using var lifetime = new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime
+                { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var s = CoreSettings.Current;
+            var oldLock = (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys);
+            s.LockdownDoseKeeperEnabled = s.LockdownPossessionEnabled = false;
+            s.LockdownForceStrictLock = s.LockdownDisablePanicKey = s.LockdownBlockSystemKeys = false;
+            LockdownService.RecoveryPathForTests = Path.Combine(tmp, "lockdown_recovery.json");
+            var ld = LockdownService.Current = new LockdownService();
+            var feed = new HeldFeed();
+            var host = new Window();
+            Task? install = null;
+            var oldDir = AppUpdater.DownloadDir;
+            AppUpdater.DownloadDir = Path.Combine(tmp, "update");   // never the real %TEMP% updater folder
+            // A lifetime that was never started lists no window, and the updater hides what the lifetime lists: this test
+            // has it listen for windows as a started app's does (its own subscriptions, dropped by its Dispose).
+            typeof(global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime)
+                .GetMethod("SubscribeGlobalEvents", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(lifetime, null);
+            try
+            {
+                lifetimeField.SetValue(Application.Current, lifetime);
+                lifetime.MainWindow = host;
+                host.Show();
+                Assert.Contains(host, lifetime.Windows);
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
+                AppUpdater.Handler = feed;
+                AppUpdater.Latest = new ConditioningControlPanel.Models.UpdateInfo { Version = "99.1.0", IsNewer = true };
+                install = AppUpdater.InstallAsync(host);
+                for (var i = 0; i < 500 && Volatile.Read(ref feed.Requests) == 0; i++)
+                {
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(10);
+                }
+                Assert.Equal(1, Volatile.Read(ref feed.Requests));   // the download is running
+                Assert.False(host.IsVisible);                          // and hides the panel, as WPF does
+
+                ld.Activate(TimeSpan.FromMinutes(30));
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.True(host.IsVisible);
+                Assert.False(install.IsCompleted);                     // the download goes on
+            }
+            finally
+            {
+                feed.Release.TrySetResult();
+                if (install != null) await Task.WhenAny(install, Task.Delay(5000));
+                AppUpdater.DownloadDir = oldDir;
+                if (ld.IsActive) ld.Deactivate();
+                foreach (var w in lifetime.Windows.ToList()) try { w.Close(); } catch { }
+                try { host.Close(); } catch { }
+                lifetimeField.SetValue(Application.Current, oldLifetime);
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", null);
+                (AppUpdater.Latest, AppUpdater.Handler) = (latest, handler);
+                (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys) = oldLock;
+                LockdownService.Current = lockdown;
+                LockdownService.RecoveryPathForTests = recovery;
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        });
+    }
+
     // WPF App.xaml.cs:5627 + StartupPresenter.cs:402-409: a panel started in the tray is loaded, so the update offer
     // still comes up; with no window on screen it opens ownerless, on its own taskbar entry.
     [Fact]

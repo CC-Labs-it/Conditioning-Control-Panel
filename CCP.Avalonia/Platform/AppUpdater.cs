@@ -550,11 +550,17 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var hidden = ((Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows
                 ?? Array.Empty<Window>()).Where(w => w.IsVisible).ToList();
             void Restore() { foreach (var w in hidden) try { w.Show(); } catch { } }
+            // Row C82: a Lockdown that starts during the download shows the hidden windows back at once; the install
+            // itself stays held by row B254 below.
+            var lockdown = LockdownService.Current;
+            void LockdownStarted() => Dispatcher.UIThread.Post(Restore);
             try
             {
                 var api = ApiBase() ?? throw new InvalidOperationException("No release feed in a sandboxed profile");
                 progress.Show();
                 foreach (var w in hidden) w.Hide();
+                if (lockdown != null) lockdown.LockdownActivated += LockdownStarted;
+                if (MainShellWindow.LockdownActive) Restore();
                 var fill = progress.FindControl<Border>("ProgressFill");
                 var installer = await DownloadInstallerAsync(api, info.Version, p => Dispatcher.UIThread.Post(() =>
                     progress.SetProgress(p / 100.0, (fill?.Parent as Control)?.Bounds.Width ?? 0)));
@@ -577,6 +583,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 Restore();
                 UpdateFailedDialog.ShowFor(owner, Loc.Get("title_update_failed"), Loc.Get("msg_update_download_failed"), ex.Message);
             }
+            finally { if (lockdown != null) lockdown.LockdownActivated -= LockdownStarted; }
         }
 
         /// <summary>Per-read stall window and retry backoff; tests shrink both.</summary>
