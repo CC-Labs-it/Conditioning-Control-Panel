@@ -11,7 +11,7 @@ import { carrier } from '../../shared/carrier.js';
 import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT, timeline, mark, breath } from './boot.js';
 import { createShop, refusalText } from './shop.js';
 import { SLOT, CLASH, isUnder, putOnPieces, takesOff, takesOffLine, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
-  putOnWorn, keepWearable, setWearable, withAppExcludes } from './rules.js';
+  putOnWorn, keptPieces, removeWorn, keepWearable, setWearable, withAppExcludes } from './rules.js';
 import { SKIN_PRESETS, NAIL_PRESETS, LIP_PRESETS, BLUSH_PRESETS, SHADOW_PRESETS } from '../viewer/stage/makeup.js';
 
 const $ = (id) => document.getElementById(id);
@@ -264,18 +264,17 @@ const keyOf = (l) => JSON.stringify([[...l.pieces].sort(), l.hair, l.hairColor, 
 const roundMap = (m) => Object.fromEntries(Object.entries(m || {}).filter(([, v]) => Math.abs(v) > 0.004).map(([k, v]) => [k, +v.toFixed(2)]).sort());
 const dirty = () => !!look && keyOf(look) !== keyOf(start);
 // What she may keep (owner 2026-12-10): a sold piece or hairstyle the account does not own is only tried on. It comes
-// off when the room saves or closes. What she wore last with nothing only tried on is remembered, so a closed room puts
-// her back in that outfit (a dress tried on over a bought one gives the bought one back), with every colour and shape
-// change kept.
+// off when the room saves or closes. Remember the wearable outfit after each change, including individual purchases
+// while other pieces are still on trial, so the next preview can give a just-bought piece back.
 const tried = (l = look) => [...l.pieces.filter((id) => !shop.mayKeep(id)), ...(shop.mayKeep(l.hair) ? [] : [l.hair])];
-let lastKept = null;           // { pieces, hair } of the last look with nothing only tried on
-function noteKept() { if (look && !tried().length) lastKept = { pieces: [...look.pieces], hair: look.hair }; }
-function kept(l) {
-  const k = clone(l);
-  if (k.pieces.some((id) => !shop.mayKeep(id))) k.pieces = (lastKept?.pieces || k.pieces).filter((id) => shop.mayKeep(id));
-  if (!shop.mayKeep(k.hair)) k.hair = lastKept && shop.mayKeep(lastKept.hair) ? lastKept.hair : 'h:own';
-  return k;
+let lastKept = null;
+function keptOutfit(l) {
+  const pieces = keptPieces(l.pieces, lastKept?.pieces, shop.mayKeep, cat, wearRule);
+  const hair = shop.mayKeep(l.hair) ? l.hair : lastKept && shop.mayKeep(lastKept.hair) ? lastKept.hair : 'h:own';
+  return { pieces, hair };
 }
+function noteKept() { if (look) lastKept = keptOutfit(look); }
+function kept(l) { return { ...clone(l), ...keptOutfit(l) }; }
 const worn = (id) => (cat.get(id)?.kind === 'hair' ? look.hair === id : cat.get(id)?.base ? !underReplaced(cat.get(id).slot) : look.pieces.includes(id));
 const underReplaced = (slot) => look.pieces.some((id) => { const s = cat.get(id).slot; return s === slot || s === 'uset'; });
 
@@ -290,7 +289,7 @@ const wearRules = new Map();
 const builtInRule = (id) => { const b = st?.wearIndex?.builtIn?.[id]; return b && cat.get(id)?.src === 'builtin' ? { id, ...b } : null; };
 const wearRule = (wid) => withAppExcludes(wearRules.get(wid) || builtInRule(wid) || null);
 const offFor = (id) => (look && cat.get(id)?.kind === 'piece' ? takesOff(look.pieces, id, cat, wearRule) : []);
-function takeOff(id) { look.pieces = look.pieces.filter((p) => p !== id); }
+function takeOff(id) { removeWorn(look, lastKept, (p) => p === id); }
 
 // ----- applying it to her. Built-in pieces, colours and sliders answer in the same frame; a hairstyle or a wear piece
 // that has not been loaded yet takes its download first. The latest wish always wins.
@@ -1379,7 +1378,7 @@ async function pick(id, node) {
     await afterChange('hair', null, node, 'hair');
     return;
   }
-  if (it.base) { if (worn(id)) { nopeSoft(node); return; } look.pieces = look.pieces.filter((p) => !(CLASH[it.slot] || []).includes(cat.get(p).slot)); }
+  if (it.base) { if (worn(id)) { nopeSoft(node); return; } removeWorn(look, lastKept, (p) => (CLASH[it.slot] || []).includes(cat.get(p).slot)); }
   else if (worn(id)) { takeOff(id); await afterChange(look.pieces.some((p) => !isUnder(cat.get(p).slot)) ? null : 'bare', null, node, it.slot, true); return; }
   else { putOn(id); if (it.src === 'wear' && !st.addons.loaded().wear.includes(it.wid)) state.busy.add(id); }
   state.fresh.add('pick:' + id);

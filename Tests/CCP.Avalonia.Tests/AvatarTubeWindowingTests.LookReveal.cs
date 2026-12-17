@@ -256,6 +256,48 @@ public sealed partial class AvatarTubeWindowingTests
     });
 
     [Fact]
+    public Task LookBake_ReturningFromClassicUsesTheCompletedLookWithoutASecondIdleLoad() => Run3d(detached: false, async (main, tube, rig) =>
+    {
+        var saved = (Avatar3dLookBaker.CacheRoot, Avatar3dLookWatch.SavedLook, Avatar3dLookWatch.RoomOpen);
+        var previous = Avatar3dShipped.Look;
+        var root = Path.Combine(rig.Dir, "looks");
+        const string record = "{\"v\":1,\"look\":\"warrior\",\"parts\":[\"outfit_warrior_top\"],\"hair\":\"own\",\"tints\":{},\"morphs\":{}}";
+        var hash = Avatar3dLookHash.Of(record)!;
+        int replays = 0;
+        try
+        {
+            CoreSettings.Current.AvatarGeneration = "v1";
+            Avatar3dShipped.WearLook(null, null);
+            Avatar3dLookBaker.CacheRoot = () => root;
+            Avatar3dLookWatch.SavedLook = () => record;
+            Avatar3dLookWatch.RoomOpen = () => false;
+            tube.LookReplay = () => replays++;
+            var writer = new Avatar3dLookCache(root).Begin(hash);
+            writer.Add("emotes/idle.webp", Convert.FromBase64String(Tube3dLoop));
+            writer.Complete();
+            tube.OnHerLookBaked(hash);
+            await tube.RefreshRainPlayback();
+            Assert.Null(Avatar3dShipped.Look);
+
+            CoreSettings.Current.AvatarGeneration = "v2";
+            Assert.Equal(hash, Avatar3dShipped.Look?.Hash);
+            Assert.Null(tube.LookRevealPlaying);
+
+            CoreSettings.Current.AvatarGeneration = "v1";
+            Avatar3dLookWatch.SavedLook = () => "";
+            Assert.Equal(hash, Avatar3dShipped.Look?.Hash);
+            CoreSettings.Current.AvatarGeneration = "v2";
+            Assert.Null(Avatar3dShipped.Look);
+            Assert.Equal(0, replays);
+        }
+        finally
+        {
+            (Avatar3dLookBaker.CacheRoot, Avatar3dLookWatch.SavedLook, Avatar3dLookWatch.RoomOpen) = saved;
+            Avatar3dShipped.WearLook(previous?.Hash, previous?.Pack);
+        }
+    });
+
+    [Fact]
     public Task LookBake_ABakedLookSwapsInAtThePuffAndHerStartLookGoesBackToTheShippedClips() => Run3d(detached: false, async (main, tube, rig) =>
     {
         var held = HoldReveals(tube);

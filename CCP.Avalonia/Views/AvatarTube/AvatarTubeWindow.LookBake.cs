@@ -32,15 +32,29 @@ public partial class AvatarTubeWindow
     /// </summary>
     internal Action? BakedLookSwap(string? look)
     {
+        var select = SelectBakedLook(look);
+        return select == null ? null : () => { select(); ReplayHer(); };
+    }
+
+    // #1948. Classic ignores a finished bake. Pick it up when her 3D set returns, before the normal
+    // idle load, without playing a second clip or exposing the dressing room's work in progress.
+    private void PrepareSavedLook(bool gateOn, string? folder, string generation)
+    {
+        if (!_lookBakeWatching || !DressingRoom.DoorOpen(gateOn, folder, generation, filesInstalled: true)
+            || Avatar3dLookWatch.RoomOpen()) return;
+        SelectBakedLook(Avatar3dLookWatch.SavedHash)?.Invoke();
+    }
+
+    private static Action? SelectBakedLook(string? look)
+    {
         if (look == null)
-            return Avatar3dShipped.Look == null ? null : () => { Avatar3dShipped.WearLook(null, null); ReplayHer(); };
+            return Avatar3dShipped.Look == null ? null : () => Avatar3dShipped.WearLook(null, null);
         if (Avatar3dShipped.Look?.Hash == look) return null;
         if (Avatar3dLookBaker.CompletePack(look) is not { } pack) return null;
         return () =>
         {
             Avatar3dShipped.WearLook(look, pack);
             try { Avatar3dLookBaker.Cache.Touch(look); } catch (Exception ex) { Log.Debug("Avatar tube: look stamp: {E}", ex.Message); }
-            ReplayHer();
         };
     }
 

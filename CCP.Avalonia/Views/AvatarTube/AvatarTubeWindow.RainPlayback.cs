@@ -100,7 +100,9 @@ public partial class AvatarTubeWindow
         if (_avatarSetsClosed) return;
         try {
             var v2 = V2FolderFor(CoreMods.ActiveModId);
-            var generation = AvatarGenerationRule.Effective(ChosenGeneration(CoreMods.ActiveModId), RainGateOn());
+            var gateOn = RainGateOn();
+            var generation = AvatarGenerationRule.Effective(ChosenGeneration(CoreMods.ActiveModId), gateOn);
+            PrepareSavedLook(gateOn, v2, generation);
             // WPF CirceEmotes.cs:169: RainV2Gate off, a saved "v2" plays V1 and stays saved.
             // A baked look is Rain's: it plays only while the V2 slot holds her clips.
             _rainFolder = RainPackPlayback.ResolveTubeFolder(generation, v2, RainV2Gate.IsRainFolder(v2) ? CoreSettings.Current.RainPackHash : null,
