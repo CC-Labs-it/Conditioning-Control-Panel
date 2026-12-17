@@ -64,6 +64,24 @@ internal static class Win32Overlay
         return SetWindowPosNative(hwnd, IntPtr.Zero, 0, 0, w - 1, h, keep) && SetWindowPosNative(hwnd, IntPtr.Zero, 0, 0, w, h, keep);
     }
 
+    // A fullscreen HWND can keep the first monitor's DIP size when Windows sends WM_DPICHANGED
+    // during Show. Read the actual rectangle before repairing it, without changing focus or stacking.
+    internal static void FitVideoScreen(TopLevel window, global::Avalonia.PixelRect target, double scale)
+    {
+        if (!OperatingSystem.IsWindows() || window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var hwnd }
+            || !GetWindowRect(hwnd, out var r)) return;
+        var current = new global::Avalonia.PixelRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+        if (ResizeVideoScreen(hwnd, current, target)) return;
+        if (Math.Abs(window.RenderScaling - scale) < 0.01
+            && (Math.Abs(window.ClientSize.Width * scale - target.Width) > 1.5
+                || Math.Abs(window.ClientSize.Height * scale - target.Height) > 1.5))
+            RefreshClientSize(window);
+    }
+
+    internal static bool ResizeVideoScreen(IntPtr hwnd, global::Avalonia.PixelRect current, global::Avalonia.PixelRect target) =>
+        target.Width > 0 && target.Height > 0 && current != target &&
+        PositionWindow(hwnd, IntPtr.Zero, target.X, target.Y, target.Width, target.Height, SwpNoZOrder | SwpNoActivate);
+
     /// <summary>The flags of a z-order call with SWP_NOOWNERZORDER added; a call that changes no z-order is left alone.</summary>
     internal static uint OneWindowOnly(uint flags) => (flags & SwpNoZOrder) != 0 ? flags : flags | SwpNoOwnerZOrder;
 

@@ -54,14 +54,24 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
             IsReady = false; IsComplete = false; _timer.Stop(); ReleaseCodec(); ResetGlow();
             Decoded? d = null; string? error = null;
             try {
-                using var bytes = new MemoryStream();
-                using (var stream = Helpers.Avatar3dShipped.OpenMedia(source)) stream.CopyTo(bytes);   // a file, an asset or her pack
-                d = await Task.Run(() => Decode(bytes.ToArray()));
+                if (source.Scheme == Avatar3dShipped.Scheme)
+                    d = await Task.Run(() => Decode(ReadClip(source)));
+                else {
+                    var bytes = ReadClip(source);
+                    d = await Task.Run(() => Decode(bytes));
+                }
             }
             catch (Exception ex) { error = ex.Message; }
             if (gen != _generation) { d?.Dispose(); return; }
             if (d == null) { Serilog.Log.Warning("Rain clip {Source} failed: {Error}", source, error ?? "not decodable"); return; }
             Adopt(d);
+        }
+        private static byte[] ReadClip(Uri source) {
+            using var stream = Avatar3dShipped.OpenMedia(source);
+            if (stream is MemoryStream memory && memory.Position == 0) return memory.ToArray();
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes);
+            return bytes.ToArray();
         }
         public async Task LoadStrip(string path, int frames, int fps) {
             int gen = ++_generation; IsReady = false; IsComplete = false; _timer.Stop(); ReleaseCodec(); ResetGlow();
@@ -131,11 +141,15 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
                     _frameStartMs += FrameMs(_index);
                     if (_durations.Length <= 1) return;
                     _index = 0;
-                    if (!DecodeInto(0)) { Finish(moved); return; }
-                    moved = true;
-                    continue;
                 }
-                _frameStartMs += FrameMs(_index++);
+                else _frameStartMs += FrameMs(_index++);
+
+                // A late beat can cross many frames. Drop an expired frame only when its successor
+                // can be drawn from scratch. Keep GIF composition and the final non-looping frame.
+                int next = _index + 1;
+                if (next == _durations.Length && Loop) next = 0;
+                if (next < _durations.Length && nowMs - _frameStartMs >= FrameMs(_index)
+                    && (_strip != null || _required[next] < 0)) continue;
                 if (!DecodeInto(_index)) { Finish(moved); return; }
                 moved = true;
             }

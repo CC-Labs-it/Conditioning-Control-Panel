@@ -54,6 +54,36 @@ public sealed class MandatoryVideoAuditC9Tests
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
     }
 
+    [Theory]
+    [InlineData(-1680, 235, 1344, 840, 1680, 1050)]
+    [InlineData(0, 0, 3200, 1800, 2560, 1440)]
+    public void FullscreenFitsThePhysicalMonitorOnceWithoutFocusOrStackingChanges(
+        int x, int y, int width, int height, int targetWidth, int targetHeight)
+    {
+        var before = global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.PositionWindow;
+        var target = new PixelRect(x, y, targetWidth, targetHeight);
+        var calls = 0;
+        try
+        {
+            global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.PositionWindow = (hwnd, after, left, top, w, h, flags) =>
+            {
+                calls++;
+                Assert.Equal(new IntPtr(5), hwnd);
+                Assert.Equal(IntPtr.Zero, after);
+                Assert.Equal(target, new PixelRect(left, top, w, h));
+                Assert.Equal(0x14u, flags); // SWP_NOZORDER | SWP_NOACTIVATE
+                return true;
+            };
+            var handle = new IntPtr(5);
+            Assert.True(global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.ResizeVideoScreen(
+                handle, new PixelRect(x, y, width, height), target));
+            Assert.False(global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.ResizeVideoScreen(handle, target, target));
+            Assert.False(global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.ResizeVideoScreen(handle, target, default));
+            Assert.Equal(1, calls);
+        }
+        finally { global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.PositionWindow = before; }
+    }
+
     private static Screen MakeScreen(PixelRect bounds)
     {
         var screen = (Screen)Activator.CreateInstance(typeof(PlatformScreen), new object[] { new PlatformHandle(new IntPtr(bounds.X + 7), "headless-test") })!;

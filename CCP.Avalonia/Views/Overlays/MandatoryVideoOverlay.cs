@@ -866,6 +866,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 w.Show();
                 w.WindowState = WindowState.FullScreen;
+                if (OperatingSystem.IsWindows() && screen != null)
+                    SettleVideoScreen(w, screen);
                 w.Activate();
             }
             return new Surface(w, fill, scrim, video, layer, grace, countdown, buttons, picture, reveal) { Screen = screen, PanicTunnel = PanicTunnel, OnKey = OnKey };
@@ -1302,6 +1304,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 EndPrimary("no first frame");
             }
             return verdict;
+        }
+
+        // The native fullscreen transition and the new render scale can settle on different turns.
+        // Recheck the target after both, with a bounded lifetime even when a test clip closes early.
+        internal static void SettleVideoScreen(Window window, global::Avalonia.Platform.Screen screen)
+        {
+            void Fit()
+            {
+                if (!window.IsVisible || screen.Bounds.Width <= 0 || screen.Bounds.Height <= 0
+                    || Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) return;
+                Win32Overlay.FitVideoScreen(window, screen.Bounds, screen.Scaling);
+            }
+            Fit();
+            Dispatcher.UIThread.Post(Fit, DispatcherPriority.Loaded);
+            DispatcherTimer.RunOnce(Fit, TimeSpan.FromMilliseconds(150));
+            // A simultaneous display change can suppress the first checks for 900 ms.
+            DispatcherTimer.RunOnce(Fit, TimeSpan.FromMilliseconds(1050));
         }
 
         private static void Place(Window w, global::Avalonia.Platform.Screen? screen)

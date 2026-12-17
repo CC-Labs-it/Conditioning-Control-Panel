@@ -7,6 +7,29 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class MemoryTrimTests
 {
+    [Theory]
+    [InlineData("startup-finish", false)]
+    [InlineData("video-end", false)]
+    [InlineData("panic", true)]
+    [InlineData("engine-stop", true)]
+    [InlineData("game-window-close", true)]
+    public void LivePanelKeepsResidentPages(string reason, bool expected)
+    {
+        long last = long.MinValue;
+        Assert.Equal(expected, MemoryTrim.ClaimWorkingSetTrim(reason, ref last, 0));
+    }
+
+    [Fact]
+    public void ClosingVideoLeavesTheStopTrimAvailableExactlyOnce()
+    {
+        long last = long.MinValue;
+        Assert.False(MemoryTrim.ClaimWorkingSetTrim("video-end", ref last, 10));
+        Assert.True(MemoryTrim.ClaimWorkingSetTrim("engine-stop", ref last, 11));
+        Assert.False(MemoryTrim.ClaimWorkingSetTrim("panic", ref last, 12));
+        Assert.False(MemoryTrim.ClaimWorkingSetTrim("startup-finish", ref last, 2010));
+        Assert.True(MemoryTrim.ClaimWorkingSetTrim("panic", ref last, 2011));
+    }
+
     [Fact]
     public void ConfigureStartupSetsSkiaCpuCacheBudgetAndIsIdempotent()
     {

@@ -38,6 +38,60 @@ public class RainPlaybackTests
         using var bitmap = new SKBitmap(1, 2); bitmap.SetPixel(0, 0, SKColors.Red); bitmap.SetPixel(0, 1, SKColors.Blue);
         using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100); File.WriteAllBytes(path, png.ToArray());
     }
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task LateBeatsDecodeOnlyTheVisibleIndependentFrame(bool strip) => Run(async () => {
+        var path = Path.Combine(Path.GetTempPath(), "rain-late-" + Guid.NewGuid() + (strip ? ".png" : ".webp"));
+        try {
+            var colors = new[] { SKColors.Red, SKColors.Green, SKColors.Blue, SKColors.White };
+            if (strip) {
+                using var pixels = new SKBitmap(1, 4);
+                for (int i = 0; i < 4; i++) pixels.SetPixel(0, i, colors[i]);
+                using var png = pixels.Encode(SKEncodedImageFormat.Png, 100);
+                File.WriteAllBytes(path, png.ToArray());
+            }
+            else {
+                var clip = new ConditioningControlPanel.Services.Companion.Avatar3dClipWriter(8, 8, 10);
+                foreach (var color in colors) {
+                    var bytes = new byte[8 * 8 * 4];
+                    for (int i = 0; i < bytes.Length; i += 4) {
+                        bytes[i] = color.Red; bytes[i+1] = color.Green; bytes[i+2] = color.Blue; bytes[i+3] = 255;
+                    }
+                    clip.AddFrame(bytes);
+                }
+                File.WriteAllBytes(path, clip.Build());
+            }
+            var image = new Image();
+            using var player = new RainClipPlayer(image) { ManualClock = true, Now = () => 0, Loop = true };
+            if (strip) await player.LoadStrip(path, 4, 10);
+            else await player.Load(new Uri(path));
+            Assert.True(player.IsReady);
+            player.Tick(250);
+            Assert.Equal(2, player.FrameIndex);
+            Assert.Equal(200, player.FrameStarted);
+            Assert.Equal(1, player.Decodes);
+            using (var fb = Assert.IsType<WriteableBitmap>(image.Source).Lock()) {
+                Assert.True(Marshal.ReadByte(fb.Address, 0) > 220);
+                Assert.True(Marshal.ReadByte(fb.Address, 2) < 25);
+            }
+            player.Tick(10_000_510);
+            Assert.Equal(1, player.FrameIndex);
+            Assert.Equal(2, player.Decodes);
+            player.Loop = false;
+            int completions = 0;
+            player.Completed += _ => completions++;
+            player.Tick(10_001_000);
+            player.Tick(10_002_000);
+            Assert.Equal(3, player.FrameIndex);
+            Assert.Equal(3, player.Decodes);
+            Assert.Equal(1, completions);
+            using var last = Assert.IsType<WriteableBitmap>(image.Source).Lock();
+            for (int c = 0; c < 3; c++) Assert.True(Marshal.ReadByte(last.Address, c) > 220);
+        }
+        finally { File.Delete(path); }
+    });
+
     [Fact]
     public Task StripShowsEachFrameAtManifestFpsAndStopReleasesIt() => Run(async () => {
         var path = Path.Combine(Path.GetTempPath(), "rain-strip-" + Guid.NewGuid() + ".png");
