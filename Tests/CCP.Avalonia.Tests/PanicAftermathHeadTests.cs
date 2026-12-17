@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Avalonia;
 using Avalonia.Headless;
 using CCP.Avalonia.Testing;
@@ -60,70 +61,31 @@ public sealed class PanicAftermathHeadTests
         Assert.True(PanicAftermath.PanicCount > before);
     });
 
-    /// <summary>Row C35: the panic fallback muted the videos and the radio while the window was busy; the press's
-    /// own handler then decides. A lock card takes the press and stops nothing: the levels are put back.</summary>
+    /// <summary>Row C58: the achievement count throws on the full-stop path (no lock card open); the throw no longer
+    /// ends the press, so the stop pass runs. (Row C70 removed this test's restore count with the restore.)</summary>
     [Fact]
-    public void APressThatStopsNothing_PutsBackTheFallbacksMutes() => WithShell((shell, stops) =>
-    {
-        var s = CoreSettings.Current;
-        (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
-        LockCardWindow.ShowOnAllMonitors("good girl", 1, strictMode: true);
-        var restored = 0;
-        var oldRestore = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound;
-        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
-        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = _ => restored++;
-        try
-        {
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueuePressForTest();
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.MuteForTest(() => { });   // the fallback, window busy
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunAsQueuedPressForTest(
-                () => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1)));
-            Assert.Empty(stops);
-            Assert.Equal(1, restored);
-        }
-        finally
-        {
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = oldRestore;
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
-        }
-    });
-
-    /// <summary>Row C48: a rung of the full-stop path that throws before the stop pass (here the achievement count,
-    /// with no lock card open) counts as a stop for the fallback's mutes: they stay, as they did before row C35.
-    /// Row C58: the count's throw no longer ends the press, so the stop pass runs (C48 asserted nothing stopped).</summary>
-    [Fact]
-    public void APressWhoseRungThrows_KeepsTheFallbacksMutes() => WithShell((shell, stops) =>
+    public void APressWhoseCountThrows_StillRunsTheStopPass() => WithShell((shell, stops) =>
     {
         var s = CoreSettings.Current;
         (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
         Assert.False(LockCardWindow.IsAnyOpen());
-        var restored = 0;
-        var oldRestore = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound;
         var oldAchievements = global::ConditioningControlPanel.Avalonia.App.Achievements;
         var running = typeof(CoreEngine).GetField("_running", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         // An achievement engine whose count throws: its progress is gone. The store's file is never created.
         var broken = new ConditioningControlPanel.Services.AchievementEngine(
             new ConditioningControlPanel.Services.AchievementStore(Path.Combine(Path.GetTempPath(), "ccp-c48-" + Guid.NewGuid().ToString("N"), "achievements.json")));
         typeof(ConditioningControlPanel.Services.AchievementEngine).GetProperty("Progress")!.SetValue(broken, null);
-        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
-        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = _ => restored++;
         try
         {
             global::ConditioningControlPanel.Avalonia.App.Achievements = broken;
             running.SetValue(null, true);   // the count only runs for a running engine
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueuePressForTest();
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.MuteForTest(() => { });   // the fallback, window busy
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunAsQueuedPressForTest(
-                () => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1)));
+            shell.HandlePanicKeyPress(new DateTime(2026, 1, 1));
             Assert.Single(stops);      // row C58: the count's throw is caught, the stop pass runs
-            Assert.Equal(0, restored); // and the mutes stay
         }
         finally
         {
             running.SetValue(null, false);
             global::ConditioningControlPanel.Avalonia.App.Achievements = oldAchievements;
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = oldRestore;
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
         }
     });
 
@@ -180,36 +142,154 @@ public sealed class PanicAftermathHeadTests
         }
     });
 
-    /// <summary>Row C63 (row C48's rule again): the lock card rung's stop throws; the press counts as a throw did under
-    /// row C48, so the panic fallback's mutes are kept and never put back.</summary>
-    [Fact]
-    public void ALockCardStopThatThrows_KeepsTheFallbacksMutes() => WithShell((shell, stops) =>
+    /// <summary>Row C70 (design B): the panic fallback's radio mute and video mute always land, and nothing in the
+    /// watchdog or the panic handler ever raises a level again. These go through the real queue, the real watchdog
+    /// (its 2 s) and the real teardown, with the window's thread held busy by a bounded wait on the fallback's end.</summary>
+    private sealed class StandInRadio : ConditioningControlPanel.Avalonia.Platform.RadioService.IRadioPlayer
+    {
+        private int _mutes, _raises;
+        public int Mutes => Volatile.Read(ref _mutes);
+        public int Raises => Volatile.Read(ref _raises);   // a gain above 0 set after a mute
+        public bool IsPlaying => true;
+        public bool IsPaused => false;
+        public float Gain { set { if (value > 0f && Mutes > 0) Interlocked.Increment(ref _raises); } }
+        public bool Open(string path, float gain) => true;
+        public void Pause() { }
+        public void Resume() { }
+        public void Mute() => Interlocked.Increment(ref _mutes);
+        public void Stop(bool releaseNow = false) { }
+        public event Action? Ended { add { } remove { } }
+        public event Action? Failed { add { } remove { } }
+        public void Dispose() { }
+    }
+
+    private sealed record FallbackProbe(StandInRadio Radio, Func<int> VideoZeros, Func<int> Teardowns)
+    {
+        /// <summary>Holds the calling (window's) thread until <paramref name="count"/> fallback teardowns have ended.</summary>
+        public bool WaitTeardowns(int count)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (Teardowns() < count && clock.Elapsed < TimeSpan.FromSeconds(15)) Thread.Sleep(20);
+            return Teardowns() >= count;
+        }
+    }
+
+    private static void WithFallback(Action<MainShellWindow, List<string>, FallbackProbe> body) => WithShell((shell, stops) =>
     {
         var s = CoreSettings.Current;
         (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
-        LockCardWindow.ShowOnAllMonitors("good girl", 1, strictMode: true);
-        var restored = 0;
-        var oldRestore = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound;
-        var oldStop = MainShellWindow.LockCardRungStop;
-        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
-        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = _ => restored++;
+        var root = Path.Combine(Path.GetTempPath(), "ccp-c70-" + Guid.NewGuid().ToString("N"));
+        var radio = new StandInRadio();
+        var service = new ConditioningControlPanel.Avalonia.Platform.RadioService(radio, () => null, () => { }, () => false,
+            () => root, root, _ => System.Threading.Tasks.Task.FromResult<string?>(null),
+            (_, _) => System.Threading.Tasks.Task.FromResult(false), postUi: a => a(), randomNext: _ => 0, useTimer: false);
+        int zeros = 0, teardowns = 0;
+        var pump = new ConditioningControlPanel.Avalonia.Views.Overlays.VlcVolumePump();
+        var video = pump.Add(level => { if (level == 0) Interlocked.Increment(ref zeros); }, 60);
+        var realTeardown = ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown;
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown = () =>
+        {
+            try { realTeardown(); } finally { Interlocked.Increment(ref teardowns); }
+        };
+        var aftermath = PanicAftermath.SnapshotForTest();
         try
         {
-            MainShellWindow.LockCardRungStop = () => throw new InvalidOperationException("stand-in lock card stop");
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueuePressForTest();
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.MuteForTest(() => { });   // the fallback, window busy
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunAsQueuedPressForTest(
-                () => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1)));
-            Assert.Empty(stops);
-            Assert.Equal(0, restored);
+            using (ConditioningControlPanel.Avalonia.Platform.RadioService.UseInstanceForTests(service))
+                body(shell, stops, new FallbackProbe(radio, () => Volatile.Read(ref zeros), () => Volatile.Read(ref teardowns)));
         }
         finally
         {
-            MainShellWindow.LockCardRungStop = oldStop;
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RestoreSound = oldRestore;
-            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();
+            ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown = realTeardown;
+            PanicAftermath.RestoreForTest(aftermath);
+            video.CloseAsync().Wait(TimeSpan.FromSeconds(5));
+            service.Shutdown();
+            try { Directory.Delete(root, recursive: true); } catch { }
+            GC.KeepAlive(pump);
         }
     });
+
+    /// <summary>A press whose handler stops nothing: the panic key is off while it runs.</summary>
+    private static Action StopsNothing(MainShellWindow shell, DateTime at) => () =>
+    {
+        var s = CoreSettings.Current;
+        s.PanicKeyEnabled = false;
+        try { shell.HandlePanicKeyPress(at); }
+        finally { s.PanicKeyEnabled = true; }
+    };
+
+    /// <summary>Row C70 fault (1): two presses in one stall; the first stops nothing, the second stops everything.
+    /// At 8cf0adca4b the first press's settle put the radio back at once.</summary>
+    [Fact]
+    public void TwoPressesInOneStall_NoLevelIsEverRaised() => WithFallback((shell, stops, probe) =>
+    {
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueueWatched(StopsNothing(shell, new DateTime(2026, 1, 1, 12, 0, 0)));
+        Assert.True(probe.WaitTeardowns(1), "the fallback never ran");
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueueWatched(() => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1, 12, 0, 1)));
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Single(stops);                     // the second press stopped everything
+        Assert.True(probe.Radio.Mutes >= 1);
+        Assert.True(SpinUntil(() => probe.VideoZeros() >= 1));
+        Assert.Equal(0, probe.Radio.Raises);
+    });
+
+    /// <summary>Row C70 fault (3): a press that stopped everything, then a later stalled press that stops nothing.
+    /// At 8cf0adca4b the later press put the radio back.</summary>
+    [Fact]
+    public void ALaterStalledPressThatStopsNothing_RaisesNoLevel() => WithFallback((shell, stops, probe) =>
+    {
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueueWatched(() => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1, 12, 0, 0)));
+        Assert.True(probe.WaitTeardowns(1), "the first fallback never ran");
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Single(stops);
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueueWatched(StopsNothing(shell, new DateTime(2026, 1, 1, 12, 1, 0)));
+        Assert.True(probe.WaitTeardowns(2), "the second fallback never ran");
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Single(stops);
+        Assert.True(probe.Radio.Mutes >= 2);
+        Assert.Equal(0, probe.Radio.Raises);
+    });
+
+    /// <summary>Row C70: the press settles with nothing stopped and then keeps the window busy, so its fallback's mute
+    /// steps come after the settle. At 8cf0adca4b both mutes were skipped; now both land.</summary>
+    [Fact]
+    public void APressSettledBeforeItsMuteStep_BothMutesStillLand() => WithFallback((shell, stops, probe) =>
+    {
+        var stopsNothing = StopsNothing(shell, new DateTime(2026, 1, 1, 12, 0, 0));
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueueWatched(() => { stopsNothing(); probe.WaitTeardowns(1); });
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, probe.Teardowns());
+        Assert.Empty(stops);
+        Assert.True(probe.Radio.Mutes >= 1, "the radio mute was skipped");
+        Assert.True(SpinUntil(() => probe.VideoZeros() >= 1), "the video mute was skipped");
+        Assert.Equal(0, probe.Radio.Raises);
+    });
+
+    /// <summary>Row C70: the Lockdown fail-safe's own teardown lands both mutes, and no press that stops nothing raises
+    /// a level afterwards (at 8cf0adca4b the press whose fallback had muted first put the radio back).</summary>
+    [Fact]
+    public void TheFailSafesOwnTeardown_LandsBothMutesAndNothingRaisesThem() => WithFallback((shell, stops, probe) =>
+    {
+        ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.QueueWatched(StopsNothing(shell, new DateTime(2026, 1, 1, 12, 0, 0)));
+        Assert.True(probe.WaitTeardowns(1), "the fallback never ran");
+        var (mutes, zeros) = (probe.Radio.Mutes, probe.VideoZeros());
+        System.Threading.Tasks.Task.Run(() => ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.RunFallback("row C70 test")).Wait(TimeSpan.FromSeconds(15));
+        Assert.Equal(2, probe.Teardowns());
+        Assert.True(probe.Radio.Mutes > mutes, "the fail-safe's radio mute did not land");
+        Assert.True(SpinUntil(() => probe.VideoZeros() > zeros), "the fail-safe's video mute did not land");
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Empty(stops);
+        Assert.Equal(0, probe.Radio.Raises);
+    });
+
+    private static bool SpinUntil(Func<bool> done)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!done() && clock.Elapsed < TimeSpan.FromSeconds(10)) Thread.Sleep(10);
+        return done();
+    }
 
     [Fact]
     public void ThePanicKeyThatCannotRun_ArmsNothing() => WithShell((shell, _) =>

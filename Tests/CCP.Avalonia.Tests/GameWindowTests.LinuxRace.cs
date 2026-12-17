@@ -299,11 +299,7 @@ public sealed partial class GameWindowTests
                 Assert.Equal(1, handled);
                 Assert.Same(host, atPanic);
             }
-            finally
-            {
-                ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown = teardown; Dispatcher.UIThread.RunJobs();
-                ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.ResetPressStateForTest();   // row C49: no press state leaks
-            }
+            finally { ConditioningControlPanel.Avalonia.Platform.PanicWatchdog.Teardown = teardown; Dispatcher.UIThread.RunJobs(); }
         }, panic: _ => { handled++; atPanic = LinuxRaceHost.Current; });
     }
     [Fact]

@@ -168,7 +168,7 @@ public sealed class PanicReachHeadTests
         // refusal for Lockdown or panic-off hands a leashed press to the leash part before it returns.
         var src = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia", "Views", "Windows", "MainShellWindow.PanicKey.cs"))
             .ReplaceLineEndings("\n");
-        var at = src.IndexOf("private void HandlePanicKeyPressRungs(DateTime now, bool fromStopButton, ref bool stoppedAll)", StringComparison.Ordinal);   // row C35 moved the body here
+        var at = src.IndexOf("private void HandlePanicKeyPressRungs(DateTime now, bool fromStopButton)", StringComparison.Ordinal);   // row C35 moved the body here
         var body = src.Substring(at, src.IndexOf("\n        }\n", at, StringComparison.Ordinal) - at);
         int gate = body.IndexOf("if (!VoicePanicReach.PanicKeyRuns(LockdownActive, s.PanicKeyEnabled))", StringComparison.Ordinal);
         int leash = body.IndexOf("if (LeashHoldLeashed) PanicKeyLeashOnly(fromKey: !fromStopButton);", StringComparison.Ordinal);
