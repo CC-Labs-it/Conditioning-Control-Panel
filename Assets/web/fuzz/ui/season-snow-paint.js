@@ -84,10 +84,10 @@ function drawMaster(g, row, r) {
 
 /** The ink rim of the menu's snow (lane TC-MENU): white snow on the main menu's cream paper reads only with a cool rim.
  *  Owner 2026-12-17 ("make the menu snow stronger too"): darker, and cast down and right as a soft shadow (INK_DROP). */
-export const INK_RIM = 'rgba(44,50,100,.8)';
+export const INK_RIM = 'rgba(40,46,98,.9)';
 /** The menu sprite's baked shadow, as fractions of the sprite level: blur, then the drop right and down (the light is top
  *  left). Baked once into the atlas: never a blur or a filter per frame. */
-export const INK_DROP = Object.freeze({ blur: 1 / 9, x: 1 / 22, y: 1 / 14 });
+export const INK_DROP = Object.freeze({ blur: 1 / 9, x: 1 / 16, y: 1 / 12 });
 /** The atlas: ROWS sprites x 4 levels, built once per page. ink: the same sprites with a soft cool shadow baked in and the
  *  sprite laid twice over it, a filled flake rather than a pale ring (the main menu's pale paper, as the phone Shop sheet's
  *  caps take an ink line); the run's snow never asks for it. */

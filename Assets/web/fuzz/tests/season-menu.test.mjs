@@ -223,18 +223,18 @@ test('the menu snow rests while the menu is still (covered or hidden) and comes 
   assert.match(menu, /const still = \(\) => \{[^}]*layerStop = holdLayer\(on, wornLayer, layerStop, open && !away\);\s*\};/);
 });
 
-/* Owner 2026-12-17 after the menu in the app: "make the menu snow stronger too". About double: bigger flakes (2 -> 2.4),
- * denser (dust 2.5 -> 4, plane 2.5 -> 5, close 1 -> 5), the close flakes 3x stronger, and the menu's sprite filled and
+/* Owner 2026-12-17 after the menu in the app: "make the menu snow stronger too". About double: bigger flakes (2 -> 3),
+ * denser (dust 2.5 -> 5, plane 2.5 -> 7, close 1 -> 6), the close flakes 3.5x stronger, and the menu's sprite filled and
  * shadowed (a darker rim, cast down and right, the sprite laid twice). The run's snow is untouched. */
 test('the stronger menu snow: the menu-only numbers, the flake counts at both sizes, the ceiling, and the run unchanged', () => {
-  assert.equal(MENU_SNOW_SCALE, 2.4);
-  assert.deepEqual({ ...MENU_BANDS }, { dust: 4, plane: 5, close: 5 });
-  assert.equal(MENU_NEAR, 3);
-  assert.equal(INK_RIM, 'rgba(44,50,100,.8)');
-  assert.deepEqual({ ...INK_DROP }, { blur: 1 / 9, x: 1 / 22, y: 1 / 14 });
+  assert.equal(MENU_SNOW_SCALE, 3);
+  assert.deepEqual({ ...MENU_BANDS }, { dust: 5, plane: 7, close: 6 });
+  assert.equal(MENU_NEAR, 3.5);
+  assert.equal(INK_RIM, 'rgba(40,46,98,.9)');
+  assert.deepEqual({ ...INK_DROP }, { blur: 1 / 9, x: 1 / 16, y: 1 / 12 });
   const at = (W, H) => wantFor(W / MENU_SNOW_SCALE, H / MENU_SNOW_SCALE, 1, MENU_BANDS);
-  assert.deepEqual(at(1280, 800), { dust: 259, plane: 302, close: 4 });
-  assert.deepEqual(at(390, 844), { dust: 83, plane: 97, close: 2 });
+  assert.deepEqual(at(1280, 800), { dust: 207, plane: 270, close: 3 });
+  assert.deepEqual(at(390, 844), { dust: 66, plane: 87, close: 1 });
   const big = at(3840, 2160);
   assert.ok(big.dust + big.plane <= FALL_CEILING, 'the ceiling still holds on a 4K page');
   /* the run: its own bands, its atlas without ink, no near */

@@ -508,10 +508,10 @@ export const MENU_SNOW_ID = 'tc-menu-snow';
  *  FALL_CEILING still holds on the smaller page. */
 /* Owner 2026-12-17 ("make the menu snow stronger too"): about double what it was (scale 2, bands 2.5 / 2.5 / 1, close
  * flakes as the run draws them), with the flakes filled and shadowed in the menu's own sprite (season-snow-paint.js ink). */
-export const MENU_SNOW_SCALE = 2.4;
-export const MENU_BANDS = Object.freeze({ dust: 4, plane: 5, close: 5 });
+export const MENU_SNOW_SCALE = 3;
+export const MENU_BANDS = Object.freeze({ dust: 5, plane: 7, close: 6 });
 /** The menu's close, out-of-focus flakes drawn this much stronger than the run's (paintFrame near). */
-export const MENU_NEAR = 3;
+export const MENU_NEAR = 3.5;
 const MENU_CSS = `
 /* lane TC-MENU (ui/season-snow.js mountMenuSnow): the main menu's falling snow, in season only */
 #${MENU_SNOW_ID} { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 1; transition: opacity 1s ease-in-out; }
