@@ -115,6 +115,47 @@ public class WebAssetServerPortTests
         }
     }
 
+    // Row B71 (E5): another process takes the probed port before the bind. The fallback probes again instead of
+    // leaving every local page dead for the run; after five lost ports it still throws, as before.
+    [Fact]
+    public void A_probed_port_taken_before_the_bind_is_replaced_by_a_fresh_one()
+    {
+        var held = new TcpListener(IPAddress.Loopback, 0);
+        held.Start();
+        var listener = new HttpListener();
+        try
+        {
+            int taken = ((IPEndPoint)held.LocalEndpoint).Port, probes = 0;
+            int Probe()
+            {
+                if (probes++ < 2) return taken;   // twice in a row, another process won the race
+                var free = new TcpListener(IPAddress.Loopback, 0);
+                free.Start();
+                try { return ((IPEndPoint)free.LocalEndpoint).Port; } finally { free.Stop(); }
+            }
+            var port = WebAssetServer.Bind(ref listener, 0, Probe);
+            Assert.NotEqual(taken, port);
+            Assert.Equal(3, probes);
+            Assert.True(listener.IsListening);
+        }
+        finally { listener.Close(); held.Stop(); }
+    }
+
+    [Fact]
+    public void A_port_lost_every_time_still_fails_after_five_tries()
+    {
+        var held = new TcpListener(IPAddress.Loopback, 0);
+        held.Start();
+        var listener = new HttpListener();
+        try
+        {
+            int taken = ((IPEndPoint)held.LocalEndpoint).Port, probes = 0;
+            Assert.ThrowsAny<Exception>(() => WebAssetServer.Bind(ref listener, 0, () => { probes++; return taken; }));
+            Assert.Equal(WebAssetServer.FallbackAttempts, probes);
+        }
+        finally { listener.Close(); held.Stop(); }
+    }
+
     [Fact]
     public async Task Request_without_token_is_refused()
     {
