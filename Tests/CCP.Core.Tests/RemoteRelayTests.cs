@@ -354,6 +354,58 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C83 e (rows C67 b and C83): the wearer's Stop with the panic key off goes through the shared hand-back and
+    // release. A spiral subscriber that throws there still gives the member's Strict Lock back, turns the panic key back
+    // on, repaints the overlays after the throw, and the signal still goes out. The dispatch stand-ins act as the app's:
+    // a throw inside Invoke reads as "not completed" and the step is posted again (collected here, not run).
+    [Fact]
+    public async Task Stop_signal_with_a_throwing_hand_back_still_releases_repaints_and_signals()
+    {
+        var (old, prevLd, oldRefresh, oldInvoke, oldPost) = (CoreSettings.ServiceProvider, LockdownService.Current,
+            RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider, CoreDispatch.PostProvider);
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        LockdownService.Current = null;
+        var s = settings.Current;
+        bool thrown = false;
+        int repaintsAfterThrow = 0;
+        System.ComponentModel.PropertyChangedEventHandler throwOnSpiral = (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppSettings.SpiralEnabled)) { thrown = true; throw new InvalidOperationException("stand-in subscriber"); }
+        };
+        var posted = new List<Action>();
+        RemoteCommands.RefreshOverlays = () => { };
+        try
+        {
+            (s.PanicKeyEnabled, s.StrictLockEnabled, s.SpiralEnabled) = (false, false, false);
+            var f = new FakeRelay();
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, RemoteCommands.StopEffects, f) { AutoPoll = false };
+            await r.StartAsync("light");
+            Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+            Assert.Null(RemoteCommands.Execute("show_spiral", null));
+            Assert.True(s.StrictLockEnabled && s.SpiralEnabled);
+            RemoteCommands.RefreshOverlays = () => { if (thrown) repaintsAfterThrow++; };
+            CoreDispatch.InvokeProvider = (fn, _) => (true, fn());
+            CoreDispatch.PostProvider = posted.Add;
+            s.PropertyChanged += throwOnSpiral;
+            Assert.True(await r.SendSignalAsync("stop"));
+            s.PropertyChanged -= throwOnSpiral;
+            Assert.True(thrown);
+            Assert.False(s.StrictLockEnabled);
+            Assert.True(s.PanicKeyEnabled);
+            Assert.False(s.SpiralEnabled);
+            Assert.Equal(1, repaintsAfterThrow);
+            Assert.Equal("stop", (string?)f.Seen.Last().Body["text"]);
+        }
+        finally
+        {
+            s.PropertyChanged -= throwOnSpiral;
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (CoreSettings.ServiceProvider, LockdownService.Current, RemoteCommands.RefreshOverlays, CoreDispatch.InvokeProvider,
+                CoreDispatch.PostProvider) = (old, prevLd, oldRefresh, oldInvoke, oldPost);
+        }
+    }
+
     // WPF RemoteControlService.V2.cs:87 ApplyEasy: a showing spiral and a controller-set pink halve, the remote
     // haptic replays at half, a later ask is eased, the floor is 0.25; session end hands the wearer's own back.
     [Fact]
