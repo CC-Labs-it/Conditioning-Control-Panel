@@ -283,4 +283,88 @@ public sealed class RecoveryRuleRemoteTests : IDisposable
         Assert.False(File.Exists(Record));
         Assert.False(File.Exists(_kit.PathOf("lockdown_recovery.json")));
     }
+
+    private sealed class StartOnlyRelay : System.Net.Http.HttpMessageHandler
+    {
+        protected override System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage r, CancellationToken ct) =>
+            System.Threading.Tasks.Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StringContent(r.RequestUri!.AbsolutePath == "/v2/remote/start" ? "{\"code\":\"ABC123\"}" : "{}"),
+            });
+    }
+
+    /// <summary>A Full controller holds Strict Lock, the spiral and the pink filter, all saved to disk.</summary>
+    private void ControllerHoldsStrictSpiralAndPink()
+    {
+        Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+        Assert.Null(RemoteCommands.Execute("show_spiral", null));
+        Assert.Null(RemoteCommands.Execute("show_pink_filter", null));
+        Assert.True(S.StrictLockEnabled && S.SpiralEnabled && S.PinkFilterEnabled);
+        Assert.True(_kit.Service.TrySaveImmediate());
+        Assert.True(HeldOnDisk(Record, RemoteHeld.Pink));
+    }
+
+    private static readonly System.ComponentModel.PropertyChangedEventHandler ThrowOnSpiral = (_, e) =>
+    {
+        if (e.PropertyName == nameof(AppSettings.SpiralEnabled)) throw new InvalidOperationException("stand-in subscriber");
+    };
+
+    // Row B213 (part 10): the hand-back itself throws (a subscriber of the spiral's change); the stop still hands the
+    // member's Strict Lock back, because the safety release runs in a finally of the hand-back.
+    [Fact]
+    public void B213_a_hand_back_that_throws_still_hands_back_strict_lock()
+    {
+        var oldRefresh = RemoteCommands.RefreshOverlays;
+        var settings = S;
+        RemoteCommands.RefreshOverlays = () => { };
+        try
+        {
+            (S.StrictLockEnabled, S.PanicKeyEnabled, S.SpiralEnabled, S.PinkFilterEnabled) = (false, true, false, false);
+            Assert.True(_kit.Service.TrySaveImmediate());
+            RemoteWearer.Take();
+            ControllerHoldsStrictSpiralAndPink();
+            settings.PropertyChanged += ThrowOnSpiral;
+            Assert.Throws<InvalidOperationException>(() => RemoteCommands.StopEffects(force: false));
+            Assert.False(S.StrictLockEnabled);   // the member's own, live at once
+            Assert.True(S.PanicKeyEnabled);
+        }
+        finally
+        {
+            settings.PropertyChanged -= ThrowOnSpiral;
+            RemoteCommands.RefreshOverlays = oldRefresh;
+        }
+    }
+
+    // Row B213 (part 10): the session ends and its stop throws in the hand-back; the cleanup's own safety release puts
+    // the member's Strict Lock back, and the drop leaves the record holding what the hand-back never reached, so a crash
+    // before the next save still heals at launch.
+    [Fact]
+    public async System.Threading.Tasks.Task B213_the_session_end_after_a_throwing_hand_back_keeps_the_record_for_the_launch()
+    {
+        var oldRefresh = RemoteCommands.RefreshOverlays;
+        var settings = S;
+        RemoteCommands.RefreshOverlays = () => { };
+        try
+        {
+            (S.StrictLockEnabled, S.PanicKeyEnabled, S.SpiralEnabled, S.PinkFilterEnabled) = (false, true, false, false);
+            Assert.True(_kit.Service.TrySaveImmediate());
+            using var relay = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute,
+                (force, leashCut, left) => RemoteCommands.StopEffects(force, leashCut, left), new StartOnlyRelay()) { AutoPoll = false };
+            await relay.StartAsync("full");
+            ControllerHoldsStrictSpiralAndPink();
+            settings.PropertyChanged += ThrowOnSpiral;
+            await relay.StopAsync();
+            settings.PropertyChanged -= ThrowOnSpiral;
+            Assert.False(S.StrictLockEnabled);                  // the member's own
+            Assert.True(HeldOnDisk(Record, RemoteHeld.Pink));   // the slot the hand-back never reached is still recorded
+            var launched = CrashThenLaunch();
+            Assert.False(launched.StrictLockEnabled);
+            Assert.False(launched.PinkFilterEnabled);
+        }
+        finally
+        {
+            settings.PropertyChanged -= ThrowOnSpiral;
+            RemoteCommands.RefreshOverlays = oldRefresh;
+        }
+    }
 }

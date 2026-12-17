@@ -229,6 +229,14 @@ namespace ConditioningControlPanel.Services.Remote
         {
             lock (Gate)
             {
+                // Row B213: a hand-back that threw left slots still written; the record stays as it is on disk, so the
+                // next launch heals them too.
+                if (_holdings?.Slots.Values.Any(v => v.Written) == true)
+                {
+                    _holdings = null;
+                    Serilog.Log.Warning("[RemoteControl] Session dropped with values still held; the hand-back record stays for the next launch");
+                    return;
+                }
                 _holdings = null;
                 WriteRecordLocked();
             }

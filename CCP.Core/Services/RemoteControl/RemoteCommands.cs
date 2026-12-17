@@ -324,8 +324,11 @@ namespace ConditioningControlPanel.Services
                 RemoteHaptics.Stop();
                 // WPF ReleaseRemoteHoldings stops the controller's browser video before handing back settings.
                 try { StopBrowserVideo?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] browser video stop failed"); }
-                var handedBack = Remote.RemoteWearer.HandBackAllButStrict();
-                Remote.RemoteWearer.ReleaseSafetyState();
+                // Row B213: the hand-back sets settings (synchronous subscribers) and starts or stops Brain Drain; a
+                // throw there never keeps the controller's Strict Lock or the panic key held.
+                int handedBack;
+                try { handedBack = Remote.RemoteWearer.HandBackAllButStrict(); }
+                finally { Remote.RemoteWearer.ReleaseSafetyState(); }
                 // WPF ReleaseRemoteHoldings ends with App.Overlay.RefreshOverlays(): the wearer's own pink/spiral repaint.
                 if (handedBack > 0)
                     try { RefreshOverlays?.Invoke(); }
@@ -387,8 +390,10 @@ namespace ConditioningControlPanel.Services
             // wearer's own (a running Lockdown keeps the one it forced, its record corrected), the panic key
             // comes back on except while a running Lockdown holds it off; its own end restores it.
             // Restore the saved setting without restarting a player stopped for controller leave.
-            var restoredVisuals = Remote.RemoteWearer.HandBackAllButStrict(playerStopped || controllerLeft);
-            Remote.RemoteWearer.ReleaseSafetyState(); // WPF RemoteControlService.cs:1036-1043: safety before head refresh
+            // Row B213: the safety release runs even when the hand-back throws.
+            int restoredVisuals;
+            try { restoredVisuals = Remote.RemoteWearer.HandBackAllButStrict(playerStopped || controllerLeft); }
+            finally { Remote.RemoteWearer.ReleaseSafetyState(); } // WPF RemoteControlService.cs:1036-1043: safety before head refresh
             if (restoredVisuals > 0)
                 try { RefreshOverlays?.Invoke(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] overlay restore refresh failed"); }
