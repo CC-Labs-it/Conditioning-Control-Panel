@@ -167,6 +167,40 @@ public sealed class MainShellChromeC5Tests
         }
     });
 
+    /// <summary>Row C64: the scheduler's window end stopped the engine and kept the session running, and a step of that
+    /// stop failed. The member's press on Start runs the engine's stop once more and never pauses the session: no
+    /// pause is counted and the session runs on.</summary>
+    [Fact]
+    public Task TheRepeatedStop_NeverPausesARunningSession() => Run(shell =>
+    {
+        var oldSessions = global::ConditioningControlPanel.Avalonia.App.Sessions;
+        var oldHook = CoreEngine.StoppedHook;
+        var runner = new SessionRunner(new SessionLogService());
+        var isRunning = typeof(SessionRunner).GetProperty(nameof(SessionRunner.IsRunning))!;
+        isRunning.SetValue(runner, true);   // a session running, not paused; its timeline never started
+        typeof(SessionRunner).GetProperty(nameof(SessionRunner.CurrentSession))!.SetValue(runner, new Session { Name = "c64", DurationMinutes = 10 });
+        try
+        {
+            global::ConditioningControlPanel.Avalonia.App.Sessions = runner;
+            CoreEngine.StoppedHook = shell.OnEngineStopped;   // the app wires this at start-up
+            Assert.False(CoreEngine.IsRunning);
+            CoreEngine.MarkStopIncomplete();
+            shell.FindControl<Button>("BtnStart")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(CoreEngine.StopIncomplete);   // the stop ran once more and the mark is gone
+            Assert.Equal(0, runner.PauseCount);
+            Assert.False(runner.IsPaused);
+            Assert.True(runner.IsRunning);
+        }
+        finally
+        {
+            CoreEngine.StoppedHook = oldHook;
+            isRunning.SetValue(runner, false);
+            global::ConditioningControlPanel.Avalonia.App.Sessions = oldSessions;
+            if (CoreEngine.StopIncomplete) CoreEngine.Stop();
+        }
+    });
+
     /// <summary>Row C55: the session's pause throws inside StopEngine (a stand-in Brain Drain stop, which the pause
     /// calls bare); the engine's own stop still runs.</summary>
     [Fact]
