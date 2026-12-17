@@ -125,8 +125,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>The lock card rung's stop; a field so a test can stand in a stop that throws (row C63).</summary>
         internal static Action LockCardRungStop = StopLockCards;
 
-        /// <summary>Row B216: one stop on a rung before the stop pass, in its own try with a warning. Row C63: false when
-        /// it threw, so the caller counts the press as a throw did under row C48 (the fallback's mutes are kept).</summary>
+        /// <summary>Row B216: one stop on a rung before the stop pass, in its own try with a warning; false when it threw.</summary>
         private static bool PanicRungStep(string name, Action step)
         {
             try { step(); return true; }
@@ -138,23 +137,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// counted press within 2 s exits the app, as WPF does when no engine is running.</summary>
         internal void HandlePanicKeyPress(DateTime now) => HandlePanicKeyPress(now, false);
 
-        private void HandlePanicKeyPress(DateTime now, bool fromStopButton)
-        {
-            // Row C35: every path settles the press, so the panic fallback's mutes never outlive a press that took
-            // a rung stopping nothing (a game's pause, a lock card, the palette, Chaos, a hand-off, the grace pause).
-            // Row C48: a rung that throws counts as a stop for the mutes, so the fallback's quiet stays as it did
-            // at ee23c31d00; only a press that returned normally having stopped nothing puts the sound back.
-            var stoppedAll = false;
-            var done = false;
-            try { HandlePanicKeyPressRungs(now, fromStopButton, ref stoppedAll); done = true; }
-            finally
-            {
-                try { Platform.PanicWatchdog.SettlePress(stoppedAll || !done); }
-                catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: settling the press failed"); }
-            }
-        }
+        // Row C70: no press settles the fallback's mutes any more; the watchdog never raises a level again.
+        private void HandlePanicKeyPress(DateTime now, bool fromStopButton) => HandlePanicKeyPressRungs(now, fromStopButton);
 
-        private void HandlePanicKeyPressRungs(DateTime now, bool fromStopButton, ref bool stoppedAll)
+        private void HandlePanicKeyPressRungs(DateTime now, bool fromStopButton)
         {
             var s = CoreSettings.Current;
             // WPF MainWindow.xaml.cs:914: a Pause-key capture takes the press before the panic branch, so the
@@ -220,9 +206,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (rung == PanicPolicy.Rung.DismissLockCard)
             {
                 Platform.VideoDiag.Log("PANIC", "dismissing the open lock card (it outranks every hand-off)");
-                // Row B216: each stop in its own try. Row C63: one that threw keeps the fallback's mutes (row C48).
-                if (!PanicRungStep("lock card stop", LockCardRungStop)) stoppedAll = true;
-                if (!PanicRungStep("camera stop", StopCameraForPanic)) stoppedAll = true;
+                // Row B216: each stop in its own try.
+                PanicRungStep("lock card stop", LockCardRungStop);
+                PanicRungStep("camera stop", StopCameraForPanic);
             }
             else if (rung == PanicPolicy.Rung.DismissSettingsPalette)
                 Platform.VideoDiag.Log("PANIC", "press consumed by the Ctrl+K palette (palette closed, nothing stopped)");
@@ -244,7 +230,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Platform.VideoDiag.Log("PANIC", "handed off to the Rabbit Hole descent (chaos owns the key)");
                 if (Probe("chaos", () => { Chaos.ChaosRunHost.OnPanicKeyDuringRun(); return true; }))
                 {
-                    if (!PanicRungStep("camera stop", StopCameraForPanic)) stoppedAll = true;
+                    PanicRungStep("camera stop", StopCameraForPanic);
                     return;
                 }
             }
@@ -267,7 +253,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (handedTo != null && !probeThrew)
                 {
                     Platform.VideoDiag.Log("PANIC", handedTo);
-                    if (!PanicRungStep("camera stop", StopCameraForPanic)) stoppedAll = true; // decision C: every panic that stops a surface stops the camera
+                    PanicRungStep("camera stop", StopCameraForPanic); // decision C: every panic that stops a surface stops the camera
                     return;
                 }
             }
@@ -288,7 +274,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Serilog.Log.Information("Panic press consumed as video grace pause");
                 Platform.VideoDiag.Log("PANIC", "press consumed as video grace pause");
-                if (!PanicRungStep("camera stop", StopCameraForPanic)) stoppedAll = true;
+                PanicRungStep("camera stop", StopCameraForPanic);
                 return;
             }
             // WPF MainWindow.xaml.cs:1755: ladder mode only (the override rung and game hand-offs return first),
@@ -301,7 +287,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { App.Achievements?.TrackPanicPressed(now); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: the achievement panic count failed"); }
             }
-            stoppedAll = true;   // row C35: set first, so a stop pass that throws never un-mutes
             PanicSurfaces.StopAll("panic key", this, aftermathArmed: true);   // armed above (WPF :1662), before any teardown
             NoteLocalPanicPause();   // WPF RunPanicStopTail :1898; remote/voice panic never marks.
             if (wasRunning) ShowFromTray();   // WPF: Show + Activate the main window after a running stop
