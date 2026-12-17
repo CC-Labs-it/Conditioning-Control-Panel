@@ -101,6 +101,11 @@ public sealed class BlinkStopTests
             Assert.Contains(id, MainShellWindow.BlinkStopIds);
         }
         foreach (var id in PanicSurfaces.ToyStopIds) Assert.Contains(id, registry);   // no stale entry
+        // Row C16: the walk matches rows by name, so the exact list stands beside it (a toy row added to the list under
+        // a name the walk does not match is still checked), and every id of the list is in the blink stop with no
+        // condition attached.
+        Assert.Equal(new[] { "goon-toys", "audio-sync", "haptics", "remote-haptics" }, PanicSurfaces.ToyStopIds);
+        foreach (var id in PanicSurfaces.ToyStopIds) Assert.Contains(id, MainShellWindow.BlinkStopIds);
     }
 
     /// <summary>WPF LabTab.cs:287 InteractionQueue.ForceReset: the stop frees the interaction slot.</summary>
