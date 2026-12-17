@@ -85,6 +85,7 @@ namespace ConditioningControlPanel.Services
             nameof(AppSettings.OpenRouterApiKey),
             nameof(AppSettings.PlayerLevel),
             nameof(AppSettings.PlayerXP),
+            nameof(AppSettings.ProgressHistory),
             nameof(AppSettings.SkillPoints),
             nameof(AppSettings.UnlockedSkills),
             nameof(AppSettings.HighestLevelEver),
@@ -192,6 +193,7 @@ namespace ConditioningControlPanel.Services
         internal static void PreserveLocalOnlyFields(AppSettings current, AppSettings restored)
         {
             if (current == null || restored == null) return;
+            restored.ProgressHistory = current.ProgressHistory;
             restored.CustomAssetsPath = current.CustomAssetsPath;
             restored.DiscordWebhookUrl = current.DiscordWebhookUrl;
             restored.LastSeenUtc = current.LastSeenUtc;

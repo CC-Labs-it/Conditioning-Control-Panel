@@ -12,6 +12,24 @@ namespace CCP.Core.Tests;
 public class ProgressionClearTests
 {
     [Fact]
+    public void LocalProgressHistorySurvivesSignOutButNeverRestoresFromCloud()
+    {
+        var s = new AppSettings();
+        for (int i = 1; i <= 8; i++)
+        {
+            s.PlayerLevel = 10 + i;
+            ProfileAdopt.RecordProgress(s, "local", "sign-out");
+            ProgressionClear.Apply(s, clearMigration: true);
+        }
+        Assert.Equal(new[] {14, 15, 16, 17, 18}, s.ProgressHistory.Select(x => x.Level));
+        Assert.True(CloudSettingsBackup.IsExcludedFromBackup(nameof(s.ProgressHistory)));
+        var restored = new AppSettings { PlayerLevel = 90 };
+        ProfileAdopt.RecordProgress(restored, "other", "sign-out");
+        CloudSettingsBackup.PreserveLocalOnlyFields(s, restored);
+        Assert.Equal(s.ProgressHistory, restored.ProgressHistory);
+    }
+
+    [Fact]
     public void DefaultWpfClearRetainsMigrationState()
     {
         var s = new AppSettings { PlayerLevel = 51, PendingDescentMigrationChoice = "restore",

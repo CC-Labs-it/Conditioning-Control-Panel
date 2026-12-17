@@ -17,6 +17,37 @@ namespace ConditioningControlPanel.Services
         private long _lastBackupAttemptTicks = 0;
         private System.Threading.Timer? _saveDebounceTimer;
         private volatile bool _savePending;
+        private System.Threading.Timer? _xpDeadline;
+        internal bool HasPendingXp { get { lock (_timerLock) return _xpDeadline != null; } }
+        internal int XpDeadlineMs { get; set; } = 30_000;
+
+        // Plain player and companion XP share a deadline. An ordinary save covers both and
+        // cancels this timer. A long burst of awards can never postpone the first deadline.
+        internal void ScheduleXpSave(bool levelGained)
+        {
+            if (levelGained) { Save(); return; }
+            lock (_timerLock)
+            {
+                if (_sealed || _xpDeadline != null) return;
+                _xpDeadline = new System.Threading.Timer(state =>
+                {
+                    Interlocked.Increment(ref _debouncedSavesInFlight);
+                    try { FlushXp(); }
+                    catch (Exception ex) { Log.Warning(ex, "XP checkpoint failed"); }
+                    finally { Interlocked.Decrement(ref _debouncedSavesInFlight); }
+                }, null, XpDeadlineMs, Timeout.Infinite);
+                Armed[this] = 0;
+            }
+        }
+
+        internal void FlushXp()
+        {
+            lock (_timerLock)
+            {
+                if (_sealed || _xpDeadline == null) return;
+            }
+            SaveImmediate(_suppressCloudBackupPending);
+        }
         private volatile bool _suppressCloudBackupPending;
         // One-way kill switch, set by SealForReset() just before the factory reset moves
         // settings.json aside. See that method for why nothing may write after it.
@@ -65,6 +96,9 @@ namespace ConditioningControlPanel.Services
                     var done = new ManualResetEvent(false);
                     if (s._saveDebounceTimer?.Dispose(done) == true) fired.Add(done); else done.Dispose();
                     s._saveDebounceTimer = null;
+                    var xpDone = new ManualResetEvent(false);
+                    if (s._xpDeadline?.Dispose(xpDone) == true) fired.Add(xpDone); else xpDone.Dispose();
+                    s._xpDeadline = null;
                     Armed.TryRemove(s, out _);
                 }
             }
@@ -946,6 +980,8 @@ namespace ConditioningControlPanel.Services
             {
                 _saveDebounceTimer?.Dispose();
                 _saveDebounceTimer = null;
+                _xpDeadline?.Dispose();
+                _xpDeadline = null;
                 Armed.TryRemove(this, out _);
             }
             // A save that passed its seal check before the flag was set may still be writing. Wait
@@ -985,6 +1021,8 @@ namespace ConditioningControlPanel.Services
             {
                 _saveDebounceTimer?.Dispose();
                 _saveDebounceTimer = null;
+                _xpDeadline?.Dispose();
+                _xpDeadline = null;
                 Armed.TryRemove(this, out _);
             }
 
@@ -993,8 +1031,9 @@ namespace ConditioningControlPanel.Services
                 // Debug-level: this fires every time settings change during normal play (XP
                 // ticks, achievement progress, etc.) and at Information level it floods
                 // bug-report activity logs with hundreds of identical lines per minute.
-                Log.Debug("Settings.Save: ActivePackIds BEFORE serialize: [{Ids}]",
-                    string.Join(", ", Current.ActivePackIds ?? new List<string>()));
+                if (Log.IsEnabled(Serilog.Events.LogEventLevel.Debug))
+                    Log.Debug("Settings.Save: ActivePackIds BEFORE serialize: [{Ids}]",
+                        string.Join(", ", Current.ActivePackIds ?? new List<string>()));
 
                 // Serialized OUTSIDE _saveLock: the snapshot can hop to the UI thread, and holding
                 // the write lock across that hop deadlocks against a UI-thread SaveImmediate.

@@ -355,6 +355,48 @@ namespace ConditioningControlPanel.Avalonia
         /// <summary>WPF App.FeatureDayLog (App.xaml.cs:1045): the per-day feature log over the same
         /// feature_day_log.json. Null on the headless render path or if its construction failed.</summary>
         internal static FeatureDayLogService? FeatureDayLog { get; private set; }
+        private static string? _dayLogPath;
+
+        // The server accepts day rows but never sends them back. Keep the original file with
+        // its launch account and separate later accounts instead of erasing the outgoing log.
+        internal static string DayLogPath(string root, string? account, bool startup)
+        {
+            var key = string.IsNullOrEmpty(account) ? "offline" : Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(account)));
+            var legacy = Path.Combine(root, "feature_day_log.json");
+            if (File.Exists(legacy))
+            {
+                var owner = legacy + ".owner";
+                if (startup && !File.Exists(owner))
+                {
+                    using var file = new FileStream(owner, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    file.Write(System.Text.Encoding.ASCII.GetBytes(key));
+                }
+                if (File.Exists(owner) && File.ReadAllText(owner) == key) return legacy;
+            }
+            return Path.Combine(root, "feature_day_log-" + key + ".json");
+        }
+
+        internal static void SwitchDayLog(string? account, bool startup = false)
+        {
+            if (!startup && FeatureDayLog == null) return;
+            try
+            {
+                var path = DayLogPath(CorePaths.UserData, account, startup);
+                if (path == _dayLogPath && FeatureDayLog != null) return;
+                FeatureDayLog?.Dispose();
+                FeatureDayLog = new FeatureDayLogService(() => Achievements?.Progress, path);
+                _dayLogPath = path;
+            }
+            catch (Exception ex)
+            {
+                var old = FeatureDayLog;
+                FeatureDayLog = null;
+                _dayLogPath = null;
+                try { old?.Dispose(); } catch { }
+                Serilog.Log.Warning(ex, "[FeatureDayLog] Cannot open the current account log");
+            }
+        }
         private static void RebaselineDayLogAfterCloudMerge(global::ConditioningControlPanel.Models.AppSettings _) => FeatureDayLog?.Rebaseline("v2 cloud merge");
 
         /// <summary>WPF App.WindowAwareness (App.xaml.cs:3005), the legacy title observer. On Windows and
@@ -1656,6 +1698,8 @@ namespace ConditioningControlPanel.Avalonia
                     // MainWindow OnLevelUp -> sync, ProfileSyncService.AttachXpNudge outside sessions).
                     var sync = Platform.AccountSeed.Sync = Platform.AccountSeed.NewSync(
                         () => Achievements?.Progress?.UnlockedAchievements, () => Sessions?.IsRunning == true);
+                    sync.ApplyOnUi = async apply => Dispatcher.UIThread.CheckAccess()
+                        ? apply() : await Dispatcher.UIThread.InvokeAsync(apply);
                     WireRecoveredProfileRefresh(sync, () => desktop.MainWindow as Views.Windows.MainShellWindow);
                     // WPF ProfileSyncService: the heartbeat body is also a server tier reading (#4073).
                     sync.HeartbeatIdentityBody = (id, token, body) => Dispatcher.UIThread.Post(() =>
@@ -1946,8 +1990,7 @@ namespace ConditioningControlPanel.Avalonia
                 WardrobeCatalog.ProgressProvider = () => Achievements?.Progress;
                 // WPF App.xaml.cs:2662: the Spiral rail day log, once Achievements and Settings are up.
                 // Its loss must not cost the launch.
-                try { FeatureDayLog = new FeatureDayLogService(() => Achievements?.Progress); }
-                catch (Exception exDayLog) { Serilog.Log.Warning(exDayLog, "[FeatureDayLog] service construction failed; per-day feature use is not recorded this run"); }
+                SwitchDayLog(CoreSettings.Current.UnifiedId ?? Platform.AccountSeed.LastKnownUnifiedId, startup: true);
                 // WPF ProfileSyncService.cs:2187: minutes another device banked belong to other days, not today.
                 ProfileAdopt.ConditioningMinutesLifted -= RebaselineDayLogAfterCloudMerge;
                 ProfileAdopt.ConditioningMinutesLifted += RebaselineDayLogAfterCloudMerge;
@@ -2598,6 +2641,7 @@ namespace ConditioningControlPanel.Avalonia
             // server-side watchdog, so a toy not countermanded here keeps running after the app is gone.
             Services.Haptics.Core.MockProviderV2.Toast = null;
             StopHapticsForExit();
+            Views.Windows.MainShellWindow.FinishPackMoveOnExit();
             try { Views.Overlays.HapticMockToast.Close(); } catch (Exception ex) { Serilog.Log.Debug(ex, "Mock haptics feedback close failed"); }
 
             // #1704: save now, so a teardown step that hangs below cannot lose the session; the saves further
@@ -2656,7 +2700,7 @@ namespace ConditioningControlPanel.Avalonia
             try
             {
                 var push = Platform.AccountSeed.Sync is { Loaded: true } sync
-                    ? System.Threading.Tasks.Task.Run(() => sync.PushAsync("shutdown"))
+                    ? System.Threading.Tasks.Task.Run(() => sync.PushOnExitAsync())
                     : System.Threading.Tasks.Task.CompletedTask;
                 var stop = Views.Tabs.RemoteControlTabView.Relay is { IsValueCreated: true } relay
                     ? relay.Value.NotifyExitOnce() : System.Threading.Tasks.Task.CompletedTask;

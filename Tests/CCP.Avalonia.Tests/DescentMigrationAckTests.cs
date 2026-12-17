@@ -43,6 +43,26 @@ public sealed partial class AccountSeedTests
         finally { LocalizationManager.Instance.SetLanguage(before); }
     }
 
+    [Fact]
+    public void DayLogStaysWithTheOriginalAccountEvenAcrossRestarts()
+    {
+        var dir = System.IO.Directory.CreateTempSubdirectory("day-log-");
+        try
+        {
+            var legacy = System.IO.Path.Combine(dir.FullName, "feature_day_log.json");
+            System.IO.File.WriteAllText(legacy, "{}");
+            string PathFor(string? id, bool startup) =>
+                global::ConditioningControlPanel.Avalonia.App.DayLogPath(dir.FullName, id, startup);
+            Assert.Equal(legacy, PathFor("a", true));
+            Assert.NotEqual(legacy, PathFor(null, false));
+            var other = PathFor("b", false);
+            Assert.NotEqual(legacy, other);
+            Assert.Equal(other, PathFor("b", true));
+            Assert.Equal(legacy, PathFor("a", false));
+        }
+        finally { dir.Delete(true); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -54,9 +74,21 @@ public sealed partial class AccountSeedTests
         Assert.True(await AccountSeed.LoadProfileAsync());
         Assert.Equal("restore", s.PendingDescentMigrationChoice);
         Assert.False(await syncA.PushAsync("still in cooldown"));
+        s.TotalConditioningMinutes = 87654;
+        s.CompanionProgressData[555] = new() { Level = 42 };
+        s.ProfileCosmetics.BannerId = "account-a-banner";
+        s.ProfileEquipPushOwed = true;
+        s.ProfileEquipAccount = "a";
+        s.PlayerLevel = 40;
         if (directSwitch) global::ConditioningControlPanel.Avalonia.Views.Dialogs.LoginDialog.ClearIfOtherAccount("b");
         else await AccountSeed.Logout();
         Assert.Single(wireA.Syncs); // pre-logout push could not submit while cooling down
+        Assert.Equal(0, s.TotalConditioningMinutes);
+        Assert.False(s.CompanionProgressData.ContainsKey(555));
+        Assert.True(s.ProfileCosmetics.IsEmpty);
+        Assert.False(s.ProfileEquipPushOwed);
+        Assert.Contains(s.ProgressHistory, x => x.Account == "a" && x.Level == 40
+            && x.Reason == (directSwitch ? "another account" : "sign-out"));
         Assert.Null(s.PendingDescentMigrationChoice);
         Assert.Equal(0, s.DescentEpoch);
         Assert.Equal(1.0, DescentCycleXp.XpBonusFor(s));
@@ -73,6 +105,10 @@ public sealed partial class AccountSeedTests
         Assert.Equal("b", (string?)body["unified_id"]);
         Assert.Equal(L40Xp, (int)body["xp"]!);
         Assert.False(body.ContainsKey("descent_migration"));
+        Assert.DoesNotContain("account-a-banner", body.ToString());
+        Assert.NotEqual(87654d, (double?)body["total_conditioning_minutes"]);
+        Assert.Null(body["companion_progress"]?["555"]);
+        Assert.DoesNotContain("ProgressHistory", body.ToString());
         Assert.Equal(1.0, DescentCycleXp.XpBonusFor(s));
 
         await AccountSeed.Logout();

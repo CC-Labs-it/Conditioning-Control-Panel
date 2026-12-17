@@ -391,6 +391,13 @@ namespace ConditioningControlPanel.Models
 
         #region Player Progress
 
+        // Machine-local support history. It is never consulted when calculating progression.
+        public sealed record ProgressSnapshot(DateTime Utc, string Account, string Reason,
+            int Level, double Xp, double Total, int? ServerLevel, double? ServerTotal);
+
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        public List<ProgressSnapshot> ProgressHistory { get; set; } = new();
+
         private int _playerLevel = 1;
         public int PlayerLevel
         {

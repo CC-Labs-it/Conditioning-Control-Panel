@@ -13,6 +13,17 @@ namespace ConditioningControlPanel.Services
     {
         public static void Apply(AppSettings s, bool clearMigration = false)
         {
+            // The sign-in and sync replies restore minutes and companion records by taking the
+            // higher value, and cosmetics only into an empty loadout. Never seed that merge with A's data.
+            if (clearMigration)
+            {
+                s.TotalConditioningMinutes = 0;
+                s.CompanionProgressData = new();
+                s.ProfileCosmetics = new();
+                s.ProfileEquipAccount = null;
+                s.ProfileEquipUpdatedMs = 0;
+                s.ProfileEquipPushOwed = false;
+            }
             // Progression
             s.PlayerXP = 0;
             s.PlayerLevel = 1;

@@ -76,6 +76,23 @@ public class V2PurchaseServiceTests
     private static BackRoomStationResult Refuse(string reason, int status = 200) =>
         new(false, status, reason, new JObject { ["ok"] = false, ["reason"] = reason });
 
+    [Theory]
+    [InlineData("insufficient", 1)]
+    [InlineData("closed", 0)]
+    public async Task RefusalOnlyReconcilesBalanceAndNeverRetriesTheBuy(string reason, int expected)
+    {
+        var relay = new FakeRelay { BuyResult = new(false, 200, reason, new JObject { ["sp"] = 20 }) };
+        var calls = new List<(string, int, int)>();
+        var service = new V2PurchaseService(relay, () => "account", _ => false, () => 100,
+            balanceRefused: (id, price, local) => { calls.Add((id, price, local)); return Task.CompletedTask; });
+        service.EnsureState();
+        await service.LastBackgroundRead;
+        Assert.False(await service.BuyAsync("flashes_v2", 30));
+        Assert.Equal(1, relay.CountOf("buy"));
+        Assert.Equal(expected, calls.Count);
+        if (expected == 1) Assert.Equal(("account", 30, 100), Assert.Single(calls));
+    }
+
     private sealed class Harness
     {
         public readonly FakeRelay Relay = new();

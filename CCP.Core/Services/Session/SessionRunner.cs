@@ -802,6 +802,7 @@ namespace ConditioningControlPanel.Services
                     Log.Information("Session completed: {Name}, XP: {XP} (banked {Banked}, paused {PauseCount}x, penalty: -{Penalty})",
                         session.Name, award, banked, PauseCount, XPPenalty);
                 });
+                Step("save-award", () => CoreSettings.Service?.FlushXp());
                 // Dares: a finished session of a difficulty (CONTRACT "Counting", session).
                 Step("dares-session", () => Dares.DareTaps.RaiseSessionFinished(session.Difficulty));
             }

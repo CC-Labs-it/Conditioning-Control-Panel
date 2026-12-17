@@ -122,7 +122,7 @@ namespace ConditioningControlPanel
                 levels.Add((s.PlayerLevel, before, s.SkillPoints));
                 Log.Information("Level up! Now level {Level}; awarded {Points} skill point(s), total {Total}", s.PlayerLevel, PointsPerLevel, s.SkillPoints);
             }
-            CoreSettings.Save();
+            CoreSettings.Service?.ScheduleXpSave(levels.Count != 0);
             foreach (var (level, before, after) in levels)
             {
                 LevelUp?.Invoke(level);

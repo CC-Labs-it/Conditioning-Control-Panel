@@ -848,6 +848,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var previousId = CoreSettings.Current.UnifiedId ?? CoreAccount.UnifiedUserId ?? AccountSeed.LastKnownUnifiedId;
             if (!string.IsNullOrEmpty(previousId) && !string.IsNullOrEmpty(newId) && previousId != newId)
             {
+                ProfileAdopt.RecordProgress(CoreSettings.Current, previousId, "another account");
                 ProgressionClear.Apply(CoreSettings.Current, clearMigration: true);
                 App.Achievements?.Reset();
                 AccountSeed.Sync?.Reset();
@@ -857,6 +858,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 // (AccountSeed.ClaimLocalQuests), one path for every sign-in route.
                 App.Quests?.StampOwner(previousId);
             }
+            if (!string.IsNullOrEmpty(newId)) App.SwitchDayLog(newId);
         }
 
         private void BtnCancel_Click()

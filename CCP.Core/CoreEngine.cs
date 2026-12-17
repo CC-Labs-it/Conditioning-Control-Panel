@@ -126,6 +126,7 @@ namespace ConditioningControlPanel
                 _visualRun = false;
                 Step("remote overlays", RemoteCommands.StopOverlays); // remote-only overlays must not survive Stop or panic
                 StartedUtc = null;
+                Step("xp checkpoint", () => CoreSettings.Service?.FlushXp());
                 // Set BEFORE the hook: the hook repaints the Start button itself. A clean stop clears it.
                 _stopIncomplete = failed;
                 try { StoppedHook?.Invoke(); }
