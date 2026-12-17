@@ -79,7 +79,9 @@ public sealed class EnhancementScreenMirrorTests {
         browser.NativeViewFactory = () => new NativeWebView();
         browser.OnNativeFullscreenEntered();
         Assert.Same(browser, Fullscreen(player)!.Content);
-        Assert.True(browser.Navigate(new Uri("http://127.0.0.1/video")));
+        var url = new Uri("http://127.0.0.1/video");
+        Assert.True(browser.Navigate(url));
+        browser.OnNavigationCompleted(url);
         Dispatcher.UIThread.RunJobs();
         var calls = 0;
         browser.NativeBoundsResyncForTests = _ => calls++;
@@ -88,7 +90,10 @@ public sealed class EnhancementScreenMirrorTests {
         Assert.Equal(0, calls);
         Dispatcher.UIThread.RunJobs();
         Assert.True(calls > 0);
-        browser.OnWebMessage(EnhancementPlayerWindow.BrowserExitFullscreenMessage);
+        const string exit = EnhancementPlayerWindow.BrowserExitFullscreenMessage;
+        browser.OnWebMessage(browser.TopFrameToken is { } token
+            ? System.Text.Json.JsonSerializer.Serialize(new { ccpTop = token, m = exit })
+            : exit);
         Assert.Null(Fullscreen(player));
     });
     [Theory]

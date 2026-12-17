@@ -61,7 +61,12 @@ public class PresetCarryTests
             Assert.True(p != null && p.CanRead && p.CanWrite, name);
             var t = p!.PropertyType;
             Assert.True(t == typeof(bool) || t == typeof(int) || t == typeof(double) || t == typeof(string) || t.IsEnum, name + " " + t.Name);
-            // Not already in the fixed field list (two writers would fight).
+            // Only the legacy monitor field can overlap. Carried takes precedence.
+            if (name == nameof(AppSettings.DualMonitorEnabled))
+            {
+                Assert.Equal(typeof(bool?), typeof(Preset).GetProperty(name)?.PropertyType);
+                continue;
+            }
             Assert.Null(typeof(Preset).GetProperty(name));
         }
     }
@@ -140,6 +145,7 @@ public class PresetCarryTests
         var saved = Preset.FromSettings(live, "primary");
         new Preset { DualMonitorEnabled = true }.ApplyTo(live);
         Assert.True(live.DualMonitorEnabled);
+        saved.DualMonitorEnabled = true;
         saved.ApplyTo(live);
         Assert.False(live.DualMonitorEnabled);
     }

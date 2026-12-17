@@ -298,7 +298,7 @@ public sealed class SessionFileServicePersistenceTests
             Assert.DoesNotContain(serviceB.LoadCustomSessions(), session => session.Id == "only-a");
 
             var expectedCustom = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                RoadmapTestProfile.DirectoryPath, "roaming",
                 "ConditioningControlPanel", "CustomSessions");
             var expectedBuiltIn = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "sessions");
             Assert.Equal(expectedCustom, SessionFileService.CustomSessionsFolder);

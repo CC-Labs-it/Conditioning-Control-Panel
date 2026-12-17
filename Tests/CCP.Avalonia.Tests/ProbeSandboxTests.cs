@@ -24,7 +24,7 @@ public sealed class ProbeSandboxTests
         Assert.Equal(Fresh, For(null, probe, "x"));
         Assert.Equal(Fresh, For("", probe));
         Assert.Equal(Fresh, For("   ", probe));
-        Assert.Equal(Fresh, For("relative", probe));   // CorePaths reads it as the real profile
+        Assert.Equal(Fresh, For("relative", probe));   // A probe replaces a relative override before CorePaths validates it.
     }
 
     /// <summary>Only a profile probe with no sandbox is changed: the game child, the exempt checks, a plain start and
@@ -36,7 +36,7 @@ public sealed class ProbeSandboxTests
         foreach (var arg in new[] { "--webkit-race", "--webkit-env-check", "--tray-check", "--webview-check", "--verbose" })
             Assert.Null(For(null, arg));
         Assert.Null(For(null));
-        Assert.Null(For(@"C:\sandbox", "--panic-check"));
+        Assert.Equal(OperatingSystem.IsWindows() ? null : Fresh, For(@"C:\sandbox", "--panic-check"));
         Assert.Null(For("/tmp/sandbox", "--smoke"));
     }
 }

@@ -24,6 +24,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>The updater on Linux: sandbox stays offline, WPF's pending outcome is consumed, the pill
 /// names the fake newer version and clicking it opens the releases page without downloading.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class AppUpdaterTests
 {
     private sealed class FakeFeed : HttpMessageHandler
@@ -222,16 +223,23 @@ public sealed class AppUpdaterTests
     [Fact]
     public async Task LauncherChipOffersOnceBeforeStartupAndFollowsLockdown()
     {
-        var (installed, offered, latest) = (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest);
+        var (installed, offered, latest, beta) = (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest, AppUpdater.BetaInstall);
         var (offline, motion, accepted, version, lockdown) = (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel,
             CoreSettings.Current.HasAcceptedAgeVerification, CoreReleaseContent.AppVersionProvider, LockdownService.Current);
         await AvaloniaTestDispatcher.RunAsync(async () =>
         {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            StartupLadder.ResetForTests();
             AppUpdater.Installed = () => true;
+            AppUpdater.BetaInstall = () => true;
             AppUpdater._offered = false;
             CoreSettings.Current.OfflineMode = false;
             AppUpdater.Latest = null;
-            AppUpdater.Handler = new FakeFeed();
+            var feed = new FakeFeed();
+            AppUpdater.Handler = feed;
             Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
             CoreReleaseContent.AppVersionProvider = () => "6.11.3";
             CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
@@ -246,7 +254,14 @@ public sealed class AppUpdaterTests
                 launcher.Show();
                 var chip = launcher.FindControl<Button>("UpdateChip")!;
                 Assert.False(chip.IsVisible);
+                StartupLadder.ModalWindowReady = () => shell.IsVisible;
+                StartupLadder.Hold();
                 var startup = AppUpdater.StartupAsync(shell);
+                await Task.Delay(750);
+                Assert.Empty(feed.Requests);
+                Assert.False(chip.IsVisible);
+                CoreSettings.Current.HasAcceptedAgeVerification = true;
+                await startup.WaitAsync(TimeSpan.FromSeconds(5));
                 for (var i = 0; i < 100 && !chip.IsVisible; i++) await Task.Delay(50);
                 Assert.True(chip.IsVisible);
                 Assert.Equal(Loc.GetF("launcher_update_tooltip", "99.1.0"), ToolTip.GetTip(chip));
@@ -258,8 +273,16 @@ public sealed class AppUpdaterTests
                 for (var i = 0; i < 100 && AppUpdater.OpenDialog is null; i++) await Task.Delay(50);
                 Assert.NotNull(AppUpdater.OpenDialog);
                 AppUpdater.OpenDialog!.FindControl<Button>("BtnLater")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-                CoreSettings.Current.HasAcceptedAgeVerification = true;
-                Assert.Same(startup, await Task.WhenAny(startup, Task.Delay(3000)));
+                // Run past the queued update offer after the launcher has already shown it.
+                var drained = false;
+                StartupLadder.EnqueueModal("after-update", 81, () => { drained = true; return Task.CompletedTask; });
+                StartupLadder.Release();
+                for (var i = 0; i < 100 && !drained; i++)
+                {
+                    ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
+                    await Task.Delay(20);
+                }
+                Assert.True(drained);
                 Assert.Null(AppUpdater.OpenDialog);
             }
             finally
@@ -269,7 +292,8 @@ public sealed class AppUpdaterTests
                 AppUpdater.Handler = null;
                 ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
                 Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", null);
-                (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest) = (installed, offered, latest);
+                StartupLadder.ResetForTests();
+                (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest, AppUpdater.BetaInstall) = (installed, offered, latest, beta);
                 (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel, CoreSettings.Current.HasAcceptedAgeVerification) = (offline, motion, accepted);
                 CoreReleaseContent.AppVersionProvider = version;
                 LockdownService.Current = lockdown;

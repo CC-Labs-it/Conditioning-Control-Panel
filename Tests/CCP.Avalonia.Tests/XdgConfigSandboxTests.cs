@@ -13,40 +13,35 @@ namespace CCP.Avalonia.Tests;
 [Collection(RunsAloneCollection.Name)]
 public sealed class XdgConfigSandboxTests
 {
-    /// <summary>Row C76: only a value the profile resolver takes as a sandbox (rooted) moves the autostart entry and the
-    /// launcher shortcuts; a blank or relative one is the real profile there, so they stay where the member's are,
-    /// never in a folder under the working directory. Paths are only computed here, nothing is written.</summary>
+    /// <summary>Invalid sandbox paths must fail before resolving a real autostart or launcher entry.</summary>
     [Theory]
     [InlineData("relative-sandbox")]
     [InlineData("   ")]
-    public void ABlankOrRelativeSandboxValueMovesNoEntry(string value)
+    public void InvalidSandboxRejectsAutostartAndLauncherEntries(string value)
     {
         Assert.Null(XdgAutostart.DirectoryOverride);
         var saved = Environment.GetEnvironmentVariable("CCP_USERDATA_DIR");
         var sandbox = typeof(LauncherShortcutWriter).GetMethod("Sandbox",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.CreateDelegate<Func<string, string?>>();
         try
         {
             Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", value);
-            var path = XdgAutostart.EntryPath;
-            Assert.True(Path.IsPathRooted(path), path);
-            Assert.DoesNotContain(Path.Combine(value, "shortcuts"), path);
-            Assert.Null(sandbox.Invoke(null, new object[] { "Desktop" }));
-            Assert.Null(sandbox.Invoke(null, new object[] { "applications" }));
+            Assert.Throws<ArgumentException>(() => XdgAutostart.EntryPath);
+            Assert.Throws<ArgumentException>(() => sandbox("Desktop"));
+            Assert.Throws<ArgumentException>(() => sandbox("applications"));
 
             Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", saved);   // the test host's rooted sandbox still moves both
             Assert.StartsWith(Path.GetFullPath(Path.Combine(saved!, "shortcuts")), Path.GetFullPath(XdgAutostart.EntryPath));
-            Assert.Equal(Path.Combine(saved!, "shortcuts", "Desktop"), sandbox.Invoke(null, new object[] { "Desktop" }));
+            Assert.Equal(Path.Combine(saved!, "shortcuts", "Desktop"), sandbox("Desktop"));
         }
         finally { Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", saved); }
     }
 
-    /// <summary>Row C80: the Windows Startup shortcut follows the same rule as C76's entries; a blank or relative value
-    /// keeps the member's real Startup folder, a rooted sandbox still moves it. Paths only, nothing is written.</summary>
+    /// <summary>The Windows Startup folder follows the same sandbox rule.</summary>
     [Theory]
     [InlineData("relative-sandbox")]
     [InlineData("   ")]
-    public void ABlankOrRelativeSandboxValueKeepsTheRealStartupFolder(string value)
+    public void InvalidSandboxRejectsWindowsStartupFolder(string value)
     {
         if (!OperatingSystem.IsWindows()) return;
         Assert.Null(WindowsStartupShortcut.DirectoryOverride);
@@ -54,7 +49,7 @@ public sealed class XdgConfigSandboxTests
         try
         {
             Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", value);
-            Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.Startup), WindowsStartupShortcut.StartupFolder);
+            Assert.Throws<ArgumentException>(() => WindowsStartupShortcut.StartupFolder);
 
             Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", saved);   // the test host's rooted sandbox still moves it
             Assert.Equal(Path.Combine(saved!, "shortcuts", "Startup"), WindowsStartupShortcut.StartupFolder);

@@ -70,7 +70,7 @@ public sealed class RadioPillTests : IDisposable
     {
         bool session = false; int saves = 0; var player = new FakePlayer();
         var settings = new AppSettings { ActiveModId = BuiltInMods.DronificationId, OfflineMode = true, RadioVolume = 0.5 };
-        var manifest = "{\"tracks\":[{\"id\":\"remote-1\",\"title\":\"Remote Track\",\"playlist\":\"drone\",\"duration\":90,\"url\":\"" + ConditioningControlPanel.Services.Content.MediaHost.RadioSongs + "remote-1.mp3\"}]}";
+        var manifest = "{\"tracks\":[{\"id\":\"remote-1\",\"title\":\"Remote Track\",\"playlist\":\"drone\",\"duration\":90,\"url\":\"" + ConditioningControlPanel.Services.Content.MediaHost.RadioSongs + "remote-1.mp3\",\"sha256\":\"" + new string('a', 64) + "\"}]}";
         var svc = MakeService(player, settings, () => saves++, () => session, manifest, ("d1", "Drone One", "drone"), ("d2", "Drone Two", "drone"), ("b1", "Bambi One", "bimbo"));
         var pill = new RadioPill(svc, () => settings, () => saves++, () => true);
         var outside = new Border { Width = 80, Height = 80 };

@@ -90,7 +90,10 @@ public class EmiDeskAliveFidgetTests
         var r = new LineDraw("r", "p", "", "^_^", null, 1, false, 0);
         desk.ShowAsk(new AskDraw("a", "m", "q?", "^_^", new[] { "y", "n" }, r, r, "", null), EmiLineEngine.Instance);
         Assert.False(desk.TryFlipGlassNow(now)); desk.CancelAsk(visual: false); EmiLineEngine.Instance.ResetForTests();
-        now = DateTime.UtcNow.AddMilliseconds(EmiAlive.ScreenBeatRestMs + 1_000); Run(EmiFidget.Screen); Assert.True(desk.GlassIsLive);
+        now = DateTime.UtcNow.AddMilliseconds(EmiAlive.ScreenBeatRestMs + 1_000); Run(EmiFidget.Screen);
+        // The channel opens after the background media scan completes.
+        for (int i = 0; i < 250 && !desk.GlassIsLive; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
+        Assert.True(desk.GlassIsLive);
     });
 
     [Fact]

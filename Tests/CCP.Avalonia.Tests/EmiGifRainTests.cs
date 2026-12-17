@@ -52,9 +52,12 @@ public sealed class EmiGifRainTests
                     Assert.NotNull(EmiGifRain.LastPick);
                     await EmiGifRain.LastPick!;
                     Dispatcher.UIThread.RunJobs();
-                    Assert.NotNull(ChaosGifCascadeOverlay.Active);
+                    var cascade = Assert.IsType<ChaosGifCascadeOverlay>(ChaosGifCascadeOverlay.Active);
                     EmiGifRain.Stop();
                     Assert.Null(ChaosGifCascadeOverlay.Active);
+                    // The overlay closes immediately but a decoder can still hold the test GIF open.
+                    await cascade.PendingDecodes.WaitAsync(TimeSpan.FromSeconds(10));
+                    Dispatcher.UIThread.RunJobs();
                 }
                 finally
                 {

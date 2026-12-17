@@ -124,8 +124,9 @@ public class LockdownExitRuleTests
         // Moved to CCP.Core on the port; its clock is the swappable UtcNow() (tests drive it).
         var src = SourceRoots.ReadProductFile("Services", "Haptics", "LockdownService.cs");
         Assert.Contains("LockdownExitRule.PhraseMatches(phrase)", src);
-        Assert.Contains("LockdownExitRule.Remaining(_activatedAt, _duration, UtcNow())", src);
-        Assert.Contains("LockdownExitRule.ElapsedFraction(_activatedAt, _duration, UtcNow())", src);
+        Assert.Contains("var now = ReadClock();", src);
+        Assert.Contains("LockdownExitRule.Remaining(_activatedAt, _duration, now)", src);
+        Assert.Contains("LockdownExitRule.ElapsedFraction(_activatedAt, _duration, now)", src);
         Assert.DoesNotContain("DateTime.Now - _activatedAt", src);
         Assert.DoesNotContain("_activatedAt = DateTime.Now;", src);
         Assert.DoesNotContain("DateTime.Now - _startedAt", src);

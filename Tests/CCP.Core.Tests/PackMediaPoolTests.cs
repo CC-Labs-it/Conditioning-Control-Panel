@@ -296,9 +296,10 @@ public sealed class PackMediaPoolTests : IDisposable
     {
         ContentPackStoreTests.WritePack(_root, "p1", "One", ("v.mp4", "video"), ("a.png", "image"));
         var store = NewStore();
-        var video = new MandatoryVideoScheduler(null!, null, () => Array.Empty<string>())
+        var host = new ClosingHost();
+        var video = new MandatoryVideoScheduler(host, null, () => Array.Empty<string>())
             { PackVideos = new PackMediaPool(ContentPackStore.VideoType, new Random(1), () => store) };
-        var bubble = new BubbleCountScheduler(null!, null, () => Array.Empty<string>())
+        var bubble = new BubbleCountScheduler(host, null, () => Array.Empty<string>())
             { PackVideos = new PackMediaPool(ContentPackStore.VideoType, new Random(1), () => store) };
 
         Assert.Equal("p1/v.mp4", Plain(video.PickNext()!));

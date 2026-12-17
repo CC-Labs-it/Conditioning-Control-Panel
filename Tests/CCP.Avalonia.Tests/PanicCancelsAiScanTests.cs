@@ -11,7 +11,7 @@ public sealed class PanicCancelsAiScanTests
     [Theory]
     [InlineData("CCP.Avalonia/Views/Windows/MainShellWindow.PanicKey.cs", "private void HandlePanicKeyPressRungs(DateTime now, bool fromStopButton)", "CancelPendingAi();")]   // row C35 moved the handler's body here
     [InlineData("CCP.Avalonia/Views/Windows/PanicSurfaces.cs", "internal static IReadOnlyList<Surface> All", "MainShellWindow.CancelPendingAi()")]   // tray + voice (PanicSurfacesTests)
-    [InlineData("CCP.Core/Services/RemoteControl/RemoteCommands.cs", "public static void StopEffects(bool force", "if (force) Commands.AiCommandService.CancelAll();")]
+    [InlineData("CCP.Core/Services/RemoteControl/RemoteCommands.cs", "public static void StopEffects(bool force", "if (force) try { Commands.AiCommandService.CancelAll(); }")]
     [InlineData("ConditioningControlPanel/MainWindow/MainWindow.xaml.cs", "private void HandlePanicKeyPress()", "CancelPendingAi();")]
     [InlineData("ConditioningControlPanel/MainWindow/MainWindow.xaml.cs", "private void RunEmergencyPanicTeardown()", "CancelPendingAi();")]
     [InlineData("ConditioningControlPanel/MainWindow/MainWindow.RemoteControl.cs", "internal bool TriggerPanicFromRemote()", "CancelPendingAi();")]
@@ -22,7 +22,8 @@ public sealed class PanicCancelsAiScanTests
         var start = src.IndexOf(signature, System.StringComparison.Ordinal);
         Assert.True(start >= 0, $"{signature} not found in {file}");
         var end = src.IndexOf("\n        }\n", start, System.StringComparison.Ordinal);
-        Assert.Contains(call, src.Substring(start, end - start));
+        var body = System.Text.RegularExpressions.Regex.Replace(src.Substring(start, end - start), @"\s+", " ");
+        Assert.Contains(call, body);
     }
 
     /// <summary>WPF MainWindow.xaml.cs:1664 and :1668: a panic press that a lock card, the palette, a video grace

@@ -1,5 +1,6 @@
 using System.Linq;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Content;
 using ConditioningControlPanel.Services.Radio;
 using Xunit;
 
@@ -36,8 +37,9 @@ public class RadioCatalogTests
     [Fact]
     public void Manifest_keeps_good_rows_and_reads_the_season_block()
     {
-        const string json = "{\"winter\":{\"on\":false,\"from\":\"2026-12-01\",\"to\":\"2027-01-06\"},\"tracks\":["
-            + "{\"id\":\"snow-day\",\"title\":\"Snow Day\",\"playlist\":\"winter\",\"duration\":120,\"url\":\"https://x/snow-day.mp3\",\"sha256\":\"ab\"},"
+        var sha = new string('a', 64);
+        var json = "{\"winter\":{\"on\":false,\"from\":\"2026-12-01\",\"to\":\"2027-01-06\"},\"tracks\":["
+            + "{\"id\":\"snow-day\",\"title\":\"Snow Day\",\"playlist\":\"winter\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "snow-day.mp3\",\"sha256\":\"" + sha + "\"},"
             + "{\"id\":\"bad\",\"playlist\":\"nope\",\"url\":\"https://x/bad.mp3\"},"
             + "{\"id\":\"http\",\"playlist\":\"goon\",\"url\":\"http://x/http.mp3\"},"
             + "{\"id\":\"../evil\",\"playlist\":\"goon\",\"url\":\"https://x/e.mp3\"}]}";

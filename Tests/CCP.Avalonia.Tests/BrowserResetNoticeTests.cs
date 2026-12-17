@@ -21,6 +21,7 @@ namespace CCP.Avalonia.Tests;
 /// skips the installer's notice page, so the app shows the browser login reset once, between the
 /// failed-update report (10) and the update offer (80), until the player presses OK.
 /// </summary>
+[Collection(RunsAloneCollection.Name)]
 public class BrowserResetNoticeTests
 {
     private static string Ack => Path.Combine(CorePaths.UserData, AppUpdater.BrowserResetAcknowledged);
@@ -52,6 +53,7 @@ public class BrowserResetNoticeTests
 
     private static void Cleanup(Window? shell = null)
     {
+        AppUpdater.OnWindows = OperatingSystem.IsWindows();
         AppUpdater.BrowserResetDialog?.Close();
         shell?.Close();
         StartupLadder.ResetForTests();
@@ -120,9 +122,11 @@ public class BrowserResetNoticeTests
 
             OldProfile();
             CoreSettings.Current.HasAcceptedAgeVerification = false;
-            await AppUpdater.StartupAsync(shell);
+            var startup = AppUpdater.StartupAsync(shell);
             Assert.Null(await NoticeAfterSteps(10));
+            Assert.False(startup.IsCompleted);
             CoreSettings.Current.HasAcceptedAgeVerification = true;
+            await startup.WaitAsync(TimeSpan.FromSeconds(5));
             var dialog = Assert.IsType<MessageDialog>(await NoticeAfterSteps());
             var notice = Loc.Get("installer_avalonia_upgrade_notice").Split(new[] { "\n\n" }, 2, StringSplitOptions.None);
             Assert.Equal(notice[0], dialog.FindControl<TextBlock>("TxtTitle")!.Text);
