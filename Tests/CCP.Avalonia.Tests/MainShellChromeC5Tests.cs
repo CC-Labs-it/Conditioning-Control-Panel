@@ -201,6 +201,28 @@ public sealed class MainShellChromeC5Tests
         }
     });
 
+    /// <summary>Row C65: the scheduler's window-end stop (it keeps the session) with a Dare interrupt that throws; the
+    /// engine's own stop still runs.</summary>
+    [Fact]
+    public Task AKeepingSessionStopWhoseDareInterruptThrows_StillStopsTheEngine() => Run(_ =>
+    {
+        var oldInterrupt = MainShellWindow.KeepingSessionDareInterrupt;
+        var running = typeof(CoreEngine).GetField("_running", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        try
+        {
+            MainShellWindow.KeepingSessionDareInterrupt = () => throw new InvalidOperationException("a stand-in interrupt that throws");
+            running.SetValue(null, true);
+            try { MainShellWindow.StopEngineKeepingSession(); } catch (InvalidOperationException) { }
+            Assert.False(CoreEngine.IsRunning);   // the engine's stop ran
+        }
+        finally
+        {
+            MainShellWindow.KeepingSessionDareInterrupt = oldInterrupt;
+            running.SetValue(null, false);
+            if (CoreEngine.StopIncomplete) CoreEngine.Stop();
+        }
+    });
+
     /// <summary>Row C55: the session's pause throws inside StopEngine (a stand-in Brain Drain stop, which the pause
     /// calls bare); the engine's own stop still runs.</summary>
     [Fact]

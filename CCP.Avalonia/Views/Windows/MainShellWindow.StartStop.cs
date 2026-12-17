@@ -239,6 +239,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             CoreEngine.Stop();
         }
 
+        /// <summary>The Dare's interrupt of <see cref="StopEngineKeepingSession"/>; a field so a test can stand in one
+        /// that throws (row C65). No product code assigns it.</summary>
+        internal static Action KeepingSessionDareInterrupt = Platform.DareHead.Interrupt;
+
         // Set while the scheduler's window-end stop runs, so OnEngineStopped leaves the session alone.
         private static bool _engineStopKeepsSession;
 
@@ -249,7 +253,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             _engineGen++;
             _pendingUserEngineGen = null;
-            Platform.DareHead.Interrupt();
+            // Row C65: the interrupt in its own try, so the window's end always stops the engine.
+            try { KeepingSessionDareInterrupt(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Engine stop (window end): the Dare's interrupt failed"); }
             _engineStopKeepsSession = true;
             try { CoreEngine.Stop(); }
             finally { _engineStopKeepsSession = false; }
