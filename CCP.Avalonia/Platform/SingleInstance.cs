@@ -72,20 +72,28 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <summary>Row C89: the copy that runs without the instance mutex steps down at the start of its exit, before the
         /// save: first its profile proof goes, so a relaunch can no longer end it, then its listener, then the marker, so
-        /// the next launch runs as the new copy. Call on the thread that claimed. Does nothing for an owned copy.</summary>
+        /// the next launch runs as the new copy. Call on the thread that claimed. Does nothing for an owned copy.
+        /// Row C100: each field is nulled right after its dispose and the marker goes in a finally, so a second call (the
+        /// one from Dispose) after a first that threw does nothing and cannot throw out of Main.</summary>
         public void StepDown()
         {
             if (_unownedMarker == null) return;
-            if (_unownedProfile != null)
+            try
             {
-                try { _unownedProfile.ReleaseMutex(); } catch (ApplicationException) { }
-                _unownedProfile.Dispose();
+                if (_unownedProfile != null)
+                {
+                    try { _unownedProfile.ReleaseMutex(); } catch (ApplicationException) { }
+                    _unownedProfile.Dispose();
+                    _unownedProfile = null;
+                }
+                _cts.Cancel();
             }
-            _cts.Cancel();
-            try { _unownedMarker.ReleaseMutex(); } catch (ApplicationException) { }
-            _unownedMarker.Dispose();
-            _unownedProfile = null;
-            _unownedMarker = null;
+            finally
+            {
+                try { _unownedMarker.ReleaseMutex(); } catch (ApplicationException) { }
+                _unownedMarker.Dispose();
+                _unownedMarker = null;
+            }
         }
 
         /// <summary>WPF App.xaml.cs:4069-4074: called after successful desktop initialization. Until then the listener

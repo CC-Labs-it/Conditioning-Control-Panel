@@ -1083,6 +1083,54 @@ namespace CCP.Avalonia.Tests
             }
         }
 
+        /// <summary>Row C100: a step-down whose cancel throws (stood in by a throwing callback on the copy's own token,
+        /// reached by reflection as in the C97 test, no new seam) still lets go of the marker, and the second step-down,
+        /// the one Dispose runs at the end of Main, does nothing and throws nothing. No process is closed or killed.</summary>
+        [Fact]
+        public void ASecondStepDownAfterAFailedOneCannotThrow()
+        {
+            var saved = SaveSeams();
+            using var wedge = new ManualResetEventSlim();
+            LaunchThread? unowned = null;
+            CancellationTokenRegistration fault = default;
+            try
+            {
+                SingleInstance.KillStale = () => 0;
+                SingleInstance.KillUnowned = () => 0;
+                SingleInstance.CloseOlder = () => 0;
+                SingleInstance.ShowAckTimeoutMs = 500;
+                SingleInstance.StaleTakeoverWait = TimeSpan.FromMilliseconds(100);
+                var suffix = "_test_" + Guid.NewGuid().ToString("N")[..8];
+                using var primary = SingleInstance.Claim(suffix, _ => Task.Run(() => wedge.Wait()));
+                primary!.EndStartupPhase();
+                unowned = new LaunchThread(suffix, _ => Task.CompletedTask);
+                Assert.NotNull(unowned.Instance);
+                var cts = typeof(SingleInstance).GetField("_cts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    ?.GetValue(unowned.Instance) as CancellationTokenSource;
+                Assert.NotNull(cts);
+                fault = cts!.Token.Register(() => throw new InvalidOperationException("the cancel failed"));
+                Exception? first = null, second = null;
+                unowned.Run(instance =>
+                {
+                    try { instance!.StepDown(); } catch (Exception ex) { first = ex; }   // the exit logs it and goes on
+                    try { instance!.Dispose(); } catch (Exception ex) { second = ex; }   // the end of Main
+                });
+                Assert.NotNull(first);                                   // the stand-in fault did fire
+                Assert.Null(second);                                     // and the second step-down threw nothing
+                var markerName = SingleInstance.MutexName + suffix + SingleInstance.UnownedTag;
+                using var marker = SingleInstance.UnixMutexOptions() is { } options
+                    ? new Mutex(false, markerName, options, out bool created) : new Mutex(false, markerName, out created);
+                Assert.True(created);                                    // the marker was let go after the failed cancel
+            }
+            finally
+            {
+                fault.Dispose();
+                wedge.Set();
+                unowned?.End();
+                RestoreSeams(saved);
+            }
+        }
+
         /// <summary>Row C98: the step-down is called at the start of the desktop exit, before the toy stop and the save, and
         /// Program hands the exit the claimed instance's own step-down. The exit cannot run in a test (it stops the toys
         /// and saves the settings of the profile it runs on), so the two files are read in order, comments left out.</summary>
