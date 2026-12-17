@@ -251,6 +251,8 @@ namespace ConditioningControlPanel.Services
             void StopEffects()
             {
                 try { _stopEffects(false, leashCut, false); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
+                // Row B213: the safety release again in its own try before the drop (idempotent: a freed slot holds nothing).
+                try { Remote.RemoteWearer.ReleaseSafetyState(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] session end: safety release failed"); }
                 if (!RemoteCommands.LeavesLocalRun(false, leashCut)) RemoteCommands.ResetAutonomy();   // WPF StopAllRemoteEffects: the session end and a leash cut reset autonomy, a leave does not
                 Remote.RemoteWearer.Drop();
                 RemoteCommands.ResetEasy();   // WPF ResetV2SessionState
@@ -381,8 +383,9 @@ namespace ConditioningControlPanel.Services
             if (!IsActive) return;
             _loop?.Cancel();
             Interlocked.Increment(ref _leaveGeneration);
-            Remote.RemoteWearer.HandBackAllButStrict();
-            Remote.RemoteWearer.ReleaseSafetyState();
+            // Row B213: the safety release runs even when the hand-back throws (then the drop is skipped and the record stays).
+            try { Remote.RemoteWearer.HandBackAllButStrict(); }
+            finally { Remote.RemoteWearer.ReleaseSafetyState(); }
             Remote.RemoteWearer.Drop();
             Log.Information("[RemoteControl] Exit with a controller connected: its holdings handed back");
         }
@@ -461,7 +464,7 @@ namespace ConditioningControlPanel.Services
             if (!IsActive || kind is not ("more" or "easy" or "stop")) return false;
             Action? local = kind == "easy" ? RemoteCommands.ApplyEasy
                 : kind == "stop" ? () => { if (Safety.VoicePanicReach.PanicKeyRuns(LockdownService.Current?.IsActive == true, CoreSettings.Current.PanicKeyEnabled)) _stopEffects(true, false, false);
-                    else { RemoteCommands.StopHaptics(); var visuals = Remote.RemoteWearer.HandBackAllButStrict(); Remote.RemoteWearer.ReleaseSafetyState(); if (visuals > 0) try { RemoteCommands.RefreshOverlays?.Invoke(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] overlay restore failed"); } } }
+                    else { RemoteCommands.StopHaptics(); int visuals; try { visuals = Remote.RemoteWearer.HandBackAllButStrict(); } finally { Remote.RemoteWearer.ReleaseSafetyState(); } if (visuals > 0) try { RemoteCommands.RefreshOverlays?.Invoke(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] overlay restore failed"); } } }
                 : null;
             if (local != null)
             {
