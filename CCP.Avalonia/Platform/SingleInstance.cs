@@ -67,10 +67,33 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return "_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dir)))[..12];
         }
 
+        /// <summary>B258 a: the suffix of the profile folder this run RESOLVED to, so a sandbox value that resolves to the
+        /// default folder (that folder spelled out, with a trailing separator, or a blank or relative value, which the
+        /// resolver ignores) holds the default names and cannot run a second copy on the real profile. Another folder
+        /// is hashed in its normalised form.</summary>
+        internal static string SuffixForProfile(string? resolvedDir, string? defaultDir, bool preview)
+        {
+            var resolved = NormalizeDir(resolvedDir);
+            if (resolved is null || string.Equals(resolved, NormalizeDir(defaultDir), PathCmp)) return preview ? PreviewSuffix : "";
+            return SuffixFor(resolved, preview);
+        }
+
+        static string? NormalizeDir(string? dir)
+        {
+            var full = Normalize(dir);
+            if (full is null) return null;
+            var trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return trimmed.Length == 0 || trimmed.EndsWith(':') ? full : trimmed;   // keep "/" and "C:\" whole
+        }
+
+        /// <summary>The suffix the running Claim was given, so the takeover looks for the profile marker it registered.</summary>
+        static volatile string? _claimedSuffix;
+
         /// <summary>Null means a live primary acknowledged the show request and this launch must exit.</summary>
         public static SingleInstance? Claim(string suffix, Func<string?, Task> show, string? payload = null)
         {
             var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+            _claimedSuffix = suffix;
             var mutex = CreateMutex(MutexName + suffix, out bool owned);
             if (!owned && CloseOlder() > 0)
             {
@@ -226,7 +249,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 string? self = Normalize(Environment.ProcessPath);
                 if (!IsAppExecutable(self)) return 0;
-                string suffix = SandboxSuffix();
+                string suffix = _claimedSuffix ?? SandboxSuffix();
                 using var me = Process.GetCurrentProcess();
                 foreach (var proc in Process.GetProcessesByName(me.ProcessName))
                 {
@@ -268,7 +291,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try
             {
                 string? self = Normalize(Environment.ProcessPath);
-                string suffix = SandboxSuffix();
+                string suffix = _claimedSuffix ?? SandboxSuffix();
                 if (!IsAppExecutable(self))
                 {
                     Serilog.Log.Warning("[LIFECYCLE] Takeover aborted: we run {Self}, not the app executable, so no other process can be confirmed to be this build", self);

@@ -546,7 +546,11 @@ namespace ConditioningControlPanel.Avalonia
             var handoffs = new Platform.HandoffQueue();
             // The Windows preview beside WPF (CCP.Core PreviewProfile) holds its own mutex and pipe.
             Platform.SingleInstance.Preview = PreviewProfile.IsActive;
-            using var instance = Platform.SingleInstance.Claim(Platform.SingleInstance.SandboxSuffix(), handoffs.Enqueue,
+            // B258 a: the names follow the folder this run resolved to, so a sandbox value that resolves to the real
+            // profile (spelled out, a trailing separator, blank or relative) cannot run a second copy on it.
+            using var instance = Platform.SingleInstance.Claim(Platform.SingleInstance.SuffixForProfile(
+                    ConditioningControlPanel.CorePaths.UserData, ConditioningControlPanel.CorePaths.UserDataFor(null), PreviewProfile.IsActive),
+                handoffs.Enqueue,
                 Services.Deeper.DeeperFileOpen.Encode(args) ?? Services.Launcher.LauncherHandoff.Encode(args));
             if (instance is null)
             {

@@ -571,6 +571,27 @@ namespace CCP.Avalonia.Tests
             Assert.Equal(new string?[] { "first", "second", "third" }, received);
         }
 
+        /// <summary>B258 a: a sandbox value that resolves to the real profile was hashed into its own names, so a second
+        /// copy ran on the real profile. The names now follow the resolved folder.</summary>
+        [Fact]
+        public void AValueThatResolvesToTheRealProfileHoldsTheRealNames()
+        {
+            var def = ConditioningControlPanel.CorePaths.UserDataFor(null);
+            string Suffix(string? value, bool preview = false) =>
+                SingleInstance.SuffixForProfile(ConditioningControlPanel.CorePaths.UserDataFor(value), def, preview);
+            Assert.Equal("", Suffix(null));
+            Assert.Equal("", Suffix(def));
+            Assert.Equal("", Suffix(def + System.IO.Path.DirectorySeparatorChar));
+            Assert.Equal("", Suffix("relative-folder"));
+            Assert.Equal("", Suffix("   "));
+            Assert.Equal(SingleInstance.PreviewSuffix, Suffix(def, preview: true));
+
+            var sandbox = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-sandbox-" + Guid.NewGuid().ToString("N"));
+            var own = Suffix(sandbox);
+            Assert.Equal(SingleInstance.SuffixFor(sandbox, preview: false), own);   // a plain sandbox keeps its names
+            Assert.Equal(own, Suffix(sandbox + System.IO.Path.DirectorySeparatorChar));
+        }
+
         /// <summary>A sandbox profile (CCP_USERDATA_DIR, as kc and the tests use) never wakes or blocks the
         /// user's real instance: its mutex/pipe names carry a per-directory suffix; a shipped build has none.</summary>
         [Fact]
