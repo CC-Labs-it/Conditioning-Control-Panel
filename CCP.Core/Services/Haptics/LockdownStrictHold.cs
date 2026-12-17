@@ -18,9 +18,10 @@ public static class LockdownStrictHold
     public static bool Refuses(bool lockdownActive, bool forceStrictLock, bool turningOn)
         => !turningOn && Holds(lockdownActive, forceStrictLock);
 
-    /// <summary><see cref="Holds"/> against the live Lockdown and settings.</summary>
+    /// <summary><see cref="Holds"/> against the live Lockdown: what it really forced (row C8; after a failed
+    /// recovery write it forces nothing, whatever its "force Strict Lock" safety says).</summary>
     public static bool HoldsNow
-        => Holds(LockdownService.Current?.IsActive == true, CoreSettings.Current.LockdownForceStrictLock);
+        => LockdownService.Current is { } ld && Holds(ld.IsActive, ld.ForcedStrictLock);
 
     /// <summary><see cref="Refuses"/> against the live Lockdown and settings.</summary>
     public static bool RefusesNow(bool turningOn) => !turningOn && HoldsNow;
