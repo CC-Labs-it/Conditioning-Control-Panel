@@ -257,6 +257,46 @@ public sealed class ModChoiceTests
         await Task.CompletedTask;
     });
 
+    // Row C83 f (rows C75 and C83): the same for the Descent. A pack that arrives while the Descent is open waits, and
+    // closing the Descent applies it. The Descent's open asks for its audio pack and notes its use: both stood in here.
+    [Fact]
+    public Task APackHeldOnlyByAnOpenDescentAppliesWhenItCloses() => Run(async (shell, svc, server) =>
+    {
+        var (oldPack, oldUsage) = (ConditioningControlPanel.Avalonia.Views.Games.GameWindow.RaceRequestPack,
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.RaceNoteUsage);
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow.RaceRequestPack = _ => { };
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow.RaceNoteUsage = _ => { };
+        shell.ActivateChosenMod(BuiltInMods.DronificationId, MainShellWindow.ModChoiceTrigger.Immediate);
+        Dispatcher.UIThread.RunJobs();
+        var game = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow(
+            new ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Game("dtrh", "launcher_game_dtrh_title", "dtrh/index.html"));
+        try
+        {
+            game.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsDtrhOpen());
+            Assert.False(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsArcademyOpen());
+            PendingModChoice.Record(BuiltInMods.CCPDefaultId, AvApp.Mods!.ActiveModId);
+            MainShellWindow.ApplyPendingModChoice(MainShellWindow.ModChoiceTrigger.PackArrived);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(BuiltInMods.DronificationId, AvApp.Mods.ActiveModId);   // held while the Descent is open
+            Assert.Equal(BuiltInMods.CCPDefaultId, PendingModChoice.Pending);
+
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(BuiltInMods.CCPDefaultId, AvApp.Mods.ActiveModId);
+            Assert.Null(PendingModChoice.Pending);
+        }
+        finally
+        {
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.RaceRequestPack = oldPack;
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.RaceNoteUsage = oldUsage;
+        }
+        await Task.CompletedTask;
+    });
+
     [Fact]
     public Task HeaderComboSwitchesTheModSavesAndRethemes() => Run(async (shell, svc, server) =>
     {
