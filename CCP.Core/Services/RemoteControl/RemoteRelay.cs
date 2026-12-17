@@ -425,15 +425,21 @@ namespace ConditioningControlPanel.Services
 
         private void ReleaseOnLeave()
         {
-            // Row C96: the toy stops first, and a throw from that stop never skips the release in this pass. Its error goes on
-            // after the release, so a dispatcher that runs the leave again on a throw (ControllerLeft) still does.
-            Exception? stopFailed = null;
+            // Row C96: the toy stops first, and a throw from that stop never skips the release in this pass.
+            // Row C115: that error is logged and no longer thrown on, so the leave never faults the dispatcher; instead, when the
+            // first toy stop threw, this pass repeats the toy stop and the opted-in effects stop itself after the release (what
+            // the dispatcher's second run gave), each in its own try, and on every dispatch route alike.
+            var stopFailed = false;
             try { RemoteCommands.RemoteHaptics.Stop(); }
-            catch (Exception ex) { stopFailed = ex; Log.Warning(ex, "[RemoteControl] leave: remote haptic stop failed"); }
+            catch (Exception ex) { stopFailed = true; Log.Warning(ex, "[RemoteControl] leave: remote haptic stop failed"); }
             Remote.RemoteWearer.ReleaseSafetyState();
             if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
                 try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed"); }
-            if (stopFailed != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(stopFailed).Throw();
+            if (!stopFailed) return;
+            try { RemoteCommands.RemoteHaptics.Stop(); }
+            catch (Exception ex) { Log.Warning(ex, "[RemoteControl] leave: remote haptic stop failed again"); }
+            if (CoreSettings.Current.StopEffectsOnRemoteDisconnect)
+                try { _stopEffects(false, false, true); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] stop effects failed again"); }
         }
 
         private int _leaveGeneration;

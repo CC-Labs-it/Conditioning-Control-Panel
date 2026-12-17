@@ -967,8 +967,8 @@ public sealed class RemoteRelayTests
 
     // Row C96: a controller leaving stops the remote toy first; a throw from that stop no longer skips the release of the
     // member's Strict Lock and panic key in the same pass. Row C112: on the app's own path, a dispatcher whose Invoke
-    // reports a throw as not done (as the Avalonia head's does), so the leave is posted again; the post is captured, the
-    // state is checked before it runs, then it runs (the toy's second stop) and changes nothing and posts nothing more.
+    // reports a throw as not done (as the Avalonia head's does). Row C115: the leave no longer throws, so nothing is posted;
+    // the pass itself stops the toy a second time after the release (row C118's dispose counter: two disposes).
     [Fact]
     public async Task Controller_leave_releases_the_strict_lock_when_the_toy_stop_throws()
     {
@@ -999,24 +999,17 @@ public sealed class RemoteRelayTests
 
             clock.Armed = true;
             CoreDispatch.InvokeProvider = (fn, _) => (true, fn());   // a throw leaves the provider: CoreDispatch reads not done
-            CoreDispatch.PostProvider = posted.Add;                   // captured, run below
+            CoreDispatch.PostProvider = posted.Add;                   // captured: nothing may be posted
+            var disposesBeforeLeave = clock.Disposes;
             Poll(f, "{\"controller_connected\":false}");
             await r.PollOnceAsync();
             Assert.Equal(1, clock.Throws);
+            Assert.Equal(disposesBeforeLeave + 2, clock.Disposes);   // rows C115, C118: the pass stops the toy a second time
             Assert.False(r.ControllerConnected);
             Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
             Assert.False(s.StrictLockEnabled);
             Assert.True(s.PanicKeyEnabled);
-            Assert.Single(posted);   // the leave runs again from the post
-
-            var disposesBeforePost = clock.Disposes;
-            posted[0]();
-            Assert.Equal(disposesBeforePost + 1, clock.Disposes);   // row C118: the post stops the toy a second time
-            Assert.Single(posted);
-            Assert.Equal(1, clock.Throws);
-            Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
-            Assert.False(s.StrictLockEnabled);
-            Assert.True(s.PanicKeyEnabled);
+            Assert.Empty(posted);   // row C115: the leave no longer throws, so the dispatcher posts nothing
         }
         finally
         {
@@ -1030,7 +1023,7 @@ public sealed class RemoteRelayTests
     // Row C118: the unforced stop's guard (row C114) on the leave's route, with the member's "stop effects on disconnect"
     // switch on and no run of their own. Both toy stops of the leave's pass throw (the leave's own, then the effects stop's),
     // and the effects stop still goes on in that pass: the controller's browser video stops and the open cards close, the
-    // toy is stopped, the member's Strict Lock is theirs again and the panic key is on.
+    // toy is stopped, the member's Strict Lock is theirs again and the panic key is on. Row C115: nothing is posted.
     [Fact]
     public async Task Controller_leave_with_stop_effects_on_goes_on_with_its_effects_stop_when_that_toy_stop_throws()
     {
@@ -1072,11 +1065,13 @@ public sealed class RemoteRelayTests
             Assert.Equal(2, clock.Throws);   // the leave's toy stop and the effects stop's toy stop
             Assert.False(r.ControllerConnected);
             Assert.False(RemoteCommands.RemoteHaptics.IsPlaying);
-            Assert.Equal(1, videoStops);
-            Assert.Equal(1, cardCloses);
+            // Row C115: the pass repeats the toy stop and the effects stop itself (the first toy stop threw), so two of each;
+            // without the guard the first effects stop ends at its toy stop and only the repeat reaches these.
+            Assert.Equal(2, videoStops);
+            Assert.Equal(2, cardCloses);
             Assert.False(s.StrictLockEnabled);
             Assert.True(s.PanicKeyEnabled);
-            Assert.Single(posted);
+            Assert.Empty(posted);
         }
         finally
         {
