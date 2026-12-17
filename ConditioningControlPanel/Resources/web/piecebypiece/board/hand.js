@@ -5,11 +5,18 @@
  *   isClick       a press whose pointer never travelled is a click, however
  *                 long it was held. A slow, still press used to turn into a
  *                 drag and could play the man one square back (ccp-bugs #1621).
- *   holdOffset    where a lifted man hangs off the cursor. It is measured on
- *                 the plane the cursor drags along, not at the grabbed point,
- *                 so a man lifted under a cursor that has not moved stays over
- *                 his own square. Measured at the grabbed point, the lift alone
- *                 put his base half a square to a square nearer the camera.
+ *   dropAt        where a dragged man stands, and so the square he lands on
+ *                 and the square the marker lights: straight over the point
+ *                 where the cursor ray meets the board. No grab offset and no
+ *                 hold plane, so the answer is the square under the cursor tip
+ *                 whatever spot on him was grabbed and whatever the camera
+ *                 view. (7.2-7.4.7 cut the ray at the grabbed spot's hold
+ *                 height and added the press offset, which landed him up to 3
+ *                 ranks nearer the player in the low side view and a file
+ *                 short on long sideways moves, ccp-bugs #1621.)
+ *   holdOffset /  the 7.2-7.4.7 maths, kept only so smoke/hand-aim.test.mjs
+ *   heldAt        can replay the bug next to the fix. board/drag.js no longer
+ *                 calls them.
  *   clickTarget   the one answer to "which square does this click mean" while
  *                 a man waits for his square. The lit square and the square a
  *                 click plays both come from here, so a man standing in front
@@ -45,10 +52,21 @@ export function holdOffset(base, origin, dir, holdY) {
   return p ? { x: base.x - p.x, z: base.z - p.z } : { x: 0, z: 0 };
 }
 
-/** Where a held man stands for a ray: its hold-plane crossing plus the offset. */
+/** Where a held man stood for a ray before the fix: hold-plane crossing plus the offset. */
 export function heldAt(offset, origin, dir, holdY) {
   const p = crossAt(origin, dir, holdY);
   return p ? { x: p.x + offset.x, z: p.z + offset.z } : null;
+}
+
+/**
+ * Where a dragged man stands for a ray, in x/z: over the point the ray meets
+ * the board (y 0). His square is the square under the cursor tip, the one the
+ * marker lights and the one he lands on. Null when the ray never comes down
+ * to the board (pointing at the sky); the caller keeps the last answer.
+ */
+export function dropAt(origin, dir) {
+  const p = crossAt(origin, dir, 0);
+  return p ? { x: p.x, z: p.z } : null;
 }
 
 /**

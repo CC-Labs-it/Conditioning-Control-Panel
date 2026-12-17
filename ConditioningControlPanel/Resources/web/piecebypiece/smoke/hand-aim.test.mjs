@@ -70,7 +70,7 @@ test('the bug, reproduced: a still press held past the click time stood the man 
   assert.ok(rules.movesFrom('e2').some((m) => m.to === 'e1'));
 });
 
-test('a man lifted under a cursor that has not moved stays over his own square', () => {
+test('7.2-7.4.7 maths (kept for the drag-aim replay): a man lifted under a still cursor stayed over his own square', () => {
   for (const [sq, side] of [['e2', 'w'], ['d4', 'w'], ['h8', 'w'], ['a1', 'w'], ['e7', 'b'], ['d5', 'b']]) {
     for (const h of [0.04, 0.2, 0.45, 0.75]) {
       for (const scale of [1, 1.3, 1.7]) {
@@ -82,7 +82,7 @@ test('a man lifted under a cursor that has not moved stays over his own square',
   }
 });
 
-test('he still follows the cursor: moving the ray moves him by the same amount on the hold plane', () => {
+test('7.2-7.4.7 maths (kept for the drag-aim replay): moving the ray moved him by the same amount on the hold plane', () => {
   const base = toWorld('d4');
   const o = camera('w');
   const holdY = LIFT + 0.4;
@@ -148,7 +148,9 @@ const s0 = () => seat('4k3/8/8/8/8/R7/1n6/4K3 w - - 0 1', 'a3');
 test('board/drag.js plays by these rules', () => {
   const drag = src('../board/drag.js');
   assert.match(drag, /from '\.\/hand\.js'/);
-  assert.match(drag, /holdOffset\(base, ray\.ray\.origin, ray\.ray\.direction, holdY\)/, 'offset measured on the hold plane');
+  // Since the #1621 aim fix the drag lands on the square under the cursor tip
+  // (hand.js dropAt, smoke/drag-aim.test.mjs); no grab offset is taken at all.
+  assert.doesNotMatch(drag, /holdOffset\(/, 'no hold-plane offset');
   assert.doesNotMatch(drag, /grab\.set\(base\.x - found\.point\.x/, 'no offset taken at the grabbed spot');
   assert.match(drag, /const tap = isClick\(press, ev\.clientX, ev\.clientY, T\.stillPx\)/);
   assert.match(drag, /if \(tap\) \{/, 'a click never plays a move, whatever square his base drifted over');
