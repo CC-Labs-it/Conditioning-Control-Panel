@@ -416,8 +416,9 @@ namespace ConditioningControlPanel.Services
             // A looping remote pattern must not keep queueing levels through teardown (review Y2, row B26).
             try { RemoteCommands.RemoteHaptics.Stop(); } catch (Exception ex) { Log.Warning(ex, "[RemoteControl] exit: remote haptic stop failed"); }
             // Row B213: the safety release runs even when the hand-back throws (then the drop is skipped and the record stays).
-            try { Remote.RemoteWearer.HandBackAllButStrict(); }
-            finally { Remote.RemoteWearer.ReleaseSafetyState(); }
+            // Row C81: through the shared helper, so when both throw the hand-back's error goes on, as at every other
+            // site; no overlay repaint at exit, as before.
+            RemoteCommands.HandBackAndRelease(repaint: false);
             Remote.RemoteWearer.Drop();
             Log.Information("[RemoteControl] Exit with a controller connected: its holdings handed back");
         }

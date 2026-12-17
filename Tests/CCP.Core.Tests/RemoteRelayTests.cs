@@ -1196,6 +1196,50 @@ public sealed class RemoteRelayTests
         }
     }
 
+    // Row C81: at exit both the hand-back (a spiral subscriber) and the safety release (a Strict Lock subscriber) throw.
+    // The hand-back's error goes on, as at every other hand-back site; the member's Strict Lock and panic key are back,
+    // the record is kept (no drop), and exit repaints no overlay, as before.
+    [Fact]
+    public async Task Exit_where_hand_back_and_release_both_throw_passes_on_the_hand_backs_error()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.StrictLockEnabled, s.PanicKeyEnabled, s.SpiralEnabled);
+        var oldRefresh = RemoteCommands.RefreshOverlays;
+        int repaints = 0;
+        System.ComponentModel.PropertyChangedEventHandler throwing = (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppSettings.SpiralEnabled)) throw new InvalidOperationException("hand-back");
+            if (e.PropertyName == nameof(AppSettings.StrictLockEnabled)) throw new InvalidOperationException("release");
+        };
+        try
+        {
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.SpiralEnabled) = (false, true, false);
+            RemoteCommands.RefreshOverlays = () => { };
+            using var r = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", RemoteCommands.Execute, _ => { }, new FakeRelay()) { AutoPoll = false };
+            await r.StartAsync("full");
+            Assert.Null(RemoteCommands.Execute("enable_strict_lock", null));
+            Assert.Null(RemoteCommands.Execute("show_spiral", null));
+            Assert.True(s.StrictLockEnabled && s.SpiralEnabled);
+            RemoteCommands.RefreshOverlays = () => repaints++;
+            s.PropertyChanged += throwing;
+            var error = Assert.Throws<InvalidOperationException>(() => r.ReleaseHoldingsForExit());
+            Assert.Equal("hand-back", error.Message);
+            s.PropertyChanged -= throwing;
+            Assert.False(s.StrictLockEnabled);
+            Assert.True(s.PanicKeyEnabled);
+            Assert.False(s.SpiralEnabled);
+            Assert.True(ConditioningControlPanel.Services.Remote.RemoteWearer.Holding);   // the record stays for the next launch
+            Assert.Equal(0, repaints);
+        }
+        finally
+        {
+            s.PropertyChanged -= throwing;
+            RemoteCommands.RefreshOverlays = oldRefresh;
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            (s.StrictLockEnabled, s.PanicKeyEnabled, s.SpiralEnabled) = saved;
+        }
+    }
+
     // The exit release keeps the Lockdown rule: its forced strict lock stays on, its disabled panic key stays off.
     [Fact]
     public async Task Exit_mid_lockdown_keeps_the_forced_strict_lock_and_the_panic_key_off()

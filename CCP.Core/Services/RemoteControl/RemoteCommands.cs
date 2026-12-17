@@ -391,8 +391,8 @@ namespace ConditioningControlPanel.Services
         /// <summary>Rows B213 and C67 b: the hand-back of the visuals, the safety release (the member's Strict Lock and
         /// the panic key) and the overlay repaint each run whatever the one before did, the repaint also after a throw
         /// (a value whose subscriber threw has landed); the first error is rethrown after all three. Returns how many
-        /// visuals went back.</summary>
-        internal static int HandBackAndRelease(bool playerStopped = false)
+        /// visuals went back. <paramref name="repaint"/> false (the app's exit, row C81) skips the repaint.</summary>
+        internal static int HandBackAndRelease(bool playerStopped = false, bool repaint = true)
         {
             Exception? first = null;
             int handedBack = 0;
@@ -402,7 +402,7 @@ namespace ConditioningControlPanel.Services
             try { Remote.RemoteWearer.ReleaseSafetyState(); }
             catch (Exception ex) { first ??= ex; }
             // WPF ReleaseRemoteHoldings ends with App.Overlay.RefreshOverlays(): the wearer's own pink/spiral repaint.
-            if (handedBack > 0 || first != null)
+            if (repaint && (handedBack > 0 || first != null))
                 try { RefreshOverlays?.Invoke(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] overlay restore refresh failed"); }
             if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
