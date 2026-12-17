@@ -1,0 +1,284 @@
+/* The lo-fi radio on the opening menu (owner 2026-12-17: "I think we could have the lofi playing on the main menu (add also a
+ * little player to skip/pause/goback, etc - a simple one like the one in game"). Pinned without a browser; the look and the
+ * audio element's state are checked on stills (C:/tc-stage/tc-menu-radio-7410/). */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { menuRadio, menuRadioWanted, MENU_RADIO_KEY } from '../ui/menu-radio.js';
+import { RADIO_SOURCE, LOFI_BASE } from '../ui/unlocks/lofi-player.js';
+import { RADIO_FADE_MS } from '../ui/main-menu.js';
+import { createMixer } from '../audio/mixer.js';
+import { BY_ID } from '../data/items.js';
+import { parse, serialize, createLife } from '../sim/save.js';
+
+const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+const code = (p) => src(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+/* ---- a fake page, enough for the real player (assets/lofi/player.js) ---- */
+function fakeEl(made) {
+  const kids = new Map();
+  const e = Object.assign(new EventTarget(), {
+    style: { setProperty() {} }, dataset: {}, classList: { toggle() {}, add() {} }, textContent: '', title: '', firstChild: null,
+    width: 144, height: 48, disabled: false, removed: false, onclick: null,
+    setAttribute() {}, append() {}, replaceChildren() {}, remove() { e.removed = true; }, cloneNode: () => fakeEl(made),
+    getContext: () => ({ clearRect() {}, drawImage() {}, fillRect() {} }),
+    querySelector(sel) { if (!kids.has(sel)) kids.set(sel, fakeEl(made)); return kids.get(sel); },
+  });
+  made?.push(e);
+  return e;
+}
+let images = 0;
+async function loadPlayer() {
+  globalThis.Image = class { set src(_) { images++; } };
+  globalThis.FUZZ_TRACKS = [
+    ...['t1', 't2', 't3'].map((id) => ({ id, title: id.toUpperCase(), station: 'trance', src: `audio/${id}.mp3` })),
+    { id: 'b1', title: 'B1', station: 'bimbo', src: 'audio/b1.mp3' },
+    { id: 'x1', title: 'X1', station: 'trance', season: 'christmas', src: 'audio/x1.mp3' },
+  ];
+  globalThis.FUZZ_WAVES = { rate: 30, tracks: {} };
+  globalThis.FUZZ_ART = { trance: { poses: { a: [0, 0, 1, 1] }, loops: [[{ frame: 'rest', ms: 100 }]] }, bimbo: { poses: {}, loops: [] } };
+  await import('../assets/lofi/player.js');
+  return globalThis.FuzzFM;
+}
+
+/* ---- the kit as the radio sees it: streams with an element, arm, needsGesture, the mixer ---- */
+function fakeKit({ allow = true, armed = false, muted = false } = {}) {
+  const streams = [], kit = { armed, arms: 0, mixer: createMixer(), streams };
+  kit.needsGesture = !armed;
+  kit.arm = () => { kit.arms++; kit.armed = true; kit.needsGesture = false; return true; };
+  kit.stream = (url, opts) => {
+    kit.mixer.register(opts.source, opts.sourceLabel);
+    const el = Object.assign(new EventTarget(), {
+      paused: true, muted, volume: muted ? 0 : 0.25, probes: 0,
+      play() { el.probes++; if (!allow && !kit.armed) return Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })); el.paused = false; return Promise.resolve(); },
+      pause() { el.paused = true; },
+    });
+    const s = { url, opts, el, wanted: false, dead: false,
+      play() { s.wanted = true; if (kit.armed) el.paused = false; }, pause() { s.wanted = false; el.paused = true; },
+      stop() { s.dead = true; el.paused = true; }, get playing() { return !el.paused; } };
+    streams.push(s);
+    return s;
+  };
+  return kit;
+}
+function fakeWin() {
+  const rafs = new Map(); let n = 0;
+  return { rafs, requestAnimationFrame: (f) => { rafs.set(++n, f); return n; }, cancelAnimationFrame: (k) => { rafs.delete(k); } };
+}
+async function mounted({ kit = fakeKit(), extras = {}, niche = null, christmas = () => false, slotOpts = {} } = {}) {
+  const FM = await loadPlayer();
+  const made = [];
+  const doc = { createElement: () => fakeEl(made), querySelector: () => ({}), head: { append() {} } };
+  const slot = Object.assign(fakeEl(), { ownerDocument: doc });
+  const win = fakeWin();
+  const seasons = [], saves = [];
+  const radio = menuRadio({ audio: kit, caps: {}, niche, extras, save: () => saves.push({ ...extras }), christmas,
+    load: (season) => { seasons.push(season); return Promise.resolve(FM); } });
+  const h = radio.mount(slot, { win, ...slotOpts });
+  await tick(); await tick(); await tick();
+  const root = made[0];
+  const btn = (c) => root.querySelector(c);
+  return { kit, radio, h, win, slot, root, btn, seasons, saves, extras, made };
+}
+
+test('the player: the pill alone (no desk art, no pose pictures), a start track, and play/index/playing for the menu', async () => {
+  const FM = await loadPlayer();
+  images = 0;
+  const made = [];
+  const host = Object.assign(fakeEl(), { ownerDocument: { createElement: () => fakeEl(made) } });
+  const opened = [];
+  const p = FM.mount(host, { niche: 'trance', art: false, start: 2, openStream: (url) => { const s = { url, el: new EventTarget(), play() { s.on = true; }, pause() {}, stop() {} }; opened.push(s); return s; } });
+  assert.equal(made[0].querySelector('.fm-art').removed, true, 'the desk canvas is taken out');
+  assert.equal(images, 0, 'no pose picture is fetched');
+  assert.equal(p.index, 2);
+  assert.equal(opened[0].url, 'audio/t3.mp3');
+  assert.equal(p.playing, false);
+  p.play();
+  assert.equal(p.playing, true);
+  assert.equal(opened.at(-1).on, true);
+  p.destroy();
+  /* the in-game radio passes neither option: art on, the first track */
+  const made2 = [];
+  const q = FM.mount(Object.assign(fakeEl(), { ownerDocument: { createElement: () => fakeEl(made2) } }), { niche: 'trance', openStream: () => ({ el: new EventTarget(), play() {}, pause() {}, stop() {} }) });
+  assert.equal(made2[0].querySelector('.fm-art').removed, false);
+  assert.equal(q.index, 0);
+  q.destroy();
+});
+
+test('autoplay allowed: the first file is let through, the kit is armed and the radio plays, on the run radio\'s bus and source', async () => {
+  const m = await mounted();
+  assert.equal(m.kit.arms, 1);
+  assert.equal(m.h.player.playing, true);
+  const s = m.kit.streams.at(-1);
+  assert.equal(s.wanted, true);
+  assert.equal(s.opts.bus, 'podcast');
+  assert.equal(s.opts.source, RADIO_SOURCE);
+  assert.equal(RADIO_SOURCE, BY_ID.lofi_radio.id, 'the shop row\'s id, as ui/context.js names its sound');
+  assert.equal(s.opts.sourceLabel, 'Lo-fi Radio');
+  assert.ok(s.url.startsWith(LOFI_BASE), 'the shipped files, from the same base as in game');
+  assert.deepEqual(m.saves, [], 'nothing is written by a start the player did not press');
+  m.h.stop();
+});
+
+test('autoplay refused: shown paused, no error, no arm; the play press starts it and is remembered', async () => {
+  const errors = [], was = console.error;
+  console.error = (...a) => errors.push(a);
+  try {
+    const m = await mounted({ kit: fakeKit({ allow: false }) });
+    assert.equal(m.h.player.playing, false);
+    assert.equal(m.kit.arms, 0);
+    assert.equal(m.kit.streams.length, 1, 'one file waits, no retry loop');
+    assert.equal(m.kit.streams[0].el.probes, 1);
+    /* the press: the page's own capture listener (ui/app.js wirePresses) arms the kit before the button's click */
+    m.kit.arm();
+    m.btn('.fm-toggle').onclick();
+    assert.equal(m.h.player.playing, true);
+    assert.equal(m.kit.streams.at(-1).el.paused, false);
+    assert.equal(m.extras[MENU_RADIO_KEY], true);
+    m.btn('.fm-toggle').onclick();
+    assert.equal(m.h.player.playing, false);
+    assert.equal(m.extras[MENU_RADIO_KEY], false, 'a pause press is kept');
+    assert.equal(m.saves.length, 2);
+    m.h.stop();
+  } finally { console.error = was; }
+  assert.deepEqual(errors, []);
+});
+
+test('a remembered pause: next time the menu radio waits paused and nothing is tried', async () => {
+  assert.equal(menuRadioWanted({}), true);
+  assert.equal(menuRadioWanted({ menuRadio: true }), true);
+  assert.equal(menuRadioWanted({ menuRadio: false }), false);
+  const m = await mounted({ extras: { menuRadio: false } });
+  assert.equal(m.h.player.playing, false);
+  assert.equal(m.kit.streams[0].el.probes, 0);
+  assert.equal(m.kit.arms, 0);
+  m.h.stop();
+});
+
+test('a muted game or radio level proves nothing: shown paused, no arm (the mute is the kit\'s, as in game)', async () => {
+  const m = await mounted({ kit: fakeKit({ muted: true }) });
+  assert.equal(m.h.player.playing, false);
+  assert.equal(m.kit.streams[0].el.probes, 0);
+  assert.equal(m.kit.arms, 0);
+  m.h.stop();
+});
+
+test('a kit already sounding (a return from a visit): the radio starts on the kit without a probe', async () => {
+  const m = await mounted({ kit: fakeKit({ armed: true }) });
+  assert.equal(m.h.player.playing, true);
+  assert.equal(m.kit.streams[0].el.probes, 0);
+  m.h.stop();
+});
+
+test('handover: stop ends the file, the frame loop and the mixer row; a hide and a show keep the track and the choice', async () => {
+  const m = await mounted();
+  assert.equal(m.win.rafs.size, 1, 'one frame loop');
+  m.btn('.fm-next').onclick();
+  assert.equal(m.h.player.index, 1);
+  assert.ok(m.kit.mixer.sources().some((s) => s.id === RADIO_SOURCE));
+  m.h.stop();
+  assert.equal(m.win.rafs.size, 0, 'no frame left');
+  assert.ok(m.kit.streams.every((s) => s.dead), 'no file left playing');
+  assert.equal(m.kit.mixer.sources().some((s) => s.id === RADIO_SOURCE), false, 'the run never inherits the radio row');
+  assert.equal(m.h.player, null);
+  assert.deepEqual(m.radio.state, { index: 1, playing: true });
+  /* back from the visit: the same track, playing */
+  const doc = { createElement: () => fakeEl(), querySelector: () => ({}), head: { append() {} } };
+  const h2 = m.radio.mount(Object.assign(fakeEl(), { ownerDocument: doc }), { win: m.win });
+  await tick(); await tick();
+  assert.equal(h2.player.index, 1);
+  assert.equal(h2.player.playing, true);
+  h2.stop();
+  m.h.stop();   // a second stop changes nothing
+});
+
+test('a stop before the scripts arrive leaves nothing behind', async () => {
+  const kit = fakeKit(), win = fakeWin();
+  const FM = await loadPlayer();
+  let release;
+  const radio = menuRadio({ audio: kit, load: () => new Promise((r) => { release = r; }), christmas: () => false });
+  const h = radio.mount(Object.assign(fakeEl(), { ownerDocument: { querySelector: () => ({}), head: { append() {} } } }), { win });
+  h.stop();
+  release(FM);
+  await tick(); await tick();
+  assert.equal(kit.streams.length, 0);
+  assert.equal(win.rafs.size, 0);
+});
+
+test('WHO HEARS IT: the saved run\'s theme first, the radio\'s first station without one; nothing granted or marked', async () => {
+  const a = await mounted({ niche: 'bimbo' });
+  assert.equal(a.kit.streams[0].url, LOFI_BASE + 'audio/b1.mp3');
+  a.h.stop();
+  const b = await mounted({ niche: null });
+  assert.equal(b.kit.streams[0].url, LOFI_BASE + 'audio/t1.mp3');
+  b.h.stop();
+  const radio = code('../ui/menu-radio.js');
+  assert.doesNotMatch(radio, /sticker|emit\(|life\.|run\.|grant|owned/, 'no sticker, no run or life write');
+  assert.doesNotMatch(radio, /isChristmas\(\) &&|if \(isChristmas/, 'all year, never behind the season switch');
+});
+
+test('Christmas: asked once per mount and passed to the in-game queue rule; off season the seasonal file is never asked for', async () => {
+  const on = await mounted({ christmas: () => true });
+  assert.deepEqual(on.seasons, ['christmas']);
+  /* queueFor in season: the station's first seasonal song follows its first own track */
+  assert.deepEqual(globalThis.FuzzFM.queueFor('trance', globalThis.FUZZ_TRACKS, 'christmas').map((t) => t.id).slice(0, 2), ['t1', 'x1']);
+  on.btn('.fm-next').onclick();
+  assert.equal(on.kit.streams.at(-1).url, LOFI_BASE + 'audio/x1.mp3');
+  on.h.stop();
+  const off = await mounted({ christmas: () => false });
+  assert.deepEqual(off.seasons, [null]);
+  off.btn('.fm-next').onclick();
+  assert.equal(off.kit.streams.at(-1).url, LOFI_BASE + 'audio/t2.mp3');
+  off.h.stop();
+});
+
+test('the mixer: unregister takes a row out and keeps its saved level', () => {
+  const mixer = createMixer();
+  mixer.register('lofi_radio', 'Lo-fi Radio');
+  mixer.setVolume('lofi_radio', 0.4);
+  let calls = 0;
+  mixer.subscribe(() => calls++);
+  mixer.unregister('lofi_radio');
+  assert.deepEqual(mixer.sources(), []);
+  assert.equal(calls, 1);
+  mixer.unregister('lofi_radio');
+  assert.equal(calls, 1, 'an unknown id changes nothing');
+  assert.deepEqual(mixer.snapshot(), { lofi_radio: { volume: 0.4, muted: false } });
+});
+
+test('the remembered choice rides in the save\'s extras: an older game reads extras whole and asks nothing of it', () => {
+  const life = createLife();
+  life.contract = 1;
+  const text = serialize(null, life, { muted: false, [MENU_RADIO_KEY]: false });
+  const back = parse(text);
+  assert.equal(back.extras[MENU_RADIO_KEY], false);
+  assert.equal(back.run, null);
+  /* the save reader treats extras as a plain object (sim/save.js parse: extras: obj(data.extras)), unchanged by this lane,
+     and the one reader of the key is the menu radio */
+  assert.match(src('../sim/save.js'), /extras: obj\(data\.extras\)/);
+  for (const f of ['../main.js', '../ui/main-menu.js', '../sim/save.js', '../ui/app.js']) assert.doesNotMatch(code(f), /extras\.menuRadio|\['menuRadio'\]/, f);
+});
+
+test('the menu: the corner is mounted with the menu, stopped on hide and on close, kept clear of the side stickers', () => {
+  const menu = code('../ui/main-menu.js');
+  assert.match(menu, /radioSlot = mk\('div', 'mm-radio', root\)/);
+  assert.match(menu, /hide\(\) \{ if \(!open\) return; \+\+token; clearFx\(\); grounded\(\); stopRadio\(\);/);
+  assert.match(menu, /open = false;\s+\+\+token;\s+stopRadio\(\);/);
+  assert.match(menu, /draw\(\); enter\(\); mountRadio\(\);/);
+  assert.match(menu, /\[note, radioSlot\]/, 'phone: no sticker under the radio');
+  assert.match(menu, /\[logoBox, tag, list, note, radioSlot\]/, 'desktop: no sticker under the radio');
+  assert.ok(RADIO_FADE_MS >= 300, 'fades of 300 ms or longer');
+  assert.match(menu, /radioSlot\.animate\(\[\{ opacity: on \? 0 : 1 \}, \{ opacity: on \? 1 : 0 \}\], \{ duration: RADIO_FADE_MS/);
+  /* the keyboard: after the notepad in the page order, Enter and Space left to the buttons themselves */
+  assert.ok(menu.indexOf("mk('div', 'mm-radio', root)") > menu.indexOf("mk('div', 'mm-note', root)"));
+  const main = code('../main.js');
+  assert.match(main, /radio: menuRadio\(\{ audio, caps: init\.caps \|\| \{\}, niche: saved\?\.run\?\.picks\?\.f5 \|\| null, extras, save: saveLife \}\)/);
+  assert.doesNotMatch(main, /isChristmas\(\)[^\n]*menuRadio/);
+});
+
+test('no new words: the menu radio shows only the in-game player\'s strings', () => {
+  const radio = code('../ui/menu-radio.js');
+  const strings = (radio.match(/'[^'\n]*'/g) || []).filter((s) => /[A-Za-z]{3}/.test(s) && /\s|^'[A-Z]/.test(s));
+  assert.deepEqual(strings.sort(), ["'Lo-fi Radio'", "'NotAllowedError'", "'menu radio:'"].sort(), 'the item name (the mixer label it already has), an error name and a console tag');
+});

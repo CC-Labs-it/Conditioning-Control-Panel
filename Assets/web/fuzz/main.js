@@ -45,6 +45,7 @@ import { mountHomeTip } from './ui/phone.js';
 import { previewBarAllowed, devConsoleAllowed, devChord } from './ui/preview-bar-model.js';
 import { menuDue, menuRows, MENU_REUSED, MENU_SOUNDS, menuSoundFile, sideStickers, llamaReached } from './ui/menu-model.js';   // the main menu, from the second launch on
 import { openMainMenu } from './ui/main-menu.js';
+import { menuRadio } from './ui/menu-radio.js';   // the lo-fi radio on the menu (owner 2026-12-17), all year
 import { BOOK_EVENT, stickerArt } from './ui/sticker-book.js';
 import { STICKER_BY_ID } from './data/content/stickers.js';
 import { herdRoster, llamaPortrait } from './data/content/llamas.js';
@@ -646,6 +647,9 @@ function start(init) {
       /* The changelog notepad bottom-left (ui/notes-card.js): its dot while there are notes to read, a tap opens them. */
       notepad: { version: GAME_VERSION, dot: notes.dot, open: () => notes.openNotes(), phone: PHONE_SHELL,
         label: (dot) => (dot ? NOTES_COPY.padUnread : NOTES_COPY.pad) },
+      /* The lo-fi radio bottom-right (ui/menu-radio.js): the run's own radio player on the game's kit, the saved run's
+         theme first. The player's play or pause is kept in extras beside the game's other sound choices (saveLife). */
+      radio: menuRadio({ audio, caps: init.caps || {}, niche: saved?.run?.picks?.f5 || null, extras, save: saveLife }),
       actions: {
         continue: () => { menu.leave('continue').then(leave).then(proceed); },
         /* A live run: the pause card's own two taps. An ended run starts over at once; no run goes on into the contract. */

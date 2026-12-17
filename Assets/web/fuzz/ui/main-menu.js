@@ -35,6 +35,8 @@ export function holdLayer(on, worn, stop, live) {
 }
 
 const THUD = 'cubic-bezier(.2,1.5,.4,1)';
+/** The radio corner's fade in and out (ms): Gentle Visuals' floor, never shorter. */
+export const RADIO_FADE_MS = 360;
 const STAR = 'assets/adcard/sprite-star.webp', HEART = 'assets/adcard/sprite-heart.webp';
 const TINTS = ['#ff4fa8', '#7b5cff', '#ffd23f', '#1b1a17'];
 
@@ -160,6 +162,22 @@ body.gentle #main-menu .mm-row, body.gentle #main-menu .mm-peel { transition: op
 @media (prefers-reduced-motion: reduce) { #main-menu .mm-note.unread .mm-dot { animation: none !important; } #main-menu .mm-pad, #main-menu .mm-dot { transition: none !important; } }
 #main-menu.mm-calm .mm-note.unread .mm-dot, body.gentle #main-menu .mm-note.unread .mm-dot { animation: none !important; }
 body.gentle #main-menu .mm-pad, body.gentle #main-menu .mm-dot { transition: none !important; }
+/* The lo-fi radio bottom-right (owner 2026-12-17, ui/menu-radio.js): the in-game radio's own pill (assets/lofi/player.css),
+   no desk art, mirrored on the notepad's corner. Never over the rows (the phone keeps the same bottom band free as for the
+   pad) and fit() leaves out any side sticker under it. It comes and goes with fades only, 300 ms or longer. */
+#main-menu .mm-radio { position: absolute; z-index: 4; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: 216px; zoom: var(--mm-k); }
+#main-menu .mm-radio .fm-object .fm-pill { width: 100%; margin: 0; font-size: 13px; box-shadow: 0 0 0 3px #fff, 2px 5px 0 3px rgba(0, 0, 0, .18); }
+@media (max-width: 620px) {
+  #main-menu .mm-radio { right: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: 188px; }
+  #main-menu.mm-has-radio .mm-sheet { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+}
+/* The phone's tap pads, as the in-game radio's on the phone cockpit (ui/unlocks/lofi-player.js, lane T): 44 px buttons
+   with an 8 px gap, standing on the waveform. */
+@media (max-width: 620px) { #main-menu .mm-radio .fm-object .fm-controls { position: relative; gap: 8px; justify-content: flex-start; min-height: 44px; }
+  #main-menu .mm-radio .fm-object .fm-pill .fm-controls :is(.fm-toggle, .fm-next, .fm-prev) { z-index: 1; width: 44px; height: 44px; font-size: 21px; }
+  #main-menu .mm-radio .fm-object .fm-pill .fm-controls :is(.fm-next, .fm-prev) { background: #ece4dae6; color: var(--fm-ink, #39303a); }
+  #main-menu .mm-radio .fm-object .fm-wave { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; } }
+#main-menu.mm-phone .mm-radio .fm-object .fm-pill button { min-width: 44px; min-height: 44px; }
 `;
 
 /** The spiral: two crayon arms in the logo's pink and violet, drawn once. */
@@ -188,9 +206,11 @@ function drawSpiral(c) {
  * notepad: the changelog notepad bottom-left (owner 2026-12-01), or null for none: { version: '1.0', dot: () => bool (notes
  * to read, or a newer build), open: (ev) => void (the notes card, ui/notes-card.js), label: (dot) => accessible name,
  * phone: bool (the phone shell: same corner, at least 44 px) }.
+ * radio: the lo-fi radio bottom-right (owner 2026-12-17, ui/menu-radio.js menuRadio), or null for none: { mount(slot, { win,
+ * calm, still, ready }) -> { stop() } }, mounted while the menu shows, stopped when it hides for a visit and when it closes.
  * Answers { el, open, refresh(), rattle(id), flash(id), leave(id, { back }), hide(), show(), focus(), close(), paintNotepad() }.
  */
-export function openMainMenu({ doc = document, rows, actions = {}, gentle = () => false, sound = () => {}, sides = () => [], llamas = () => null, logo = 'assets/adcard/logo.webp', edTag = isSmall() ? EDITION_TAG_COPY.tag : null, notepad = null }) {
+export function openMainMenu({ doc = document, rows, actions = {}, gentle = () => false, sound = () => {}, sides = () => [], llamas = () => null, logo = 'assets/adcard/logo.webp', edTag = isSmall() ? EDITION_TAG_COPY.tag : null, notepad = null, radio = null }) {
   const win = doc.defaultView;
   if (!doc.getElementById('main-menu-css')) { const st = doc.createElement('style'); st.id = 'main-menu-css'; st.textContent = CSS; doc.head.appendChild(st); }
   const calm = () => !!gentle() || !!win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -225,6 +245,9 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     if (notepad.phone) root.classList.add('mm-phone');
     pad.addEventListener('click', (ev) => { if (open && !away) notepad.open?.(ev); });
   }
+  /* The radio's corner: after the notepad, so the keyboard reaches it after the rows and the pad. */
+  let radioSlot = null, radioNow = null;
+  if (radio) { radioSlot = mk('div', 'mm-radio', root); root.classList.add('mm-has-radio'); }
   const paintNotepad = () => {
     if (!note) return;
     const dot = !!notepad.dot?.();
@@ -291,8 +314,8 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
   function fit() {
     /* A phone keeps its stickers tucked behind the rows on purpose; only the notepad's corner is kept clear there. */
     const narrow = win.innerWidth <= 620;
-    if (!sideEls.length || (narrow && !note)) { for (const d of sideEls) d.hidden = false; return; }
-    const boxes = (narrow ? [note] : [logoBox, tag, list, note]).filter(Boolean).map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left - 34, r: r.right + 34, t: r.top - 8, b: r.bottom + 8 }));
+    if (!sideEls.length || (narrow && !note && !radioSlot)) { for (const d of sideEls) d.hidden = false; return; }
+    const boxes = (narrow ? [note, radioSlot] : [logoBox, tag, list, note, radioSlot]).filter(Boolean).map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left - 34, r: r.right + 34, t: r.top - 8, b: r.bottom + 8 }));
     for (const d of sideEls) {
       d.hidden = false;
       const r = d.getBoundingClientRect();
@@ -347,6 +370,18 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     else an(el, [{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(0)' }], { duration: 280, easing: 'ease-out' });
   }
 
+  /* ---- the radio's corner: fades only, never shorter than RADIO_FADE_MS, in calm and full motion alike ---- */
+  function fadeRadio(on) {
+    if (!radioSlot?.animate) return;
+    const x = radioSlot.animate([{ opacity: on ? 0 : 1 }, { opacity: on ? 1 : 0 }], { duration: RADIO_FADE_MS, delay: on && !calm() ? 420 : 0, easing: 'linear', fill: on ? 'backwards' : 'forwards' });
+    anims.push(x);
+  }
+  function mountRadio() {
+    if (!radioSlot || radioNow) return;
+    radioNow = radio.mount(radioSlot, { win, calm, still: () => !!doc.hidden || covered() || away || !open, ready: () => fit() }) || null;
+  }
+  function stopRadio() { radioNow?.stop?.(); radioNow = null; }
+
   /* ---- arrive: the logo pops, the rows slap down one by one from alternating sides ---- */
   async function enter() {
     const my = ++token;
@@ -356,6 +391,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     later(140, () => sound('land'));
     if (tag) an(tag, [{ transform: 'scale(1.7) rotate(-9deg)', opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 260, delay: 300, easing: THUD, fill: 'backwards' });
     if (note) an(note, [{ transform: 'translate(-40px,30px) scale(1.6) rotate(-18deg)', opacity: 0 }, { transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1 }], { duration: 280, delay: 420, easing: THUD, fill: 'backwards' });
+    fadeRadio(true);
     els.forEach((r, i) => {
       const g = i % 2 ? 1 : -1;
       last = an(r, [{ transform: `translate(${g * 130}px,-46px) scale(1.55) rotate(${g * 19}deg)`, opacity: 0 }, { transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1 }],
@@ -399,6 +435,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     an(logoBox, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.4) rotate(12deg)', opacity: 0 }], { duration: 260, delay: 120, easing: 'ease-in', fill: 'forwards' });
     if (tag) an(tag, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.5) rotate(-10deg)', opacity: 0 }], { duration: 220, delay: 100, easing: 'ease-in', fill: 'forwards' });
     if (note) an(note, [{ transform: 'translate(0,0) rotate(0deg)', opacity: 1 }, { transform: 'translate(-180px,60px) rotate(-40deg)', opacity: 0 }], { duration: 300, delay: 40, easing: 'cubic-bezier(.5,0,.9,.5)', fill: 'forwards' });
+    fadeRadio(false);
     els.forEach((r, i) => {
       if (r === el) return;
       const g = i % 2 ? 1 : -1;
@@ -500,6 +537,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
 
   draw();
   enter();
+  mountRadio();
   flockLoop(true);
   els[sel]?.focus({ preventScroll: true });
 
@@ -512,13 +550,13 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     flash,
     leave,
     /** Out of the way for a visit: hidden, the game's controls back (the Expo uses Wake Up and the pause card). */
-    hide() { if (!open) return; ++token; clearFx(); grounded(); if (layerStop) { layerStop(); layerStop = null; } away = true; busy = false; root.hidden = true; doc.body.classList.remove('mm-on'); },
+    hide() { if (!open) return; ++token; clearFx(); grounded(); stopRadio(); if (layerStop) { layerStop(); layerStop = null; } away = true; busy = false; root.hidden = true; doc.body.classList.remove('mm-on'); },
     /** Back after the visit: the rows asked again and the entrance replayed, the keyboard's place kept. */
     show() {
       if (!open) return;
       away = false; root.hidden = false; doc.body.classList.add('mm-on');
       if (wornLayer && !layerStop) layerStop = wornLayer() || null;
-      draw(); enter(); els[sel]?.focus({ preventScroll: true });
+      draw(); enter(); mountRadio(); els[sel]?.focus({ preventScroll: true });
     },
     /**
      * In season only (ui/season-menu.js, which main.js loads behind sim/season.js isChristmas): dressing that rides the
@@ -550,6 +588,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
       if (!open) return Promise.resolve();
       open = false;
       ++token;
+      stopRadio();   // the run's own radio, if it has one, is the only one from here
       win.clearInterval(holdTimer);
       win.removeEventListener('resize', onResize);
       win.clearTimeout(flockTimer);
