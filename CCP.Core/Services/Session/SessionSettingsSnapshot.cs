@@ -16,10 +16,17 @@ namespace ConditioningControlPanel.Services
         /// <summary>The user's own spiral switch before the session overrode it (WPF SessionEngine.UserSpiralAllowed).</summary>
         public bool SpiralEnabled => _saved.SpiralEnabled;
 
-        public static SessionSettingsSnapshot Capture(AppSettings current)
+        /// <param name="own">The wearer's own value for a field a remote controller may hold (field, live value);
+        /// null takes every value as it stands. Review finding HB4: without it a session started under a controller's
+        /// spiral, pink filter or Melt restored the controller's value as the wearer's own at its end.</param>
+        public static SessionSettingsSnapshot Capture(AppSettings current, System.Func<Remote.RemoteHeld, int, int>? own = null)
         {
             var snapshot = new SessionSettingsSnapshot();
             Copy(current, snapshot._saved);
+            if (own != null)
+                foreach (var f in Remote.RemoteHoldings.All)
+                    if (f != Remote.RemoteHeld.StrictLock)   // not a session field
+                        Remote.RemoteHoldings.Write(snapshot._saved, f, own(f, Remote.RemoteHoldings.Read(current, f)));
             return snapshot;
         }
 

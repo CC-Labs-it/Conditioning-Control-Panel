@@ -779,6 +779,44 @@ public sealed class SessionRunnerTests : IDisposable
         finally { CoreProgression.AddXPProvider = old; CoreSettings.Current.PlayerXP = oldXp; }
     }
 
+    /// <summary>Review finding HB4 (row B44): a session started while a controller shows the spiral snapshots the
+    /// wearer's own spiral (and journals it), so the session's end never makes the controller's spiral the wearer's.</summary>
+    [Fact]
+    public void ASessionStartedUnderAControllersSpiralGivesBackTheWearersOwn()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.SpiralEnabled, s.SpiralOpacity);
+        var (oldDir, oldJournal) = (ConditioningControlPanel.Services.Remote.RemoteWearer.Dir, _runner.JournalDir);
+        var tmp = Directory.CreateTempSubdirectory("ccp-hb4-").FullName;
+        try
+        {
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Dir = () => tmp;
+            _runner.JournalDir = tmp;
+            (s.SpiralEnabled, s.SpiralOpacity) = (false, 20);
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Take();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.NoteWrite(ConditioningControlPanel.Services.Remote.RemoteHeld.Spiral, 1);
+            s.SpiralEnabled = true;   // the controller's show_spiral lands
+
+            _runner.Start(OneMinute());
+            var journal = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(tmp, SessionSettingsJournal.FileName)));
+            Assert.False((bool)journal["fields"]![nameof(AppSettings.SpiralEnabled)]!);
+            // The remote session ends while the session runs, then the session ends.
+            ConditioningControlPanel.Services.Remote.RemoteWearer.HandBackAllButStrict(playerStopped: true);
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            _runner.Stop();
+            Assert.False(s.SpiralEnabled);
+            Assert.Equal(20, s.SpiralOpacity);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Drop();
+            ConditioningControlPanel.Services.Remote.RemoteWearer.Dir = oldDir;
+            _runner.JournalDir = oldJournal;
+            (s.SpiralEnabled, s.SpiralOpacity) = saved;
+            Directory.Delete(tmp, true);
+        }
+    }
+
     private sealed class QuizHost : IPopQuizHost
     {
         public int Closes;

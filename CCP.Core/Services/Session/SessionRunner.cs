@@ -197,7 +197,9 @@ namespace ConditioningControlPanel.Services
             // or the snapshot keeps them and the restore makes them the user's for good.
             try { SettleBeforeSnapshot?.Invoke(); }
             catch (Exception ex) { Log.Debug(ex, "[Session] Takeover pulse settle failed"); }
-            _snapshot = SessionSettingsSnapshot.Capture(s);
+            // A field a remote controller holds is snapshotted as the wearer's own (review HB4); the crash journal
+            // below is built from the same snapshot, so it carries the same values.
+            _snapshot = SessionSettingsSnapshot.Capture(s, Remote.RemoteWearer.OwnValue);
             StartStrictLock = s.StrictLockEnabled;
             StartPanicKey = s.PanicKeyEnabled;
             _custody = PhrasePoolCustody.Begin(s, session.Settings, CoreMods.ActiveModId, session);
