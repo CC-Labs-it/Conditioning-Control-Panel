@@ -60,7 +60,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     catch (Exception ex) { Log.Warning(ex, "[ModPicker] Pending activation handler failed"); }
                 };
             }
+            // Row B260 a: a pack-arrived switch held by a Lockdown, a session, a remote session, the Descent or the Arcademy
+            // is tried again at the Lockdown's end, the session's stop, the remote session's end and the engine's stop
+            // (the remote end calls RetryHeldPackArrivedChoice from OnRemoteSessionEnded).
+            Action lockdownEnded = RetryHeldPackArrivedChoice;
+            Action<Session, bool> sessionStopped = (_, _) => RetryHeldPackArrivedChoice();
+            EventHandler engineStopped = (_, _) => RetryHeldPackArrivedChoice();
+            var lockdown = LockdownService.Current;
+            var sessions = AvApp.Sessions;
+            if (lockdown != null) lockdown.LockdownDeactivated += lockdownEnded;
+            if (sessions != null) sessions.Stopped += sessionStopped;
+            EngineStopped += engineStopped;
+            Closed += (_, _) =>
+            {
+                if (lockdown != null) lockdown.LockdownDeactivated -= lockdownEnded;
+                if (sessions != null) sessions.Stopped -= sessionStopped;
+                EngineStopped -= engineStopped;
+            };
             ApplyPendingModChoice(ModChoiceTrigger.RestartResume);
+        }
+
+        /// <summary>Row B260 a: set while a pack-arrived switch waits for the member's run to end.</summary>
+        private static volatile bool s_packArrivedHeld;
+
+        /// <summary>Row B260 a: a pack arriving mid-run must not switch the mod under a Lockdown, a session or a remote
+        /// session, nor close the Descent or the Arcademy mid-play (the switch closes them). Only the pack-arrived
+        /// trigger waits: the member's own pick in the mod picker is unchanged.</summary>
+        internal static bool PackArrivedSwitchHeld()
+        {
+            if (LockdownActive || CoreSession.IsSessionRunning || AvApp.Sessions?.IsRunning == true) return true;
+            if (Tabs.RemoteControlTabView.Relay is { IsValueCreated: true } relay && relay.Value.IsActive) return true;
+            return Games.GameWindow.IsDtrhOpen() || Games.GameWindow.IsArcademyOpen();
+        }
+
+        /// <summary>Row B260 a: tries a held pack-arrived switch again, after the ending run has settled.</summary>
+        internal static void RetryHeldPackArrivedChoice()
+        {
+            if (!s_packArrivedHeld) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!s_packArrivedHeld) return;
+                s_packArrivedHeld = false;
+                ApplyPendingModChoice(ModChoiceTrigger.PackArrived);
+            }, DispatcherPriority.Normal);
         }
 
         /// <summary>PendingModActivation.ApplyIfReady: safe from any thread; no-ops until the bytes land.</summary>
@@ -93,6 +135,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
                 if (!PendingModChoice.ShouldActivate(pending, activeModId,
                         PendingModChoice.IsContentAvailable(pending, AvApp.ReleaseContent))) return;
+
+                // Row B260 a: only the pack-arrived switch waits for the run to end; the choice stays saved meanwhile.
+                if (trigger == ModChoiceTrigger.PackArrived && PackArrivedSwitchHeld())
+                {
+                    s_packArrivedHeld = true;
+                    Log.Information("[ModPicker] {ModId} arrived mid-run; it becomes the active mod when the run ends", pending);
+                    return;
+                }
 
                 _modSwitchHost?.ActivateChosenMod(pending, trigger);   // no window yet: the next signal applies it
             }

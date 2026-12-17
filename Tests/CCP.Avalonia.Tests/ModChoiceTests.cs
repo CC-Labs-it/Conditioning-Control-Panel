@@ -187,6 +187,43 @@ public sealed class ModChoiceTests
         await Task.CompletedTask;
     }, withLockdown: true);
 
+    // Row B260 a: a pack that arrives under a Lockdown no longer switches the mod mid-run; the choice waits, stays saved,
+    // and applies at the Lockdown's end. The member's own pick in the picker (the Immediate trigger) is unchanged and
+    // still switches at once under a Lockdown.
+    [Fact]
+    public Task APackArrivingUnderALockdownWaitsForItsEnd_AnOwnPickDoesNot() => Run(async (shell, svc, server) =>
+    {
+        var s = CoreSettings.Current;
+        s.LockdownDoseKeeperEnabled = s.LockdownPossessionEnabled = false;
+        s.LockdownForceStrictLock = s.LockdownDisablePanicKey = s.LockdownBlockSystemKeys = false;
+        // CCP Default is the one mod with no pack, so it is the choice whose content is always on disk here.
+        shell.ActivateChosenMod(BuiltInMods.DronificationId, MainShellWindow.ModChoiceTrigger.Immediate);
+        LockdownService.Current!.Activate(TimeSpan.FromMinutes(30));
+        Dispatcher.UIThread.RunJobs();
+
+        PendingModChoice.Record(BuiltInMods.CCPDefaultId, AvApp.Mods!.ActiveModId);
+        MainShellWindow.ApplyPendingModChoice(MainShellWindow.ModChoiceTrigger.PackArrived);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(BuiltInMods.DronificationId, AvApp.Mods.ActiveModId);
+        Assert.Equal(BuiltInMods.CCPDefaultId, PendingModChoice.Pending);
+
+        LockdownService.Current.Deactivate();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(BuiltInMods.CCPDefaultId, AvApp.Mods.ActiveModId);
+        Assert.Equal(BuiltInMods.CCPDefaultId, CoreSettings.Current.ActiveModId);
+        Assert.Null(PendingModChoice.Pending);
+
+        shell.ActivateChosenMod(BuiltInMods.DronificationId, MainShellWindow.ModChoiceTrigger.Immediate);
+        LockdownService.Current.Activate(TimeSpan.FromMinutes(30));
+        Dispatcher.UIThread.RunJobs();
+        PendingModChoice.Record(BuiltInMods.CCPDefaultId, AvApp.Mods.ActiveModId);   // the picker's own pick
+        MainShellWindow.ApplyPendingModChoice(MainShellWindow.ModChoiceTrigger.Immediate);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(BuiltInMods.CCPDefaultId, AvApp.Mods.ActiveModId);
+        Assert.Null(PendingModChoice.Pending);
+        await Task.CompletedTask;
+    }, withLockdown: true);
+
     [Fact]
     public Task HeaderComboSwitchesTheModSavesAndRethemes() => Run(async (shell, svc, server) =>
     {

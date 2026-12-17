@@ -286,6 +286,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             UpdateStartButtonForRemoteControl(false);
             Platform.FriendsHead.Service?.LeaveActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Remote);   // WPF RemoteControlService.cs:410
             ShowFromTray();
+            RetryHeldPackArrivedChoice();   // Row B260 a: a mod pack that arrived during the remote session applies now
         }
 
         /// <summary>WPF OnRemoteCommandReceived (:1091): quiet verbs make no toast.</summary>
