@@ -6175,7 +6175,10 @@ html.ae-shm .arc-acct-btn {
    10 + 44 + 10 = 64px off the bottom edge. The tester's report was the Sort
    door - Next under the pill, and the tap left the campus. */
 html.arc-hostpill { --arc-pill-clear: 64px; --arc-pill-reach: 80px; }   /* 10 + 44 + 10 up, 10 + 62 + 8 in */
-html.arc-hostpill .g-sort-door .g-sort-foot { padding-bottom: var(--arc-pill-clear); }
+/* The whole Sort setup scrolls. Clip that viewport above Leave so a player who
+   stops partway through a swipe can still tap Next or Add safely. */
+html.arc-hostpill .g-sort-door { bottom: var(--arc-pill-clear); }
+html.arc-hostpill .g-sort-door .g-sort-foot { padding-bottom: 4px; }
 /* The Daily Trigger desk is full-height already (a taller desk buried COMMIT ROW),
    so its bottom row steps LEFT of the pill instead: the row takes the desk's width,
    stops 66px short of the right edge (12 + 66 > 10 + 62) and its keys share what is

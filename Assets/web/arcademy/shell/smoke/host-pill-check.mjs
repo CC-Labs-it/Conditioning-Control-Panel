@@ -77,7 +77,7 @@ if (typeof device.installHostPill === 'function') {
 }
 
 /* ============================== 2. WHAT SAT UNDER IT ===================== */
-const css = readFileSync(join(ROOT, 'styles.css'), 'utf8');
+const css = readFileSync(join(ROOT, 'styles.css'), 'utf8').replace(/\r\n/g, '\n');
 const body = (selector) => {
   const i = css.indexOf(selector + ' {');
   return i < 0 ? null : css.slice(i + selector.length + 2, css.indexOf('}', i));
@@ -91,9 +91,13 @@ const clear = px(body('html.arc-hostpill'), '--arc-pill-clear');
 ge(clear, PILL.bottom + PILL.h + GAP, 'the clearance is the pill and a gap');
 const usesClear = (sel, prop) => {
   const b = body(sel);
-  ok(!!b && new RegExp(prop + ':\\s*var\\(--arc-pill-clear\\)').test(b), sel + ' lifts by the clearance');
+  ok(!!b && new RegExp('(?:^|[;\\s])' + prop + ':\\s*var\\(--arc-pill-clear\\)').test(b), sel + ' lifts by the clearance');
 };
-usesClear('html.arc-hostpill .g-sort-door .g-sort-foot', 'padding-bottom');          // the report
+/* With 40px of scroll left, footer padding alone put Next under Leave at
+ * 360x740. The actual scroll box must end above the pill in both orientations. */
+const setupCss = (await load('games/sort/setup-style.js')).SETUP_CSS || '';
+ok(/\.g-sort-door\s*\{[^}]*position:\s*absolute;[^}]*overflow:\s*auto/.test(setupCss), 'the Sort door owns the scroll viewport');
+usesClear('html.arc-hostpill .g-sort-door', 'bottom');
 /* Lost & Found: the wall itself steps out of the pill's way (round 4), and Peek
    rides inside it - see section 6. */
 usesClear('  html.arc-hostpill .campus-topright .arc-mailchip', 'bottom');
@@ -110,7 +114,7 @@ ok(/min-width:\s*0/.test(body('html.arc-hostpill .g-dt-krow:last-child .g-dt-key
 /* ============================== 3. EMI'S DOCK AND THE POSTBOX =========== */
 /* shell/mail.css: the phone postbox is 44px at bottom 14 under this query. */
 const MAIL_BOTTOM = 14, MAIL_H = 44;
-const q = css.indexOf('@media (max-width: 760px), (max-height: 600px) {\r\n  html.arc-hostpill');
+const q = css.indexOf('@media (max-width: 760px), (max-height: 600px) {\n  html.arc-hostpill');
 ok(q >= 0, 'the dock and postbox rules ride the postbox\'s own breakpoint');
 const dock = px(body('  html.arc-mailcorner .arc-emi .emi-dock'), 'bottom');
 ge(dock, MAIL_BOTTOM + MAIL_H + GAP, 'a phone dock stands above the postbox');
@@ -158,12 +162,12 @@ ok(shortQ >= 0 && /^[^}]*\.g-dt-slab\{min-height:0\}/.test(dtCss.slice(shortQ + 
 ok(/\.g-dt-key\{[^}]*min-width:30px;height:44px/.test(dtCss), 'the phone keys stay 44px tall');
 /* (b) the landscape room row: the Extra Credit rail keeps its wrapped width and
    never spills over the class plate; the slabs' labels give way instead. */
-const rooms = readFileSync(join(ROOT, 'shell', 'rooms.css'), 'utf8');
+const rooms = readFileSync(join(ROOT, 'shell', 'rooms.css'), 'utf8').replace(/\r\n/g, '\n');
 const LAND = 'html.arc-mobile[data-arc-orient="landscape"] ';
 const rule = (sel) => { const i = rooms.indexOf(LAND + sel + ' {'); return i < 0 ? '' : rooms.slice(i, rooms.indexOf('}', i)); };
 ok(/width:\s*min-content/.test(rule('.arm-lever')) && /max-width:\s*none/.test(rule('.arm-lever')) && /flex:\s*0 0 auto/.test(rule('.arm-lever')), 'the sideways rail is as wide as its rungs, so it cannot spill onto the plate');
 ok(/flex:\s*1 0 auto/.test(rule('.arm-bar-right')), 'the right side never shrinks under the plate and the rail');
-const narrow = rooms.indexOf('@media (max-width: 900px) {\r\n  ' + LAND + '.arm-slab-opts { position: relative; }');
+const narrow = rooms.indexOf('@media (max-width: 900px) {\n  ' + LAND + '.arm-slab-opts { position: relative; }');
 ok(narrow >= 0 && /clip-path:\s*inset\(50%\)/.test(rooms.slice(narrow, narrow + 400)), 'under 900px sideways the class plate is its knobs, its label kept for a screen reader');
 ok(/flex:\s*0 1 auto/.test(rule('.arm-bar-ghost')) && /min-width:\s*44px/.test(rule('.arm-bar-ghost')), 'the slabs never go under 44px');
 ok(!/html\.arc-hostpill\[data-arc-orient="landscape"\] \.arm-bar-left \{ flex: 0 0 auto; \}/.test(css), 'the round-2 stopgap that held the way back at full width is gone');
