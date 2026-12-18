@@ -372,4 +372,80 @@ public sealed class RadioServiceTests : IDisposable
         var vlcIdx = exitBody.IndexOf("Platform.LibVlcAudio.Instance?.Shutdown()", StringComparison.Ordinal);
         Assert.True(radioIdx > 0 && radioIdx < vlcIdx, "OnDesktopExit must call StopRadioOnExit() before LibVlcAudio shutdown");
     }
+
+    // ---- WPF main #6819 port: "Quiet other audio during mandatory videos" (VideoAudioQuiet) ----
+
+    private RadioService PlayingRadio(FakePlayer player, Func<bool>? session = null)
+    {
+        WriteShipped(("bambi-1", "Bambi One", "bimbo"));
+        var svc = CreateService(player, new AppSettings { RadioAutoStart = true, RadioVolume = 1.0 }, session: session);
+        svc.EnsureStarted();
+        Assert.True(svc.IsPlaying);
+        return svc;
+    }
+
+    [Fact]
+    public void A_mandatory_video_pauses_the_radio_and_its_end_resumes_it()
+    {
+        var player = new FakePlayer();
+        var svc = PlayingRadio(player);
+        svc.QuietForVideo(ConditioningControlPanel.Services.Audio.VideoQuietMode.Pause);
+        Assert.False(svc.IsPlaying);
+        Assert.True(player.IsPaused);
+        svc.RestoreAfterVideo(resume: true);
+        Assert.True(svc.IsPlaying);
+    }
+
+    [Fact]
+    public void Lower_drops_the_radio_to_a_fifth_of_its_gain_and_puts_it_back()
+    {
+        var player = new FakePlayer();
+        var svc = PlayingRadio(player);
+        var full = player.LastGain;
+        svc.QuietForVideo(ConditioningControlPanel.Services.Audio.VideoQuietMode.Lower);
+        Assert.True(svc.IsPlaying);
+        Assert.Equal(full * ConditioningControlPanel.Services.Audio.VideoAudioQuiet.LowerGain, player.LastGain, 3);
+        svc.RestoreAfterVideo(resume: true);
+        Assert.Equal(full, player.LastGain, 3);
+    }
+
+    [Fact]
+    public void The_players_own_pause_during_the_video_wins_and_a_panic_restore_never_resumes()
+    {
+        var mine = new FakePlayer();
+        var svc = PlayingRadio(mine);
+        svc.QuietForVideo(ConditioningControlPanel.Services.Audio.VideoQuietMode.Pause);
+        svc.Pause();   // the player's choice during the video
+        svc.RestoreAfterVideo(resume: true);
+        Assert.False(svc.IsPlaying);
+
+        svc.Play();
+        Assert.True(svc.IsPlaying);
+        svc.QuietForVideo(ConditioningControlPanel.Services.Audio.VideoQuietMode.Pause);
+        svc.RestoreAfterVideo(resume: false);   // ForceCleanup: panic is never undone by a restore
+        Assert.False(svc.IsPlaying);
+    }
+
+    [Fact]
+    public void A_radio_that_was_off_stays_off_after_the_video()
+    {
+        WriteShipped(("bambi-1", "Bambi One", "bimbo"));
+        var svc = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false });
+        svc.EnsureStarted();
+        svc.QuietForVideo(ConditioningControlPanel.Services.Audio.VideoQuietMode.Pause);
+        svc.RestoreAfterVideo(resume: true);
+        Assert.False(svc.IsPlaying);
+    }
+
+    [Fact]
+    public void A_session_running_when_the_video_ends_keeps_the_radio_paused_for_the_session()
+    {
+        var session = false;
+        var svc = PlayingRadio(new FakePlayer(), () => session);
+        svc.QuietForVideo(ConditioningControlPanel.Services.Audio.VideoQuietMode.Pause);
+        session = true;
+        svc.RestoreAfterVideo(resume: true);
+        Assert.False(svc.IsPlaying);
+        Assert.True(svc.PausedForSession);
+    }
 }

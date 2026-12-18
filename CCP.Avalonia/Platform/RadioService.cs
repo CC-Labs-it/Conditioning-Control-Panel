@@ -24,7 +24,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// disposes before LibVLC shutdown; never starts unasked unless <c>RadioAutoStart</c>. Surfaces <see cref="Winter"/>
     /// and <see cref="WinterChanged"/> for the upcoming <c>s22-winter-core</c> lane.
     /// </summary>
-    public sealed class RadioService
+    public sealed class RadioService : ConditioningControlPanel.Services.Audio.IVideoQuietTarget
     {
         internal interface IRadioPlayer : IDisposable
         {
@@ -61,6 +61,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch (Exception ex) { Log.Debug("Radio: season gate: {E}", ex.Message); }
         }
         internal static void StopForPanic() => _instance?.Panic();
+        /// <summary>The radio if anything has opened it yet; null otherwise (never creates it).</summary>
+        internal static RadioService? IfCreated => _instance;
         internal static void ShutdownIfCreated() => _instance?.Shutdown();
         internal static IDisposable UseInstanceForTests(RadioService replacement)
         {
@@ -93,6 +95,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private Task _manifestTask = Task.CompletedTask, _activeFetch = Task.CompletedTask, _prefetchTask = Task.CompletedTask;
         private int _generation;
         private bool _stopping, _pausedForSession, _started;
+        // WPF main #6819 (VideoAudioQuiet): the radio was playing (or loading) when a mandatory video paused it; the
+        // video's end resumes it. Any choice the player makes meanwhile (play, pause, stop, a track) clears it.
+        private bool _pausedForVideo;
+        private RadioTrack? _resumeTrackAfterVideo;
+        /// <summary>1 normally, 0.2 while a mandatory video holds it lowered.</summary>
+        private float _videoGain = 1f;
 
         public IReadOnlyList<RadioTrack> All => _all;
         public RadioTrack? Current { get; private set; }
@@ -246,13 +254,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             EnsureStarted();
             _pausedForSession = false;
+            _pausedForVideo = false;
             if (_player.IsPaused) { _player.Resume(); Changed?.Invoke(); return; }
             if (_player.IsPlaying) return;
             var t = Current ?? RadioCatalog.NextIn(TracksOf(Playlist), null);
             if (t != null) Play(t);
         }
 
-        public void Pause() { _pausedForSession = false; PauseCore(); }
+        public void Pause() { _pausedForSession = false; _pausedForVideo = false; PauseCore(); }
         public void TogglePlay() { if (IsPlaying || IsLoading) Pause(); else Play(); }
 
         public void Next()
@@ -266,6 +275,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             EnsureStarted();
             _pausedForSession = false;
+            _pausedForVideo = false;
             var gen = ++_generation;
             StopPlayer();
             Current = track;
@@ -305,7 +315,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             });
         }
 
-        public void Stop() { _generation++; _pausedForSession = false; IsLoading = false; StopPlayer(); Changed?.Invoke(); }
+        public void Stop() { _generation++; _pausedForSession = false; _pausedForVideo = false; IsLoading = false; StopPlayer(); Changed?.Invoke(); }
 
         public void Panic()
         {
@@ -351,6 +361,51 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }
 
+        // ---------------------------------------------------------------- mandatory video (VideoAudioQuiet)
+
+        /// <summary>A mandatory video starts: pause the radio if it plays or loads, or drop it to 20 percent. Any thread
+        /// (posted to the UI thread, where every other member runs).</summary>
+        public void QuietForVideo(ConditioningControlPanel.Services.Audio.VideoQuietMode mode) => _postUi(() =>
+        {
+            if (mode == ConditioningControlPanel.Services.Audio.VideoQuietMode.Lower)
+            {
+                _videoGain = ConditioningControlPanel.Services.Audio.VideoAudioQuiet.LowerGain;
+                ApplyGain();
+                return;
+            }
+            if (mode != ConditioningControlPanel.Services.Audio.VideoQuietMode.Pause) return;
+            var loadingTrack = IsLoading ? Current : null;
+            if (IsPlaying || IsLoading)
+            {
+                PauseCore();
+                _pausedForVideo = true;
+                _resumeTrackAfterVideo = loadingTrack;
+            }
+        });
+
+        /// <summary>The video ended, was skipped or closed: put back what <see cref="QuietForVideo"/> changed, nothing
+        /// more. A radio the player paused, stopped or changed during the video is left as the player left it.</summary>
+        public void RestoreAfterVideo(bool resume) => _postUi(() =>
+        {
+            _videoGain = 1f;
+            ApplyGain();
+            if (!_pausedForVideo) return;
+            _pausedForVideo = false;
+            var track = _resumeTrackAfterVideo;
+            _resumeTrackAfterVideo = null;
+            if (!resume) { Changed?.Invoke(); return; }
+            if (_isSessionRunning()) { _pausedForSession = true; return; }   // the session's own pause takes over
+            if (_player.IsPaused)
+            {
+                try { _player.Resume(); } catch (Exception ex) { Log.Debug("Radio: resume after video: {E}", ex.Message); }
+                Changed?.Invoke();
+            }
+            else if (!_player.IsPlaying && track != null && ReferenceEquals(track, Current))
+            {
+                Play(track);   // it was still fetching when the video paused it
+            }
+        });
+
         public void SetVolume(double v01) { if (Settings is not { } s) return; s.RadioVolume = v01; ApplyGain(); }
         public void SaveVolume() => _saveSettings();
 
@@ -358,7 +413,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             if (Settings?.WinterSoundsMuted == true) return 0f;
             var vol = Settings?.RadioVolume ?? 0.55;
-            return (float)(vol * vol); // WPF squared curve for usable lower slider range
+            return (float)(vol * vol) * _videoGain; // WPF squared curve for usable lower slider range
         }
 
         public void ApplyGain() { try { _player.Gain = CurrentGain(); } catch (Exception ex) { Log.Debug("Radio: gain: {E}", ex.Message); } }

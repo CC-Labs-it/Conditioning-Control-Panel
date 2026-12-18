@@ -19,7 +19,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// Gain per track = track% x layers master% x app master% x duck factor, as linear sample
     /// gain like WPF, mapped onto LibVLC's cubic volume.
     /// </summary>
-    internal sealed class LayeredAudio : IDisposable
+    internal sealed class LayeredAudio : IDisposable, ConditioningControlPanel.Services.Audio.IVideoQuietTarget
     {
         /// <summary>One looping track. The seam exists so the state machine is testable without libvlc.</summary>
         internal interface ILayerPlayer : IDisposable { int Volume { set; } void Publish(int volume) { } }
@@ -28,6 +28,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private readonly object _lock = new();
         private readonly Dictionary<AudioLayerTrack, ILayerPlayer> _players = new();
         private float _duckFactor = 1f;
+        /// <summary>Kept apart from <see cref="_duckFactor"/>: the duck is released by its own lease, which must not
+        /// lift a mandatory video's hold early (VideoAudioQuiet, WPF main #6819).</summary>
+        private float _videoFactor = 1f;
         private bool _disposed;
         private readonly Dictionary<ILayerPlayer, int> _pendingVolume = new();
         private readonly Dictionary<ILayerPlayer, Task> _volumeWriters = new();
@@ -102,6 +105,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
             lock (_lock) { _duckFactor = 1f; SetMasterVolumeLive(); }
         }
 
+        /// <summary>A mandatory video starts: the looping bed goes silent (pause) or plays at 20 percent (lower).
+        /// It keeps running underneath, so it comes back exactly where the loop is when the video ends.</summary>
+        public void QuietForVideo(ConditioningControlPanel.Services.Audio.VideoQuietMode mode)
+        {
+            lock (_lock) { _videoFactor = ConditioningControlPanel.Services.Audio.VideoAudioQuiet.GainFor(mode); SetMasterVolumeLive(); }
+        }
+
+        public void RestoreAfterVideo(bool resume)
+        {
+            lock (_lock) { _videoFactor = 1f; SetMasterVolumeLive(); }
+        }
+
         // One writer per player, off the caller, always sending that player's newest gain: a player
         // whose write is slow holds up neither the caller nor any other player's duck.
         private void QueueVolumes((AudioLayerTrack Track, ILayerPlayer Player, int Volume)[] updates)
@@ -135,7 +150,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var gain = Math.Clamp(trackPercent / 100f, 0f, 1f)
                      * Math.Clamp(s.AudioLayersMasterVolume / 100f, 0f, 1f)
                      * Math.Clamp(s.MasterVolume / 100f, 0f, 1f)
-                     * _duckFactor;
+                     * _duckFactor
+                     * _videoFactor;
             return (int)Math.Round(Math.Cbrt(gain) * 100); // same cubic mapping as LibVlcAudio.PlayOneShot
         }
 

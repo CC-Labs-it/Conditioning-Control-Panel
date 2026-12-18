@@ -92,6 +92,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 CoreSettings.Current.MandatoryVideoFloatingKeepSound = ChkFloatingKeepSound.IsChecked == true;
                 CoreSettings.Save();
             };
+            // WPF main #6819: read when the next video starts; a video already playing keeps what it did.
+            ChkQuietInApp.IsCheckedChanged += (_, _) =>
+            {
+                if (_isLoading) return;
+                var on = ChkQuietInApp.IsChecked == true;
+                CoreSettings.Current.MandatoryVideoQuietInAppAudio = on;
+                RowQuietMode.IsVisible = on;
+                CoreSettings.Save();
+            };
+            CmbQuietMode.SelectionChanged += (_, _) =>
+            {
+                if (_isLoading || CmbQuietMode.SelectedItem is not ComboBoxItem { Tag: string mode }) return;
+                if (CoreSettings.Current.MandatoryVideoQuietMode == mode) return;
+                CoreSettings.Current.MandatoryVideoQuietMode = mode;
+                CoreSettings.Save();
+            };
             // WPF Lab.cs:640-647 / 726-732: greyed while a Lockdown forces Strict Lock, given back on exit.
             Windows.MainShellWindow.HoldWhileLockdown(ChkStrict, () => ConditioningControlPanel.Services.LockdownStrictHold.HoldsNow);
             SliderVideoMinDur.ValueChanged += SliderVideoMinDur_Changed;
@@ -280,6 +296,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 CmbFloatingCount.SelectedIndex = s.MandatoryVideoFloatingCount - 1;
                 ChkFloatingTogether.IsChecked = s.MandatoryVideoFloatingTogether;
                 ChkFloatingKeepSound.IsChecked = s.MandatoryVideoFloatingKeepSound;
+                ChkQuietInApp.IsChecked = s.MandatoryVideoQuietInAppAudio;
+                RowQuietMode.IsVisible = s.MandatoryVideoQuietInAppAudio;
+                CmbQuietMode.Items.Clear();
+                CmbQuietMode.Items.Add(new ComboBoxItem { Content = Loc.Get("video_quiet_mode_pause"), Tag = ConditioningControlPanel.Services.Audio.VideoAudioQuiet.ModePause });
+                CmbQuietMode.Items.Add(new ComboBoxItem { Content = Loc.Get("video_quiet_mode_lower"), Tag = ConditioningControlPanel.Services.Audio.VideoAudioQuiet.ModeLower });
+                CmbQuietMode.SelectedIndex = ConditioningControlPanel.Services.Audio.VideoAudioQuiet.ModeFor(true, s.MandatoryVideoQuietMode)
+                    == ConditioningControlPanel.Services.Audio.VideoQuietMode.Lower ? 1 : 0;
                 SliderFloatingSize.Value = s.MandatoryVideoFloatingSizePercent;
                 TxtFloatingSize.Text = s.MandatoryVideoFloatingSizePercent + "%";
                 ChkMercy.IsChecked = s.MercySystemEnabled;
@@ -325,6 +348,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 e.PropertyName == nameof(AppSettings.MandatoryVideoFloatingCount) ||
                 e.PropertyName == nameof(AppSettings.MandatoryVideoFloatingTogether) ||
                 e.PropertyName == nameof(AppSettings.MandatoryVideoFloatingKeepSound) ||
+                e.PropertyName == nameof(AppSettings.MandatoryVideoQuietInAppAudio) ||
+                e.PropertyName == nameof(AppSettings.MandatoryVideoQuietMode) ||
                 e.PropertyName == nameof(AppSettings.MandatoryVideoReplayAfterFailedCheck) ||
                 e.PropertyName == nameof(AppSettings.MandatoryVideoFloating) ||
                 e.PropertyName == nameof(AppSettings.VideoTargetMonitor) ||
