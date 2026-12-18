@@ -84,6 +84,10 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
     private static readonly HttpClient Http = CreateClient();
     private static readonly SemaphoreSlim RequestGate = new(1, 1);
     private static DateTime _lastRequestUtc = DateTime.MinValue;
+    // RequestGate protects these along with the HTTP cooldown.
+    private static string? _firstNullUrl;
+    private static DateTime _lastNullUtc;
+    private static bool _multipleNulls;
     private static int _consecutiveOutageFailures;
     private static long _outageUntilTicks;
 
@@ -103,6 +107,8 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
         Volatile.Write(ref _consecutiveOutageFailures, 0);
         Volatile.Write(ref _outageUntilTicks, 0);
         _lastRequestUtc = DateTime.MinValue;
+        _firstNullUrl = null;
+        _multipleNulls = false;
     }
 
     private static bool IsOutageStatus(int statusCode) => statusCode >= 500 || statusCode == 429;
@@ -123,6 +129,8 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
             Serilog.Log.Information("[FYP online] scrolller API recovered after {N} outage failures", _consecutiveOutageFailures);
         Volatile.Write(ref _consecutiveOutageFailures, 0);
         Volatile.Write(ref _outageUntilTicks, 0);
+        _firstNullUrl = null;
+        _multipleNulls = false;
     }
 
     /// <summary>The app says who it is to Scrolller: no browser user-agent, no scrolller.com
@@ -152,7 +160,7 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
             ["limit"] = _pageLimit,
         };
 
-        var data = await RequestGraphQlAsync(SubredditQuery, variables, ct).ConfigureAwait(false);
+        var data = await RequestGraphQlAsync(SubredditQuery, variables, ct, feed: true).ConfigureAwait(false);
         if (data == null) return null;
 
         var sub = data["getSubreddit"];
@@ -430,7 +438,7 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
 
     /// <summary>POST one GraphQL operation, globally throttled to ~1 req/s. Returns the
     /// "data" object, or null on transport/HTTP/GraphQL-error failure (logged).</summary>
-    private static async Task<JObject?> RequestGraphQlAsync(string query, JObject variables, CancellationToken ct)
+    private static async Task<JObject?> RequestGraphQlAsync(string query, JObject variables, CancellationToken ct, bool feed = false)
     {
         // Licence switch off: answer exactly like a failed request, so every caller falls back
         // the way it already does when the network is down. Nothing leaves the machine.
@@ -478,7 +486,6 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
                 }
                 return null;
             }
-            NoteOutageRecovered();
             var parsed = JObject.Parse(text);
             if (parsed["errors"] is JArray { Count: > 0 } errors)
             {
@@ -486,7 +493,34 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
                     (string?)errors[0]?["message"] ?? "unknown");
                 return null;
             }
-            return parsed["data"] as JObject;
+            if (parsed["data"] is not JObject data) return null;
+            if (data["getSubreddit"] is JObject)
+            {
+                NoteOutageRecovered();
+                return data;
+            }
+
+            // The picker can probe several unknown names in a row.
+            if (!feed) return data;
+
+            // Classify before the next queued request can pass the cooldown check.
+            // One missing channel still uses its own strike count. Two distinct
+            // channels failing together indicate a service outage (#1943).
+            var url = (string?)variables["url"];
+            var received = UtcNow();
+            if (_firstNullUrl == null || received - _lastNullUtc > TimeSpan.FromMinutes(6))
+            {
+                _firstNullUrl = url;
+                _multipleNulls = false;
+            }
+            _lastNullUtc = received;
+            if (!_multipleNulls && string.Equals(url, _firstNullUrl, StringComparison.OrdinalIgnoreCase))
+                return data;
+
+            _multipleNulls = true;
+            if (_consecutiveOutageFailures == 0) _consecutiveOutageFailures = 1;
+            NoteOutageFailure(received, "getSubreddit=null");
+            return null;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return null; }
         catch (OperationCanceledException)

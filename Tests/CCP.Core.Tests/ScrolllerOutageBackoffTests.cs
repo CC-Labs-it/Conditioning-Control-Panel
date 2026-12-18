@@ -133,6 +133,71 @@ public sealed class ScrolllerOutageBackoffTests : IDisposable
     }
 
     [Fact]
+    public async Task QueuedRequestsRespectNullCooldownAndResumeOnValidData()
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        ScrolllerSource.SendGraphQlOverride = (_, _) => ++calls == 2 ? pending.Task :
+            Task.FromResult(JsonResponse(HttpStatusCode.OK, calls < 4
+                ? "{\"data\":{\"getSubreddit\":null}}"
+                : "{\"data\":{\"getSubreddit\":{\"children\":{\"items\":[]}}}}"));
+        var src = new ScrolllerSource();
+        var a = new FeedChannelState { Name = "one" };
+        var b = new FeedChannelState { Name = "two" };
+        Task<FeedPage?> Fetch(FeedChannelState ch) => src.FetchPageAsync(ch, FeedMediaKind.Image, CancellationToken.None);
+        Assert.Null(await Fetch(a));
+        var second = Fetch(b);
+        var waiting = Fetch(a);
+        pending.SetResult(JsonResponse(HttpStatusCode.OK, "{\"data\":{\"getSubreddit\":null}}"));
+        Assert.Null(await second);
+        Assert.Null(await waiting);
+        Assert.Equal(2, calls);
+        Assert.Equal(1, a.NullStrikes);
+        Assert.Equal(0, b.NullStrikes);
+        Assert.Equal(_now.AddSeconds(30), ScrolllerSource.OutageUntilUtc);
+        _now = _now.AddSeconds(31);
+        Assert.Null(await Fetch(a));
+        Assert.Equal(1, a.NullStrikes);
+        Assert.Equal(_now.AddSeconds(60), ScrolllerSource.OutageUntilUtc);
+        _now = _now.AddSeconds(61);
+        Assert.NotNull(await Fetch(b));
+        Assert.Equal(DateTime.MinValue, ScrolllerSource.OutageUntilUtc);
+        Assert.Equal(0, ScrolllerSource.ConsecutiveOutageFailures);
+    }
+
+    [Fact]
+    public async Task MissingPickerNamesDoNotBlockTheFeed()
+    {
+        int calls = 0;
+        ScrolllerSource.SendGraphQlOverride = (_, _) => Task.FromResult(JsonResponse(HttpStatusCode.OK, ++calls <= 4
+            ? "{\"data\":{\"getSubreddit\":null}}"
+            : "{\"data\":{\"getSubreddit\":{\"children\":{\"items\":[]}}}}"));
+        var src = new ScrolllerSource();
+        foreach (var name in new[] { "missingA", "missingB" })
+        {
+            var answer = await src.ProbeSubAsync(name, CancellationToken.None);
+            Assert.False(answer.Ok);
+            Assert.Null(answer.Error);
+        }
+        Assert.NotNull(await src.FetchPageAsync(new FeedChannelState { Name = "valid" }, FeedMediaKind.Image, CancellationToken.None));
+        Assert.Equal(5, calls);
+        Assert.Equal(DateTime.MinValue, ScrolllerSource.OutageUntilUtc);
+    }
+
+    [Fact]
+    public async Task IsolatedMissingChannelStillRetires()
+    {
+        ScrolllerSource.SendGraphQlOverride = (_, _) => Task.FromResult(JsonResponse(HttpStatusCode.OK,
+            "{\"data\":{\"getSubreddit\":null}}"));
+        var src = new ScrolllerSource();
+        var missing = new FeedChannelState { Name = "missing" };
+        for (int i = 0; i < 3; i++)
+            await src.FetchPageAsync(missing, FeedMediaKind.Image, CancellationToken.None);
+        Assert.True(missing.Dead);
+        Assert.Equal(DateTime.MinValue, ScrolllerSource.OutageUntilUtc);
+    }
+
+    [Fact]
     public async Task Repeated522TripsOutageBackoffShortCircuitsCallsAndRecoversOn200()
     {
         int calls = 0;
