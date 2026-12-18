@@ -587,6 +587,26 @@
                                 BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1">
                             <TextBlock Text="{loc:Str deeper_tab_open_player}"/>
                         </Button>
+                        <!-- Member ask (tier 2, 2026-12-18): the web catalogue one press from Play, the same
+                             link, label and tooltip as the full layout's BtnDeeperCatalogue. -->
+                        <Button x:Name="BtnDeeperPlayCatalogue" x:FieldModifier="internal"
+                                Theme="{StaticResource DeeperRoundButton}"
+                                ToolTip.Tip="{loc:Str deeper_hub_tip_catalogue}"
+                                AutomationProperties.Name="{loc:Str deeper_hub_catalogue_btn}"
+                                Click="BtnDeeperCatalogue_Click"
+                                Padding="14,8" FontSize="11.5" Cursor="Hand" Margin="10,0,0,0"
+                                VerticalAlignment="Center"
+                                Background="#8C131320"
+                                Foreground="{DynamicResource DeeperAccentBrush}"
+                                BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1">
+                            <StackPanel Orientation="Horizontal">
+                                <fx:IconGlyph Kind="ShoppingBag" Size="12" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                <TextBlock Text="{loc:Str deeper_hub_catalogue_btn}" VerticalAlignment="Center"/>
+                                <fx:IconGlyph Kind="Open" Size="11" Margin="5,0,0,0"
+                                              Foreground="{DynamicResource DeeperAccentSoftBrush}"
+                                              VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                     <TextBlock x:Name="TxtDeeperPlayEmpty" x:FieldModifier="internal" IsVisible="False"
                                Text="{loc:Str deeper_playview_empty}" TextWrapping="Wrap"
