@@ -64,7 +64,7 @@ internal abstract class DynamicWallpaperBase<TFrame> : IDynamicWallpaper where T
     protected bool DeviceLost, HoldStill;
     private long _lastTick, _fadeStart, _fadeMs;
 
-    protected DynamicWallpaperBase(WallpaperHost host)
+    protected DynamicWallpaperBase(WallpaperHost host, long frameBudgetBytes = DynamicFrameBudget.Bytes)
     {
         Host = host;
         _builder = new DynamicCollageBuilder<TFrame>((surface, w, h) =>
@@ -74,7 +74,7 @@ internal abstract class DynamicWallpaperBase<TFrame> : IDynamicWallpaper where T
                 if (_gpuGone) throw new OperationCanceledException();
                 return UploadFrame(surface, w, h);
             }
-        });
+        }, frameBudgetBytes);
     }
 
     /// <summary>Tests: what to build instead of the live snapshot.</summary>
@@ -88,6 +88,8 @@ internal abstract class DynamicWallpaperBase<TFrame> : IDynamicWallpaper where T
     // ================================================================ platform pieces
 
     protected abstract string Backend { get; }
+    /// <summary>Render loop cadence in milliseconds. GPU backends tick at 60 Hz; CPU backends can pace slower.</summary>
+    protected virtual int TickIntervalMs => RenderTickMs;
     /// <summary>Wallpaper thread: the device the frames live on. False = this PC cannot run Dynamic.</summary>
     protected abstract bool InitDevice();
     /// <summary>Wallpaper thread: find the desktop layer. False = there is none to draw into.</summary>
@@ -395,10 +397,13 @@ internal abstract class DynamicWallpaperBase<TFrame> : IDynamicWallpaper where T
             Outgoing?.Dispose();
             Outgoing = null;
             _fadeMs = 0;
+            MarkAllDirty();
             changed = true;
         }
 
-        if (!DrawSurfaces(c, Outgoing, fade, changed || fading))
+        bool ok = DrawSurfaces(c, Outgoing, fade, changed || fading);
+        foreach (var screen in c.Screens) screen.Dirty = false;
+        if (!ok)
         {
             DeviceLost = true;
             RequestRestart("lost the display device", countsAsFailure: true);

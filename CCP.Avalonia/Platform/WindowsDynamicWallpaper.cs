@@ -241,14 +241,14 @@ internal sealed class WindowsDynamicWallpaper : DynamicWallpaperBase<ID2D1Bitmap
         foreach (var s in _surfaces)
         {
             if (s.Swap == null || s.Target == null) continue;
-            if (dirty) s.NeedsDraw = true;
+            // Each monitor has its own collage at its own size, so this is 1:1. Only between a display change and
+            // its rebuild can a collage meet another size: cover, never stretch (#1544).
+            var mine = c.For(s.X, s.Y, s.Width, s.Height);
+            if (mine == null) continue;
+            if (fade < 1f || mine.Dirty) s.NeedsDraw = true;
             if (!s.NeedsDraw || s.Covered) continue;   // nothing new, or nobody can see it
             try
             {
-                // Each monitor has its own collage at its own size, so this is 1:1. Only between a display change and
-                // its rebuild can a collage meet another size: cover, never stretch (#1544).
-                var mine = c.For(s.X, s.Y, s.Width, s.Height);
-                if (mine == null) continue;
                 ctx.Target = s.Target;
                 ctx.BeginDraw();
                 ctx.Clear(new Color4(0f, 0f, 0f, 1f));
