@@ -77,17 +77,15 @@ function createVideoSurface(cut, ctx) {
   el.className = 'surface';
   el.dataset.assetId = cut.asset.id || '';
   const video = document.createElement('video');
-  video.src = cut.asset.url;
-  video.preload = 'auto';
+  video.preload = ctx.preview ? 'metadata' : 'auto';
   video.playsInline = true;
   video.disablePictureInPicture = true;
   video.muted = true; // page audio routing unmutes the one audible tile
   // Loudness is a page-wide setting, not a per-clip one. Seed it here as well as in
   // applyAudio so a surface is never briefly full-volume between mount and routing.
   video.volume = clampVolume(ctx.volume?.());
-  // Loop only matters at a natural end (whole-video cuts; windowed cuts are
-  // steered by timeupdate before they ever get there).
-  video.loop = !(ctx.autoAdvance && ctx.advances);
+  // WebKit can stall when native looping and playback race the initial window seek.
+  video.loop = false;
   video.style.objectFit = cut.fit;
   // Remote entries carry a still; local files don't need one (the paused
   // first frame IS the poster once metadata lands). Never black either way.
@@ -96,6 +94,9 @@ function createVideoSurface(cut, ctx) {
 
   let cutStart = null;   // seconds; null until metadata
   let windowLen = null;  // null = whole-video cut
+  let ready = false;
+  let retrySeek = false;
+  let startupTimer = null;
   let finished = false;
   let previewing = !!ctx.preview;
   let autoAdvance = ctx.autoAdvance;
@@ -114,20 +115,57 @@ function createVideoSurface(cut, ctx) {
     if (watchStart != null) { dwellAccum += performance.now() - watchStart; watchStart = null; }
   };
 
+  function playIfLive() {
+    if (!ready || reported || finished || previewing || video.error) return;
+    // Ghost mode mirrors the parked window even when the browser calls it hidden.
+    if (document.hidden && !document.body.classList.contains('clickthrough')) return;
+    video.play().catch(() => { /* teardown or autoplay race */ });
+  }
+
+  function cancelStartup() {
+    if (startupTimer != null) clearTimeout(startupTimer);
+    startupTimer = null;
+    retrySeek = false;
+    video.removeEventListener('seeked', finishStartup);
+  }
+
+  function finishStartup() {
+    if (retrySeek) {
+      // The seek was refused, so the first window is the one actually playing.
+      cutStart = 0;
+      scoreSegId = segId(cut.asset.id, 0);
+    }
+    cancelStartup();
+    ready = true;
+    playIfLive();
+  }
+
+  function startWhenReady() {
+    if (ready) { playIfLive(); return; }
+    // A stream may have no finite duration yet, reject a seek or omit seeked.
+    // Always give a live tile a way to start, including on preview promotion.
+    if (!previewing && startupTimer == null) startupTimer = setTimeout(finishStartup, 2500);
+  }
+
+  function seekToCut() {
+    retrySeek = false;
+    video.addEventListener('seeked', finishStartup);
+    try { video.currentTime = cutStart; }
+    catch {
+      video.removeEventListener('seeked', finishStartup);
+      retrySeek = true;
+    }
+  }
+
   video.addEventListener('playing', openDwell);
   video.addEventListener('waiting', closeDwell);
   video.addEventListener('pause', () => {
     closeDwell();
-    // There is no user-facing pause on the reel, so an unrequested pause while
-    // the surface is live is an interruption — resume it (mobile parity). The
-    // `reported` guard keeps teardown's own pause from re-kicking playback,
-    // and `previewing` keeps a demoted page frozen on its frame.
-    if (!reported && !finished && !previewing && !document.hidden && video.error == null) {
-      video.play().catch(() => { /* teardown race */ });
-    }
+    playIfLive();
   });
 
-  video.addEventListener('loadedmetadata', () => {
+  function onMetadata() {
+    if (reported || finished || video.error || video.readyState < 1) return;
     const d = video.duration;
     if (!Number.isFinite(d) || d <= 0) return;
     if (cutStart == null) {
@@ -141,9 +179,19 @@ function createVideoSurface(cut, ctx) {
         : windowed ? cut.seed * (d - len) : 0;
       cutStart = start;
       windowLen = windowed ? len : null;
-      if (start > 0) { try { video.currentTime = start; } catch { /* not seekable yet */ } }
+      video.loop = windowLen == null && !(autoAdvance && ctx.advances);
       scoreSegId = cut.durKnown ? cut.segId : segId(cut.asset.id, segmentIndexForStart(start));
       clipLenSec = windowed ? len : d; // whole-video normalizes on real duration
+      if (start > 0) {
+        // Metadata may arrive after the fallback started playback.
+        cancelStartup();
+        ready = false;
+        if (!video.paused) video.pause();
+        startWhenReady();
+        seekToCut();
+      } else {
+        finishStartup();
+      }
     }
     // Backfill duration + dims so future sessions build the grid up front.
     if (!metaSent && (cut.asset.durationMs == null || cut.asset.width == null)
@@ -155,6 +203,12 @@ function createVideoSurface(cut, ctx) {
         height: video.videoHeight,
       });
     }
+  }
+
+  video.addEventListener('loadedmetadata', onMetadata);
+  video.addEventListener('durationchange', onMetadata);
+  video.addEventListener('loadeddata', () => {
+    if (retrySeek && !reported && !finished && !video.error) seekToCut();
   });
 
   video.addEventListener('timeupdate', () => {
@@ -172,6 +226,7 @@ function createVideoSurface(cut, ctx) {
   video.addEventListener('error', () => {
     // A corrupt file never reaches timeupdate; without this an auto-advancing
     // feed parks on a black tile forever. Delay so a broken pack pages <=1/s.
+    cancelStartup();
     closeDwell();
     markFailed(el, cut);
     if (autoAdvance && ctx.advances && errTimer == null) {
@@ -184,12 +239,15 @@ function createVideoSurface(cut, ctx) {
 
   function advance() {
     if (finished) return;
+    cancelStartup();
     finished = true;
     ctx.onEnded();
   }
 
-  // A preview only buffers + seeks; playback (and dwell) starts on promotion.
-  if (!previewing) video.play().catch(() => { /* autoplay policy is disabled via browser args */ });
+  // Install every listener before assigning the source, including for cached media.
+  startWhenReady();
+  video.src = cut.asset.url;
+  if (video.readyState >= 1) onMetadata();
 
   return {
     el,
@@ -200,7 +258,7 @@ function createVideoSurface(cut, ctx) {
     setVolume(v) { video.volume = clampVolume(v); },
     setAutoAdvance(on) {
       autoAdvance = on;
-      video.loop = !(on && ctx.advances);
+      video.loop = cutStart != null && windowLen == null && !(on && ctx.advances);
     },
     /** live ⇄ preview without remounting: pause holds the frame (and the warm
      *  buffer), play resumes exactly where the window left off. */
@@ -212,11 +270,13 @@ function createVideoSurface(cut, ctx) {
         video.muted = true; // a peeked page must never talk over the live one
         try { video.pause(); } catch { /* ignore */ }
       } else {
-        video.play().catch(() => { /* teardown race */ });
+        video.preload = 'auto';
+        startWhenReady();
       }
     },
     /** Teardown: report dwell exactly once, then free the decoder NOW. */
     stop() {
+      cancelStartup();
       if (errTimer != null) { clearTimeout(errTimer); errTimer = null; }
       closeDwell();
       if (!reported) {
