@@ -301,24 +301,61 @@ public sealed class TubeAvatarClickTests
     private sealed class ZeroRandom : Random { public override int Next(int maxValue) => 0; }
 
     // The headless tube is off screen, so the line lands in the chat log but not the bubble.
-    private static int ClickAndCountCollapse(AvatarTubeWindow tube, Clock clock, int clicks)
+    private static int ClickAndCountCollapse(AvatarTubeWindow tube, Clock clock, int clicks, string line = "BAMBI CUM AND COLLAPSE")
     {
         for (var i = 0; i < clicks; i++) { clock.Now += TimeSpan.FromSeconds(1); tube.HandleAvatarClick(); }
-        return tube.ChatHistory.Count(m => m.Text == "BAMBI CUM AND COLLAPSE");
+        return tube.ChatHistory.Count(m => m.Text == line);
     }
 
-    // WPF AvatarTubeWindow.ChatInput.cs:59-69, Speech.cs:2635-2665.
+    private static readonly PropertyInfo ModsProperty = typeof(AvApp).GetProperty(nameof(AvApp.Mods), BindingFlags.Static | BindingFlags.NonPublic)!;
+
+    // Row B261: on CCP Default the fifty-click bubble carries CCP Default's own line, never the Bambi name.
     [Fact]
-    public Task FiftyClicksInAMinuteFireCollapseOnceAndPanicQuietSilencesIt() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task FiftyClicksOnCcpDefaultNeverShowTheBambiLine() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var property = typeof(AvApp).GetProperty("Achievements", BindingFlags.Static | BindingFlags.NonPublic)!;
         var previous = property.GetValue(null);
+        var oldMods = ModsProperty.GetValue(null);
         var settings = CoreSettings.Current;
         var old = (settings.AiChatEnabled, settings.AvatarMuted);
         var tube = new AvatarTubeWindow(null);
         try
         {
             property.SetValue(null, null);
+            var mods = new ModService();
+            Assert.Equal(ConditioningControlPanel.Models.BuiltInMods.CCPDefaultId, mods.ActiveModId);
+            ModsProperty.SetValue(null, mods);
+            settings.AiChatEnabled = false; settings.AvatarMuted = false;
+            var clock = new Clock(); tube.SpeechClock = clock;
+            var line = ConditioningControlPanel.Models.BuiltInMods.CCPDefault.Triggers!.CumAndCollapse!;
+            Assert.Equal(1, ClickAndCountCollapse(tube, clock, 50, line));
+            Assert.DoesNotContain(tube.ChatHistory, m => m.Text?.Contains("BAMBI", StringComparison.OrdinalIgnoreCase) == true);
+        }
+        finally
+        {
+            tube.Close(); property.SetValue(null, previous); ModsProperty.SetValue(null, oldMods);
+            (settings.AiChatEnabled, settings.AvatarMuted) = old;
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF AvatarTubeWindow.ChatInput.cs:59-69, Speech.cs:2635-2665. Row B261: the line is the active mod's, so this
+    // test wears Bambi Sleep, which keeps its own line.
+    [Fact]
+    public Task FiftyClicksInAMinuteFireCollapseOnceAndPanicQuietSilencesIt() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var property = typeof(AvApp).GetProperty("Achievements", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = property.GetValue(null);
+        var oldMods = ModsProperty.GetValue(null);
+        var settings = CoreSettings.Current;
+        var old = (settings.AiChatEnabled, settings.AvatarMuted);
+        var tube = new AvatarTubeWindow(null);
+        var mods = new ModService();
+        try
+        {
+            property.SetValue(null, null);
+            mods.ActivateMod(ConditioningControlPanel.Models.BuiltInMods.BambiSleepId);
+            ModsProperty.SetValue(null, mods);
             settings.AiChatEnabled = false; settings.AvatarMuted = false;
             var clock = new Clock(); tube.SpeechClock = clock;
             ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
@@ -332,6 +369,8 @@ public sealed class TubeAvatarClickTests
         {
             ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
             tube.Close(); property.SetValue(null, previous);
+            ModsProperty.SetValue(null, oldMods);
+            mods.ActivateMod(ConditioningControlPanel.Models.BuiltInMods.CCPDefaultId);
             (settings.AiChatEnabled, settings.AvatarMuted) = old;
         }
         return Task.CompletedTask;

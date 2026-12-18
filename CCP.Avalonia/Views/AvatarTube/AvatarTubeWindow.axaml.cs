@@ -1035,9 +1035,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// verbatim - both halves are in Core, which is what TubeFitDialog already reads, so the
         /// dialog's preview and the live tube can no longer disagree about the same mod.
         /// </summary>
-        private static ModTubeLayout? EffectiveTubeLayout()
+        private ModTubeLayout? EffectiveTubeLayout()
         {
             var id = CoreMods.ActiveModId;
+            // A mod's saved Classic fit belongs to its own drawing, whose chamber can be far off centre.
+            if (_t3On && HasModChoice(id)) return null;
             if (CoreSettings.Current.TubeLayoutOverridesByMod?.TryGetValue(id, out var user) == true && user != null)
                 return user;
             return CoreMods.InstalledMods.TryGetValue(id, out var pkg) ? pkg?.Manifest?.TubeLayout : null;
@@ -1206,7 +1208,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _imgAvatar.Opacity = 1;
             _poseTimer.Stop();
             StopLegacyGif();
-            if (PaintPortrait()) return;
+            if (_portrait != null && !UsesMod3d() && PaintPortrait())
+            {
+                SyncTube3d();
+                UpdateGenerationPill();
+                return;
+            }
             ClearPortraitImage();
             _avatarPoses = LoadAvatarPoses(_currentAvatarSet);
             _currentPoseIndex = 0;
@@ -1214,7 +1221,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (_avatarPoses[i] != null) { _currentPoseIndex = i; break; }
             ShowCurrentPose();
 
-            ApplyAvatarTransform(_currentAvatarSet);
             UpdateTitleDisplay();
 
             int loaded = 0;
@@ -1249,7 +1255,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void ApplyAvatarTransform(int setNumber)
         {
             _avatarBorder.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
-            if (setNumber > 1)
+            if (_t3On && HasModChoice(CoreMods.ActiveModId))
+                _avatarBorder.RenderTransform = null;
+            else if (setNumber > 1)
             {
                 _avatarBorder.RenderTransform = new TransformGroup
                 {
@@ -1282,7 +1290,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 _txtAvatarLevel.IsVisible = false;
                 return;
             }
-            if (IsPortraitMode && _portrait != null) { UpdatePortraitTitle(); return; }
+            if (_portrait != null && (IsPortraitMode || UsesMod3d())) { UpdatePortraitTitle(); return; }
             var companionId = CompanionForAvatarSet(_currentAvatarSet);
             if (companionId.HasValue)
             {

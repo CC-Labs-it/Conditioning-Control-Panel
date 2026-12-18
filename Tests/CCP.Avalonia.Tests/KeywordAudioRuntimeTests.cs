@@ -15,6 +15,7 @@ using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
+using DndGuard = ConditioningControlPanel.Services.UI.DndGuard;
 using Xunit;
 using IconKind = FluentIcons.Common.Symbol;
 
@@ -1686,6 +1687,33 @@ public sealed class KeywordAudioRuntimeTests
             Assert.Equal(1, flashes); Assert.Single(played);
         }
         finally { CoreFlash.ShowProvider = old; ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet(); }
+    });
+
+    [Fact]
+    public void KeywordImageFlashRespectsDoNotDisturb() => Run((engine, s, _) =>
+    {
+        var saved = (DndGuard.ForegroundProcess, CoreFlash.ShowProvider, s.DndProcessList, s.DndSuppressFlashes);
+        var flashes = 0;
+        try
+        {
+            DndGuard.ForegroundProcess = () => "player.exe";
+            DndGuard.ResetCacheForTests();
+            s.DndProcessList = new() { "player" };
+            s.DndSuppressFlashes = true;
+            CoreFlash.ShowProvider = () => flashes++;
+            s.KeywordTriggers[0].Actions = new() { new VisualEffectAction { Effect = KeywordVisualEffect.ImageFlash } };
+            Type(engine, "sit");
+            Assert.Equal(0, flashes);
+            s.DndSuppressFlashes = false;
+            engine.Now = () => new DateTime(2026, 10, 14, 13, 0, 0);
+            Type(engine, "sit");
+            Assert.Equal(1, flashes);
+        }
+        finally
+        {
+            (DndGuard.ForegroundProcess, CoreFlash.ShowProvider, s.DndProcessList, s.DndSuppressFlashes) = saved;
+            DndGuard.ResetCacheForTests();
+        }
     });
 
     [Fact]   // WPF FireVisualEffect MindWipe: audio, so held while idle and skipped with an empty pool; flashes still fire

@@ -16,13 +16,17 @@ const load = (file) => {
 };
 const TRACKS = load('../assets/lofi/tracks.js').window.FUZZ_TRACKS;
 const WAVES = load('../assets/lofi/waveforms.js').FUZZ_WAVES;
+/* lane X (Christmas, 2026-12-16): the seasonal rows' envelopes live in their own file, fetched only in season. */
+const XMAS_WAVES = load('../assets/lofi/christmas-waves.js').FUZZ_XMAS_WAVES;
+const ALL_WAVES = { ...WAVES.tracks, ...XMAS_WAVES.tracks };
 const player = readFileSync(here('../assets/lofi/player.js'), 'utf8');
 const SKINS = JSON.parse(player.match(/const skinIds = (\[[^\]]*\]);/)[1]);
 const HOME = Function(`return (${player.match(/const homeSets = (\{[^}]*\});/)[1]});`)();
 /* The staging folder the hosts copy the radio from (outside git; only on the machine that built it). */
-const STAGE = process.env.TC_LOFI_ROOT || 'C:/Projects/hypno-audio-craft/lofi/expansion-1/ship/audio';
+/* lane X: C:/tc-stage/xmas-lofi holds the 38 shipped files and the 12 Christmas songs, so it is the default while it exists. */
+const STAGE = process.env.TC_LOFI_ROOT || (existsSync('C:/tc-stage/xmas-lofi') ? 'C:/tc-stage/xmas-lofi' : 'C:/Projects/hypno-audio-craft/lofi/expansion-1/ship/audio');
 
-const count = (station) => TRACKS.filter((t) => t.station === station).length;
+const count = (station) => TRACKS.filter((t) => t.station === station && !t.season).length;
 
 test('every station plays its own tracks or a set it is lent, and goon has its own', () => {
   for (const skin of SKINS) {
@@ -42,13 +46,15 @@ test('Censored rows ship only with the switch on, and then the loan to trance go
 test('ids are unique and match the waveform envelopes one to one', () => {
   const ids = TRACKS.map((t) => t.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual([...ids].sort(), Object.keys(WAVES.tracks).sort());
+  assert.deepEqual([...ids].sort(), Object.keys(ALL_WAVES).sort());
   assert.equal(WAVES.rate, 30);
+  assert.equal(XMAS_WAVES.rate, 30);
+  assert.deepEqual(Object.keys(XMAS_WAVES.tracks).sort(), [...TRACKS].filter((t) => t.season).map((t) => t.id).sort(), 'the seasonal file holds the seasonal rows only');
   for (const t of TRACKS) {
     assert.match(t.id, /^[a-z0-9]+(-[a-z0-9]+)*$/, t.id);
     assert.equal(t.src, `audio/${t.id}.mp3`, t.id);
     assert.equal(t.peaks.length, 160, t.id);
-    const frames = Buffer.from(WAVES.tracks[t.id], 'base64').length;
+    const frames = Buffer.from(ALL_WAVES[t.id], 'base64').length;
     assert.ok(Math.abs(frames / WAVES.rate - t.duration) < 0.05, `${t.id}: ${frames} frames for ${t.duration} s`);
   }
 });
@@ -67,4 +73,55 @@ test('the stations take turns: the new stations never play two of their own back
 
 test('every src exists in the staging folder', { skip: !existsSync(STAGE) && `no staging folder at ${STAGE}` }, () => {
   for (const t of TRACKS) assert.ok(existsSync(`${STAGE}/${t.src.replace(/^audio\//, '')}`), t.src);
+});
+
+/* lane X (Christmas, 2026-12-16): the twelve songs the CCP radio plays in winter, two a station, none for Goon or Censored. */
+const PLAYER = (() => { const sb = { globalThis: {} }; sb.globalThis = sb; vm.runInNewContext(player, sb); return sb.FuzzFM; })();
+const XMAS = TRACKS.filter((t) => t.season);
+
+test('Christmas: twelve rows, two for each of six stations, all marked season christmas', () => {
+  assert.equal(XMAS.length, 12);
+  for (const t of XMAS) assert.equal(t.season, 'christmas', t.id);
+  for (const s of ['bimbo', 'sissy', 'drone', 'trance', 'chastity', 'infection']) assert.equal(XMAS.filter((t) => t.station === s).length, 2, s);
+  assert.equal(XMAS.filter((t) => ['goon', 'censored'].includes(t.station)).length, 0);
+  assert.equal(TRACKS.filter((t) => !t.season).length, 38, 'the shipped 38 are untouched');
+});
+
+test('Christmas: off season no queue holds a seasonal row, and the queue is the old one', () => {
+  for (const skin of SKINS) {
+    const q = [...PLAYER.queueFor(skin, TRACKS, null)];
+    assert.equal(q.filter((t) => t.season).length, 0, skin);
+    const home = HOME[skin] || skin;
+    const plain = TRACKS.filter((t) => !t.season);
+    assert.deepEqual(q.map((t) => t.id), [...plain.filter((t) => t.station === home), ...plain.filter((t) => t.station !== home)].map((t) => t.id), skin);
+  }
+});
+
+test('Christmas: in season a station opens on its own first track, the first seasonal song follows it, the second sits in the middle of its own set, never in another set', () => {
+  for (const skin of SKINS) {
+    const q = [...PLAYER.queueFor(skin, TRACKS, 'christmas')];
+    const gifts = q.filter((t) => t.season);
+    const home = HOME[skin] || skin;
+    if (HOME[skin] || skin === 'goon') { assert.equal(gifts.length, 0, `${skin} gets none`); continue; }
+    assert.equal(gifts.length, 2, skin);
+    for (const g of gifts) assert.equal(g.station, home, skin);
+    const plainQ = [...PLAYER.queueFor(skin, TRACKS, null)];
+    assert.equal(q[0].season, undefined, `${skin} opens on a song that ships`);
+    assert.equal(q[0].id, plainQ[0].id, `${skin} opens on the same track as off season`);
+    assert.equal(q[1], gifts[0], `${skin}: the first seasonal song comes second`);
+    assert.deepEqual(q.filter((t) => !t.season).map((t) => t.id), plainQ.map((t) => t.id), `${skin}: the rest of the order is unchanged`);
+    assert.equal(q.slice(0, q.indexOf(gifts[1])).filter((t) => !t.season).length, Math.ceil((plainQ.filter((t) => t.station === home).length) / 2), `${skin}: the second follows half the own set, as before`);
+    const own = q.filter((t) => t.station === home).length;
+    const second = q.indexOf(gifts[1]);
+    assert.ok(second > 1 && second < own - 1, `${skin}: the second sits inside its own set (${second} of ${own})`);
+    assert.equal(q.slice(own).filter((t) => t.station === home).length, 0, `${skin}: its set is one block`);
+    assert.equal(q.length, TRACKS.length - XMAS.length + 2, skin);
+  }
+});
+
+test('Christmas: the radio asks the season switch once and fetches the seasonal envelopes only in season', () => {
+  const src = readFileSync(here('../ui/unlocks/lofi-player.js'), 'utf8');
+  assert.match(src, /import \{ isChristmas \} from '..\/..\/sim\/season.js'/);
+  assert.match(src, /\.\.\.\(season \? \['christmas-waves\.js'\] : \[\]\)/);
+  assert.match(src, /niche: ctx\.pick\('f5'\),\r?\n\s+season,/);
 });

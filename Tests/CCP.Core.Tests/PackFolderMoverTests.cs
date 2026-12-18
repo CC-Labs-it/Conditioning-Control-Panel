@@ -106,6 +106,19 @@ public sealed class PackFolderMoverTests : IDisposable
     }
 
     [Fact]
+    public async System.Threading.Tasks.Task MoveReturnsRegistrationWithoutUpdatingLiveSettings()
+    {
+        var (guid, _) = ContentPackStoreTests.WritePack(Old, "one", "One", ("a.jpg", "image"));
+        var pack = Assert.Single(PackFolderMover.Find(Old, Default, New));
+        var settings = new AppSettings();
+        var result = await System.Threading.Tasks.Task.Run(() => PackFolderMover.MoveOne(pack, New));
+        Assert.False(settings.PackGuidMap.ContainsKey("one"));
+        Assert.NotNull(result);
+        result.Apply(settings);
+        Assert.Equal(guid, settings.PackGuidMap["one"]);
+    }
+
+    [Fact]
     public void SameFolder_IsANoOp_ThatKeepsTheData()
     {
         var (g, _) = ContentPackStoreTests.WritePack(New, "p1", "One", ("a.png", "image"));

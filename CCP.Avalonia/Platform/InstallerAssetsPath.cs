@@ -25,18 +25,21 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static string? PathToAdopt(string? installerPath, string defaultPath, string? currentCustom, Func<string, bool> exists)
         {
             if (string.IsNullOrWhiteSpace(installerPath)) return null;
-            if (!exists(installerPath)) return null;
+            if (AssetFolderSafety.IsPersonalFolderRoot(installerPath) || !exists(installerPath)) return null;
             if (string.Equals(installerPath, defaultPath, StringComparison.OrdinalIgnoreCase)) return null;
             if (!string.IsNullOrWhiteSpace(currentCustom)) return null;
             return installerPath;
         }
 
+        internal static bool UsesInstallerFolder(bool preview, string? profileOverride) =>
+            !preview && string.IsNullOrEmpty(profileOverride);
+
         /// <summary>Start-up, once settings are loaded and before anything resolves the assets folder.</summary>
         internal static void Apply(SettingsService? settings)
         {
             if (settings?.Current == null) return;
-            // The preview installer has no Content Folder page, and WPF's key belongs to the WPF app: read and delete nothing.
-            if (PreviewProfile.IsActive) return;
+            // Only the installed profile may consume the pending folder choice.
+            if (!UsesInstallerFolder(PreviewProfile.IsActive, Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"))) return;
             Apply(SubKey, Path.Combine(CorePaths.UserData, "assets"), () => settings.Current.CustomAssetsPath, path =>
             {
                 settings.Current.CustomAssetsPath = path;

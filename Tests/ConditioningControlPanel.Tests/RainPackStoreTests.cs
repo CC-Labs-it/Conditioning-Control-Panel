@@ -188,8 +188,8 @@ public sealed class RainPackStoreTests : IDisposable
     {
         var sandbox = Path.Combine(_dir, "sandbox");
         Assert.Equal(Path.Combine(sandbox, "rain-packs"), RainPackStore.RootFor(App.ResolveUserDataPath(sandbox)));
-        // Unset (or not rooted) = the real LocalAppData profile.
+        // An unset override uses the real profile. An invalid override must fail closed.
         Assert.EndsWith(Path.Combine("ConditioningControlPanel", "rain-packs"), RainPackStore.RootFor(App.ResolveUserDataPath(null)));
-        Assert.EndsWith(Path.Combine("ConditioningControlPanel", "rain-packs"), RainPackStore.RootFor(App.ResolveUserDataPath("relative")));
+        Assert.Throws<ArgumentException>(() => App.ResolveUserDataPath("relative"));
     }
 }

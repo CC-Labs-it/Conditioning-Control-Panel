@@ -123,6 +123,26 @@ public sealed class AiCommandGateTests : IDisposable
 
     // ---- getbacktome follow-ups: re-gated when they fire, 3 per follow-up, cancelled by panic / switch-off ----
 
+    [Theory]
+    [InlineData("I cannot generate that content.", true)]
+    [InlineData("I'm sorry, but I can't assist with that request.", true)]
+    [InlineData("She said I cannot generate that content.", false)]
+    [InlineData("I cannot wait to see you.", false)]
+    public void LocalModelBoilerplateIsNotACharacterReply(string text, bool refused)
+        => Assert.Equal(refused, ConditioningControlPanel.Services.AIService.LocalAiService.IsModelRefusal(text));
+
+    [Fact]
+    public async Task ReusingModelTokenDoesNotCancelAnotherFollowUp()
+    {
+        int fired = 0;
+        FlashImageCommand.Surface = (_, _, _) => { System.Threading.Interlocked.Increment(ref fired); return true; };
+        var first = FollowUp(Flash());
+        Run(first);
+        Run(first);
+        await PastTheDelay();
+        Assert.Equal(2, fired);
+    }
+
     private static AiCommandData FollowUp(params AiCommandData[] nested) => new()
     {
         Command = AICommandType.getbacktome,

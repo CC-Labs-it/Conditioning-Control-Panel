@@ -217,7 +217,7 @@ public sealed partial class ChasterService : IDisposable
     /// "Today 12:30 of 60:00". A day nothing was booked on yet reads 0, whatever yesterday left behind.</summary>
     public int TodayAddedSeconds
     {
-        get { lock (_gate) return _tab.Day == CircesTab.DayKey(_localNow()) ? Math.Max(0, CircesTab.DayUsed(_tab)) : 0; }
+        get { lock (_gate) return CircesTab.SameBudgetDay(_tab.Day, CircesTab.DayKey(_localNow())) ? Math.Max(0, CircesTab.DayUsed(_tab)) : 0; }
     }
 
     /// <summary>Would a Note for this row book right now: tab on, account linked, row switched
@@ -288,8 +288,8 @@ public sealed partial class ChasterService : IDisposable
             var local = _localNow();
             var today = CircesTab.DayKey(local);
             var last = _tab.LastSeenDay;
-            if (last == today) return 0;
-            endedDay = last;
+            if (last == today || CircesTab.LaterThan(last, local)) return 0;
+            endedDay = CircesMisses.TryDay(last, out _) ? last : null;
             _tab.LastSeenDay = today;
             if (Active(out var options) && options.Prices.Contains(CircesMisses.EventId)
                 && CircesMisses.TryDay(last, out var lastDay))
@@ -402,7 +402,7 @@ public sealed partial class ChasterService : IDisposable
     {
         if (!options.RemoteOpen) return int.MaxValue;
         if (!options.PanicArmed) return 0;
-        var used = _tab.RemoteDay == CircesTab.DayKey(_localNow()) ? Math.Max(0, _tab.RemoteDaySeconds) : 0;
+        var used = CircesTab.SameBudgetDay(_tab.RemoteDay, CircesTab.DayKey(_localNow())) ? Math.Max(0, _tab.RemoteDaySeconds) : 0;
         return Math.Max(0, RemoteDailySeconds - used);
     }
 
@@ -443,7 +443,7 @@ public sealed partial class ChasterService : IDisposable
             if (remote && booking.AppliedSeconds > 0)
             {
                 var today = CircesTab.DayKey(_localNow());
-                if (_tab.RemoteDay != today) { _tab.RemoteDay = today; _tab.RemoteDaySeconds = 0; }
+                if (!CircesTab.SameBudgetDay(_tab.RemoteDay, today)) { _tab.RemoteDay = today; _tab.RemoteDaySeconds = 0; }
                 _tab.RemoteDaySeconds += booking.AppliedSeconds;
                 if (booking.Refusal == TabRefusal.None && _tab.RemoteDaySeconds >= RemoteDailySeconds)
                     booking = booking with { Refusal = TabRefusal.Remote };

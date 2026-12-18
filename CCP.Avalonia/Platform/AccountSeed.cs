@@ -637,6 +637,8 @@ internal static class AccountSeed
         // stamped with its owner so a different account's next load wipes it (ClaimLocalQuests).
         if (!accountDeleted) App.Quests?.StampOwner(CoreAccount.UnifiedUserId ?? CoreSettings.Current.UnifiedId);
         LastKnownUnifiedId = CoreAccount.UnifiedUserId ?? CoreSettings.Current.UnifiedId ?? LastKnownUnifiedId;
+        if (!accountDeleted) ProfileAdopt.RecordProgress(CoreSettings.Current, LastKnownUnifiedId, "sign-out");
+        else CoreSettings.Current.ProgressHistory?.RemoveAll(entry => entry?.Account == LastKnownUnifiedId);
         CoreAccount.UnifiedUserId = null;
         CoreSettings.Current.MergedSignInPending = false;
         var s = CoreSettings.Current;
@@ -650,6 +652,7 @@ internal static class AccountSeed
         CoreSettings.Save();
         LoginStreakHead.ClearProfile();
         App.Achievements?.Reset();
+        App.SwitchDayLog(null);
         // SyncPush.Reset clears its Prizes feed (seeded with PrizeOwnership.Feed); unseeded, clear it here.
         if (Sync is { } push) push.Reset();
         else PrizeOwnership.Feed.Clear();

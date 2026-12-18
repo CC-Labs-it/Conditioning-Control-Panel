@@ -115,7 +115,8 @@ namespace ConditioningControlPanel.Services.AIService
 
             _httpClient = new HttpClient
             {
-                Timeout = TimeSpan.FromSeconds(60)
+                // Row B68: the longest wait any endpoint gets; each request sets its own (OwnEndpointTimeout).
+                Timeout = OwnEndpointTimeout.Local
             };
         }
 
@@ -299,10 +300,12 @@ namespace ConditioningControlPanel.Services.AIService
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(OwnEndpointTimeout.For(endpointUri));
             try
             {
-                using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-                var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                using var response = await _httpClient.SendAsync(request, deadline.Token).ConfigureAwait(false);
+                var body = await response.Content.ReadAsStringAsync(deadline.Token).ConfigureAwait(false);
                 sw.Stop();
 
                 if (response.IsSuccessStatusCode)
@@ -502,8 +505,12 @@ namespace ConditioningControlPanel.Services.AIService
 
                     Log.Debug("OpenAiCompatibleService: request to {Host} (attempt {Attempt})", Logging.UrlLog.Host(request.RequestUri), attempt + 1);
 
-                    using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-                    var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    // Row B68: 5 minutes for a loopback or private address, 60 s for a hosted one. The catch filters
+                    // below still read the caller's token, so a deadline counts as a timeout, never as a cancel.
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    deadline.CancelAfter(OwnEndpointTimeout.For(endpointUri));
+                    using var response = await _httpClient.SendAsync(request, deadline.Token).ConfigureAwait(false);
+                    var json = await response.Content.ReadAsStringAsync(deadline.Token).ConfigureAwait(false);
 
                     if (!response.IsSuccessStatusCode)
                     {

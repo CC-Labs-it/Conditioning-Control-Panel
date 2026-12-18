@@ -31,7 +31,7 @@ internal static class Win32PanicKey
         WM_SYSKEYUP = 0x0105, WM_TIMER = 0x0113, WM_QUIT = 0x0012, VK_CONTROL = 0x11;
 
     /// <summary>How often the listener thread re-registers the hook.</summary>
-    internal static readonly TimeSpan ReinstallEvery = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan ReinstallEvery = TimeSpan.FromSeconds(5);
 
     private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -122,6 +122,9 @@ internal static class Win32PanicKey
         return true;
     }
 
+    /// <summary>Test seam (row C41): the binding in force, so a test can put back the one it found.</summary>
+    internal static (Func<string?> CurrentKey, Action OnPress) BindingForTest => (_currentKey, _onPress);
+
     /// <summary>What a press reads and does, without installing anything (Start; tests).</summary>
     internal static void Bind(Func<string?> currentKey, Action onPress)
     {
@@ -203,23 +206,56 @@ internal static class Win32PanicKey
     /// <summary>One key-down on the listener thread (internal so a test can drive it without a hook).</summary>
     internal static void OnDown(int vk, DateTime nowUtc)
     {
-        _boundVk = VirtualKeys.Of(_currentKey());
-        KeyDown?.Invoke(vk, VirtualKeys.NameOf(vk));
-        if (vk != 0 && vk == _boundVk && !HeldPanic.Down(nowUtc))
-            _onPress();
+        // Row B79 (review PK3): the panic test runs FIRST, and every other listener after it in its own try, so a
+        // subscriber that throws (the Escape subscriber can, while a floating video opens or closes) never swallows
+        // a panic press, and one listener's throw never skips the next.
+        try { _boundVk = VirtualKeys.Of(_currentKey()); }
+        catch (Exception ex) { Log.Warning(ex, "Panic key: reading the bound key failed; the last one stays"); }
+        try
+        {
+            if (vk != 0 && vk == _boundVk && !HeldPanic.Down(nowUtc))
+                _onPress();
+        }
+        catch (Exception ex) { Log.Warning(ex, "Panic key: the press handler failed"); }
+        RaiseEach(KeyDown, vk, "key-down");   // row C37: each subscriber on its own, in order
         // She's Listening push-to-talk rides the same hook (WPF GlobalKeyboardHook), as on X11.
-        if (X11PanicKey.PushToTalk is { } ptt && vk == VirtualKeys.Of(X11PanicKey.PushToTalkKey?.Invoke()) && vk != _boundVk)
-            ptt();
+        try
+        {
+            if (X11PanicKey.PushToTalk is { } ptt && vk == VirtualKeys.Of(X11PanicKey.PushToTalkKey?.Invoke()) && vk != _boundVk)
+                ptt();
+        }
+        catch (Exception ex) { Log.Warning(ex, "Panic key: push-to-talk failed"); }
         // Chaos toy keybinds ride the same hook, after panic (X11PanicKey.ToyKeys).
-        if (X11PanicKey.ToyKey is { } toy && X11PanicKey.ToyKeys?.Invoke() is { } toyKeys)
-            foreach (var k in toyKeys)
-                if (vk != 0 && vk == VirtualKeys.Of(k.Length == 1 && char.IsDigit(k[0]) ? "D" + k : k)) { toy(k); break; }   // hub offers "1"-"4"
+        try
+        {
+            if (X11PanicKey.ToyKey is { } toy && X11PanicKey.ToyKeys?.Invoke() is { } toyKeys)
+                foreach (var k in toyKeys)
+                    if (vk != 0 && vk == VirtualKeys.Of(k.Length == 1 && char.IsDigit(k[0]) ? "D" + k : k)) { toy(k); break; }   // hub offers "1"-"4"
+        }
+        catch (Exception ex) { Log.Warning(ex, "Panic key: a toy key failed"); }
     }
 
     /// <summary>One key-up on the listener thread.</summary>
     internal static void OnUp(int vk)
     {
-        if (vk == _boundVk) HeldPanic.Up();
-        KeyUp?.Invoke(vk, VirtualKeys.NameOf(vk));
+        // The panic key's own down flag first, then every subscriber on its own (row C37): one throwing key-up
+        // listener never leaves another's down flag (the Escape or pause hold, the leash's hold-to-cut) stuck.
+        try { if (vk == _boundVk) HeldPanic.Up(); }
+        catch (Exception ex) { Log.Warning(ex, "Panic key: clearing the held press failed"); }
+        RaiseEach(KeyUp, vk, "key-up");
+    }
+
+    /// <summary>Row C37: a key event's subscribers are raised one by one from its invocation list, in subscription
+    /// order, each in its own try, so one listener's throw never skips the next (the first-show Escape close, the
+    /// keyword trigger's key handler, the leash's hold-to-cut).</summary>
+    private static void RaiseEach(Action<int, string?>? handlers, int vk, string what)
+    {
+        if (handlers is null) return;
+        string? name;
+        try { name = VirtualKeys.NameOf(vk); }
+        catch (Exception ex) { Log.Warning(ex, "Panic key: naming key {Vk} failed", vk); name = null; }
+        foreach (var d in handlers.GetInvocationList())
+            try { ((Action<int, string?>)d)(vk, name); }
+            catch (Exception ex) { Log.Warning(ex, "Panic key: a {What} listener failed", what); }
     }
 }

@@ -120,6 +120,70 @@ public sealed class ToyTimingTests
         }
     }
 
+    // ccp-bugs #1900: a page that stops reporting with no pause or end message (a hidden page stops its animation
+    // frames) left the toy running at its last audio-sync level. The level now holds only for a while without a
+    // fresh update, on every one of the four audio-sync paths.
+    [Theory]
+    [InlineData("level")]
+    [InlineData("bands")]
+    [InlineData("level by toy")]
+    [InlineData("bands by toy")]
+    public async Task AnAudioSyncLevelFallsToZeroWhenTheUpdatesStop(string path)
+    {
+        var (_, haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            haptics.AudioSyncHoldMs = 400;
+            await SendLoud(haptics, path);
+            await provider.WaitForAsync(() => provider.Last("Edge") > 0.5 && provider.Last("Domi") > 0.5,
+                "both toys should be running while the page reports");
+
+            // No further update: within the hold and a tick or two, both toys are sent a zero.
+            await provider.WaitForAsync(() => provider.Last("Edge") == 0 && provider.Last("Domi") == 0,
+                "a toy kept running after the page stopped reporting");
+            Assert.Equal(0, haptics.Mixer.GetLayerFor(HapticLayer.AudioSync, Edge));
+            Assert.Equal(0, haptics.Mixer.GetLayerFor(HapticLayer.AudioSync, Domi));
+        }
+    }
+
+    [Theory]
+    [InlineData("level")]
+    [InlineData("bands by toy")]
+    public async Task ALongHoldAtOneLevelKeepsRunningWhileThePageReports(string path)
+    {
+        var (_, haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            // Row C27: a hold of 1000 ms against a resend every 100 ms, so one stall of a few hundred ms on a loaded
+            // machine is no drop; a resent level that is not taken still drops the toy within the loop.
+            haptics.AudioSyncHoldMs = 1000;
+            await SendLoud(haptics, path);
+            await provider.WaitForAsync(() => provider.Last("Edge") > 0.5 && provider.Last("Domi") > 0.5,
+                "both toys should be running while the page reports");
+            // The same level, resent at a slow but normal pace, for three times the hold.
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < 3000)
+            {
+                await Task.Delay(100);
+                await SendLoud(haptics, path);
+                Assert.True(provider.Last("Edge") > 0.5 && provider.Last("Domi") > 0.5, $"a toy dropped at {clock.ElapsedMilliseconds} ms");
+            }
+        }
+        Assert.InRange(HapticService.DefaultAudioSyncHoldMs, 1500, 5000);   // far above the page's 33 ms reports
+    }
+
+    private static Task SendLoud(HapticService haptics, string path)
+    {
+        haptics.DeviceManager.SetLeadMs(Edge, path.EndsWith("by toy", StringComparison.Ordinal) ? 1000 : 0);
+        return path switch
+        {
+            "level" => haptics.SetSyncIntensityAsync(1.0),
+            "bands" => haptics.SetSyncIntensityAsync(1.0, 1.0),
+            "level by toy" => haptics.SetSyncIntensityByToyAsync(1.0, new Dictionary<string, double> { [Edge] = 1.0 }),
+            _ => haptics.SetSyncIntensityByToyAsync(1.0, 1.0, new Dictionary<string, (double, double)> { [Edge] = (1.0, 1.0) }),
+        };
+    }
+
     // ------------------------------------------------------------------ fixtures
 
     /// <summary>Ten samples a second, silent for the first 5 s and full from there to a minute.</summary>

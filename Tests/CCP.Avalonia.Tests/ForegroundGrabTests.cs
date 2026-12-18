@@ -17,6 +17,7 @@ public sealed class ForegroundGrabTests
         Assert.Equal(ForegroundGrab.Step.Direct, ForegroundGrab.Plan(IntPtr.Zero, target, 0, 3));
         Assert.Equal(ForegroundGrab.Step.Direct, ForegroundGrab.Plan(new IntPtr(2), target, 3, 3));
         Assert.Equal(ForegroundGrab.Step.BorrowInput, ForegroundGrab.Plan(new IntPtr(2), target, 2, 3));
+        Assert.Equal(ForegroundGrab.Step.Direct, ForegroundGrab.Plan(new IntPtr(2), target, 2, 3, hung: true));
     }
 
     [Fact]

@@ -185,12 +185,56 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         /// <summary>Throws when libvlc is not installed; the caller then leaves CoreAudio unseeded.</summary>
-        public LibVlcAudio(params string[] options)
+        public LibVlcAudio(params string[] options) : this(CreateNative(options, null)) { }
+
+        /// <summary>The expensive native half of the shared engine: <see cref="InitializeNative"/> and the LibVLC
+        /// (which loads every plugin DLL; about 9 s on one player's first start under an antivirus scan, ccp-bugs
+        /// #1932). <see cref="Error"/> holds what today's constructor would have thrown.</summary>
+        internal sealed record NativeEngine(LibVLC? Engine, string[] Options, System.Runtime.ExceptionServices.ExceptionDispatchInfo? Error, long ElapsedMs);
+
+        /// <summary>Builds the native half; never throws (a failure is carried in <see cref="NativeEngine.Error"/>).</summary>
+        internal static NativeEngine CreateNative(string[] options, Func<string[], LibVLC>? create)
+        {
+            var clock = Stopwatch.StartNew();
+            try
+            {
+                // No global --no-video: video shares this instance. Audio media opt out per item instead.
+                var effectiveOptions = EngineOptions(options, OperatingSystem.IsWindows());
+                var vlc = create != null ? create(effectiveOptions) : CreateRealNative(effectiveOptions);
+                return new NativeEngine(vlc, effectiveOptions, null, clock.ElapsedMilliseconds);
+            }
+            catch (Exception ex)
+            {
+                return new NativeEngine(null, Array.Empty<string>(), System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex), clock.ElapsedMilliseconds);
+            }
+        }
+
+        private static LibVLC CreateRealNative(string[] effectiveOptions)
         {
             InitializeNative();
-            // No global --no-video: video shares this instance. Audio media opt out per item instead.
-            var effectiveOptions = EngineOptions(options, OperatingSystem.IsWindows());
-            var vlc = new LibVLC(effectiveOptions);
+            return new LibVLC(effectiveOptions);
+        }
+
+        /// <summary>App start-up: the native half on a background task, so the window's thread never waits on the
+        /// plugin load. Linux sets VLC_PLUGIN_PATH (a native setenv) and the library resolver here, on the calling
+        /// thread, because setenv beside another thread's getenv is unsafe; only the load itself moves.</summary>
+        internal static Task<NativeEngine> StartNative(string[] options, Func<string[], LibVLC>? create = null)
+        {
+            if (create == null && OperatingSystem.IsLinux())
+            {
+                try { LibVlcNative.Install(); }
+                catch (Exception ex) { return Task.FromResult(new NativeEngine(null, Array.Empty<string>(), System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex), 0)); }
+            }
+            return Task.Run(() => CreateNative(options, create));
+        }
+
+        /// <summary>The cheap half, on the UI thread in today's order: publishes the shared engine and its options.
+        /// Throws what the native half threw, so the caller's "audio disabled" path is unchanged.</summary>
+        internal LibVlcAudio(NativeEngine native)
+        {
+            native.Error?.Throw();
+            var vlc = native.Engine ?? throw new InvalidOperationException("LibVLC is unavailable");
+            var effectiveOptions = native.Options;
             if (Shared == null) { _sharedOptions = effectiveOptions; Shared = vlc; }
             if (OperatingSystem.IsLinux()) Log.Information("[Audio] libVLC {Version} loaded from {File}", vlc.Version, LibVlcNative.Loaded ?? "default probing");
             vlc.SetUserAgent("Conditioning Control Panel", "CCP"); // the name pactl shows for our streams
@@ -593,12 +637,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// (MindWipeService.cs:55): the next copy starts 120 ms before the current one ends, because
         /// LibVLC's own <c>:input-repeat</c> reopens the input and left a measured 64 ms of silence
         /// at every restart.</summary>
-        internal MindWipePlayer.IVoice? PlayVoice(string path, double volume, bool loop, Action onEnded)
+        internal MindWipePlayer.IVoice? PlayVoice(string path, double volume, bool loop, Action onEnded) =>
+            PlayVoice(path, volume, loop, onEnded, mindWipe: false);
+
+        internal MindWipePlayer.IVoice? PlayMindWipeVoice(string path, double volume, bool loop, Action onEnded) =>
+            PlayVoice(path, volume, loop, onEnded, mindWipe: true);
+
+        private MindWipePlayer.IVoice? PlayVoice(string path, double volume, bool loop, Action onEnded, bool mindWipe)
         {
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
             if (loop)
             {
-                var l = new OverlapLoop(ended => NewVoice(path, ended, loop: true), onEnded) { Volume = volume };
+                var l = new OverlapLoop(ended => NewVoice(path, ended, loop: true, mindWipe: mindWipe), onEnded) { Volume = volume };
                 return l.Start() ? l : null;
             }
             var voice = NewVoice(path, onEnded);
@@ -653,17 +703,45 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Test seam: runs on every non-looping voice before it plays.</summary>
         internal static Action<MediaPlayer>? ConfigureVoice;
         internal static Action? BeforeLoopPlay;
-        private Voice NewVoice(string path, Action onEnded, bool loop = false)
+
+        // The Windows DirectSound flush can lose ~1.1 s of a file, well beyond the 120 ms Mind Wipe overlap.
+        // Leave the other loops on their existing decoder. TryOpen also limits the header scan to 8 MB.
+        internal static TailedClipInput? OpenWindowsVoiceClip(string path, bool loop, bool mindWipe)
         {
-            // Windows: the same silent tail as a one-shot, or the clip loses its last ~1.1 s. A loop keeps LibVLC's
-            // decoder: its next copy starts before this one ends, so nothing audible is left to flush.
-            var clip = !loop && TailOneShots() ? TailedClipInput.TryOpen(path) : null;
-            Media media;
-            if (clip != null) media = new Media(_vlc, clip, clip.MediaOptions());
-            else { media = new Media(_vlc, path, FromType.FromPath); media.AddOption(NoVideo); }
-            var player = new MediaPlayer(media);
-            if (loop) ConfigureLoopVoice?.Invoke(player); else ConfigureVoice?.Invoke(player);
-            return new Voice(player, media, onEnded, clip, clip?.ClipLength ?? default);
+            if (loop && !mindWipe) return null;
+            var clip = TailedClipInput.TryOpen(path);
+            if (!loop || clip == null) return clip;
+            // Keep at most two copies in the overlap. For very short custom clips a third copy would
+            // start before even the first copy's padding finishes, so keep the original file decoder.
+            if (clip.ClipLength.TotalMilliseconds >= TailedClipInput.TailMs + 2 * OverlapLoop.OverlapMs) return clip;
+            clip.Dispose();
+            return null;
+        }
+
+        // Raw audio can report zero or a length including the silent tail. Only the clip sets the next seam.
+        internal static long VoiceLengthMs(TimeSpan clipLength, long playerLength) =>
+            clipLength > TimeSpan.Zero ? (long)clipLength.TotalMilliseconds : Math.Max(0, playerLength);
+
+        private Voice NewVoice(string path, Action onEnded, bool loop = false, bool mindWipe = false)
+        {
+            var clip = TailOneShots() ? OpenWindowsVoiceClip(path, loop, mindWipe) : null;
+            Media? media = null;
+            MediaPlayer? player = null;
+            try
+            {
+                if (clip != null) media = new Media(_vlc, clip, clip.MediaOptions());
+                else { media = new Media(_vlc, path, FromType.FromPath); media.AddOption(NoVideo); }
+                player = new MediaPlayer(media);
+                if (loop) ConfigureLoopVoice?.Invoke(player); else ConfigureVoice?.Invoke(player);
+                return new Voice(player, media, onEnded, clip, clip?.ClipLength ?? default);
+            }
+            catch
+            {
+                player?.Dispose();
+                media?.Dispose();
+                clip?.Dispose();
+                throw;
+            }
         }
 
         internal static Action<MediaPlayer> RouteVoice = ApplyPreferredDevice;
@@ -703,7 +781,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                             lock (player)
                             {
                                 if (_done != 0) return;
-                                if (first) length = player.Length is > 0 and var known ? known : (long)clipLength.TotalMilliseconds;
+                                if (first) length = VoiceLengthMs(clipLength, player.Length);
                                 if (_pauseRequested && player.IsPlaying) player.SetPause(true);
                             }
                             if (first) Fire(() => Started?.Invoke(length));
@@ -1311,13 +1389,21 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return list;
         }
 
+        private static string? _missingDevice;
+        private static string? DeviceResult(string? id, string? missing = null)
+        {
+            if (System.Threading.Interlocked.Exchange(ref _missingDevice, missing) != missing && missing != null)
+                Log.Information("Saved audio output unavailable. Keeping the current or default output");
+            return id;
+        }
+
         /// <summary>WPF's ApplyPreferredDevice rule: the saved device, only when the live player
         /// lists it (a stale id routes audio to nowhere), and not again when already there.</summary>
         internal static string? PreferredDevice(string? saved, string? current, IEnumerable<string> available)
         {
-            if (string.IsNullOrEmpty(saved) || saved == current) return null;
+            if (string.IsNullOrEmpty(saved) || saved == current) return DeviceResult(null);
             var live = available.ToArray();
-            if (live.Contains(saved)) return saved;
+            if (live.Contains(saved)) return DeviceResult(saved);
             // WPF AudioService.cs:216-269 validates the live output. This head uses DirectSound
             // for per-player gain: its device GUID is the suffix of the saved WASAPI endpoint ID.
             if (saved.StartsWith("{0.0.0.", StringComparison.Ordinal)
@@ -1325,9 +1411,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 && Guid.TryParse(saved.AsSpan(start), out var endpoint))
             {
                 var id = live.FirstOrDefault(d => Guid.TryParse(d, out var guid) && guid == endpoint);
-                return id == current ? null : id;
+                if (id != null) return DeviceResult(id == current ? null : id);
             }
-            return null;
+            return DeviceResult(null, saved);
         }
 
         // Pulse accepts a module-specific device before playback, unlike its live device list.

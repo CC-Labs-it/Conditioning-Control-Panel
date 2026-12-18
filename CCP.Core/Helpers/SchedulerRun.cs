@@ -45,11 +45,27 @@ namespace ConditioningControlPanel.Helpers
             return end < start ? (t >= start || t < end) : (t >= start && t < end);
         }
 
+        internal DateTime PanicUntilUtc { get; set; }
+        public static DateTime WindowEndUtc(AppSettings settings, DateTime now)
+        {
+            if (!settings.SchedulerEnabled || !IsInWindow(settings, now)) return default;
+            var end = SchedulerTime.ParseOrDefault(settings.SchedulerEndTime, new TimeSpan(22, 0, 0));
+            return now.Date.AddDays(now.TimeOfDay >= end ? 1 : 0).Add(end).ToUniversalTime();
+        }
+
+        public void NotePanic(AppSettings settings, DateTime now)
+        {
+            NoteManualStop(settings, now);
+            if (ManuallyStoppedDuringSchedule) ScheduleHold.Save(WindowEndUtc(settings, now));
+        }
+
+        public void LoadPanicHold() => PanicUntilUtc = ScheduleHold.Read();
+
         /// <summary>WPF CheckSchedulerOnStartup: start at once when the app opens inside the window.</summary>
         public Action CheckOnStartup(AppSettings settings, DateTime now)
         {
             if (!settings.SchedulerEnabled) return Action.None;
-            if (!IsInWindow(settings, now) || ManuallyStoppedDuringSchedule) return Action.None;
+            if (now.ToUniversalTime() < PanicUntilUtc || !IsInWindow(settings, now) || ManuallyStoppedDuringSchedule) return Action.None;
             AutoStarted = true;
             return Action.Start;
         }
@@ -59,7 +75,7 @@ namespace ConditioningControlPanel.Helpers
         {
             if (!settings.SchedulerEnabled) return Action.None;
             bool inWindow = IsInWindow(settings, now);
-            if (inWindow && !engineRunning && !AutoStarted && !ManuallyStoppedDuringSchedule)
+            if (inWindow && !engineRunning && !AutoStarted && !ManuallyStoppedDuringSchedule && now.ToUniversalTime() >= PanicUntilUtc)
             {
                 AutoStarted = true;
                 return Action.Start;
@@ -85,6 +101,10 @@ namespace ConditioningControlPanel.Helpers
         }
 
         /// <summary>WPF BtnStart_Click: the user started by hand, which clears the manual-stop memory.</summary>
-        public void NoteManualStart() => ManuallyStoppedDuringSchedule = false;
+        public void NoteManualStart()
+        {
+            ManuallyStoppedDuringSchedule = false;
+            PanicUntilUtc = default;
+        }
     }
 }

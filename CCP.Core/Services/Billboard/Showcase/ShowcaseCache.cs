@@ -147,6 +147,7 @@ namespace ConditioningControlPanel.Services.Billboard.Showcase
         /// <summary>Reads a response body up to <paramref name="cap"/> bytes; null when it is bigger or fails.</summary>
         private async Task<byte[]?> DownloadAsync(Uri uri, long cap, CancellationToken ct)
         {
+            if (CoreSettings.Current.OfflineMode) return null;
             using var resp = await _http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return null;
             if (resp.Content.Headers.ContentLength is long declared && declared > cap) return null;

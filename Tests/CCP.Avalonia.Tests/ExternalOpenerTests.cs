@@ -102,11 +102,11 @@ public sealed class ExternalOpenerTests
             };
             Assert.Equal(successAt >= 0, await ExternalOpener.OpenAsync(null, url));
             Assert.Equal(successAt < 0 ? 3 : successAt + 1, attempts.Count);
-            Assert.Equal(new[] { "explorer.exe", "cmd.exe", "rundll32.exe" }.Take(attempts.Count), attempts.Select(a => a.FileName));
+            Assert.Equal(new[] { WindowsPrograms.Explorer, WindowsPrograms.Cmd, WindowsPrograms.Rundll }.Take(attempts.Count), attempts.Select(a => a.FileName));
             Assert.All(attempts, a => { Assert.False(a.UseShellExecute); Assert.True(a.CreateNoWindow); });
             Assert.Equal(new[] { url }, attempts[0].ArgumentList);
-            if (attempts.Count > 1) Assert.Equal($"/c start \"\" \"{url}\"", attempts[1].Arguments);
-            if (attempts.Count > 2) Assert.Equal(new[] { "url.dll,FileProtocolHandler", url }, attempts[2].ArgumentList);
+            if (attempts.Count > 1) Assert.Equal($"/d /c start \"\" \"{url}\"", attempts[1].Arguments);
+            if (attempts.Count > 2) Assert.Equal(new[] { WindowsPrograms.UrlHandler, url }, attempts[2].ArgumentList);
         }
         finally { (ExternalOpener.Shell, ExternalOpener.IsWindows, ExternalOpener.StartBrowserFallback) = old; }
     }
@@ -130,7 +130,7 @@ public sealed class ExternalOpenerTests
             // cmd's variable expansion is unsafe for such URLs; the other two receive it intact.
             const string escaped = "http://127.0.0.1:9/%25PATH%25";
             Assert.False(ExternalOpener.Open(escaped));
-            Assert.Equal(new[] { "explorer.exe", "rundll32.exe" }, attempts.Select(a => a.FileName));
+            Assert.Equal(new[] { WindowsPrograms.Explorer, WindowsPrograms.Rundll }, attempts.Select(a => a.FileName));
             Assert.Equal(escaped, attempts[0].ArgumentList[0]);
             Assert.Equal(escaped, attempts[1].ArgumentList[1]);
 
@@ -194,7 +194,7 @@ public sealed class ExternalOpenerTests
                     ((global::Avalonia.Automation.Provider.IInvokeProvider)
                         global::Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(link)).Invoke();
                     for (var i = 0; i < 5; i++) { Dispatcher.UIThread.RunJobs(); await Task.Yield(); }
-                    Assert.Equal(new[] { "explorer.exe" }, attempts);
+                    Assert.Equal(new[] { WindowsPrograms.Explorer }, attempts);
                     Assert.True(link.IsVisited);
                 }
                 finally { (ExternalOpener.Shell, ExternalOpener.IsWindows, ExternalOpener.StartBrowserFallback) = old; }

@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Audio;
 using ConditioningControlPanel.Services.Radio;
+using ConditioningControlPanel.Services.Tc;
 using LibVLCSharp.Shared;
 using Serilog;
 
@@ -41,7 +42,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         private static RadioService? _instance;
-        public static RadioService Instance => _instance ??= WireSeason(new RadioService());
+        public static RadioService Instance => _instance ??= WireTcSeason(WireSeason(new RadioService()));
 
         /// <summary>The app's own radio hands the manifest's season block to the winter gate, as WPF does
         /// (ConditioningControlPanel/Services/Radio/RadioService.cs:103). Without it the head only knows the built-in
@@ -60,7 +61,44 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try { global::ConditioningControlPanel.Services.Season.WinterSeason.SetServer(on, from, to); }
             catch (Exception ex) { Log.Debug("Radio: season gate: {E}", ex.Message); }
         }
+        /// <summary>7.4.10: the manifest's T&amp;C block goes to the game's season gate, apart from the winter gate (the app's
+        /// winter look and the game's Christmas switch never move each other). Every applied manifest passes its word on,
+        /// unset included, so a block removed on the server hands the dates back to the game. A word that arrived before
+        /// the wiring is replayed. Test instances are not wired: the gate is shared static state.</summary>
+        internal static RadioService WireTcSeason(RadioService radio, Action<TcChristmas>? sink = null)
+        {
+            sink ??= ApplyTcSeason;
+            radio.TcChristmasChanged += sink;
+            if (radio._tcApplied) sink(radio.TcChristmas);
+            return radio;
+        }
+
+        internal static void ApplyTcSeason(TcChristmas value)
+        {
+            try { TcSeasonGate.SetServer(value); }
+            catch (Exception ex) { Log.Debug("Radio: T&C season gate: {E}", ex.Message); }
+        }
+
+        /// <summary>The T&amp;C window's open (7.4.10): the manifest is otherwise read once per run, so an app left open for
+        /// days never saw a flip of the server's switches. Asks the same fetch again when the last attempt is at least
+        /// <see cref="ManifestRefreshAge"/> old. Only on the radio the title bar already started (never creates one), never in
+        /// Offline Mode, never waits: the game's init goes out with what is known and its next ready carries the newer word.</summary>
+        internal static void RefreshManifestIfCreated() => _instance?.RefreshManifestIfStale();
+
+        internal static readonly TimeSpan ManifestRefreshAge = TimeSpan.FromMinutes(30);
+
+        internal void RefreshManifestIfStale()
+        {
+            if (!_started || IsOffline || !_manifestTask.IsCompleted) return;
+            if (_lastManifestFetchUtc is { } last && _utcNow() - last < ManifestRefreshAge) return;
+            _manifestTask = FetchManifestAsync();
+        }
+
         internal static void StopForPanic() => _instance?.Panic();
+        /// <summary>Row B88: the panic fallback's radio step, for a frozen window thread. Only the first line of
+        /// <see cref="Panic"/> (the player's own volume to 0, a LibVLC call); the stop itself posts to the window's
+        /// thread, so it stays with the panic pass. Never creates the radio.</summary>
+        internal static void MuteForPanic() { if (_instance is { } radio) try { radio._player.Mute(); } catch { } }
         internal static void ShutdownIfCreated() => _instance?.Shutdown();
         internal static IDisposable UseInstanceForTests(RadioService replacement)
         {
@@ -83,16 +121,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private readonly Func<string, Stream, Task<bool>> _downloadTo;
         private readonly Action<Action> _postUi;
         private readonly Func<int, int> _randomNext;
+        private readonly Func<DateTime> _utcNow;
         private readonly bool _useTimer;
         private readonly Dictionary<string, bool> _verified = new();
         private readonly SemaphoreSlim _fetchGate = new(1, 1);
 
-        private DispatcherTimer? _watch;
+        private DispatcherTimer? _watch, _seasonTimer;
         private AppSettings? _hookedSettings;
         private List<RadioTrack> _shipped = new(), _all = new();
         private Task _manifestTask = Task.CompletedTask, _activeFetch = Task.CompletedTask, _prefetchTask = Task.CompletedTask;
-        private int _generation;
-        private bool _stopping, _pausedForSession, _started;
+        private int _generation, _tcWindows;
+        private bool _stopping, _pausedForSession, _started, _tcApplied, _retryTcDownload;
+        private DateTime? _lastManifestFetchUtc;
 
         public IReadOnlyList<RadioTrack> All => _all;
         public RadioTrack? Current { get; private set; }
@@ -100,9 +140,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public bool IsLoading { get; private set; }
         public bool PausedForSession => _pausedForSession;
         public RadioWinter? Winter { get; private set; }
+        /// <summary>The applied manifest's T&amp;C season word (7.4.10); unset with no block.</summary>
+        public TcChristmas TcChristmas { get; private set; }
 
         public event Action? Changed;
         public event Action<RadioWinter>? WinterChanged;
+        public event Action<TcChristmas>? TcChristmasChanged;
 
         private RadioService() : this(player: null) { }
 
@@ -117,7 +160,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             Func<string, Stream, Task<bool>>? downloadTo = null,
             Action<Action>? postUi = null,
             Func<int, int>? randomNext = null,
-            bool useTimer = true)
+            bool useTimer = true,
+            Func<DateTime>? utcNow = null)
         {
             _player = player ?? new VlcRadioPlayer();
             _settings = settings ?? (() => CoreSettings.Service?.Current);
@@ -130,6 +174,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _postUi = postUi ?? PostToUi;
             _randomNext = randomNext ?? Random.Shared.Next;
             _useTimer = useTimer;
+            _utcNow = utcNow ?? (() => DateTime.UtcNow);
             _player.Ended += () => { if (!_stopping) Next(); };
             _player.Failed += () => { if (!_stopping) { StopPlayer(); Changed?.Invoke(); } };
         }
@@ -166,6 +211,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
                 _watch.Tick += (_, _) => CheckSession();
                 _watch.Start();
+                global::ConditioningControlPanel.Services.Season.WinterSeason.Recheck();
+                _seasonTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
+                _seasonTimer.Tick += (_, _) => global::ConditioningControlPanel.Services.Season.WinterSeason.Recheck();
+                _seasonTimer.Start();
             }
 
             PickStartTrack();
@@ -194,18 +243,28 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 Winter = winter;
                 try { WinterChanged?.Invoke(winter); } catch (Exception ex) { Log.Debug("Radio: season block: {E}", ex.Message); }
             }
+            TcChristmas = RadioCatalog.ParseTcChristmas(json);
+            _tcApplied = true;
+            try { TcChristmasChanged?.Invoke(TcChristmas); } catch (Exception ex) { Log.Debug("Radio: T&C season block: {E}", ex.Message); }
             Changed?.Invoke();
         }
 
         private async Task FetchManifestAsync()
         {
             if (IsOffline) return;
+            _lastManifestFetchUtc = _utcNow();
             try
             {
                 var json = await _fetchText(RadioCatalog.ManifestUrl).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(json)) return;
-                if (RadioCatalog.ParseManifest(json).Tracks.Count == 0 && !json.Contains("\"winter\"")) return;
-                try { Directory.CreateDirectory(RadioDir); File.WriteAllText(ManifestCachePath, json); }
+                if (!RadioCatalog.CanReplaceManifest(json)) return;
+                try
+                {
+                    Directory.CreateDirectory(RadioDir);
+                    var tmp = ManifestCachePath + ".tmp";
+                    File.WriteAllText(tmp, json);
+                    File.Move(tmp, ManifestCachePath, overwrite: true);
+                }
                 catch (Exception ex) { Log.Debug("Radio: manifest cache write: {E}", ex.Message); }
                 _postUi(() => { ApplyManifest(json); if (Current == null) PickStartTrack(); });
             }
@@ -242,9 +301,26 @@ namespace ConditioningControlPanel.Avalonia.Platform
             Changed?.Invoke();
         }
 
+        // T&C owns music from its opening menu until the last window closes. Resume on the
+        // normal session tick only, so panic (which closes games before stopping radio) wins.
+        internal IDisposable HoldForTc()
+        {
+            _tcWindows++;
+            try { CheckSession(); }
+            catch (Exception ex) { Log.Debug(ex, "Radio: pausing for T&C"); }
+            bool released = false;
+            return new Restore(() =>
+            {
+                if (released) return;
+                released = true;
+                _tcWindows--;
+            });
+        }
+
         public void Play()
         {
             EnsureStarted();
+            if (_tcWindows > 0) return;
             _pausedForSession = false;
             if (_player.IsPaused) { _player.Resume(); Changed?.Invoke(); return; }
             if (_player.IsPlaying) return;
@@ -265,6 +341,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public void Play(RadioTrack track)
         {
             EnsureStarted();
+            if (_tcWindows > 0) return;
             _pausedForSession = false;
             var gen = ++_generation;
             StopPlayer();
@@ -298,7 +375,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (path != null)
                 {
                     Open(path);
-                    if (_isSessionRunning()) { PauseCore(); _pausedForSession = true; }
+                    if (_isSessionRunning()) { _retryTcDownload = false; _pausedForSession = true; PauseCore(); }
                 }
                 Changed?.Invoke();
                 PrefetchNext();
@@ -318,7 +395,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal void Shutdown()
         {
             _generation++; _pausedForSession = false; IsLoading = false; _stopping = true;
-            try { _watch?.Stop(); } catch { }
+            try { _watch?.Stop(); _seasonTimer?.Stop(); } catch { }
             CoreMods.ModChanged -= OnCoreModChanged;
             global::ConditioningControlPanel.Services.Season.WinterSeason.Changed -= OnSeasonChanged;
             if (_hookedSettings != null) { _hookedSettings.PropertyChanged -= OnSettingsChanged; _hookedSettings = null; }
@@ -338,8 +415,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         internal void CheckSession()
         {
-            bool running = _isSessionRunning();
-            if (running && IsPlaying) { _pausedForSession = true; PauseCore(); }
+            bool running = _tcWindows > 0 || _isSessionRunning();
+            // Cancel an in-flight download's playback too. PauseCore invalidates its generation.
+            if (running && (IsPlaying || (_tcWindows > 0 && IsLoading)))
+            {
+                _retryTcDownload = IsLoading;
+                _pausedForSession = true;
+                PauseCore();
+            }
             else if (!running && _pausedForSession)
             {
                 _pausedForSession = false;
@@ -348,6 +431,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     try { _player.Resume(); } catch (Exception ex) { Log.Debug("Radio: resume after session: {E}", ex.Message); }
                     Changed?.Invoke();
                 }
+                else if (_retryTcDownload && Current != null) Play(Current); // interrupted download
             }
         }
 
@@ -398,6 +482,27 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
         }
 
+        internal sealed class TrackStream(string path) : FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None)
+        {
+            private void Check(int count)
+            {
+                if (Position > 30L * 1024 * 1024 - count) throw new IOException("Radio track exceeds download limit.");
+            }
+            public override void Write(byte[] buffer, int offset, int count) { Check(count); base.Write(buffer, offset, count); }
+            public override void Write(ReadOnlySpan<byte> buffer) { Check(buffer.Length); base.Write(buffer); }
+            public override void WriteByte(byte value) { Check(1); base.WriteByte(value); }
+            public override Task WriteAsync(byte[] buffer, int offset, int count, System.Threading.CancellationToken cancellationToken)
+            {
+                Check(count);
+                return base.WriteAsync(buffer, offset, count, cancellationToken);
+            }
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, System.Threading.CancellationToken cancellationToken = default)
+            {
+                Check(buffer.Length);
+                return base.WriteAsync(buffer, cancellationToken);
+            }
+        }
+
         private async Task<string?> FetchAsync(RadioTrack t)
         {
             var path = CachedPath(t);
@@ -410,7 +515,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     return path;
                 Directory.CreateDirectory(CacheDir);
                 bool ok;
-                await using (var dst = File.Create(part))
+                await using (var dst = new TrackStream(part))
                     ok = await _downloadTo(t.Url, dst).ConfigureAwait(false);
                 if (!ok) { TryDelete(part); return null; }
                 if (!string.IsNullOrEmpty(t.Sha256) && !string.Equals(HashFile(part), t.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -441,7 +546,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private static HttpClient CreateHttp()
         {
-            var h = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            var h = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(3) };
             h.DefaultRequestHeaders.UserAgent.ParseAdd("ConditioningControlPanel-Radio/1.0");
             return h;
         }

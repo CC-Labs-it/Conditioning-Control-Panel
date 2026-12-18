@@ -355,6 +355,48 @@ namespace ConditioningControlPanel.Avalonia
         /// <summary>WPF App.FeatureDayLog (App.xaml.cs:1045): the per-day feature log over the same
         /// feature_day_log.json. Null on the headless render path or if its construction failed.</summary>
         internal static FeatureDayLogService? FeatureDayLog { get; private set; }
+        private static string? _dayLogPath;
+
+        // The server accepts day rows but never sends them back. Keep the original file with
+        // its launch account and separate later accounts instead of erasing the outgoing log.
+        internal static string DayLogPath(string root, string? account, bool startup)
+        {
+            var key = string.IsNullOrEmpty(account) ? "offline" : Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(account)));
+            var legacy = Path.Combine(root, "feature_day_log.json");
+            if (File.Exists(legacy))
+            {
+                var owner = legacy + ".owner";
+                if (startup && !File.Exists(owner))
+                {
+                    using var file = new FileStream(owner, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    file.Write(System.Text.Encoding.ASCII.GetBytes(key));
+                }
+                if (File.Exists(owner) && File.ReadAllText(owner) == key) return legacy;
+            }
+            return Path.Combine(root, "feature_day_log-" + key + ".json");
+        }
+
+        internal static void SwitchDayLog(string? account, bool startup = false)
+        {
+            if (!startup && FeatureDayLog == null) return;
+            try
+            {
+                var path = DayLogPath(CorePaths.UserData, account, startup);
+                if (path == _dayLogPath && FeatureDayLog != null) return;
+                FeatureDayLog?.Dispose();
+                FeatureDayLog = new FeatureDayLogService(() => Achievements?.Progress, path);
+                _dayLogPath = path;
+            }
+            catch (Exception ex)
+            {
+                var old = FeatureDayLog;
+                FeatureDayLog = null;
+                _dayLogPath = null;
+                try { old?.Dispose(); } catch { }
+                Serilog.Log.Warning(ex, "[FeatureDayLog] Cannot open the current account log");
+            }
+        }
         private static void RebaselineDayLogAfterCloudMerge(global::ConditioningControlPanel.Models.AppSettings _) => FeatureDayLog?.Rebaseline("v2 cloud merge");
 
         /// <summary>WPF App.WindowAwareness (App.xaml.cs:3005), the legacy title observer. On Windows and
@@ -845,10 +887,14 @@ namespace ConditioningControlPanel.Avalonia
         {
             var log = new Services.Moderation.ModerationLog(new Services.Moderation.ModerationSession());
             var guard = new Services.Moderation.ModerationGuard();
+            // The old app kept the file in its roaming folder (ModerationCounter()); RoamingData is that folder for a
+            // player and stays inside a CCP_USERDATA_DIR sandbox, so a test hit never lands in the real file.
             var counter = new Services.Moderation.ModerationCounter(
-                Path.Combine(CorePaths.UserData, "moderation-counter.json"));
+                Path.Combine(CorePaths.RoamingData, "moderation-counter.json"));
             try { counter.LoadFromDisk(); }
             catch (Exception ex) { Serilog.Log.Debug("ModerationCounter.LoadFromDisk failed: {Error}", ex.Message); }
+            // Row B76: 7.4.9 kept the file in the local folder; its strikes and cooldown are adopted once.
+            counter.AdoptOnce(Path.Combine(CorePaths.UserData, "moderation-counter.json"));
             CoreModerationLog.CounterProvider = () => counter;
             CoreModerationLog.GuardProvider = () => guard;
             CoreModerationLog.InstanceProvider = () => log;
@@ -1134,6 +1180,8 @@ namespace ConditioningControlPanel.Avalonia
         /// (tests, PanicCheck, VideoCheck) starts synchronously without one, as before.</summary>
         internal static bool SplashOnStartup;
         internal static Action? DesktopStartupCompleted;
+        /// <summary>Set by Program.Main (row C89): the single-instance step-down, the first thing the desktop exit runs.</summary>
+        internal static Action? DesktopExiting;
         /// <summary>Set by Program.Main: second-launch handoffs, routed to the shell once it has opened.</summary>
         internal static Platform.HandoffQueue? Handoffs;
 
@@ -1162,6 +1210,9 @@ namespace ConditioningControlPanel.Avalonia
             // through startup. One UI thread here, so startup yields a frame per step instead.
             var splash = SplashOnStartup && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime
                 ? Views.Windows.SplashScreen.ShowOnOwnThread() : null;
+            // Behind a splash every step already resumes from a frame wait, so the audio step may wait for the
+            // native LibVLC built on a background task; without one startup stays synchronous (inline creation).
+            _audioBehindSplash = splash != null;
             var start = StartBehindSplash(splash, StartDesktop,
                 () => (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow, DesktopStartupCompleted);
             // Without a splash every step completed inline, so a startup failure throws here as before;
@@ -1215,9 +1266,10 @@ namespace ConditioningControlPanel.Avalonia
             Func<Func<double, string, Task>, Task> start, Func<global::Avalonia.Controls.Window?> shell, Action? completed = null)
         {
             if (splash is null) { await start(static (_, _) => Task.CompletedTask); EndStartup(completed); return; }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                await start((progress, status) => { splash.ShowStep(progress, status); return splash.NextFrame(); });
+                await start((progress, status) => { MarkStartupStep(status, clock.ElapsedMilliseconds); splash.ShowStep(progress, status); return splash.NextFrame(); });
             }
             catch (Exception ex)
             {
@@ -1227,9 +1279,12 @@ namespace ConditioningControlPanel.Avalonia
                 splash.CloseImmediate();
                 throw;
             }
+            MarkStartupStep("Showing the shell", clock.ElapsedMilliseconds);
             var window = shell();
             window?.Show();
             splash.SetProgress(1.0, "Ready!");
+            StartupTrace("STARTUP", StartupStepLine("Ready!", clock.ElapsedMilliseconds));
+            Platform.VideoDiag.UiMark("(idle)");
             // WPF App.xaml.cs:4287-4310: the panel is brought forward before AND after the fade; a launcher boot
             // (the panel tucked away by its Opened routing) brings the launcher forward once the splash is gone.
             if (window is { IsVisible: true }) BringToFront(window);
@@ -1239,6 +1294,21 @@ namespace ConditioningControlPanel.Avalonia
                 else if (BootLauncher() is { IsVisible: true } launcher) BringToFront(launcher);
             });
             EndStartup(completed); // WPF App.xaml.cs:4069-4074: initialization has finished successfully.
+        }
+
+        /// <summary>The trace a bug report attaches (video-diag.log); a test seam. Enqueue-only, never a path.</summary>
+        internal static Action<string, string> StartupTrace = Platform.VideoDiag.Log;
+
+        /// <summary>"Loading settings... after 812 ms": one line per splash step, so a report of a window frozen at
+        /// start names the step it froze in. The status is the splash's own fixed English label.</summary>
+        internal static string StartupStepLine(string status, long elapsedMs) => $"{status} after {elapsedMs} ms";
+
+        /// <summary>The UI mark the hang watchdog names ("Startup.Loading settings...") and one trace line.
+        /// Steps before VideoDiag.Start write no line (its Log drops them); the mark is still set.</summary>
+        private static void MarkStartupStep(string status, long elapsedMs)
+        {
+            Platform.VideoDiag.UiMark("Startup." + status);
+            StartupTrace("STARTUP", StartupStepLine(status, elapsedMs));
         }
 
         /// <summary>The launcher a hidden-panel boot routed to (test seam).</summary>
@@ -1323,8 +1393,15 @@ namespace ConditioningControlPanel.Avalonia
             Views.Overlays.WinterHats.Wire();
         }
 
+        private bool _audioBehindSplash;
+
         private async Task StartDesktop(Func<double, string, Task> step)
         {
+            // ccp-bugs #1932: the LibVLC plugin load (321 DLLs, each scanned by an antivirus on a first start) froze the
+            // window for about 9 s on the UI thread. Its native half starts now on a background task; the audio step
+            // below takes the finished engine with an await, and everything the engine publishes stays at that step.
+            var nativeVlc = _audioBehindSplash && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime
+                ? Platform.LibVlcAudio.StartNative(Array.Empty<string>()) : null;
             await step(0.0, "Starting...");
             // WPF OnStartup paints these three while it starts logging and makes its folders (App.xaml.cs:2402,2542,2658);
             // here logging started in Program.Main, but the player reads the same line-up and the bar never runs back.
@@ -1343,13 +1420,12 @@ namespace ConditioningControlPanel.Avalonia
                 _desktopDispatch.Attach();
                 desktop.ShutdownRequested += (_, e) =>
                 {
-                    // WPF App.OnSessionEnding: a logoff or OS shutdown (Avalonia raises this request for both) puts the
-                    // real wallpaper back before anything else, so a "Run with CCP" collage never stays behind as the
-                    // desktop. An ordinary quit gets here too, which only moves the exit's own restore earlier.
+                    Platform.TcLegacySaveReader.Interrupt();
+                    // Stop the toys before a wallpaper restore can block logoff for three seconds.
+                    if (!_shutdownAfterGazeReady) StopHapticsBeforeGazeWait();
                     try { Platform.WallpaperHead.Service?.StopAndFlush(TimeSpan.FromSeconds(3)); }
                     catch (Exception ex) { Serilog.Log.Debug(ex, "wallpaper restore on session end"); }
                     if (_shutdownAfterGazeReady) return;
-                    StopHapticsBeforeGazeWait();
                     // WPF MainWindow.WindowChrome.cs:297-301: close dirty editors before Avalonia walks OwnedWindows.
                     try { Views.Deeper.DeeperEditorWindow.ForceCloseAll(); } catch { }
                     var cleanup = Views.Lab.GazeMinigame.GazeMinigameWindow.PrepareForShutdownAsync();
@@ -1411,8 +1487,9 @@ namespace ConditioningControlPanel.Avalonia
                 // it handed the user's settings back gets them back now, before anything reads them.
                 try
                 {
-                    if (SessionSettingsJournal.HealOnLaunch(CorePaths.UserData, Settings.Current))
-                        Settings.Save();
+                    // Saved at once (HB3); the journals go with the first save after the heal that reaches disk, never
+                    // before it and never on a timer (row B144, KeptRecord).
+                    SessionSettingsJournal.HealOnLaunch(CorePaths.UserData, Settings);
                 }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Session settings heal failed (non-fatal)"); }
                 try { InstallDateRecorder.EnsureRecorded(Settings, CorePaths.UserData, AppDomain.CurrentDomain.BaseDirectory); }
@@ -1455,15 +1532,9 @@ namespace ConditioningControlPanel.Avalonia
                 LocalizationManager.Instance.SetLanguage(Settings.Current.Language);
                 // WPF App.xaml.cs:3652: every Core flip of PanicKeyEnabled repaints the Settings box.
                 LockdownService.PanicKeyUiSync = Views.Controls.AppSettings.DevicesSettingsSection.SyncNoPanicState;
-                // WPF App.xaml.cs:3088: a run killed mid-lockdown gets its real panic key and Strict
-                // Lock back from lockdown_recovery.json before anything reads them.
-                LockdownService.RecoverIfNeeded();
-                Services.Haptics.LockdownDoseRecovery.RecoverIfNeeded(); // WPF App.xaml.cs:3479
-                // WPF App.xaml.cs (main 4adc4c476): a Remote Control session the app died in hands the
-                // controller's strict lock (and any held value) back to the wearer's own. After Lockdown's
-                // recovery, which can put a controller's strict lock back first (RemoteHoldings).
-                try { ConditioningControlPanel.Services.Remote.RemoteWearer.HealOnLaunch(); }
-                catch (Exception ex) { Serilog.Log.Warning(ex, "Remote holdings heal failed (non-fatal)"); }
+                // Row B146: the Lockdown recovery, the Lockdown dose and the remote hand-back heal, in that order, as
+                // one callable sequence (WPF App.xaml.cs:3088, 3479 and main 4adc4c476).
+                LaunchSafetyRecovery.Run();
                 // WPF App.xaml.cs:2738: after every launch heal, so the demo seed's one save writes healed values.
                 try { StartDeeperLibrary(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Deeper library start failed (non-fatal)"); }
@@ -1627,6 +1698,8 @@ namespace ConditioningControlPanel.Avalonia
                     // MainWindow OnLevelUp -> sync, ProfileSyncService.AttachXpNudge outside sessions).
                     var sync = Platform.AccountSeed.Sync = Platform.AccountSeed.NewSync(
                         () => Achievements?.Progress?.UnlockedAchievements, () => Sessions?.IsRunning == true);
+                    sync.ApplyOnUi = async apply => Dispatcher.UIThread.CheckAccess()
+                        ? apply() : await Dispatcher.UIThread.InvokeAsync(apply);
                     WireRecoveredProfileRefresh(sync, () => desktop.MainWindow as Views.Windows.MainShellWindow);
                     // WPF ProfileSyncService: the heartbeat body is also a server tier reading (#4073).
                     sync.HeartbeatIdentityBody = (id, token, body) => Dispatcher.UIThread.Post(() =>
@@ -1670,7 +1743,7 @@ namespace ConditioningControlPanel.Avalonia
                 StartMods();
                 // Once the active mod is known (its overrides key the entries): decode the art the last
                 // launch's first seconds asked for on worker threads, ahead of the shell build that wants it.
-                if (SplashOnStartup) Helpers.StartupArt.Start(StartupArtManifest, Helpers.ModArt.PrewarmOverride, Helpers.ModArt.Prewarm);
+                if (SplashOnStartup) Helpers.StartupArt.Start(StartupArtManifest, Helpers.ModArt.PrewarmOverride, Helpers.ModArt.Prewarm, Helpers.StartupArt.StockList);
                 // Every panic opens Circe's Tab safety hold through this one seam (PanicSurfaces, PanicWatchdog,
                 // a controller's trigger_panic in Core RemoteCommands).
                 ConditioningControlPanel.Services.Safety.PanicChasterHold.Service = () => Platform.ChasterHead.Service;
@@ -1683,7 +1756,6 @@ namespace ConditioningControlPanel.Avalonia
                     // A sandbox settles only against its loopback fake: ChasterHead routes fail closed.
                     Platform.ChasterHead.Service.StartSettle();
                     Platform.ChasterHead.Attach(Platform.ChasterHead.Service, Quests);
-                    (desktop.MainWindow as Views.Windows.MainShellWindow)?.InitializeChasterFlash(Platform.ChasterHead.Service);
                 }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[Chaster] service could not be built"); }
                 // WPF App.xaml.cs FRIENDS: no request at build; a new identity is the sign-in moment to poll now.
@@ -1782,7 +1854,17 @@ namespace ConditioningControlPanel.Avalonia
                 // Console as well as Serilog: this head configures no Serilog sink yet.
                 try
                 {
-                    var vlc = new Platform.LibVlcAudio();
+                    var vlcClock = System.Diagnostics.Stopwatch.StartNew();
+                    Platform.LibVlcAudio vlc;
+                    if (nativeVlc is null) vlc = new Platform.LibVlcAudio();
+                    else
+                    {
+                        // Never .Result here: the await leaves the UI thread free while the plugins load.
+                        var native = await nativeVlc;
+                        StartupTrace("STARTUP", $"LibVLC built off the UI thread in {native.ElapsedMs} ms, waited {vlcClock.ElapsedMilliseconds} ms");
+                        vlc = new Platform.LibVlcAudio(native);
+                    }
+                    StartupTrace("STARTUP", $"LibVLC created in {vlcClock.ElapsedMilliseconds} ms");
                     vlc.Seed();
                     Platform.BrainDrainPlayer.Instance = new Platform.BrainDrainPlayer(vlc.PrepareVoice);
                     CoreEngine.StartBrainDrain = Platform.BrainDrainPlayer.Instance.Start;
@@ -1791,7 +1873,7 @@ namespace ConditioningControlPanel.Avalonia
                     // A device change re-arms a tripped output breaker at once (WPF AudioService.Playback.cs:466).
                     vlc.StartEndpointWatcher();
                     // Mind wipe plays through the same LibVLC (WPF App.MindWipe, App.xaml.cs:385).
-                    new Platform.MindWipePlayer(vlc.PlayVoice, vlc.PrepareVoice) { CleanSlate = secs => Achievements?.TrackMindWipeDuration(secs) }.Seed();
+                    new Platform.MindWipePlayer(vlc.PlayMindWipeVoice, vlc.PrepareVoice) { CleanSlate = secs => Achievements?.TrackMindWipeDuration(secs) }.Seed();
                     Console.WriteLine("[Audio] LibVLC seeded CoreAudio");
                 }
                 catch (Exception ex)
@@ -1907,8 +1989,7 @@ namespace ConditioningControlPanel.Avalonia
                 WardrobeCatalog.ProgressProvider = () => Achievements?.Progress;
                 // WPF App.xaml.cs:2662: the Spiral rail day log, once Achievements and Settings are up.
                 // Its loss must not cost the launch.
-                try { FeatureDayLog = new FeatureDayLogService(() => Achievements?.Progress); }
-                catch (Exception exDayLog) { Serilog.Log.Warning(exDayLog, "[FeatureDayLog] service construction failed; per-day feature use is not recorded this run"); }
+                SwitchDayLog(CoreSettings.Current.UnifiedId ?? Platform.AccountSeed.LastKnownUnifiedId, startup: true);
                 // WPF ProfileSyncService.cs:2187: minutes another device banked belong to other days, not today.
                 ProfileAdopt.ConditioningMinutesLifted -= RebaselineDayLogAfterCloudMerge;
                 ProfileAdopt.ConditioningMinutesLifted += RebaselineDayLogAfterCloudMerge;
@@ -2040,6 +2121,8 @@ namespace ConditioningControlPanel.Avalonia
                 // init (then its own 500 ms), not after the first frame; this is the first point with a shell to own it.
                 _ = Platform.AppUpdater.StartupAsync(shell);
                 Platform.AfterFirstFrame.Schedule(shell, StartRichPresence);
+                // Windows: the 7.4.7 T&C save, read once in the background 20 s after the first frame (TcLegacySaveReader).
+                Platform.AfterFirstFrame.Schedule(shell, Platform.TcLegacySaveReader.ScheduleAfterStart);
                 CoreEngine.StartedHook = shell.OnEngineStarted;
                 CoreEngine.StoppedHook = shell.OnEngineStopped;
                 Sessions.Ticked += shell.OnSessionTick;
@@ -2416,7 +2499,11 @@ namespace ConditioningControlPanel.Avalonia
         {
             try { shell?.CancelAutonomyPulses(); } catch (Exception ex) { Serilog.Log.Debug("Exit pulse cancel failed: {E}", ex.Message); }
             // WPF SettleTemporarySettingsForExit (WindowChrome.cs:406): a connected controller's strict lock goes back too.
-            try { if (Views.Tabs.RemoteControlTabView.Relay is { IsValueCreated: true } relay) relay.Value.ReleaseHoldingsForExit(); }
+            try { if (Views.Tabs.RemoteControlTabView.Relay is { IsValueCreated: true } relay)
+                {
+                    try { relay.Value.ReleaseHoldingsForExit(); }
+                    finally { _ = relay.Value.NotifyExitOnce(); }
+                } }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: remote holdings release failed"); }
             try { save(); }
             catch { /* SettingsService logs save failures; exit must continue */ }
@@ -2513,7 +2600,11 @@ namespace ConditioningControlPanel.Avalonia
 
         private static volatile string _exitStep = "start";
         /// <summary>ccp-bugs #1704: what the exit is doing now, for the backstop's log line.</summary>
-        internal static void ExitStep(string step) => _exitStep = step;
+        internal static void ExitStep(string step)
+        {
+            _exitStep = step;
+            try { Serilog.Log.Information("Exit: {Step}", step); } catch { }
+        }
 
         /// <summary>Covers the bounded waits below (about 10 s worst case) with margin.</summary>
         internal const int ExitBackstopMs = 15000;
@@ -2534,11 +2625,18 @@ namespace ConditioningControlPanel.Avalonia
 
         private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)
         {
+            // Row C89: a copy running without the instance mutex lets go of its marker first, so a relaunch during
+            // this exit runs as the new copy and never ends this one.
+            try { DesktopExiting?.Invoke(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the single-instance step-down failed"); }
             try { Platform.RaceEngineDownload.Cancel(); } catch (AggregateException) { }
-            Views.Games.LinuxRaceHost.DisposeAll();
+            // Row B219: a throw in these two bare lines skipped the whole exit, the toys' stop included.
+            try { Views.Games.LinuxRaceHost.DisposeAll(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the Linux race host dispose failed"); }
             if (Interlocked.Exchange(ref _exitHandled, 1) != 0) return;
             _exiting = true;
-            Platform.LoginStreakHead.Stop();
+            try { Platform.LoginStreakHead.Stop(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the login streak stop failed"); }
             ClearCrashSentinelsOnExit();
             Platform.UiHangWatchdog.ClearSentinelOnCleanExit();
 
@@ -2546,6 +2644,7 @@ namespace ConditioningControlPanel.Avalonia
             // server-side watchdog, so a toy not countermanded here keeps running after the app is gone.
             Services.Haptics.Core.MockProviderV2.Toast = null;
             StopHapticsForExit();
+            Views.Windows.MainShellWindow.FinishPackMoveOnExit();
             try { Views.Overlays.HapticMockToast.Close(); } catch (Exception ex) { Serilog.Log.Debug(ex, "Mock haptics feedback close failed"); }
 
             // #1704: save now, so a teardown step that hangs below cannot lose the session; the saves further
@@ -2601,7 +2700,15 @@ namespace ConditioningControlPanel.Avalonia
 
             ExitStep("final sync push and saves");
             // WPF App.OnExit: a best-effort final push, capped at 2 s (off the UI thread, as WPF's Task.Run).
-            try { if (Platform.AccountSeed.Sync is { Loaded: true } sync) System.Threading.Tasks.Task.Run(() => sync.PushAsync("shutdown")).Wait(TimeSpan.FromSeconds(2)); }
+            try
+            {
+                var push = Platform.AccountSeed.Sync is { Loaded: true } sync
+                    ? System.Threading.Tasks.Task.Run(() => sync.PushOnExitAsync())
+                    : System.Threading.Tasks.Task.CompletedTask;
+                var stop = Views.Tabs.RemoteControlTabView.Relay is { IsValueCreated: true } relay
+                    ? relay.Value.NotifyExitOnce() : System.Threading.Tasks.Task.CompletedTask;
+                System.Threading.Tasks.Task.WhenAll(push, stop).Wait(TimeSpan.FromSeconds(2));
+            }
             catch { /* never block exit */ }
             Platform.AccountSeed.Sync?.StopHeartbeat();
             Platform.ActivityIdleSource.Stop();   // WPF App.OnExit: ActivityTracker?.Dispose()

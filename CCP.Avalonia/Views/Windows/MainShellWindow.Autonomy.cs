@@ -149,7 +149,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // WPF RemoteControlService.cs:1476: start/stop the runtime, not the saved switch.
         private bool RemoteAutonomyCommand(bool start)
         {
-            if (start) return Autonomy.Start();
+            // Row B46 (owner call "panic ends Takeover"): after a panic only the member's own start brings her back,
+            // as every local start already asks; a controller's start is refused until then.
+            if (start) return !AutonomyStoppedForPanic && Autonomy.Start();
             Autonomy.Stop();
             CancelAutonomyPulses();
             return true;
@@ -199,6 +201,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void PerformAutonomy(AutonomyActionType a, bool announced = false)
         {
             if (!Autonomy.IsEnabled) return;   // stopped while the post was queued
+            // Skip the selected action here so the scheduler cannot substitute a different effect.
+            if ((a == AutonomyActionType.Flash && ConditioningControlPanel.Services.UI.DndGuard.ShouldSuppressFlashes())
+                || (a == AutonomyActionType.Video && ConditioningControlPanel.Services.UI.DndGuard.ShouldSuppressVideos()))
+            {
+                ConditioningControlPanel.Services.UI.DndGuard.LogSuppressionThrottled($"Takeover {a}");
+                return;
+            }
             var previousAutonomy = CompanionCore.AutonomyActionInProgress;
             CompanionCore.AutonomyActionInProgress = () => Autonomy.IsEnabled;
             try

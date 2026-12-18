@@ -890,9 +890,10 @@ export function createUi({ doc = document, init = {}, audio, extras = {} }) {
         /* The live budget (ui/live-budget.js): seats for canvases, loops and videos, the sheet's object first. */
         const st = doc.createElement('style'); st.id = 'live-budget-css'; st.textContent = LIVE_BUDGET_CSS; doc.head.appendChild(st);
         ui.liveBudget = startLiveBudget({ doc, win, budget: BUDGET, sheet: () => shell.sheetState(), held: () => engine.paused || engine.suspended });
-        /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time. */
+        /* The pile (ui/pile.js): everything that interrupts comes through one slot above the button, one at a time.
+           Lane P (Christmas update): fit passes `opening`, so the cockpit can hold EMI's quiz until it has room. */
         ui.pile = cockpit
-          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h, el) => cockpit.popupPlace(w, h, el), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone(), gate: autoGate,
+          ? startPile({ doc, win, slot: () => cockpit.popupRect(), fit: (w, h, el, opening) => cockpit.popupPlace(w, h, el, opening), emi: () => cockpit.emiAt(), skip: ['#l-banner > *', '#tc-tips > *'], hold: () => cockpit.toyOpen, gone: () => cockpit.popupGone(), gate: autoGate,
             arrive: (el, src) => { if (arrivalGuarded(src)) ui.arrivalGuard?.guard(el, { hold: holdFor(src) }); } })
           : startPile({ doc, win, slot: () => shell.slotRect() });
         ui.cockpit = cockpit;

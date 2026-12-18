@@ -51,15 +51,16 @@ public static class KeywordMatchRules
     {
         if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(keyword)) return false;
         var words = keyword.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return Match(text, @"\b" + string.Join(@"\s+", words.Select(Regex.Escape)) + @"\b", true);
+        return Match(text, @"\b" + string.Join(@"\s+", words.Select(Regex.Escape)) + @"\b");
     }
 
-    public static bool Match(string text, string pattern, bool cultureInvariant = false)
+    /// <summary>Row B236: case is folded the same way on every regional format (a Turkish or Azeri member's regex
+    /// trigger no longer behaves unlike the plain-text match).</summary>
+    public static bool Match(string text, string pattern)
     {
         try
         {
-            return Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase |
-                (cultureInvariant ? RegexOptions.CultureInvariant : RegexOptions.None), TimeSpan.FromMilliseconds(100));
+            return Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
         }
         catch (ArgumentException) { return false; }
         catch (RegexMatchTimeoutException) { return false; }

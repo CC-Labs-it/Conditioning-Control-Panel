@@ -212,18 +212,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             catch (Exception ex) { Log.Debug("Tease face decode: {E}", ex.Message); return (new(), 0, false); }
         }
 
+        private static int _teaseGeneration;
+
         /// <param name="picture">A Flash Images bubble's picture; null picks a tease face.</param>
         private static async void LoadTeaseFace(AmbientBubble bubble, string? picture = null)
         {
             // A remote pick is "\0poster[\0clip]" (ChaosGifCascadeOverlay.PickFiles); the face is the cached poster.
-            var path = picture?.StartsWith('\0') == true ? picture.Split('\0')[1] : picture ?? PickTeaseFace(CorePaths.EffectiveAssets, Field.Random);
-            if (path == null) return;
+            var generation = _teaseGeneration;
+            var path = picture?.StartsWith('\0') == true ? picture.Split('\0')[1] : picture;
+            if (path == null)
+            {
+                var root = CorePaths.EffectiveAssets;
+                var seed = Field.Random.Next();
+                path = await Task.Run(() => PickTeaseFace(root, new Random(seed)));
+                if (path == null || generation != _teaseGeneration || !Field.Bubbles.Contains(bubble) || bubble.Popping) return;
+            }
             bool slot = _teaseAnimated < MaxAnimatedTease(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier) && (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
                 || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase));
             if (slot) _teaseAnimated++;
             var (frames, delay, animated) = await Task.Run(() => DecodeTeaseFace(path, Math.Clamp((int)(bubble.Size * .86), 64, 512), slot, teaseCap: picture == null));
             if (slot && !animated) _teaseAnimated--;
-            if (!Field.Bubbles.Contains(bubble) || bubble.Popping)
+            if (generation != _teaseGeneration || !Field.Bubbles.Contains(bubble) || bubble.Popping)
             {
                 foreach (var frame in frames) frame.Dispose();
                 if (animated) _teaseAnimated--;
@@ -608,6 +617,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _pending = false;
             _spawnTimer?.Stop();
             _spawnTimer = null;
+            _teaseGeneration++;
             Field.Bubbles.Clear();
             ClearSkinFx();   // WPF PopAllBubbles :2366: and every skin pop burst
             PruneTeaseFaces();   // WPF PopAllBubbles: force-destroy, no animation
@@ -1149,6 +1159,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ClearEStimHops();
             ChaosRunHost.ClearBodyBuzzHops();
             Field.Held = false;
+            _teaseGeneration++;
             Field.Bubbles.Clear();
             ClearSkinFx();
             ChaosRipples.Clear();   // hand-ported from #4776: no ripple or hover outlives the field
@@ -1915,6 +1926,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal Window? StageWindow { get; private set; }
         /// <summary>Cached (no per-frame closure); a closed window's late frame is ignored.</summary>
         internal readonly Action<TimeSpan> FrameCallback;
+        private readonly Func<int, int, bool> _hitsPixel;
 
         /// <summary>--render-all only: two bubbles on a grey backdrop (the proof PNG has no desktop).</summary>
         internal BubbleOverlayWindow() : this(0, new PixelRect(0, 0, 1280, 720), 1)
@@ -1948,6 +1960,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             CanResize = false;
             Content = _layer = new Layer(this);
             Closed += (_, _) => ReleaseStage(restore: false);
+            _hitsPixel = HitsPixel;
             FrameCallback = now => { if (BubbleOverlay.IsFrameOwner(this)) BubbleOverlay.OnFrame(now); };
             PointerPressed += OnPressed;
             PointerEntered += (_, e) => UpdateHover(e);
@@ -2100,19 +2113,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             BubbleOverlay.PointerHold(held, (Bounds.X + p.X * rs) / Scaling, (Bounds.Y + p.Y * rs) / Scaling);
         }
 
-        /// <summary>After a step: input region = live clickable bubbles here; repaint if any were drawn.
-        /// Returns false if the platform refused a fallback click-through window so the caller can stop cleanly.</summary>
-        internal bool Sync()
+        // On Windows WS_EX_TRANSPARENT depends on one cursor pixel, never on a full
+        // rasterised disc. Use the same DIP conversion and hit test as HandlePressed.
+        internal bool HitsPixel(int x, int y)
+        {
+            if ((uint)x >= (uint)Bounds.Width || (uint)y >= (uint)Bounds.Height) return false;
+            var px = (Bounds.X + x) / Scaling;
+            var py = (Bounds.Y + y) / Scaling;
+            foreach (var b in BubbleOverlay.Field.Bubbles)
+                if (AcceptsInput(b) && b.Contains(px, py)) return true;
+            return false;
+        }
+
+        private bool AcceptsInput(AmbientBubble b) =>
+            b.Screen == Index && b.Clickable && !b.Popping && !b.ClaimedByAvatar && b.Size > 0;
+
+        private void BuildInputRects()
         {
             var n = 0;
             var bubbles = BubbleOverlay.Field.Bubbles;
             for (var i = 0; i < bubbles.Count; i++)
             {
                 var b = bubbles[i];
-                if (b.Screen != Index || !b.Clickable || b.Popping || b.ClaimedByAvatar || b.Size <= 0) continue;
+                if (!AcceptsInput(b)) continue;
                 // WPF BubbleService.cs:661/:3023-3027: the shared-host hook tests a physical-pixel disc;
                 // :581 and :3013 exclude non-clickable and popping bubbles.
-                // Both native backends already accept unions of rectangles: rasterise each
+                // X11 needs a union of rectangles: rasterise each
                 // physical pixel row, clipped to this screen. Keep the buffer across frames.
                 var cx = b.CenterX * Scaling - Bounds.X;
                 var cy = b.CenterY * Scaling - Bounds.Y;
@@ -2145,6 +2171,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
             }
             InputRectCount = n;
+        }
+
+        /// <summary>Refresh the click region and repaint the live field. A refused fallback stops the run.</summary>
+        internal bool Sync()
+        {
+            var target = HostedOnDemand ? StageWindow : this;
+            var handle = target?.TryGetPlatformHandle();
+            var poll = X11Overlay.BackendOf(handle) == OverlayBackend.Win32;
+            if (poll) InputRectCount = 0;
+            else BuildInputRects();
             var drawn = HasBubbles() || BubbleOverlay.HasSkinFx(Index);
             if (HostedOnDemand)
             {
@@ -2159,6 +2195,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (_stage != null && !BubbleOverlay.OnDemandStageAllowed) ReleaseStage(restore: false);
                 if (_stage == null && !AcquireOnDemandStage())
                 {
+                    // On a transition use the full shape for the pre-map check on the new window.
+                    if (poll) BuildInputRects();
                     // Stage refused mid-run: fall back to showing this classic window only if click-through is accepted.
                     if (!IsVisible && !BubbleOverlay.ConfigureWindow(this, InputRectCount))
                     {
@@ -2175,14 +2213,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 if (StageWindow is { } sw)
                 {
-                    SharedOverlayHost.SetInputRects(sw, this, Rects, InputRectCount);   // joined with any clickable flash on the stage
+                    SharedOverlayHost.SetInputRects(sw, this, Rects, InputRectCount, poll ? _hitsPixel : null);
                 }
                 _layer.InvalidateVisual();
                 _lastCount = 1;
                 return true;
             }
             if (!drawn && _lastCount == 0) return true;   // stayed empty: region already empty, nothing to repaint
-            X11Overlay.SetInputRects(this, Rects, InputRectCount);
+            if (poll) Win32Overlay.SetInputRects(this, handle!.Handle, Rects, 0, _hitsPixel);
+            else X11Overlay.SetInputRects(this, Rects, InputRectCount);
             _layer.InvalidateVisual();
             _lastCount = drawn ? 1 : 0;
             return true;

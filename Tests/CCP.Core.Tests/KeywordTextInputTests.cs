@@ -51,6 +51,17 @@ public sealed class KeywordTextInputTests
         Assert.False(KeywordMatchRules.Match("anything", "["));
     }
 
+    // Row B236: a regex trigger folds case the same way on a Turkish regional format as everywhere else.
+    [Fact]
+    public void ARegexTriggerInLowerCaseFiresOnUpperCaseTextUnderTurkishFormats()
+    {
+        using var culture = new CCP.Testing.CultureScope("tr-TR");
+        Assert.False(System.Text.RegularExpressions.Regex.IsMatch("INFO", "info",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase));   // the premise: this culture folds i and I apart
+        var trigger = new KeywordTrigger { Id = "regex", Keyword = "info", MatchType = KeywordMatchType.Regex };
+        Assert.Equal(new[] { trigger }, KeywordMatchRules.Collect(new List<KeywordTrigger> { trigger }, "INFO", Time, _ => false));
+    }
+
     [Fact]
     public void MuteIsCaseInsensitiveAlwaysAppliesHardCooldownAndOnlyExtends()
     {

@@ -1041,8 +1041,8 @@
           <!-- Browser header: site, page controls, fold, status and pop-out. -->
           <Grid Grid.Row="0" Margin="0,0,0,4">
             <!-- WPF SettingsTabView.xaml:1231-1244: label, site toggle, reload + zoom (their own Auto column,
-                 #1694), the fold arrow's star column (MinWidth 136 = its MinWidth + margins), status, webcam,
-                 mute, pop out. -->
+                 #1694), the fold arrow's star column (MinWidth 136 = its MinWidth + margins), pop out, webcam,
+                 mute and a flexible status column so localized status cannot displace the buttons (#1935). -->
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="Auto"/>
@@ -1051,7 +1051,7 @@
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*" MinWidth="0"/>
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <fx:IconGlyph Kind="Globe" Size="13" Margin="0,0,6,0" VerticalAlignment="Center"
@@ -1133,12 +1133,13 @@
             </Panel>
             </Panel>
             <!-- Status indicator -->
-            <TextBlock Grid.Column="4" x:Name="TxtBrowserStatus" Text="{loc:Str label_loading}"
+            <TextBlock Grid.Column="7" x:Name="TxtBrowserStatus" TextTrimming="CharacterEllipsis"
+                       IsVisible="{Binding !#DeeperBrowserBadge.IsVisible}" Text="{loc:Str label_loading}"
                        Foreground="{DynamicResource PinkBrush}" FontSize="10"
                        VerticalAlignment="Center" Margin="0,0,8,0"/>
             <!-- Deeper auto-bind badge (Phase 9). Shows when an enhancement is active for the
                  current page. -->
-            <Border Grid.Column="4" x:Name="DeeperBrowserBadge" IsVisible="False"
+            <Border Grid.Column="7" x:Name="DeeperBrowserBadge" ClipToBounds="True" IsVisible="False"
                     Background="{DynamicResource DeeperAccentTransparent20Brush}"
                     BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1"
                     CornerRadius="3" Padding="6,1" Margin="0,0,8,0"
@@ -1148,7 +1149,7 @@
                             TextElement.Foreground="{DynamicResource DeeperAccentBrush}"
                             TextElement.FontSize="9" TextElement.FontWeight="SemiBold"/>
             </Border>
-            <!-- Webcam Tracking toggle - inline, between the status badge and the pop-out.
+            <!-- Webcam Tracking toggle - inline, between pop-out and mute.
                  Off: "📷 Webcam"  On: "📷 Webcam On" (label updated in code-behind from
                  OnTrackingStateChanged). Click runs the consent → calibrate → start flow if
                  needed; second click stops tracking. -->
@@ -1168,7 +1169,7 @@
               <fx:IconGlyph x:Name="TxtBrowserMute" Kind="Speaker2" Size="14"/>
             </Button>
             <!-- Pop Out button -->
-            <Button Grid.Column="7" x:Name="BtnPopOutBrowser"
+            <Button Grid.Column="4" x:Name="BtnPopOutBrowser" Margin="0,0,6,0"
                     Theme="{StaticResource SolidPinkButton}"
                     ToolTip.Tip="{loc:Str tooltip_pop_out_browser_to_resizable_window}"
                     FontSize="9" Padding="6,3" VerticalAlignment="Center">

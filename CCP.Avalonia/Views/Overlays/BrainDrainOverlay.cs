@@ -38,8 +38,11 @@ internal static class BrainDrainOverlay
     private static readonly DispatcherTimer FirstFrameWatchdog = new() { Interval = TimeSpan.FromSeconds(3) };
     private static bool _receivedFrame;
     internal static DateTime LastNoticeUtc = DateTime.MinValue;
-    private static void NotifyNoFrames()
+    private static long _frameStart;
+    private static void NotifyNoFrames(string cause)
     {
+        Serilog.Log.Information("Brain Drain: no frames after {Seconds:F2}s ({Cause})",
+            System.Diagnostics.Stopwatch.GetElapsedTime(_frameStart).TotalSeconds, cause);
         var now = DateTime.UtcNow;
         if (now - LastNoticeUtc < TimeSpan.FromMinutes(5)) return;
         LastNoticeUtc = now;
@@ -53,7 +56,8 @@ internal static class BrainDrainOverlay
     /// pump blurs and melts what it hands over (Core <c>BrainDrainFrameFx</c>).</summary>
     internal static Func<PixelRect, TimeSpan, PumpLook, BrainDrainCapturePump?> CreatePump = (bounds, interval, look) => DesktopFrames.OnWindows()
         ? new BrainDrainCapturePump(bounds, interval, look.Downscale, look.Melt, look.NoiseShort)
-        : DesktopFrames.Source is { } source
+        // A refused portal retains its source. A pump here would rebuild the KWin fallback every tick.
+        : DesktopFrames.Source is { Usable: true } source
             ? new BrainDrainCapturePump(() => source.Capture(bounds, look.Downscale), interval, look.Downscale, look.Melt, look.NoiseShort)
             : null;
     /// <summary>True where the drain draws frames of its own (Windows, and Linux with a frame source). Those frames win over
@@ -180,7 +184,7 @@ internal static class BrainDrainOverlay
         FirstFrameWatchdog.Tick += (_, _) => {
             FirstFrameWatchdog.Stop();
             if (Frames.Count > 0 && !_receivedFrame && DesktopFrames.Pending()) { FirstFrameWatchdog.Start(); return; }   // the share dialog is open
-            if (Frames.Count > 0 && !_receivedFrame) NotifyNoFrames();
+            if (Frames.Count > 0 && !_receivedFrame) NotifyNoFrames("first frame timeout");
         };
 
     }
@@ -372,6 +376,7 @@ internal static class BrainDrainOverlay
         if (!baseWants && !LentActive)
         { BeginFadeOut(); _blurUnavailableLogged = false; _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5; return; } // WPF :2247,2577-2579, :3991.
         if (_fadingOut) { _fadingOut = false; StartFade(); }   // wanted again before the fade finished
+        if (Hosts.Count == 0) _frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
         if (ReferenceEquals(Prepare, DefaultPrepare) && !CanUseDesktopBlur())
         {
             EndRun();
@@ -379,7 +384,7 @@ internal static class BrainDrainOverlay
             {
                 _blurUnavailableLogged = true;
                 Serilog.Log.Information("Brain Drain: compositor blur unavailable on this desktop; skipped");
-                NotifyNoFrames();   // the old failure path's rate-limited toast, so the switch is not silently dead
+                NotifyNoFrames("compositor blur unavailable");   // the old failure path's rate-limited toast, so the switch is not silently dead
             }
             return;
         }
@@ -389,7 +394,7 @@ internal static class BrainDrainOverlay
         if (Frames.Count > 0 && !FramesAvailable()) TearDownHosts();
         if (utcNow < _retryAfterUtc) return;
         var screens = Screens(_owner);
-        if (screens.Count == 0) { EndRun(); NotifyNoFrames(); return; } // WPF OverlayService.cs:2324-2330.
+        if (screens.Count == 0) { EndRun(); NotifyNoFrames("no screens"); return; } // WPF OverlayService.cs:2324-2330.
         // WPF BrainDrainLayer.GetTargetScreens (:589-598): the global "Show content on" pick (all, primary, or one pinned monitor).
         var primary = Math.Max(0, screens.ToList().FindIndex(x => x.IsPrimary));
         var targets = PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor,
@@ -436,7 +441,7 @@ internal static class BrainDrainOverlay
                             continue;
                         }
                     }
-                    w.Close(); TearDownHosts(); Serilog.Log.Warning("Brain Drain: capture protection or compositor blur unavailable"); NotifyNoFrames(); return;
+                    w.Close(); TearDownHosts(); Serilog.Log.Warning("Brain Drain: capture protection or compositor blur unavailable"); NotifyNoFrames("capture protection or blur unavailable"); return;
                 }
                 catch { w.Close(); TearDownHosts(); return; }
             }

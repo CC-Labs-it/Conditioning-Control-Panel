@@ -30,11 +30,126 @@ public sealed class PanicLeftoversTests
         slot.SetValue(null, playlist);
         try
         {
-            await Task.Run(PanicWatchdog.Teardown);
+            await RunRealTeardownAsync();
             await global::Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { });
             Assert.False(playlist.IsPlaying);
         }
         finally { slot.SetValue(null, previous); }
+    });
+
+    /// <summary>Row B77 (review PK1 a): the off-thread fallback stops the audio-sync drive and the funscript, both
+    /// BEFORE the mixer's panic stop, as the panic pass does.</summary>
+    [Fact]
+    public Task TheFallbackStopsAudioSyncAndTheFunscriptBeforeTheMixer() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var steps = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        PanicWatchdog.StepStarting = steps.Enqueue;
+        try { await RunRealTeardownAsync(); }
+        finally { PanicWatchdog.StepStarting = null; }
+        var order = steps.ToArray();
+        int sync = Array.IndexOf(order, "audio sync"), fun = Array.IndexOf(order, "funscript"), mixer = Array.IndexOf(order, "haptics");
+        Assert.True(sync >= 0, "no audio-sync step");
+        Assert.True(fun >= 0, "no funscript step");
+        Assert.True(sync < fun && fun < mixer, string.Join(", ", order));
+    });
+
+    /// <summary>Row B88 (review PK1 b): after every toy step the fallback silences the radio, the companion's voice,
+    /// the whispers and the videos. Row C41: where a fake can see it, each step is seen to act, not only named: the
+    /// companion's clip and the whisper clip are stopped, a video player goes to level 0, and the quiet is armed.</summary>
+    [Fact]
+    public Task TheFallbackSilencesTheSoundsAfterTheToys() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var steps = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        int voiceStopped = 0, whisperStopped = 0;
+        var whisperSlot = typeof(global::ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalWhisperShow)
+            .GetField("_stopWhisper", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        global::ConditioningControlPanel.Avalonia.CompanionEffects.TakeSoundSlot(() => Interlocked.Increment(ref voiceStopped));
+        whisperSlot.SetValue(null, (Action)(() => Interlocked.Increment(ref whisperStopped)));
+        using var silenced = new ManualResetEventSlim();
+        var pump = new global::ConditioningControlPanel.Avalonia.Views.Overlays.VlcVolumePump();
+        var player = pump.Add(level => { if (level == 0) silenced.Set(); }, 60);
+        var quiet = false;
+        PanicWatchdog.StepStarting = steps.Enqueue;
+        try { await RunRealTeardownAsync(() => quiet = global::ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()); }
+        finally
+        {
+            PanicWatchdog.StepStarting = null;
+            whisperSlot.SetValue(null, null);
+        }
+        var order = steps.ToArray();
+        var lastToy = Array.IndexOf(order, "remote haptics");
+        Assert.True(lastToy >= 0, string.Join(", ", order));
+        foreach (var name in new[] { "radio", "companion voice", "whispers", "video volume" })
+            Assert.True(Array.IndexOf(order, name) > lastToy, name + " missing or before the toys: " + string.Join(", ", order));
+        Assert.Equal(1, Volatile.Read(ref voiceStopped));
+        Assert.Equal(1, Volatile.Read(ref whisperStopped));
+        Assert.True(silenced.Wait(TimeSpan.FromSeconds(5)), "the video player never went to level 0");
+        Assert.True(quiet, "the panic quiet was not armed");
+        await player.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
+    });
+
+    /// <summary>Row C41: the real teardown arms the quiet-after-panic window, the engine hold and the panic count;
+    /// a test that runs it puts all three back, so they never leak into the tests after it.</summary>
+    private static async Task RunRealTeardownAsync(Action? whileArmed = null, Action? before = null, Action? run = null)
+    {
+        var saved = global::ConditioningControlPanel.Services.Safety.PanicAftermath.SnapshotForTest();
+        try
+        {
+            before?.Invoke();
+            await Task.Run(run ?? PanicWatchdog.Teardown);
+            whileArmed?.Invoke();
+        }
+        finally
+        {
+            global::ConditioningControlPanel.Services.Safety.PanicAftermath.RestoreForTest(saved);
+        }
+    }
+
+    /// <summary>Row C41: after a real teardown the aftermath reads as it did before it.</summary>
+    [Fact]
+    public Task ARealTeardownLeavesTheAftermathAsItFoundIt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        global::ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+        var panics = global::ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount;
+        await RunRealTeardownAsync();
+        Assert.False(global::ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced());
+        Assert.False(global::ConditioningControlPanel.Services.Safety.PanicAftermath.HoldsEngineRestart);
+        Assert.Equal(panics, global::ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount);
+    });
+
+    /// <summary>Row B88: a sound stop that hangs (here the companion's clip slot) is left behind after its bound and the
+    /// next step, the whisper stop, still runs at once.</summary>
+    [Fact]
+    public Task AHungSoundStepIsLeftBehindAndTheWhisperStopStillRuns() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var hold = new ManualResetEventSlim();
+        var whisperStopped = 0;
+        var whisperSlot = typeof(global::ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalWhisperShow)
+            .GetField("_stopWhisper", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        global::ConditioningControlPanel.Avalonia.CompanionEffects.TakeSoundSlot(() => hold.Wait(TimeSpan.FromSeconds(20)));
+        whisperSlot.SetValue(null, (Action)(() => Interlocked.Increment(ref whisperStopped)));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try { await RunRealTeardownAsync(); }
+        finally { hold.Set(); whisperSlot.SetValue(null, null); }
+        Assert.Equal(1, Volatile.Read(ref whisperStopped));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(8), $"the fallback waited {clock.Elapsed} on a hung step");
+    });
+
+    /// <summary>Row C35: the four sound steps start together and are joined once. Here the companion's clip stop
+    /// finishes only once the whisper stop has run: joined one after another it would be left behind at its bound.</summary>
+    [Fact]
+    public Task TheSoundStepsStartTogetherAndAreJoinedOnce() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var whisperRan = new ManualResetEventSlim();
+        var leftBehind = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var whisperSlot = typeof(global::ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalWhisperShow)
+            .GetField("_stopWhisper", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        global::ConditioningControlPanel.Avalonia.CompanionEffects.TakeSoundSlot(() => whisperRan.Wait(TimeSpan.FromSeconds(5)));
+        whisperSlot.SetValue(null, (Action)whisperRan.Set);
+        PanicWatchdog.StepLeftBehind = leftBehind.Enqueue;
+        try { await RunRealTeardownAsync(); }
+        finally { PanicWatchdog.StepLeftBehind = null; whisperRan.Set(); whisperSlot.SetValue(null, null); }
+        Assert.DoesNotContain("companion voice", leftBehind);   // row C52: the finally's Set made an IsSet check vacuous
     });
 
     [Fact]

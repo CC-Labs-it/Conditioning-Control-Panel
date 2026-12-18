@@ -81,7 +81,7 @@ internal sealed class LockCardDeadManSwitch
         Action<Action>? postRecovery = null, Action<(IntPtr Handle, OverlayBackend Backend)[]>? drop = null,
         Action<string>? kill = null, Func<bool>? shuttingDown = null, Action? recovered = null, int intervalMs = 1000)
     {
-        _clock = clock ?? (() => Environment.TickCount64);
+        _clock = clock ?? WatchdogClock.AwakeMs;
         _ping = ping ?? PingUiThread;
         _postRecovery = postRecovery ?? (a => Dispatcher.UIThread.Post(a, DispatcherPriority.Send));
         _drop = drop ?? DropCovers;
@@ -283,6 +283,7 @@ internal sealed class LockCardDeadManSwitch
 
     private static void Kill(string message)
     {
+        ToyLastStop.Run();   // row B29: one bounded last stop for the toys (at most 500 ms), never in the way of the kill
         Thread.Sleep(500);   // as WPF: let the file sink write the Fatal line first
         Environment.FailFast(message);
     }

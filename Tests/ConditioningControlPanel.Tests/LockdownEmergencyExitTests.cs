@@ -138,12 +138,12 @@ public class LockdownEmergencyExitTests
     public void LastActiveDuration_IsMeasuredFromStartedAt_NotTheRebasedClock()
     {
         var deactivate = Body(LockdownSource(), "public void Deactivate()");
-        Assert.Contains("LastActiveDuration = UtcNow() - _startedAt;", deactivate);
+        Assert.Contains("LastActiveDuration = ReadClock() - _startedAt;", deactivate);
 
         // ...and RestartTimer must never touch it, or the separation is decorative.
         var restart = Body(LockdownSource(), "public void RestartTimer(string reason)");
         Assert.DoesNotContain("_startedAt", restart);
-        Assert.Contains("_activatedAt = UtcNow();", restart);
+        Assert.Contains("_activatedAt = ReadClock();", restart);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public class LockdownEmergencyExitTests
         // swallows its own first system-key attempt.
         var activate = Body(LockdownSource(), "public void Activate(TimeSpan duration)");
         Assert.Contains("_lastSysKeyAttempt = DateTime.MinValue;", activate);
-        Assert.Contains("_startedAt = _activatedAt;", activate);
+        Assert.Contains("_lastClock = _startedAt = _activatedAt = UtcNow();", activate);
     }
 
     [Fact]

@@ -283,7 +283,7 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public bool TryPlayPhraseAudio(string phraseId)
         {
-            var audioFile = GetAudioFileName(phraseId);
+            var audioFile = Models.CompanionPhrase.BareFileName(GetAudioFileName(phraseId));
             if (string.IsNullOrEmpty(audioFile)) return false;
 
             var audioPath = Path.Combine(CompanionAudioFolder, audioFile);

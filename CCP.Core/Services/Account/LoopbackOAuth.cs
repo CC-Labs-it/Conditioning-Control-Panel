@@ -89,33 +89,43 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>
         /// Waits for the callback, answers the browser (<paramref name="successHtml"/>, or
-        /// <paramref name="failureHtml"/> when the query carries <c>error</c>), then checks the state. Returns the callback query; the caller reads
+        /// <paramref name="failureHtml"/> when the query carries <c>error</c> or an invalid state). Invalid callbacks do not end the wait. Returns the callback query; the caller reads
         /// <c>code</c> / <c>error</c>. Cancelling <paramref name="ct"/> ends the wait as a timeout, as WPF did.
         /// </summary>
         public async Task<NameValueCollection> WaitAsync(TimeSpan timeout, string timeoutMessage, string successHtml, string failureHtml, CancellationToken ct)
         {
-            var getContextTask = NextCallbackAsync();
-            // Observe any future fault: disposing the listener while the wait is pending faults it.
-            _ = getContextTask.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
-            var timeoutTask = Task.Delay(timeout, ct);
-
-            if (await Task.WhenAny(getContextTask, timeoutTask) == timeoutTask)
-                throw new TimeoutException(timeoutMessage);
-
-            var (query, respond) = await getContextTask;
-            await respond(string.IsNullOrEmpty(query["error"]) ? successHtml : failureHtml);
-
-            if (!SecureCompare(State, query["state"] ?? ""))
-                throw new SecurityException("OAuth state mismatch - possible CSRF attack");
-
-            return query;
+            var deadline = Task.Delay(timeout, ct);
+            while (!deadline.IsCompleted)
+            {
+                var next = NextCallbackAsync();
+                _ = next.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                if (await Task.WhenAny(next, deadline) == deadline) break;
+                var (query, respond) = await next;
+                var valid = SecureCompare(State, query["state"] ?? "");
+                try
+                {
+                    var reply = respond(valid && string.IsNullOrEmpty(query["error"]) ? successHtml : failureHtml);
+                    if (await Task.WhenAny(reply, deadline) == deadline) break;
+                    await reply;
+                }
+                catch (Exception ex) when (!valid && ex is IOException or HttpListenerException) { }
+                if (valid) return query;
+            }
+            throw new TimeoutException(timeoutMessage);
         }
 
         internal async Task<(NameValueCollection, Func<string, Task>)> NextCallbackAsync()
         {
             if (_http != null)
             {
-                var context = await _http.GetContextAsync();
+                HttpListenerContext context;
+                while (true)
+                {
+                    context = await _http.GetContextAsync();
+                    if (context.Request.RemoteEndPoint is { } peer && IPAddress.IsLoopback(peer.Address)) break;
+                    context.Response.StatusCode = 403;
+                    context.Response.Close();
+                }
                 return (context.Request.QueryString, async html =>
                 {
                     var response = context.Response;

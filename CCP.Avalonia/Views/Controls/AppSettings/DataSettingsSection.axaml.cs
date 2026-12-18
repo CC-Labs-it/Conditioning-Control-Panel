@@ -290,15 +290,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 return;
             }
 
-            if (!PerformFactoryReset(out var failure))
+            IsEnabled = false;
+            string failure;
+            try
             {
-                // The WPF head's set2_reset_failed_* box. It matters because the reset LOOKS like
-                // it worked otherwise: the app keeps running with the settings the user asked to
-                // be rid of and nothing on screen says why.
-                await Dialogs.MessageDialog.ShowAsync(owner,
-                    Loc.Get("set2_reset_failed_title"),
-                    Loc.GetF("set2_reset_failed_body", failure), Dialogs.MessageIcon.Error);
+                await Platform.WallpaperHead.PrepareResetAsync(CorePaths.UserData, CoreSettings.Current, Platform.WallpaperHead.Service);
+                if (PerformFactoryReset(out failure)) return;
             }
+            catch (Exception ex) { failure = ex.Message; }
+            IsEnabled = true;
+            if (Platform.WallpaperHead.Service != null) Platform.WallpaperHead.Initialize();
+            await Dialogs.MessageDialog.ShowAsync(owner,
+                Loc.Get("set2_reset_failed_title"),
+                Loc.GetF("set2_reset_failed_body", failure), Dialogs.MessageIcon.Error);
         }
 
         /// <summary>
@@ -388,7 +392,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             // Environment.Exit here can freeze while a ProcessExit handler waits on the UI thread.
             // Settings stay sealed for the whole exit window, so nothing writes them back.
             try { Log.Information("[RESET] flushing log before exit"); Serilog.Log.CloseAndFlush(); } catch { }
-            Services.Reset.UiThreadExit.Begin(0);
+            ExitAfterReset();
             return true;   // back to the UI pump while the background exit completes
         }
 
@@ -396,6 +400,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         {
             if (error == null) Log.Information("[RESET] deleted {Path}", path);
             else Log.Warning("[RESET] could not delete {Path}: {E}", path, error);
+        }
+
+        /// <summary>Row B212: the reset's off-thread exit. The toys get the one bounded last stop (at most 500 ms) on
+        /// the exit thread before the exit, and again on the backstop thread before it ends a wedged exit: the only
+        /// other toy stop is the mixer's process-exit handler, which a wedged earlier handler blocks. Never on the
+        /// window's thread. The delegates exist for tests.</summary>
+        internal static void ExitAfterReset(Action<int>? exit = null, Action<int>? terminate = null,
+            int graceMs = Services.Reset.UiThreadExit.GraceMs)
+        {
+            exit ??= Environment.Exit;
+            Services.Reset.UiThreadExit.Begin(0,
+                beforeTerminate: global::ConditioningControlPanel.Avalonia.Platform.ToyLastStop.Run,
+                exit: code => { global::ConditioningControlPanel.Avalonia.Platform.ToyLastStop.Run(); exit(code); },
+                terminate: terminate, graceMs: graceMs);
         }
 
         /// <summary>
@@ -412,8 +430,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             var psi = OperatingSystem.IsWindows()
                 ? new ProcessStartInfo
                 {
-                    FileName = "cmd.exe",
-                    Arguments = $"/c timeout /t {delaySeconds} /nobreak >nul & start \"\" \"{exe}\"",
+                    FileName = WindowsPrograms.Cmd,
+                    Arguments = $"/d /c \"\"{WindowsPrograms.Timeout}\" /t {delaySeconds} /nobreak >nul & start \"\" \"{exe}\"\"",
                 }
                 : new ProcessStartInfo
                 {

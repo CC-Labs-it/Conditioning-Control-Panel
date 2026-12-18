@@ -11,7 +11,7 @@ import { MOODS } from './moods.js';
 import { cleanOff } from './switches.js';
 import { setupJourney } from './journey-effects.js';
 import { createPrestige, parsePrestige, parseStamp } from './prestige.js';
-import { cardSnapshot, parseCardSnapshot, parseLifeTally, parseStickers, syncLife } from './stickers.js';
+import { cardSnapshot, parseCardSnapshot, parseLifeTally, parseStickers, restoreSeason, syncLife } from './stickers.js';
 import { sleepsHere } from '../ui/edition.js';
 import { cleanVersion } from '../ui/notes-model.js';
 import { cleanChoice } from '../ui/picture-choice.js';
@@ -187,6 +187,7 @@ function parseLife(src) {
   life.prestige = parsePrestige(src.prestige);
   life.stickers = parseStickers(src.stickers);
   life.tally = parseLifeTally(src.tally);
+  restoreSeason(life);   // the Christmas stickers and counters an older game dropped come back from life.store (all year)
   life.adcard = parseCardSnapshot(src.adcard);
   life.notesRead = cleanVersion(src.notesRead);   // a save from before the notepad has none: it reads as returning
   life.pictures = cleanChoice(src.pictures);   // checked again against the host's catalog when the game starts
@@ -210,6 +211,25 @@ export function load(storage, opts) {
 
 export function store(storage, run, life, extras) {
   try { storage?.setItem(SAVE_KEY, serialize(run, life, extras)); return true; } catch { return false; }
+}
+
+// A tab left at the menu may predate another tab's run. Patch only the requested
+// field on the latest raw save. Do not normalize its run or recreate a removed save.
+export function patchMenuSave(storage, section, key, value) {
+  try {
+    const raw = storage.getItem(SAVE_KEY);
+    if (!raw || raw.length > 400_000) return false;
+    const data = JSON.parse(raw);
+    if (data?.v !== SAVE_VERSION || !['extras', 'life'].includes(section)) return false;
+    if (section === 'extras' && data.extras == null) data.extras = {};
+    const target = data[section];
+    if (!target || typeof target !== 'object' || Array.isArray(target)) return false;
+    target[key] = value;
+    const next = JSON.stringify(data);
+    if (next.length > 400_000) return false;
+    storage.setItem(SAVE_KEY, next);
+    return true;
+  } catch { return false; }
 }
 
 export function forget(storage) {

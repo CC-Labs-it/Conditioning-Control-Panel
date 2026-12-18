@@ -19,7 +19,21 @@ internal static class WindowsOcrSource
 
     internal static async Task<IReadOnlyList<ScreenOcrService.Word>> Scan(CancellationToken token)
     {
-        var json = await (ExecuteForTests ?? Execute)(token).ConfigureAwait(false);
+        return await ScanWithDeadline(token, ExecuteForTests ?? Execute, TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+    }
+
+    internal static async Task<IReadOnlyList<ScreenOcrService.Word>> ScanWithDeadline(CancellationToken token,
+        Func<CancellationToken, Task<string>> execute, TimeSpan limit)
+    {
+        token.ThrowIfCancellationRequested();
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        string json;
+        try { json = await execute(lifetime.Token).WaitAsync(limit, token).ConfigureAwait(false); }
+        catch (TimeoutException)
+        {
+            await lifetime.CancelAsync().ConfigureAwait(false);
+            throw;
+        }
         token.ThrowIfCancellationRequested();
         var hits = JsonSerializer.Deserialize<Hit[]>(json) ?? throw new InvalidDataException("Invalid OCR response");
         return hits.Where(h => !string.IsNullOrEmpty(h.Text) && h.Width > 0 && h.Height > 0)
@@ -30,6 +44,8 @@ internal static class WindowsOcrSource
         using var process = Process.Start(new ProcessStartInfo(HelperPath) { UseShellExecute = false,
             CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = System.Text.Encoding.UTF8 })
             ?? throw new InvalidOperationException("Could not start OCR helper");
+        using var job = WindowsHelperJob.Attach(process);
+        using var cancel = token.Register(() => { try { if (!process.HasExited) process.Kill(); } catch { } });
         try
         {
             var output = await process.StandardOutput.ReadToEndAsync(token).ConfigureAwait(false);
@@ -37,6 +53,6 @@ internal static class WindowsOcrSource
             if (process.ExitCode != 0) throw new InvalidOperationException("OCR helper failed");
             return output;
         }
-        finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        finally { try { if (!process.HasExited) process.Kill(); } catch { } }
     }
 }

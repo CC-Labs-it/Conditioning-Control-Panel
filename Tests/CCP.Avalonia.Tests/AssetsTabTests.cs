@@ -194,9 +194,9 @@ public sealed class AssetsTabTests
     {
         var oldStore = ContentPackStore.Current;
         var assets = ConditioningControlPanel.CorePaths.EffectiveAssets;
-        var dir = Path.Combine(assets, ".packs", "test-guid");
+        var dir = Path.Combine(assets, ".packs", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         Directory.CreateDirectory(Path.Combine(dir, "content"));
-        var manifest = new InstalledPackManifest { PackId = "test-pack", PackGuid = "test-guid", PackName = "Test Pack" };
+        var manifest = new InstalledPackManifest { PackId = "test-pack", PackGuid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", PackName = "Test Pack" };
         foreach (var (name, type) in new[] { ("a.png", "image"), ("b.png", "image"), ("clip.mp4", "video") })
         {
             var obfuscated = name + ".enc";
@@ -532,8 +532,9 @@ public sealed class AssetsTabTests
         var overlay = global::ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
         var bubbles = BubbleCountHost.Instance;
         var (oldVideo, oldBubbles) = (overlay.Scheduler, bubbles.Scheduler);
-        overlay.Scheduler = new MandatoryVideoScheduler(overlay);
-        bubbles.Scheduler = new BubbleCountScheduler(bubbles);
+        // Scan the fixture synchronously so a cold async buffer cannot masquerade as an empty queue.
+        overlay.Scheduler = new MandatoryVideoScheduler(overlay, library: MandatoryVideoScheduler.LocalLibrary);
+        bubbles.Scheduler = new BubbleCountScheduler(bubbles, library: BubbleCountScheduler.LocalLibrary);
         try
         {
             // Both deal a two-clip queue and play one; one clip is left queued.
@@ -574,7 +575,7 @@ public sealed class AssetsTabTests
         void Dropped()
         {
             s.DisabledAssetPaths.Clear();
-            overlay.Scheduler = new MandatoryVideoScheduler(overlay);
+            overlay.Scheduler = new MandatoryVideoScheduler(overlay, library: MandatoryVideoScheduler.LocalLibrary);
             Assert.NotNull(overlay.Scheduler.PickNext());
             s.DisabledAssetPaths.Add("videos/v.mp4");
             s.DisabledAssetPaths.Add("videos/w.mp4");

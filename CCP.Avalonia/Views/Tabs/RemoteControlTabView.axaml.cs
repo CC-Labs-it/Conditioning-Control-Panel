@@ -174,10 +174,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             await StartAsync(owner, tier);
         }
 
+        private int _startGeneration;
         internal async Task StartAsync(Window owner, string tier)
         {
             var r = Relay.Value;
+            int request = ++_startGeneration;
             var code = await r.StartAsync(tier);
+            if (request != _startGeneration)
+            {
+                if (ChkRemoteControlEnabled.IsChecked != true && code != null && r.SessionCode == code)
+                    await r.StopAsync();
+                return;
+            }
             if (code == null)
             {
                 SetChecked(false);
@@ -259,8 +267,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private async Task StopRemoteControl()
         {
-            await Relay.Value.StopAsync();
+            ++_startGeneration;
             ShowSession(null);
+            await Relay.Value.StopAsync();
         }
 
         private async void BtnStopRemote_Click(object? sender, RoutedEventArgs e) => await StopRemoteControl();
@@ -273,7 +282,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var r = Relay.Value;
             if (_isLoading || !r.IsActive || SelectedTier == r.Tier || TopLevel.GetTopLevel(this) is not Window owner) return;
             if (!await WarningDialog.ShowDoubleWarningAsync(owner, "Remote Control", Waiver(SelectedTier))) return;
+            var request = ++_startGeneration;
             await r.StopAsync();
+            if (request != _startGeneration) return;
             SetChecked(true);
             await StartAsync(owner, SelectedTier);
         }

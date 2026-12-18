@@ -69,7 +69,7 @@ internal static class NativeBundleGuard
             Directory.CreateDirectory(Path.GetDirectoryName(log)!);
             var helper = Path.Combine(helperDir, "native-repair.cmd");
             File.WriteAllText(helper, NativeBundleRepair.BuildRepairHelperScript(root, exe, log, Environment.ProcessId), new UTF8Encoding(false));
-            return Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{helper}\"")
+            return Process.Start(new ProcessStartInfo(WindowsPrograms.Cmd, $"/d /c \"{helper}\"")
                 { WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, UseShellExecute = false }) != null;
         }
         catch (Exception ex) { Serilog.Log.Error(ex, "Could not launch native repair helper"); return false; }

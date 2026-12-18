@@ -2678,9 +2678,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private async Task<bool> ExportManifestToFileAsync(ModManifest manifest, string savePath, bool showDialogs)
         {
+            var tempDir = Path.Combine(Path.GetTempPath(), $"ccpmod_export_{Guid.NewGuid():N}");
             try
             {
-                var tempDir = Path.Combine(Path.GetTempPath(), $"ccpmod_export_{Guid.NewGuid():N}");
                 Directory.CreateDirectory(tempDir);
                 var resourcesDir = Path.Combine(tempDir, "resources");
                 Directory.CreateDirectory(resourcesDir);
@@ -2715,11 +2715,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 else WriteSideFilesForDraft(resourcesDir);
 
                 // Create ZIP
-                if (File.Exists(savePath)) File.Delete(savePath);
-                ZipFile.CreateFromDirectory(tempDir, savePath);
-
-                // Cleanup temp
-                try { Directory.Delete(tempDir, recursive: true); } catch { }
+                await Task.Run(() => ConditioningControlPanel.Services.LocalFileSafety.Replace(savePath,
+                    tmp => ZipFile.CreateFromDirectory(tempDir, tmp)));
 
                 await OnDraftExportedAsync();
                 _txtStatus.Text = Loc.GetF("mod_exported_filename", Path.GetFileName(savePath));
@@ -2734,6 +2731,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     await MessageDialog.ShowAsync(this, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed", ex.Message), MessageIcon.Warning);
                 return false;
             }
+            finally { try { Directory.Delete(tempDir, recursive: true); } catch { } }
         }
 
         private static void CopyIntoResources(string resourcesDir, string resourceKey, string sourcePath)

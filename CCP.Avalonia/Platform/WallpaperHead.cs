@@ -1,5 +1,7 @@
 using System;
 using System.ComponentModel;
+using System.IO;
+using System.Threading.Tasks;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.WallpaperEngine;
@@ -34,6 +36,7 @@ internal static class WallpaperHead
             platform = linux;
         }
         else return;
+        ReadResetWallpaper(CorePaths.UserData, CoreSettings.Current);
         Service = new WallpaperHost(platform, EmptyPool);
         Service.Dynamic = DynamicWallpaperFactory.Create(Service);
         CollageComposer.PrimaryScreenProvider = PrimaryScreenPixels;
@@ -42,7 +45,45 @@ internal static class WallpaperHead
         if (s.PerformanceMode && s.CollageMode == WallpaperMode.Dynamic) { s.CollageMode = WallpaperMode.Static; CoreSettings.Save(); }
         Hook(s);
         if (CoreSettings.Service is { } svc) svc.CurrentReplaced += () => Hook(CoreSettings.Current);
-        _ = Service.RestoreStaleAsync();
+        if (string.IsNullOrEmpty(s.WallpaperOriginalPath)) _ = Service.RestoreStaleAsync();
+        else _ = RestoreOnLaunch(Service, CorePaths.UserData);
+    }
+
+    private const string ResetWallpaper = "wallpaper.pre-reset";
+
+    internal static async Task PrepareResetAsync(string dir, AppSettings settings, WallpaperHost? host)
+    {
+        if (host == null) return;
+        var snapshot = settings.WallpaperOriginalPath;
+        try
+        {
+            // Stop the dynamic host on its UI thread. Shutdown queues disk and desktop work on its worker.
+            if (await host.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(2))) return;
+        }
+        catch (Exception ex) { Log.Warning(ex, "[RESET] Wallpaper restore deferred"); }
+        if (string.IsNullOrEmpty(snapshot)) snapshot = settings.WallpaperOriginalPath;
+        if (!string.IsNullOrEmpty(snapshot))
+            LocalFileSafety.Replace(Path.Combine(dir, ResetWallpaper), temp => File.WriteAllText(temp, snapshot));
+    }
+
+    internal static void ReadResetWallpaper(string dir, AppSettings settings)
+    {
+        try
+        {
+            var marker = Path.Combine(dir, ResetWallpaper);
+            if (string.IsNullOrEmpty(settings.WallpaperOriginalPath) && File.Exists(marker))
+                settings.WallpaperOriginalPath = File.ReadAllText(marker);
+        }
+        catch (Exception ex) { Log.Warning(ex, "[RESET] Could not read the saved desktop"); }
+    }
+
+    internal static async Task RestoreOnLaunch(WallpaperHost host, string dir)
+    {
+        try
+        {
+            if (await host.RestoreStaleAsync()) File.Delete(Path.Combine(dir, ResetWallpaper));
+        }
+        catch (Exception ex) { Log.Warning(ex, "[RESET] Wallpaper recovery failed"); }
     }
 
     private static void Hook(AppSettings? settings)

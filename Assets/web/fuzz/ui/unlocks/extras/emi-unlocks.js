@@ -5,7 +5,8 @@ import { EMI_BOSS_LINES, EMI_BUY_ANY, EMI_BUY_ITEM, EMI_BUY_LANE, EMI_HATS, EMI_
 import { FAKE_CALL } from '../../../data/content/fakes.js';
 import { BY_ID } from '../../../data/items.js';
 import { EMI_COPY } from './copy.js';
-import { drawFace, getEmi, onEmiTap } from './emi.js';
+import { drawFace, getEmi, onEmiTap, santaSvg, SANTA_BOX } from './emi.js';
+import { isChristmas } from '../../../sim/season.js';   // Christmas round 2: the three small ones wear her Santa hat
 import { FONT, cardUp, h, pick, picker, slot } from './kit.js';
 import { frameRect } from '../../perf.js';
 
@@ -16,6 +17,18 @@ const PET_PAY_S = 8, PET_COOLDOWN_MS = 60000;   // reaching glee on the pet ladd
 const JEAL_PAY_S = 15;                          // saying hello while she blocks the shop
 
 const HAT_EMOJI = { top: '🎩', party: '🎉', duck: '🦆', globe: '🔮' };
+/** lane X (Christmas, 2026-12-16): the Santa hat's line when the player picks it. DRAFT. */
+export const SANTA_HAT = Object.freeze({ id: 'santa', name: 'Santa hat', line: 'I checked the list twice. You are on it.' });
+/** One press on Hat: { xmas: the Santa hat exists (in season), mode: ctx.store 'xmas', i: the run's pick } -> what she
+ *  wears next: { santa, i, mode } (mode: the new 'xmas' value, or null to leave it). Off season it is the old cycle. */
+export function hatPress({ xmas = false, mode, i = 0 } = {}) {
+  const n = EMI_HATS.length, k = Number.isInteger(i) && i >= 0 && i < n ? i : 0;
+  if (!xmas) return { santa: false, i: (k + 1) % n, mode: null };
+  if (!mode) return { santa: false, i: k, mode: 'own' };   // the first press this run: their own pick wins
+  if (mode === 'santa') return { santa: false, i: 0, mode: 'own' };
+  if (k === n - 1) return { santa: true, i: k, mode: 'santa' };   // after the snow globe: Santa, then round again
+  return { santa: false, i: k + 1, mode: null };
+}
 const mmss = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** Comment on a buy. Item line first, then the lane, then anything. */
@@ -120,14 +133,31 @@ export const EMI_UNLOCKS = {
       const wear = (i, say) => {
         const hat = EMI_HATS[i];
         ctx.store.set('i', i);
+        e.santa?.(false);
         e.hat.textContent = HAT_EMOJI[hat.id];
         ctx.anim(e.hat, [{ transform: 'translateY(-16px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'ease-out' });
         if (say) { e.say(hat.line); e.mood('glee', 900); }
       };
-      wear(ctx.store.get('i') ?? 0, !ctx.store.get('worn'));
+      /* lane X (Christmas, 2026-12-16): in season she wears the Santa hat (emi.js) until the player presses Hat; that press
+       * puts back the run's own pick, and from then on the Santa hat is one more stop in the cycle, after the snow globe.
+       * ctx.store 'xmas': unset = Santa by default, 'own' = the player's pick, 'santa' = Santa picked. Off season (no Santa
+       * hat on her) 'xmas' is never read and 'i' is always one of EMI_HATS, so a Santa pick falls back to the hat before it. */
+      const wearSanta = (say) => {
+        e.hat.textContent = '';
+        e.santa(true);
+        if (say) { e.say(SANTA_HAT.line); e.mood('glee', 900); }
+      };
+      const xmas = !!e.hasSanta;
+      if (xmas && ctx.store.get('xmas') !== 'own') wearSanta(false);
+      else wear(ctx.store.get('i') ?? 0, !ctx.store.get('worn'));
       ctx.store.set('worn', 1);
-      btn.addEventListener('click', () => { wear(((ctx.store.get('i') ?? 0) + 1) % EMI_HATS.length, true); e.lastTouch = ctx.state.clock; });
-      return { off() { btn.remove(); e.hat.textContent = ''; } };
+      btn.addEventListener('click', () => {
+        e.lastTouch = ctx.state.clock;
+        const next = hatPress({ xmas, mode: ctx.store.get('xmas'), i: ctx.store.get('i') ?? 0 });
+        if (next.mode) ctx.store.set('xmas', next.mode);
+        if (next.santa) wearSanta(true); else wear(next.i, true);
+      });
+      return { off() { btn.remove(); e.hat.textContent = ''; e.santa?.(xmas); } };
     },
   },
 
@@ -202,6 +232,20 @@ export const EMI_UNLOCKS = {
         const m = { el, x: 40 + i * 90, y: 0, tx: 0, ty: 0, state: 'walk', wait: 0, dir: i % 2 ? -1 : 1 };
         return m;
       });
+      /* Christmas round 2 (owner: "Hat on the copies too"): in season each small one wears EMI's own pixel Santa hat at her
+       * spot (SANTA_BOX), while she wears hers; the player's own Hat pick takes it off them too. With no EMI on the page they
+       * wear it, as she would. Nothing is built off season. */
+      const hatBox = { l: size * SANTA_BOX.left / 100, t: size * SANTA_BOX.top / 100, w: size * SANTA_BOX.width / 100, h: size * SANTA_BOX.height / 100 };
+      if (isChristmas()) {
+        const hatSrc = `data:image/svg+xml,${encodeURIComponent(santaSvg())}`;
+        for (const m of minis) {
+          m.hat = ctx.el('img', `position:absolute;left:0;top:0;width:${hatBox.w.toFixed(2)}px;height:${hatBox.h.toFixed(2)}px;image-rendering:pixelated;pointer-events:none;will-change:transform;`, null, 'floaters');
+          m.hat.src = hatSrc; m.hat.alt = ''; m.hat.dataset.miniSanta = '1';
+        }
+        const emiWearsSanta = () => { const own = minis[0].el.ownerDocument.querySelector('.xe-sprite>img.xe-santa'); return own ? own.hasAttribute('data-on') : true; };
+        let worn = true;
+        ctx.every(600, () => { const on = emiWearsSanta(); if (on === worn) return; worn = on; for (const m of minis) m.hat.style.display = on ? '' : 'none'; });
+      }
       const floorY = () => frameRect(ctx.parts.buttonWrap).bottom + 22 - size;   // the frame's one geometry answer (hectic-run round)
       for (const m of minis) { m.y = floorY(); m.x = Math.min(ctx.bounds().w - size, m.x); }
       let turn = 0;
@@ -233,6 +277,7 @@ export const EMI_UNLOCKS = {
               if (m.x < 2) { m.x = 2; m.dir = 1; } else if (m.x > w - size - 2) { m.x = w - size - 2; m.dir = -1; }
             }
             m.el.style.transform = `translate(${m.x}px,${m.y}px) scaleX(${m.dir})`;
+            if (m.hat) m.hat.style.transform = `translate(${m.x + (m.dir < 0 ? size - hatBox.l - hatBox.w : hatBox.l)}px,${m.y + hatBox.t}px) scaleX(${m.dir})`;
           }
         },
       };

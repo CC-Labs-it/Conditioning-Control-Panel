@@ -46,6 +46,8 @@ public sealed partial class ChasterService
         lock (_gate)
         {
             var local = _localNow();
+            if (CircesTab.SameBudgetDay(_tab.StreakDay, CircesTab.DayKey(local)) &&
+                CircesTab.LaterThan(_tab.StreakDay, local)) return;
             var before = _tab.StreakDay == CircesTab.DayKey(local) ? _tab.Streak : -1;
             var after = TabDayEnd.NextStreak(_tab.StreakDay, _tab.Streak, local);
             pays = TabDayEnd.StreakPays(before, after);
@@ -66,7 +68,9 @@ public sealed partial class ChasterService
         JudgeBoard();
         lock (_gate)
         {
-            _tab.BoardDay = CircesTab.DayKey(_localNow());
+            var now = _localNow();
+            if (CircesTab.LaterThan(_tab.BoardDay, now)) return;
+            _tab.BoardDay = CircesTab.DayKey(now);
             _tab.BoardOpen = Math.Clamp(open, 0, TabDayEnd.MaxDailies);
             SaveTab();
         }
@@ -91,8 +95,7 @@ public sealed partial class ChasterService
         int open;
         lock (_gate)
         {
-            var today = CircesTab.DayKey(_localNow());
-            if (string.IsNullOrEmpty(_tab.BoardDay) || _tab.BoardDay == today) return;
+            if (!CircesMisses.TryDay(_tab.BoardDay, out var board) || board >= _localNow().Date) return;
             open = _tab.BoardOpen;
             // Judged once, whatever the verdict: the snapshot is spent.
             _tab.BoardDay = null;

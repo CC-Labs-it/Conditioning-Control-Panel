@@ -22,7 +22,21 @@ import { BRAND } from '../data/brand.js';
 import { isSmall } from './edition.js';
 import { EDITION_TAG_COPY } from '../data/content/small-funnel.js';
 
+/**
+ * A worn layer (the season's menu snow, wear() below) under the menu's still state: on = the menu is covered or the page
+ * hidden, so the layer stops; off again, with the menu open and not away, the layer starts once more. Answers the layer's
+ * stop handle, or null. Never two layers: a running layer is kept as it is. Off season there is no worn layer and nothing
+ * is called.
+ */
+export function holdLayer(on, worn, stop, live) {
+  if (on) { if (stop) stop(); return null; }
+  if (stop || !worn || !live) return stop || null;
+  return worn() || null;
+}
+
 const THUD = 'cubic-bezier(.2,1.5,.4,1)';
+/** The radio corner's fade in and out (ms): Gentle Visuals' floor, never shorter. */
+export const RADIO_FADE_MS = 360;
 const STAR = 'assets/adcard/sprite-star.webp', HEART = 'assets/adcard/sprite-heart.webp';
 const TINTS = ['#ff4fa8', '#7b5cff', '#ffd23f', '#1b1a17'];
 
@@ -148,6 +162,24 @@ body.gentle #main-menu .mm-row, body.gentle #main-menu .mm-peel { transition: op
 @media (prefers-reduced-motion: reduce) { #main-menu .mm-note.unread .mm-dot { animation: none !important; } #main-menu .mm-pad, #main-menu .mm-dot { transition: none !important; } }
 #main-menu.mm-calm .mm-note.unread .mm-dot, body.gentle #main-menu .mm-note.unread .mm-dot { animation: none !important; }
 body.gentle #main-menu .mm-pad, body.gentle #main-menu .mm-dot { transition: none !important; }
+/* The lo-fi radio bottom-right (owner 2026-12-17, ui/menu-radio.js): the in-game radio's own pill (assets/lofi/player.css),
+   no desk art, mirrored on the notepad's corner. Never over the rows (the phone keeps the same bottom band free as for the
+   pad) and fit() leaves out any side sticker under it. It comes and goes with fades only, 300 ms or longer. */
+#main-menu .mm-radio { position: absolute; z-index: 4; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: 216px; zoom: var(--mm-k); }
+#main-menu .mm-radio .fm-object .fm-pill { width: 100%; margin: 0; font-size: 13px; box-shadow: 0 0 0 3px #fff, 2px 5px 0 3px rgba(0, 0, 0, .18); }
+/* A paused title stays on one line, as the in-game phone pill's (ui/unlocks/lofi-player.js), so the pill never grows past the band. */
+#main-menu .mm-radio .fm-object.fm-still .fm-entry { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 620px) {
+  #main-menu .mm-radio { right: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: 188px; }
+  #main-menu.mm-has-radio .mm-sheet { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+}
+/* The phone's tap pads, as the in-game radio's on the phone cockpit (ui/unlocks/lofi-player.js, lane T): 44 px buttons
+   with an 8 px gap, standing on the waveform. */
+@media (max-width: 620px) { #main-menu .mm-radio .fm-object .fm-controls { position: relative; gap: 8px; justify-content: flex-start; min-height: 44px; }
+  #main-menu .mm-radio .fm-object .fm-pill .fm-controls :is(.fm-toggle, .fm-next, .fm-prev) { z-index: 1; width: 44px; height: 44px; font-size: 21px; }
+  #main-menu .mm-radio .fm-object .fm-pill .fm-controls :is(.fm-next, .fm-prev) { background: #ece4dae6; color: var(--fm-ink, #39303a); }
+  #main-menu .mm-radio .fm-object .fm-wave { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; } }
+#main-menu.mm-phone .mm-radio .fm-object .fm-pill button { min-width: 44px; min-height: 44px; }
 `;
 
 /** The spiral: two crayon arms in the logo's pink and violet, drawn once. */
@@ -176,9 +208,11 @@ function drawSpiral(c) {
  * notepad: the changelog notepad bottom-left (owner 2026-12-01), or null for none: { version: '1.0', dot: () => bool (notes
  * to read, or a newer build), open: (ev) => void (the notes card, ui/notes-card.js), label: (dot) => accessible name,
  * phone: bool (the phone shell: same corner, at least 44 px) }.
+ * radio: the lo-fi radio bottom-right (owner 2026-12-17, ui/menu-radio.js menuRadio), or null for none: { mount(slot, { win,
+ * calm, still, ready }) -> { stop() } }, mounted while the menu shows, stopped when it hides for a visit and when it closes.
  * Answers { el, open, refresh(), rattle(id), flash(id), leave(id, { back }), hide(), show(), focus(), close(), paintNotepad() }.
  */
-export function openMainMenu({ doc = document, rows, actions = {}, gentle = () => false, sound = () => {}, sides = () => [], llamas = () => null, logo = 'assets/adcard/logo.webp', edTag = isSmall() ? EDITION_TAG_COPY.tag : null, notepad = null }) {
+export function openMainMenu({ doc = document, rows, actions = {}, gentle = () => false, sound = () => {}, sides = () => [], llamas = () => null, logo = 'assets/adcard/logo.webp', edTag = isSmall() ? EDITION_TAG_COPY.tag : null, notepad = null, radio = null }) {
   const win = doc.defaultView;
   if (!doc.getElementById('main-menu-css')) { const st = doc.createElement('style'); st.id = 'main-menu-css'; st.textContent = CSS; doc.head.appendChild(st); }
   const calm = () => !!gentle() || !!win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -189,6 +223,8 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
   const spiral = mk('canvas', 'mm-spiral', bg);
   const sheet = mk('div', 'mm-sheet', root);
   const img = mk('img', 'mm-logo', sheet); img.src = logo; img.alt = BRAND.game; img.width = 904; img.height = 240;
+  /* What moves as the logo: the picture itself, or in season the box wear() put it in (ui/season-menu.js). */
+  let logoBox = img, wornLayer = null, layerStop = null;
   /* The small edition's tag beside the title (in flow under it, never over the logo). Full: nothing is built. */
   const tag = edTag ? mk('span', 'mm-edtag', sheet) : null;
   if (tag) tag.textContent = edTag;
@@ -211,6 +247,9 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     if (notepad.phone) root.classList.add('mm-phone');
     pad.addEventListener('click', (ev) => { if (open && !away) notepad.open?.(ev); });
   }
+  /* The radio's corner: after the notepad, so the keyboard reaches it after the rows and the pad. */
+  let radioSlot = null, radioNow = null;
+  if (radio) { radioSlot = mk('div', 'mm-radio', root); root.classList.add('mm-has-radio'); }
   const paintNotepad = () => {
     if (!note) return;
     const dot = !!notepad.dot?.();
@@ -273,12 +312,35 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     });
     fit();
   }
+  /* The bottom band: the radio pill never covers a row or the notepad's version chip. Measured on the real layout, never a
+     fixed width: the list's own box (the rows' slap-in and drift are transforms, which never move it) widened by a row's
+     sideways set and its lift, and the pill's (it only fades). A phone too narrow for both corners lifts the pill just
+     above the part of the notepad it would lie over, the version chip or the pad (k is 1 there, so their layout offsets
+     are screen pixels, free of the notepad's entrance);
+     the sheet then keeps the rows above the pill's real top. With no pill on the page (mounting, or stopped for a visit)
+     the last clearance stands, so a return never shifts the rows. */
+  function clearBand() {
+    if (!radioSlot || !radioSlot.getBoundingClientRect().height) return;
+    radioSlot.style.bottom = ''; sheet.style.paddingBottom = '';
+    const k = parseFloat(root.style.getPropertyValue('--mm-k')) || 1, H = root.clientHeight;
+    if (note && win.innerWidth <= 620) {
+      const left = radioSlot.getBoundingClientRect().left;
+      const tops = [pad, note.querySelector('.mm-ver')].filter((e) => e && left < note.offsetLeft + e.offsetLeft + e.offsetWidth + 6).map((e) => note.offsetTop + e.offsetTop);
+      if (tops.length) radioSlot.style.bottom = `${(H - Math.min(...tops) + 6) / k}px`;
+    }
+    const p = radioSlot.getBoundingClientRect(), l = list.getBoundingClientRect(), mx = 30 * k + l.width * 0.05;
+    if (l.right + mx > p.left && l.left - mx < p.right && l.bottom + 8 > p.top) {
+      const need = H - p.top + 8;
+      if (need > (parseFloat(win.getComputedStyle(sheet).paddingBottom) || 0)) sheet.style.paddingBottom = `${need}px`;
+    }
+  }
   /* Leave out any place that would sit under the logo or the rows (a narrow window). Read once per draw and resize. */
   function fit() {
+    clearBand();
     /* A phone keeps its stickers tucked behind the rows on purpose; only the notepad's corner is kept clear there. */
     const narrow = win.innerWidth <= 620;
-    if (!sideEls.length || (narrow && !note)) { for (const d of sideEls) d.hidden = false; return; }
-    const boxes = (narrow ? [note] : [img, tag, list, note]).filter(Boolean).map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left - 34, r: r.right + 34, t: r.top - 8, b: r.bottom + 8 }));
+    if (!sideEls.length || (narrow && !note && !radioSlot)) { for (const d of sideEls) d.hidden = false; return; }
+    const boxes = (narrow ? [note, radioSlot] : [logoBox, tag, list, note, radioSlot]).filter(Boolean).map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left - 34, r: r.right + 34, t: r.top - 8, b: r.bottom + 8 }));
     for (const d of sideEls) {
       d.hidden = false;
       const r = d.getBoundingClientRect();
@@ -288,6 +350,9 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
   let fitTimer = 0;
   const onResize = () => { win.clearTimeout(fitTimer); fitTimer = win.setTimeout(() => { setScale(); fit(); }, 150); };
   win.addEventListener('resize', onResize);
+  /* The pill's own size changes (its stylesheet arriving after the mount, a title): the band is read again. */
+  const bandWatch = radioSlot && win.ResizeObserver ? new win.ResizeObserver(() => fit()) : null;
+  bandWatch?.observe(radioSlot);
 
   function draw() {
     model = rows();
@@ -333,15 +398,28 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     else an(el, [{ transform: 'translateX(0)' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(0)' }], { duration: 280, easing: 'ease-out' });
   }
 
+  /* ---- the radio's corner: fades only, never shorter than RADIO_FADE_MS, in calm and full motion alike ---- */
+  function fadeRadio(on) {
+    if (!radioSlot?.animate) return;
+    const x = radioSlot.animate([{ opacity: on ? 0 : 1 }, { opacity: on ? 1 : 0 }], { duration: RADIO_FADE_MS, delay: on && !calm() ? 420 : 0, easing: 'linear', fill: on ? 'backwards' : 'forwards' });
+    anims.push(x);
+  }
+  function mountRadio() {
+    if (!radioSlot || radioNow) return;
+    radioNow = radio.mount(radioSlot, { win, calm, still: () => !!doc.hidden || covered() || away || !open, ready: () => fit() }) || null;
+  }
+  function stopRadio() { radioNow?.stop?.(); radioNow = null; }
+
   /* ---- arrive: the logo pops, the rows slap down one by one from alternating sides ---- */
   async function enter() {
     const my = ++token;
     busy = true;
     clearFx();
-    let last = an(img, [{ transform: 'scale(0) rotate(-16deg)', opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 430, easing: THUD, fill: 'backwards' });
+    let last = an(logoBox, [{ transform: 'scale(0) rotate(-16deg)', opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 430, easing: THUD, fill: 'backwards' });
     later(140, () => sound('land'));
     if (tag) an(tag, [{ transform: 'scale(1.7) rotate(-9deg)', opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 260, delay: 300, easing: THUD, fill: 'backwards' });
     if (note) an(note, [{ transform: 'translate(-40px,30px) scale(1.6) rotate(-18deg)', opacity: 0 }, { transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1 }], { duration: 280, delay: 420, easing: THUD, fill: 'backwards' });
+    fadeRadio(true);
     els.forEach((r, i) => {
       const g = i % 2 ? 1 : -1;
       last = an(r, [{ transform: `translate(${g * 130}px,-46px) scale(1.55) rotate(${g * 19}deg)`, opacity: 0 }, { transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1 }],
@@ -382,9 +460,10 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     busy = true;
     el.classList.add('down'); win.setTimeout(() => el.classList.remove('down'), 120);
     sound('burst'); burst(el);
-    an(img, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.4) rotate(12deg)', opacity: 0 }], { duration: 260, delay: 120, easing: 'ease-in', fill: 'forwards' });
+    an(logoBox, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.4) rotate(12deg)', opacity: 0 }], { duration: 260, delay: 120, easing: 'ease-in', fill: 'forwards' });
     if (tag) an(tag, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.5) rotate(-10deg)', opacity: 0 }], { duration: 220, delay: 100, easing: 'ease-in', fill: 'forwards' });
     if (note) an(note, [{ transform: 'translate(0,0) rotate(0deg)', opacity: 1 }, { transform: 'translate(-180px,60px) rotate(-40deg)', opacity: 0 }], { duration: 300, delay: 40, easing: 'cubic-bezier(.5,0,.9,.5)', fill: 'forwards' });
+    fadeRadio(false);
     els.forEach((r, i) => {
       if (r === el) return;
       const g = i % 2 ? 1 : -1;
@@ -399,7 +478,9 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     });
     await done(an(el, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.28)', opacity: 1, offset: .45 }, { transform: 'scale(.2)', opacity: 0 }], { duration: 420, delay: 160, easing: 'ease-in-out', fill: 'forwards' }));
     if (my !== token) return;
-    if (back) returnWhenUncovered(my);
+    /* A leave that does not come back (New run, Continue): the radio ends here, the same full stop as hide(), so nothing
+       the door opens next (the Renewal Sky over a New run) plays over it. */
+    if (back) returnWhenUncovered(my); else stopRadio();
   }
   /* A sheet or card the door opened: wait to see it (up to 1.5 s, the book loads its art first), then for it to go. */
   function returnWhenUncovered(my) {
@@ -408,7 +489,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     const look = () => {
       if (my !== token || !open || away) return;
       if (covered()) seen = true;
-      else if (seen || win.performance.now() - t0 > 1500) { enter().then(() => els[sel]?.focus({ preventScroll: true })); return; }
+      else if (seen || win.performance.now() - t0 > 1500) { enter().then(() => els[sel]?.focus({ preventScroll: true })); mountRadio(); return; }
       timers.push(win.setTimeout(look, 150));
     };
     look();
@@ -416,10 +497,14 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
 
   /* ---- cover and hidden: keys stand down, idle motion holds ---- */
   const covered = () => !!doc.querySelector('.backdrop:not([hidden]):not(.clear), #sticker-book:not([hidden]), #renewal-menu:not([hidden]), #ps-sky');
+  /* The Renewal Sky over the menu (a New run's nudge, or the Renewal row's door) has its own sound: the radio stops in full
+     while it is there, and mounts again only when the menu is really back (show(), or the door's return above). */
   const still = () => {
     const on = !!doc.hidden || covered();
+    if (doc.querySelector('#ps-sky')) stopRadio();
     root.classList.toggle('mm-still', on);
     for (const f of flying) f.hold(on);
+    layerStop = holdLayer(on, wornLayer, layerStop, open && !away);
   };
 
   /* ---- the flying llamas (the approved mockup's sendLlama / flockLoop): only once the llama ending is reached, never in
@@ -485,6 +570,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
 
   draw();
   enter();
+  mountRadio();
   flockLoop(true);
   els[sel]?.focus({ preventScroll: true });
 
@@ -497,12 +583,35 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
     flash,
     leave,
     /** Out of the way for a visit: hidden, the game's controls back (the Expo uses Wake Up and the pause card). */
-    hide() { if (!open) return; ++token; clearFx(); grounded(); away = true; busy = false; root.hidden = true; doc.body.classList.remove('mm-on'); },
+    hide() { if (!open) return; ++token; clearFx(); grounded(); stopRadio(); if (layerStop) { layerStop(); layerStop = null; } away = true; busy = false; root.hidden = true; doc.body.classList.remove('mm-on'); },
     /** Back after the visit: the rows asked again and the entrance replayed, the keyboard's place kept. */
     show() {
       if (!open) return;
       away = false; root.hidden = false; doc.body.classList.add('mm-on');
-      draw(); enter(); els[sel]?.focus({ preventScroll: true });
+      if (wornLayer && !layerStop) layerStop = wornLayer() || null;
+      draw(); enter(); mountRadio(); els[sel]?.focus({ preventScroll: true });
+    },
+    /**
+     * In season only (ui/season-menu.js, which main.js loads behind sim/season.js isChristmas): dressing that rides the
+     * menu. box: an element the logo goes into; from then on the box is what moves as the logo (the entrance in flight
+     * moves over to it, same frames, same moment), so what the box carries pops, wiggles and leaves with the logo.
+     * layer: () => stop, started now and on every return from a visit, stopped when the menu hides and when it is gone.
+     * Answers whether the menu took it. Off season nothing calls it and the menu is as it always was.
+     */
+    wear({ box = null, layer = null } = {}) {
+      if (!open) return false;
+      if (box && logoBox === img) {
+        sheet.insertBefore(box, img);
+        box.appendChild(img);
+        for (const a of anims.filter((x) => x.effect?.target === img)) {
+          const b = box.animate?.(a.effect.getKeyframes(), a.effect.getTiming());
+          if (b) { b.currentTime = a.currentTime; anims.push(b); }
+          a.cancel();
+        }
+        logoBox = box;
+      }
+      if (layer && !wornLayer) { wornLayer = layer; if (!away) layerStop = layer() || null; }
+      return true;
     },
     focus() { els[sel]?.focus({ preventScroll: true }); },
     /** The notepad's dot again (the notes were read, or the website found a newer build). */
@@ -512,8 +621,10 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
       if (!open) return Promise.resolve();
       open = false;
       ++token;
+      stopRadio();   // the run's own radio, if it has one, is the only one from here
       win.clearInterval(holdTimer);
       win.removeEventListener('resize', onResize);
+      bandWatch?.disconnect();
       win.clearTimeout(flockTimer);
       grounded();
       doc.removeEventListener('visibilitychange', still);
@@ -521,7 +632,7 @@ export function openMainMenu({ doc = document, rows, actions = {}, gentle = () =
       doc.removeEventListener('keydown', onKey);
       doc.removeEventListener('pointermove', onMove, true);
       const a = root.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: calm() ? 160 : 200, easing: 'ease-in', fill: 'forwards' });
-      const gone = () => { clearFx(); root.remove(); };
+      const gone = () => { clearFx(); if (layerStop) { layerStop(); layerStop = null; } root.remove(); };
       return (a?.finished || Promise.resolve()).then(gone, gone);
     },
   };

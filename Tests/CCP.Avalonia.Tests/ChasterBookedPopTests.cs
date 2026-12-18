@@ -40,7 +40,6 @@ public sealed class ChasterBookedPopTests
             ChasterBookedPop.Frames = fakeFrames;
             try
             {
-                shell.InitializeChasterFlash(chaster);
                 await body(chaster, shell, fakeFrames, fakeTime);
             }
             finally
@@ -49,7 +48,32 @@ public sealed class ChasterBookedPopTests
                 MainShellWindow.ChasterClock = oldClock;
                 (ChasterBookedPop.Place, ChasterBookedPop.Cursor, ChasterBookedPop.Time, ChasterBookedPop.Frames) = (place, cursor, time, frames);
             }
-        }));
+        }, launchShell: true));
+
+    [Fact]
+    public Task LaunchWiresBubbleAndLockCardFiguresEvenWithPanelHidden() => WithSeams(true, (chaster, shell, _, time) =>
+    {
+        shell.Hide();
+        CoreSettings.Current.ChasterPrices = new() { NatashasFavourite.EventId, "typo", "lockcard" };
+        var bubble = chaster.NoteAt(NatashasFavourite.EventId, Bubble);
+        Dispatcher.UIThread.RunJobs();
+        var pop = Assert.Single(ChasterBookedPop.Live);
+        Assert.True(bubble.Booked);
+        Assert.Equal(Bubble, pop.Origin);
+        Assert.Equal(CircesTab.Format(bubble.AppliedSeconds), pop.Stage.Text);
+
+        time.Advance(TimeSpan.FromMilliseconds(BookedFlashPlan.CoalesceMs + 1));
+        var cursor = new ScreenPoint(220, 320);
+        ChasterBookedPop.Cursor = () => cursor;
+        var typos = chaster.Note("typo", 3);
+        var completion = chaster.Note("lockcard");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(typos.Booked && completion.Booked);
+        var card = Assert.Single(ChasterBookedPop.Live, p => p.Origin == cursor);
+        Assert.Equal(CircesTab.Format(typos.AppliedSeconds + completion.AppliedSeconds), card.Stage.Text);
+        Assert.Equal(2, ChasterBookedPop.Live.Count);
+        return Task.CompletedTask;
+    });
 
     private static int RailFlashes(MainShellWindow shell) =>
         AdornerLayer.GetAdornerLayer(shell.Named<ChasterRailChip>("ChasterRail")!)!.Children.OfType<ChasterBookedFlash>().Count();

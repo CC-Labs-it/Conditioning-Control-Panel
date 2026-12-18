@@ -138,6 +138,9 @@ internal sealed class ScreenOcrService : IDisposable
     }
 
     // One discovery and at most three quick confirmations (WPF ScreenOcrService.cs:85-115).
+    private int _consecutiveFailures;
+    internal int ConsecutiveFailures => Volatile.Read(ref _consecutiveFailures);
+
     internal async Task TickAsync()
     {
         if (Interlocked.Exchange(ref _scanning, 1) != 0) return;
@@ -154,13 +157,18 @@ internal sealed class ScreenOcrService : IDisposable
                 if (quick > 0) await _delay(200, token).ConfigureAwait(false);
                 if (token.IsCancellationRequested || !_hasAccess()) return;
                 var words = await _scan(token).ConfigureAwait(false);
+                _consecutiveFailures = 0;
                 // In-flight results never outlive a stop or an access lapse (WPF KeywordTriggerService.cs:719).
                 if (token.IsCancellationRequested || !_hasAccess()) return;
                 if (!await _deliver(words, token).ConfigureAwait(false)) return;
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { Log.Debug(ex, "Screen OCR scan failed"); }
+        catch (Exception ex)
+        {
+            if (++_consecutiveFailures == 3) Log.Warning(ex, "Screen OCR failed three consecutive reads");
+            else Log.Debug(ex, "Screen OCR scan failed");
+        }
         finally { Volatile.Write(ref _scanning, 0); }
     }
 

@@ -22,13 +22,37 @@ SingleInstance.BuildOf = exe => Path.Combine(Path.GetDirectoryName(exe)!, "build
 // A frozen app: the UI thread that would act on the first SIGTERM never runs, nor does the second one end it.
 using var deaf = args[0] == "frozen" && !OperatingSystem.IsWindows()
     ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, c => c.Cancel = true) : null;
+// "racing" (Windows): a takeover waits up to 3 s for a second takeover of the same profile before the real kill,
+// so a relaunch that could reach the hung copy beside it always does. The kill itself is never replaced.
+System.Threading.EventWaitHandle? entered = null;
+if (args[0] == "racing" && OperatingSystem.IsWindows())
+{
+    var name = "CCP_ProbeTakeover" + SingleInstance.SandboxSuffix();
+    var second = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, name);
+    var kill = SingleInstance.KillStale;
+    SingleInstance.KillStale = () =>
+    {
+        // The first takeover to get here creates the marker (kept open for the life of the process) and waits.
+        entered = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, name + "_in", out bool first);
+        if (first) second.WaitOne(TimeSpan.FromSeconds(3));
+        else second.Set();
+        return kill();
+    };
+}
 var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+// Row C89: a healthy copy prints SHOWN for every request it shows, so a test can tell which copy a relaunch reached.
 using var instance = SingleInstance.Claim(SingleInstance.SandboxSuffix(),
-    _ => args[0] is "wedged" or "frozen" ? never.Task : Task.CompletedTask);
+    _ => args[0] is "wedged" or "frozen" ? never.Task : Shown());
+Task Shown()
+{
+    if (args[0] == "healthy") Console.WriteLine("SHOWN");
+    return Task.CompletedTask;
+}
 if (instance == null) { Console.WriteLine("ACKED"); return; }
 instance.EndStartupPhase();
 Console.WriteLine("READY");
 Console.ReadLine();
+GC.KeepAlive(entered);
 
 sealed class ProbeLog : Serilog.Core.ILogEventSink
 {

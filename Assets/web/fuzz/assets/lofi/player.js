@@ -20,12 +20,24 @@ globalThis.FuzzFM = (() => {
     }));
     return imageCache.get(url);
   }
+  /* lane X (Christmas, 2026-12-16): a row with `season` plays only while options.season names it, and only on its own
+   * station: the first of the station's seasonal songs follows the station's first own track (review correction
+   * 2026-12-17: a station always opens on a song that ships, as the seasonal files come from the media host) and the
+   * second sits in the middle of its set. Never in another station's tail, and never on a station that borrows a set
+   * (Censored borrows Trance): Goon and Censored have none. Without options.season the queue is exactly what it was. */
+  function queueFor(skin, tracks, season=null) {
+    const home=homeSets[skin] || skin;
+    const plain=tracks.filter(t=>!t.season);
+    const own=plain.filter(t=>t.station===home);
+    const gifts=season && !homeSets[skin] ? tracks.filter(t=>t.season===season && t.station===home) : [];
+    gifts.forEach((t,i)=>own.splice(i===0 ? Math.min(1,own.length) : 1+Math.ceil((own.length-1)/2),0,t));
+    return [...own, ...plain.filter(t=>t.station!==home)];
+  }
   function mount(host, options) {
     const doc=host.ownerDocument;
     const skin=skinFor(options.niche) || "trance";
-    const home=homeSets[skin] || skin;
     const tracks=globalThis.FUZZ_TRACKS;
-    const queue=[...tracks.filter(t=>t.station===home), ...tracks.filter(t=>t.station!==home)];
+    const queue=queueFor(skin,tracks,options.season || null);
     const meta=globalThis.FUZZ_ART[skin];
     const prefix=options.base || "";
     const root=doc.createElement("div");
@@ -43,7 +55,11 @@ globalThis.FuzzFM = (() => {
         </div>
       </div><span class="fm-sr" role="status"></span>`;
     host.append(root);
+    /* The opening menu's radio (ui/menu-radio.js, owner 2026-12-17): options.art === false keeps the pill alone, so no desk
+     * canvas and no pose pictures; options.start opens the queue on that track. The in-game radio passes neither. */
+    const pillOnly=options.art===false;
     const art=root.querySelector(".fm-art");
+    if(pillOnly) art.remove();
     const stage=art.getContext("2d");
     const wave=root.querySelector(".fm-wave"), meter=wave.getContext("2d");
     const previous=root.querySelector(".fm-prev"), toggle=root.querySelector(".fm-toggle");
@@ -77,7 +93,7 @@ globalThis.FuzzFM = (() => {
       stage.clearRect(x-70,y-60,w,h);
       stage.drawImage(poses[state],x-70,y-60);
     }
-    Promise.all(["rest",...Object.keys(meta.poses)].map(async state=>
+    if(!pillOnly) Promise.all(["rest",...Object.keys(meta.poses)].map(async state=>
       [state,await getImage(prefix+"art/"+skin+"/"+state+".webp")])).then(entries=>{
       if (!dead) {poses=Object.fromEntries(entries);paintPose("rest");}
     }).catch(()=>{if(!dead) info.textContent="Radio artwork unavailable";});
@@ -108,7 +124,10 @@ globalThis.FuzzFM = (() => {
     }
     /* CCP 7.4.3 (ui/media-base.js): options.remote(track) names a second url for a file the host keeps off disk, tried
      * once when the shipped path fails; options.skipMissing moves on past a track that plays from neither, at most once
-     * round the queue. Without them (the web game, the standalone) a failed track stops here as it always did. */
+     * round the queue. Without them (the web game, the standalone) a failed track stops here as it always did.
+     * options.maxMissed (the opening menu's radio, 3) ends the walk sooner: after that many tracks in a row that play from
+     * neither, the radio rests in its "could not play" state until a press. The in-game radio passes none: once round. */
+    const maxMissed=Number.isInteger(options.maxMissed) && options.maxMissed>0 ? Math.min(options.maxMissed,queue.length) : queue.length;
     let picks=0;
     function select(index,play,missed=0) {
       if(dead || !queue.length) return;
@@ -119,7 +138,7 @@ globalThis.FuzzFM = (() => {
       const track=queue[current];
       intent=play;failed=false;
       setReadout(track);
-      envelope=atob(globalThis.FUZZ_WAVES.tracks[track.id] || "");
+      envelope=atob(globalThis.FUZZ_WAVES.tracks[track.id] || globalThis.FUZZ_XMAS_WAVES?.tracks?.[track.id] || "");
       displayedTime=-1;paintWave(0,false);
       const pick=++picks;
       open(prefix+track.src,options.remote?.(track) || null,missed);
@@ -137,7 +156,7 @@ globalThis.FuzzFM = (() => {
           if(wanted) start();
           return;
         }
-        if(options.skipMissing && missed+1<queue.length){select(current+1,intent,missed+1);return;}
+        if(options.skipMissing && missed+1<maxMissed){select(current+1,intent,missed+1);return;}
         failed=true;intent=false;transport();
       }
       if(handle?.el){
@@ -190,13 +209,18 @@ globalThis.FuzzFM = (() => {
         tape.style.transform=travel ? "translateX("+(-50*travel)+"%)" : "";
       }
     }
-    if(queue.length) select(0,!!options.autoplay);
+    if(queue.length) select(Number.isInteger(options.start) ? options.start : 0,!!options.autoplay);
     else {previous.disabled=toggle.disabled=next.disabled=true;transport();}
-    return {tick, destroy(){
+    return {tick,
+      /* Start as the play button does, without counting as the player's own press (no onIntent). */
+      play(){if(dead || intent || !queue.length) return; if(failed) select(current,true); else start();},
+      get index(){return current;},
+      get playing(){return intent;},
+      destroy(){
       dead=true;
       const old=stream;stream=null;old?.stop();
       previous.onclick=toggle.onclick=next.onclick=null;root.remove();
     }};
   }
-  return {mount,skinFor};
+  return {mount,skinFor,queueFor};
 })();

@@ -14,6 +14,21 @@ namespace CCP.Core.Tests;
 // Text-level cross-head contract, not a substitute for a real Windows upgrade (part B).
 public partial class InstallerHandoffContractTests
 {
+    [Fact]
+    public void UpgradeChecksSpaceAndClosesOnlyTheInstalledHelper()
+    {
+        var script = Read("installer-avalonia.iss");
+        Assert.Equal("auto", Directive(script, "DisableDirPage"));
+        Assert.Contains("function PrepareToInstall", script);
+        Assert.Contains("FreeMB < 3072", script);
+        Assert.Contains(@"CompareText(ImagePath, ExpandConstant('{app}\CCP.Ocr.Windows.exe'))", script);
+        Assert.Contains(@"CompareText(Target, PreviewDir + '\{#SourceExeName}')", script);
+        Assert.DoesNotContain("'taskkill'", script);
+        Assert.DoesNotContain("Filename: \"taskkill\"", script);
+        Assert.Contains(@"{sys}\taskkill.exe", script);
+        Assert.Contains("RenameFile(PreviewData, BackupPath)", script);
+    }
+
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -115,13 +130,30 @@ public partial class InstallerHandoffContractTests
     }
 
     [Fact]
-    public void AvaloniaCodeFragmentsAreVerbatimWpfBaseExcerpts()
+    public void AvaloniaCodeFragmentsMatchWpfWithExplicitUpgradeAndHelperChanges()
     {
         var wpf = Read("installer.iss");
         for (var i = 1; i <= 6; i++)
         {
             var fragment = Read($"installer-avalonia-code-{i}.iss");
             Assert.NotEmpty(fragment);
+            if (i is 2 or 3)
+            {
+                const string safeTool = @"ExpandConstant('{sys}\taskkill.exe')";
+                Assert.Contains(safeTool, fragment);
+                fragment = fragment.Replace(safeTool, "'taskkill'");
+            }
+            if (i == 4)
+            {
+                var cleanup = "  if CurUninstallStep = usUninstall then CloseOcrHelper();" + (fragment.Contains("\r\n") ? "\r\n" : "\n");
+                Assert.Contains(cleanup, fragment);
+                fragment = fragment.Replace(cleanup, "");
+            }
+            if (i == 5)
+            {
+                Assert.Contains("DisableDirPage=auto", fragment);
+                fragment = fragment.Replace("DisableDirPage=auto", "DisableDirPage=no");
+            }
             Assert.Contains(fragment, wpf);
         }
     }

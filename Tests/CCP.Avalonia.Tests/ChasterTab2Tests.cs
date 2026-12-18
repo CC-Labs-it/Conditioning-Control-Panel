@@ -444,7 +444,7 @@ public sealed class ChasterTab2Tests
         using var relay = ChasterHead.WireRemoteNotes(new RemoteRelay(() => "token", () => "subject", "test",
             (action, _) => action == "show_spiral" ? "refused" : null, _ => { }, server) { AutoPoll = false });
         Assert.Equal("ABC123", await relay.StartAsync("light"));
-        server.Poll = "{\"commands\":[{\"id\":\"1\",\"action\":\"trigger_flash\"},{\"id\":\"2\",\"action\":\"trigger_video\"},{\"id\":\"3\",\"action\":\"show_spiral\"}]}";
+        server.Poll = "{\"controller_connected\":true,\"commands\":[{\"id\":\"1\",\"action\":\"trigger_flash\"},{\"id\":\"2\",\"action\":\"trigger_video\"},{\"id\":\"3\",\"action\":\"show_spiral\"}]}";
         await relay.PollOnceAsync();
         Assert.Equal(new[] { "remote_media", "remote_video" }, booked);
     }));
@@ -474,11 +474,11 @@ public sealed class ChasterTab2Tests
             CoreEngine.Video = video;
             Assert.True(video.Trigger(path: "test.mp4"));
             Assert.Equal("ABC123", await relay.StartAsync("light"));
-            server.Poll = "{\"commands\":[{\"id\":\"1\",\"action\":\"trigger_video\"}]}";
+            server.Poll = "{\"controller_connected\":true,\"commands\":[{\"id\":\"1\",\"action\":\"trigger_video\"}]}";
             await relay.PollOnceAsync();
             Assert.Equal(new[] { "remote_video" }, booked);
             CoreEngine.Video = null;
-            server.Poll = "{\"commands\":[{\"id\":\"2\",\"action\":\"trigger_video\"}]}";
+            server.Poll = "{\"controller_connected\":true,\"commands\":[{\"id\":\"2\",\"action\":\"trigger_video\"}]}";
             await relay.PollOnceAsync();
             Assert.Single(booked);
         }

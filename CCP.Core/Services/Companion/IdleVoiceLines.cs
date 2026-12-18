@@ -39,9 +39,9 @@ namespace ConditioningControlPanel.Services.Companion
             if (phrases == null) return result;
             foreach (var p in phrases)
             {
-                if (p == null || !p.Enabled || string.IsNullOrEmpty(p.AudioFileName)) continue;
+                if (p == null || !p.Enabled || CompanionPhrase.BareFileName(p.AudioFileName) is not { } name) continue;
                 if (!string.Equals(p.Category, CompanionPhraseIds.VoiceLineCategory, StringComparison.Ordinal)) continue;
-                var full = Path.Combine(folder, p.AudioFileName);
+                var full = Path.Combine(folder, name);
                 if (exists(full)) result.Add(full);
             }
             return result;

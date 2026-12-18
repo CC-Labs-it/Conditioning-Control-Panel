@@ -81,13 +81,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var screens = ScreenList.Enumerate(host);
             var primary = -1;
             for (var i = 0; i < screens.Count; i++) if (screens[i].IsPrimary) { primary = i; break; }
-            var want = PinkFilterOverlay.ResolveScreenIndices(MonitorTarget.FollowGlobal, MonitorTarget.FollowGlobal, s.DualMonitorEnabled, screens.Count, primary);
+            var want = WashScreens(s, screens.Count, primary);
             if (want.Length == 0) return;
             var targets = want.Select(i => screens[i].Bounds).ToArray();
             // The pick and the decode run off the UI thread: a pack pick decrypts (WPF :45-58).
             RemoteFlashSource.EnsurePrefetch();
             LastShow = Wash.ShowAsync(targets, durationMs, opacity, () => Pick(files, root, s));
         }
+
+        internal static int[] WashScreens(ConditioningControlPanel.Models.AppSettings settings, int count, int primary) =>
+            PinkFilterOverlay.ResolveScreenIndices(MonitorTarget.FollowGlobal, settings.GlobalTargetMonitor,
+                settings.DualMonitorEnabled, count, primary);
 
         internal static (string? Path, bool Remote) Pick(IReadOnlyList<string> files, string root, ConditioningControlPanel.Models.AppSettings s)
         {

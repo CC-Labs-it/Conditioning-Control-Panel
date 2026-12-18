@@ -23,9 +23,21 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public const string MutexName = "ConditioningControlPanel_SingleInstance_Mutex";
         internal static int ShowAckTimeoutMs = 10000;                // WPF App.xaml.cs:68; tests shorten it
         /// <summary>WPF KillStaleInstances (App.xaml.cs:4157); tests swap it so nothing real is killed.</summary>
-        internal static Func<int> KillStale = KillStaleInstances;
-        static readonly TimeSpan LegacyTakeoverWait = TimeSpan.FromSeconds(8);   // WPF App.xaml.cs:2099
+        internal static Func<int> KillStale = () => KillStaleInstances("");
+        /// <summary>Row C89: the same takeover for the copy that runs without the instance mutex; it looks only for the
+        /// tagged profile marker, so it can never end the copy that holds the mutex. Tests swap it.</summary>
+        internal static Func<int> KillUnowned = () => KillStaleInstances(UnownedTag);
+        internal static TimeSpan LegacyTakeoverWait = TimeSpan.FromSeconds(8);   // WPF App.xaml.cs:2099
         internal static TimeSpan StaleTakeoverWait = TimeSpan.FromSeconds(3);    // WPF App.xaml.cs:2151; tests shorten it
+
+        /// <summary>Row C89: the name tag of the copy that runs without the instance mutex, on its marker mutex and on
+        /// its profile marker.</summary>
+        internal const string UnownedTag = "_unowned";
+
+        /// <summary>Row C89: the pipe the copy that runs without the instance mutex answers on. Its prefix differs from
+        /// the show pipe's, so no user name makes the two names equal.</summary>
+        internal static string UnownedPipe(string suffix) =>
+            "ConditioningControlPanel_ShowWindow_Unowned_" + Environment.UserName + suffix;
 
         readonly Mutex _mutex;
         readonly bool _owned;
@@ -33,13 +45,68 @@ namespace ConditioningControlPanel.Avalonia.Platform
         readonly CancellationTokenSource _cts = new();
         volatile bool _startupPhase = true;
 
-        SingleInstance(Mutex mutex, bool owned, string pipe, string suffix, Func<string?, Task> show)
+        Mutex? _unownedMarker;
+        Mutex? _unownedProfile;
+
+        /// <summary>Row C99: the listener's task, null for a copy that does not listen. Nothing in the app waits on it;
+        /// tests wait on it for an ended copy's pipe to close, as a process ending closes it.</summary>
+        internal readonly Task? Listener;
+
+        SingleInstance(Mutex mutex, bool owned, string pipe, string suffix, Func<string?, Task> show, Mutex? unownedMarker = null)
         {
             _mutex = mutex;
             _owned = owned;
+            _unownedMarker = unownedMarker;
             if (owned) _profileMarker = RegisterProfileMarker(suffix);
             // Only the mutex owner answers; an unowned run (wedged primary) would fight it for the pipe.
-            if (owned) _ = Task.Run(() => ListenAsync(pipe, show, () => _startupPhase, _cts.Token));
+            if (owned) Listener = Task.Run(() => ListenAsync(pipe, show, () => _startupPhase, _cts.Token));
+            else if (unownedMarker != null)
+            {
+                // Row C89: the copy that runs without the instance mutex proves its profile under the tagged marker and
+                // answers later launches on its own pipe, so a relaunch beside it brings it up instead of exiting.
+                try { _unownedProfile = RegisterProfileMarker(suffix + UnownedTag); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "[LIFECYCLE] Could not register the profile marker of the copy running without the instance mutex"); }
+                Listener = Task.Run(() => ListenAsync(UnownedPipe(suffix), show, () => _startupPhase, _cts.Token));
+            }
+        }
+
+        /// <summary>Row C89: the copy that runs without the instance mutex steps down at the start of its exit, before the
+        /// save: first its profile proof goes, so a relaunch can no longer end it, then its listener, then the marker, so
+        /// the next launch runs as the new copy. Call on the thread that claimed. Does nothing for an owned copy.
+        /// Row C100: each field is nulled right after its dispose and the marker goes in a finally, so a second call (the
+        /// one from Dispose) after a first that threw does nothing and cannot throw out of Main.
+        /// Row C108: the three steps are nested, so a proof step that throws is still followed by the cancel and then the
+        /// marker, in that order; the marker is taken out of its field in one exchange, so it is released only once.
+        /// Row C120: the proof is taken out of its field the same way and disposed in a finally, so on every path its
+        /// handle is closed and its field empty before the cancel runs, and a later call never touches it again. A real
+        /// lock's release on Windows throws only the "not this thread's" kind (swallowed) or the disposed kind (its handle
+        /// already closed), so the finally is a guard for a release that throws anything else, as it may on Unix.</summary>
+        public void StepDown()
+        {
+            if (_unownedMarker == null) return;
+            try
+            {
+                var proof = Interlocked.Exchange(ref _unownedProfile, null);
+                if (proof != null)
+                {
+                    try { proof.ReleaseMutex(); }
+                    catch (ApplicationException) { }
+                    finally { proof.Dispose(); }
+                }
+            }
+            finally
+            {
+                try { _cts.Cancel(); }
+                finally
+                {
+                    var marker = Interlocked.Exchange(ref _unownedMarker, null);
+                    if (marker != null)
+                    {
+                        try { marker.ReleaseMutex(); } catch (ApplicationException) { }
+                        finally { marker.Dispose(); }
+                    }
+                }
+            }
         }
 
         /// <summary>WPF App.xaml.cs:4069-4074: called after successful desktop initialization. Until then the listener
@@ -64,22 +131,54 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             var dir = userDataDir;
             if (string.IsNullOrEmpty(dir)) return preview ? PreviewSuffix : "";
+            if (OperatingSystem.IsWindows()) dir = dir.ToUpperInvariant();
             return "_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dir)))[..12];
         }
+
+        /// <summary>B258 a: the suffix of the profile folder this run RESOLVED to, so a sandbox value that resolves to the
+        /// default folder (that folder spelled out, with a trailing separator, or a blank or relative value, which the
+        /// resolver ignores) holds the default names and cannot run a second copy on the real profile. Another folder
+        /// is hashed in its normalised form.</summary>
+        internal static string SuffixForProfile(string? resolvedDir, string? defaultDir, bool preview)
+        {
+            var resolved = NormalizeDir(resolvedDir);
+            if (resolved is null || string.Equals(resolved, NormalizeDir(defaultDir), PathCmp)) return preview ? PreviewSuffix : "";
+            return SuffixFor(resolved, preview);
+        }
+
+        static string? NormalizeDir(string? dir)
+        {
+            var full = Normalize(dir);
+            if (full is null) return null;
+            var trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return trimmed.Length == 0 || trimmed.EndsWith(':') ? full : trimmed;   // keep "/" and "C:\" whole
+        }
+
+        /// <summary>The suffix the running Claim was given, so the takeover looks for the profile marker it registered.</summary>
+        static volatile string? _claimedSuffix;
 
         /// <summary>Null means a live primary acknowledged the show request and this launch must exit.</summary>
         public static SingleInstance? Claim(string suffix, Func<string?, Task> show, string? payload = null)
         {
             var pipe = "ConditioningControlPanel_ShowWindow_Signal_" + Environment.UserName + suffix;
+            _claimedSuffix = suffix;
             var mutex = CreateMutex(MutexName + suffix, out bool owned);
             if (!owned && CloseOlder() > 0)
             {
                 try { owned = mutex.WaitOne(StaleTakeoverWait); }
                 catch (AbandonedMutexException) { owned = true; }
             }
-            if (!owned)
+            if (owned) return new SingleInstance(mutex, owned, pipe, suffix, show);
+            // C73: the send gate is held across the whole takeover (the show request, the kill and the wait for the
+            // mutex) and released on every path before this returns. A launch queued behind it then reaches the
+            // replacement, or nobody, and exits; it no longer reaches the hung copy, is dropped unanswered and runs a
+            // second takeover that starts without the mutex.
+            using var gate = CreateMutex(pipe + "_send", out bool ownsGate);
+            try
             {
-                bool? acked = RequestShow(pipe, payload);
+                bool? acked;
+                try { ownsGate = TakeSendGate(gate, ownsGate); acked = SendShow(pipe, payload); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show request failed"); acked = null; }
                 if (acked == true) { mutex.Dispose(); return null; }
                 // No listener: a primary still exiting mid-update (#466) - wait for it, else exit (WPF 2089-2108).
                 // Listener but no ack: wedged primary. Kill it and take over (WPF 2147); the kill fails closed.
@@ -92,9 +191,70 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 }
                 try { owned = mutex.WaitOne(acked == null ? LegacyTakeoverWait : StaleTakeoverWait); }
                 catch (AbandonedMutexException) { owned = true; }
-                if (!owned && acked == null) { mutex.Dispose(); return null; }
+                if (!owned && acked == null)
+                {
+                    mutex.Dispose();
+                    Serilog.Log.Warning("[LIFECYCLE] Instance name held without a reply. Other copies: {Copies}", OtherCopies());
+                    return null;
+                }
+                // C79: a hung copy that cannot be ended (another install folder, an elevated copy) let every later
+                // relaunch run as one more copy without the mutex. One unowned run per profile holds this marker.
+                // Row C89: a launch beside it hands its request to that copy and exits only when the copy acknowledged;
+                // a copy that does not answer is ended as a hung owner is, and this launch takes its place; one that
+                // cannot be ended leaves this launch running beside it without the marker.
+                Mutex? unowned = null;
+                if (!owned)
+                {
+                    Mutex? marker = null;
+                    Exception? failed = null;
+                    try
+                    {
+                        marker = CreateMutex(MutexName + suffix + UnownedTag, out bool holds);
+                        if (holds) { unowned = marker; marker = null; }
+                        else
+                        {
+                            bool? heard = SendShow(UnownedPipe(suffix), payload);
+                            if (heard == true)
+                            {
+                                Serilog.Log.Information("[LIFECYCLE] The copy running without the instance mutex acknowledged the show request; this launch exits");
+                                marker.Dispose();
+                                mutex.Dispose();
+                                return null;
+                            }
+                            if (heard == false)
+                            {
+                                try { KillUnowned(); }
+                                catch (Exception ex) { Serilog.Log.Warning(ex, "[LIFECYCLE] Takeover of the copy running without the instance mutex failed"); }
+                            }
+                            bool held;
+                            try { held = marker.WaitOne(heard == null ? LegacyTakeoverWait : StaleTakeoverWait); }
+                            catch (AbandonedMutexException) { held = true; }
+                            if (held) { unowned = marker; marker = null; }
+                        }
+                    }
+                    catch (Exception ex) { failed = ex; }
+                    if (unowned == null)
+                    {
+                        Serilog.Log.Warning(failed, "[LIFECYCLE] The copy running without the instance mutex did not answer and could not be ended; this launch runs beside it");
+                        marker?.Dispose();
+                    }
+                }
+                // Built before the gate opens, so the listener of a replacement starts first.
+                return new SingleInstance(mutex, owned, pipe, suffix, show, unowned);
             }
-            return new SingleInstance(mutex, owned, pipe, suffix, show);
+            finally { if (ownsGate) gate.ReleaseMutex(); }
+        }
+
+        /// <summary>Waits for the send gate when another launch holds it. No timeout: each holder is bounded (connect
+        /// plus ack time, plus a takeover's kill and mutex wait) and a dead one abandons the gate, so the wait ends.
+        /// A timeout here read a queue of slow but healthy handoffs as "nobody listening" and the launch exited with
+        /// its request undelivered.</summary>
+        static bool TakeSendGate(Mutex gate, bool ownsGate)
+        {
+            if (ownsGate) return true;
+            try { gate.WaitOne(); }
+            catch (AbandonedMutexException) { }
+            return true;
         }
 
         /// <summary>The options of the instance mutex on Unix, null on Windows. Windows keeps WPF's plain
@@ -112,14 +272,20 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         static StringComparison PathCmp => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
+        /// <summary>The name installer-avalonia.iss installs the executable under (MyAppExeName, without ".exe");
+        /// a contract test reads it from the installer so a rename there breaks the build.</summary>
+        internal const string InstalledName = "ConditioningControlPanel";
+
         /// <summary>Only the app's own executable may kill: under `dotnet x.dll` or a testhost the same path is
-        /// shared by unrelated processes (other apps, parallel test shards), so the takeover aborts.</summary>
+        /// shared by unrelated processes (other apps, parallel test shards), so the takeover aborts. Exactly two
+        /// names are the app: the assembly's and the one the Windows installer gives it.</summary>
         internal static bool IsAppExecutable(string? selfPath)
         {
             if (string.IsNullOrWhiteSpace(selfPath)) return false;
             var name = Path.GetFileName(selfPath.Trim());   // not GetFileNameWithoutExtension: "CCP.Avalonia" -> "CCP"
             if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
-            return string.Equals(name, typeof(SingleInstance).Assembly.GetName().Name, PathCmp);
+            return string.Equals(name, typeof(SingleInstance).Assembly.GetName().Name, PathCmp)
+                || string.Equals(name, InstalledName, PathCmp);
         }
 
         /// <summary>WPF's fail-closed match (App.xaml.cs:4141-4155): kill only a process whose image path is
@@ -131,6 +297,23 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             if (string.IsNullOrWhiteSpace(path)) return null;
             try { return Path.GetFullPath(path.Trim()); } catch { return path.Trim(); }
+        }
+
+        internal static string OtherCopies()
+        {
+            var paths = new System.Collections.Generic.List<string>();
+            try
+            {
+                using var me = Process.GetCurrentProcess();
+                foreach (var other in Process.GetProcessesByName(me.ProcessName))
+                {
+                    using (other)
+                        if (other.Id != me.Id && ImagePath(other) is { } path)
+                            paths.Add($"{other.Id}: {path}");
+                }
+            }
+            catch { }
+            return paths.Count == 0 ? "held by a copy that does not answer" : string.Join(", ", paths);
         }
 
         // Linux answers from the kernel (/proc/<pid>/exe), like WPF's QueryFullProcessImageName; MainModule second.
@@ -220,7 +403,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 string? self = Normalize(Environment.ProcessPath);
                 if (!IsAppExecutable(self)) return 0;
-                string suffix = SandboxSuffix();
+                string suffix = _claimedSuffix ?? SandboxSuffix();
                 using var me = Process.GetCurrentProcess();
                 foreach (var proc in Process.GetProcessesByName(me.ProcessName))
                 {
@@ -255,14 +438,16 @@ namespace ConditioningControlPanel.Avalonia.Platform
         static extern int SendSignal(int pid, int signal);
 
         /// <summary>WPF App.xaml.cs:4157-4217: terminate every OTHER process running our exact executable;
-        /// returns how many were actually terminated. Each verdict is logged.</summary>
-        static int KillStaleInstances()
+        /// returns how many were actually terminated. Each verdict is logged. Row C89: <paramref name="tag"/> is empty for
+        /// the copy that holds the instance mutex and <see cref="UnownedTag"/> for the one that runs without it; the
+        /// proof is the same for both.</summary>
+        static int KillStaleInstances(string tag)
         {
             int killed = 0;
             try
             {
                 string? self = Normalize(Environment.ProcessPath);
-                string suffix = SandboxSuffix();
+                string suffix = (_claimedSuffix ?? SandboxSuffix()) + tag;
                 if (!IsAppExecutable(self))
                 {
                     Serilog.Log.Warning("[LIFECYCLE] Takeover aborted: we run {Self}, not the app executable, so no other process can be confirmed to be this build", self);
@@ -300,25 +485,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return killed;
         }
 
-        /// <summary>true = acked, false = connected but no ack in time, null = nobody listening.</summary>
-        internal static bool? RequestShow(string pipe, string? payload)
+        /// <summary>The show request, for a caller that already holds the send gate (one sender at a time: the listener
+        /// serves one request at a time). true = acked, false = connected but no ack in time, null = nobody listening.</summary>
+        static bool? SendShow(string pipe, string? payload)
         {
             var bytes = Encoding.UTF8.GetBytes(payload ?? "");
             if (bytes.Length > 65536) bytes = Array.Empty<byte>();   // unreadable reads as a bare relaunch
-            // One sender at a time. The listener serves one request at a time, so a launch racing another
-            // (several files opened at once) timed out connecting and its request was lost.
-            using var gate = CreateMutex(pipe + "_send", out bool ownsGate);
             try
             {
-                // No timeout: each holder is bounded (connect plus ack timeout) and a dead one abandons the
-                // gate, so the wait ends. A timeout here read a queue of slow but healthy handoffs as "nobody
-                // listening" and the launch exited with its request undelivered.
-                if (!ownsGate)
-                {
-                    try { gate.WaitOne(); }
-                    catch (AbandonedMutexException) { }
-                    ownsGate = true;
-                }
                 using var c = new NamedPipeClientStream(".", pipe, PipeDirection.InOut,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 c.Connect(1000);
@@ -348,7 +522,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch (TimeoutException) { return null; }
             catch (OperationCanceledException) { return false; }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show request failed"); return null; }
-            finally { if (ownsGate) gate.ReleaseMutex(); }
         }
 
         // The client confirms receipt before Disconnect can discard an unread ack on Windows.
@@ -374,6 +547,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     // lets a racing Unix client connect to the old socket just before it is disposed.
                     await using var s = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1,
                         PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    // A show that outlived the ack time. While it runs every request is dropped unanswered
+                    // (the client reads "not shown") and no second show is queued behind it.
+                    Task? lateShow = null;
                     while (!ct.IsCancellationRequested)
                     {
                         bool connected = false;
@@ -408,8 +584,30 @@ namespace ConditioningControlPanel.Avalonia.Platform
                                     TaskContinuationOptions.OnlyOnFaulted);
                                 continue;
                             }
+                            if (lateShow is { IsCompleted: false })
+                            {
+                                Serilog.Log.Warning("[LIFECYCLE] A relaunch arrived while an earlier show is still running; not answered");
+                                continue;   // the finally drops the connection without a byte written
+                            }
+                            lateShow = null;
+                            Task showing;
+                            try { showing = show(payload); } catch (Exception ex) { showing = Task.FromException(ex); }
+                            // The show is bounded by the ack time, so one that never finishes cannot hold the one
+                            // pipe instance and turn every later launch into "nobody listening". On timeout the
+                            // connection is dropped with NO byte written: the client counts bytes, any byte is an ack.
+                            if (!showing.IsCompleted
+                                && await Task.WhenAny(showing, Task.Delay(ShowAckTimeoutMs, ct)) != showing)
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                lateShow = showing;
+                                _ = showing.ContinueWith(
+                                    t => Serilog.Log.Warning(t.Exception, "Single-instance show failed"),
+                                    TaskContinuationOptions.OnlyOnFaulted);
+                                Serilog.Log.Warning("[LIFECYCLE] A show did not finish within {Ms} ms; the relaunch is not answered", ShowAckTimeoutMs);
+                                continue;
+                            }
                             // A failed show still gets an ack so a live primary is not treated as wedged.
-                            try { await show(payload); } catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show failed"); }
+                            try { await showing; } catch (Exception ex) { Serilog.Log.Warning(ex, "Single-instance show failed"); }
                             await AcknowledgeAsync(s, ct);
                         }
                         finally
@@ -432,6 +630,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Call on the thread that claimed: a mutex is released by its owning thread (WPF OnExit 6135).</summary>
         public void Dispose()
         {
+            StepDown();
             _cts.Cancel();
             if (_owned) try { _mutex.ReleaseMutex(); } catch (ApplicationException) { }
             _mutex.Dispose();

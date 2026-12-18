@@ -412,7 +412,7 @@ public sealed class AvatarTubeFinishTests
     });
 
     // A temp mod folder with the portrait manifest and a pose copy for every skin and file.
-    private static (string Root, string Audio, ModPackage Mod) PortraitFixture(string id, string manifest, string[] skins, params string[] files)
+    internal static (string Root, string Audio, ModPackage Mod) PortraitFixture(string id, string manifest, string[] skins, params string[] files)
     {
         var root = Path.Combine(Path.GetTempPath(), "ccp-" + id + "-" + Guid.NewGuid().ToString("N"));
         var audio = Path.Combine(root, "resources", "sounds", "companion_audio");

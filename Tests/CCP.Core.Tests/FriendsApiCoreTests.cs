@@ -14,6 +14,24 @@ namespace CCP.Core.Tests;
 /// <summary>The friends wire now in Core, driven by a fake handler only (never the real server).</summary>
 public class FriendsApiCoreTests
 {
+    [Fact]
+    public void AvatarOnlyAuthenticatesRelativeFriendsRoute()
+    {
+        const string proxy = "https://friends.example";
+        var id = ("a b", "token-value");
+        using var request = FriendAvatar.Request("/v2/friends/avatar/b", proxy, id);
+        Assert.Equal("?unified_id=a%20b", request.RequestUri!.Query);
+        Assert.Equal("token-value", Assert.Single(request.Headers.GetValues("X-Auth-Token")));
+        foreach (var url in new[] { "https://other.example/b", proxy + "/v2/friends/avatar/b", "/other" })
+        {
+            using var bare = FriendAvatar.Request(url, proxy, id);
+            Assert.Empty(bare.RequestUri!.Query);
+            Assert.False(bare.Headers.Contains("X-Auth-Token"));
+        }
+        foreach (var invalid in new[] { "//other.example/b", @"/\other.example/b", "http://other.example/b" })
+            Assert.Throws<ArgumentException>(() => FriendAvatar.Request(invalid, proxy, id));
+    }
+
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
     {
         public int Calls;

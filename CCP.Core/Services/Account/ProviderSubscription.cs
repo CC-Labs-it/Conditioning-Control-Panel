@@ -70,7 +70,7 @@ namespace ConditioningControlPanel.Services
             _patreon = prefix == "patreon";
             _label = _patreon ? "Patreon" : "SubscribeStar";
             _settings = settings ?? (() => CoreSettings.HasProvider ? CoreSettings.Service?.Current : null);
-            Http = handler == null ? new HttpClient() : new HttpClient(handler);
+            Http = handler == null ? new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport()) : new HttpClient(handler);
             Http.BaseAddress = new Uri(ProxyBaseUrl);
             Http.Timeout = TimeSpan.FromSeconds(30);
             Http.DefaultRequestHeaders.Add("X-Client-Version", CoreReleaseContent.AppVersion);

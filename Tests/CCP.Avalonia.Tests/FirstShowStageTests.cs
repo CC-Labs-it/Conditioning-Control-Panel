@@ -566,6 +566,26 @@ public sealed partial class FirstShowStageTests
         finally { fx.Dispose(); service.SaveImmediate(); CoreSettings.ServiceProvider = old; }
     });
 
+    // B36 (review G7): with Gentle Visuals off the subliminal word keeps WPF's curve (in 100 ms, hold 70, out 180);
+    // under the switch it rises over 300 ms, the switch's rise floor, and keeps the same hold and fall after it.
+    [Fact]
+    public void TheSubliminalWordRisesOverTheGentleRiseTimeUnderTheSwitch()
+    {
+        Assert.Equal(.35, FirstShowEffects.SubliminalAlphaAt(.05, gentle: false), 3);
+        Assert.Equal(.7, FirstShowEffects.SubliminalAlphaAt(.1, gentle: false), 3);
+        Assert.Equal(.7, FirstShowEffects.SubliminalAlphaAt(.16, gentle: false), 3);
+        Assert.Equal(.35, FirstShowEffects.SubliminalAlphaAt(.26, gentle: false), 3);
+        Assert.Equal(0, FirstShowEffects.SubliminalAlphaAt(.35, gentle: false));
+
+        Assert.Equal(.7 / 6, FirstShowEffects.SubliminalAlphaAt(.05, gentle: true), 3);
+        Assert.Equal(.35, FirstShowEffects.SubliminalAlphaAt(.15, gentle: true), 3);
+        Assert.Equal(.7, FirstShowEffects.SubliminalAlphaAt(.3, gentle: true), 3);
+        Assert.Equal(.7, FirstShowEffects.SubliminalAlphaAt(.36, gentle: true), 3);
+        Assert.Equal(.35, FirstShowEffects.SubliminalAlphaAt(.46, gentle: true), 3);
+        Assert.Equal(0, FirstShowEffects.SubliminalAlphaAt(.55, gentle: true));
+        Assert.True(.55 < S.SubliminalEvery);   // the longer word still ends before the next one
+    }
+
     /// <summary>WPF FirstShowEffects.cs:121-127, 275-282, 323-326: each drain phase
     /// owns a capture, paints its latest frame with fading edges, and stops it at the boundary.</summary>
     [Fact]

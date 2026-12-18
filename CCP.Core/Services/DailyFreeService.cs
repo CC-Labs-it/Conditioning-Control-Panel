@@ -200,7 +200,7 @@ namespace ConditioningControlPanel.Services
         /// back a day (the Daily Gift relock row); gates read <see cref="IsFreeToday"/>.</summary>
         public string SeededKeyFor(DateTime localDate) => SeededPick(localDate);
 
-        private static string LocalDateStamp() => DateTime.Now.ToString("yyyy-MM-dd");
+        private static string LocalDateStamp() => DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
         /// The no-repeat chain's fixed starting line. Every install walks the same chain from
@@ -287,7 +287,7 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        private static string DateStamp(DateTime d) => d.ToString("yyyy-MM-dd");
+        private static string DateStamp(DateTime d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
         private static uint Fnv1a(string s)
         {

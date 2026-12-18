@@ -115,6 +115,8 @@ namespace ConditioningControlPanel.Services.JustDrop
         public static async Task RefreshAvailabilityAsync()
         {
             if (Withheld) return;   // nothing the server can say would matter
+            // Offline Mode cuts every connection (review PV2): leave the flag as an unreachable server does.
+            if (CoreSettings.Current.OfflineMode) return;
 
             try
             {
@@ -396,12 +398,16 @@ namespace ConditioningControlPanel.Services.JustDrop
         {
             var settings = CoreSettings.Current;
 
-            var today = DateTime.Now.ToString("yyyy-MM-dd");
-            if (!string.Equals(settings.JustDropXpDayKey, today, StringComparison.Ordinal))
+            // Row B235: a Gregorian key; a key an older build wrote today in the member's own calendar still counts.
+            var now = DateTime.Now;
+            var today = LocalDayKey.For(now);
+            if (!LocalDayKey.IsSameDay(settings.JustDropXpDayKey, now))
             {
                 settings.JustDropXpDayKey = today;
                 settings.JustDropCreditedToday = 0;
             }
+            else if (!string.Equals(settings.JustDropXpDayKey, today, StringComparison.Ordinal))
+                settings.JustDropXpDayKey = today;
 
             var before = Math.Max(0, settings.JustDropCreditedToday);   // hand-edited negatives read as 0
             settings.JustDropCreditedToday = before + 1;

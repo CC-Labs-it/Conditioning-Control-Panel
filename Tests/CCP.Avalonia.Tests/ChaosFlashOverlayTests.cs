@@ -32,6 +32,15 @@ public sealed class ChaosFlashOverlayTests
         Assert.Equal(0.30, new global::ConditioningControlPanel.Services.Chaos.OverlayPayload("braindrain", 0.30).BraindrainOpacity);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WashHonoursTheSelectedNonPrimaryMonitor(bool dual)
+    {
+        var settings = new ConditioningControlPanel.Models.AppSettings { GlobalTargetMonitor = 1, DualMonitorEnabled = dual };
+        Assert.Equal(new[] { 1 }, ChaosFlashOverlay.WashScreens(settings, 2, 0));
+    }
+
     // 4x4, three frames, 30 ms each, looping (same bytes as SpiralOverlayTests).
     private const string TinyGif =
         "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAAwAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEA/wAAAAAAAAAAAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7";
@@ -376,7 +385,7 @@ public sealed class ChaosFlashOverlayTests
     }
 
     [Fact]
-    public async Task ShowPicksLocalPoolAndUsesPrimaryOrVirtualStage()
+    public async Task ShowPicksLocalPoolAndUsesChosenScreenOrVirtualStage()
     {
         var gif = WriteGif(out var dir);
         Directory.CreateDirectory(Path.Combine(dir, "images"));
@@ -398,10 +407,11 @@ public sealed class ChaosFlashOverlayTests
                 CoreSettings.Current.DualMonitorEnabled = false;
                 ChaosFlashOverlay.Show(new global::Avalonia.Controls.Border());
                 await ChaosFlashOverlay.LastShow!;
-                var primary = Assert.Single(ChaosFlashOverlay.Shown);
-                Assert.Equal(1920, primary.Width);
-                Assert.Equal(new PixelPoint(0, 0), primary.Position);
-                Assert.NotNull(primary.Spiral.Source);
+                var secondary = Assert.Single(ChaosFlashOverlay.Shown);
+                Assert.Equal(1280, secondary.Width);
+                Assert.Equal(new PixelPoint(1920, 0), secondary.Position);
+                Assert.NotNull(secondary.Spiral.Source);
+                CoreSettings.Current.GlobalTargetMonitor = -1;
                 CoreSettings.Current.DualMonitorEnabled = true;
                 ChaosFlashOverlay.Show(new global::Avalonia.Controls.Border());
                 await ChaosFlashOverlay.LastShow!;

@@ -412,10 +412,10 @@ public sealed class KnockCardTests
     public Task AcceptingAFlavourCleansBothPackPools(bool checkVideo) => Run((svc, _, _, _) =>
     {
         var root = Directory.CreateTempSubdirectory("ccp-watch-packs-").FullName;
-        var dir = Path.Combine(root, ".packs", "watch-pack");
+        var dir = Path.Combine(root, ".packs", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         Directory.CreateDirectory(Path.Combine(dir, "content"));
         File.WriteAllBytes(Path.Combine(dir, "content", "v.enc"), new byte[] { 1 });
-        var manifest = new InstalledPackManifest { PackId = "p1", PackGuid = "watch-pack", PackName = "One" };
+        var manifest = new InstalledPackManifest { PackId = "p1", PackGuid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", PackName = "One" };
         manifest.Files.Add(new PackFileEntry { OriginalName = "v.mp4", ObfuscatedName = "v.enc", FileType = "video", Extension = ".mp4" });
         PackEncryptionService.SaveEncryptedManifest(Newtonsoft.Json.JsonConvert.SerializeObject(manifest), Path.Combine(dir, ContentPackStore.ManifestFileName));
         var packSettings = new AppSettings();

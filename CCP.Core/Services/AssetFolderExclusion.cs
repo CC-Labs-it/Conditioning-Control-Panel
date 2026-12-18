@@ -46,14 +46,21 @@ public static class AssetFolderExclusion
     public static List<string> Enabled(List<string> files, string assetsRoot, AppSettings? s)
     {
         if (s == null || (s.DisabledAssetPaths.Count == 0 && s.DisabledAssetFolders.Count == 0)) return files;
+        return files.Where(EnabledPredicate(assetsRoot, s)).ToList();
+    }
+
+    /// <summary>Snapshot on the settings thread before enumerating media on a worker.</summary>
+    public static Func<string, bool> EnabledPredicate(string assetsRoot, AppSettings s)
+    {
+        if (s.DisabledAssetPaths.Count == 0 && s.DisabledAssetFolders.Count == 0) return static _ => true;
         static string N(string p) => p.Replace('\\', '/');
         var disabled = new HashSet<string>(s.DisabledAssetPaths.Select(N), StringComparer.OrdinalIgnoreCase);
         var folders = s.DisabledAssetFolders.ToArray();
-        return files.Where(f =>
+        return f =>
         {
             var rel = N(Path.GetRelativePath(assetsRoot, f));
             return !disabled.Contains(rel) && !IsUnderAny(rel, folders);
-        }).ToList();
+        };
     }
 
     /// <summary>

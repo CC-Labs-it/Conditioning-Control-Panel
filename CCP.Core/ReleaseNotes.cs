@@ -4,9 +4,16 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
-            "v7.4.9 - The Naughty List\n" +
+            "v7.4.10 - The Naughty List\n" +
             "\n" +
             "this is the biggest change under the hood CCP has had, and your companion steps out of it in 3D. the new things come first, with 7.4.7 and 7.4.6 recapped under them.\n" +
+            "\n" +
+            "FIXED IN 7.4.10\n" +
+            "- if CCP stops answering, opening CCP again now closes the stuck copy and starts a fresh one, instead of leaving two copies open.\n" +
+            "- if CCP crashes or is closed in the middle of a remote session or a Lockdown, your own Strict Lock and panic key settings are back at the next start.\n" +
+            "- the panic key, the stop button and the end of a Lockdown now finish every one of their steps, even when one step hits an error.\n" +
+            "- a HypnoTube video sent as a leash task plays again, where the task window used to stay black and close after about 20 seconds.\n" +
+            "- the avatar's Classic / 3D pill switches to the half you press.\n" +
             "\n" +
             "YOUR COMPANION IN 3D\n" +
             "- the companion in the tube is now a 3D avatar on the Bambi, Sissy and CCP Default mods. if you prefer the drawn one, click the 3D button on the tube to go back to Classic.\n" +

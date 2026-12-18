@@ -19,6 +19,9 @@ namespace ConditioningControlPanel.Services
         /// <summary>Report duration corrections for this game only.</summary>
         void Show(string path, int difficulty, bool strict, Action<bool> onComplete, Action onSkipped, Action<double> onDuration) =>
             Show(path, difficulty, strict, onComplete, onSkipped);
+        /// <summary>An unavailable retry clip ends a strict round instead of creating another loss.</summary>
+        void Show(string path, int difficulty, bool strict, Action<bool> onComplete, Action onSkipped, Action<double> onDuration, bool retry) =>
+            Show(path, difficulty, strict, onComplete, onSkipped, onDuration);
         /// <summary>Full-screen retry/mercy message for <paramref name="ms"/>, then <paramref name="then"/>
         /// (WPF ShowFullscreenMessage).</summary>
         void ShowMessage(string text, int ms, Action then);
@@ -73,6 +76,13 @@ namespace ConditioningControlPanel.Services
         private readonly IBubbleCountHost _host;
         private readonly TimeProvider _time;
         private readonly Func<IReadOnlyList<string>> _library;
+        private readonly VideoLibraryBuffer? _local;
+
+        private void WarmLibrary() => _local?.Warm(() =>
+        {
+            var clips = _library();
+            return new VideoLibraryBuffer.Snapshot(clips.Count, clips);
+        });
         private readonly Random _random = new();
         private Queue<string> _queue = new();
         private ITimer? _scheduler, _leadIn, _queued, _feedDefer, _stuck;
@@ -88,6 +98,8 @@ namespace ConditioningControlPanel.Services
             _host = host;
             _time = time ?? TimeProvider.System;
             _library = library ?? LocalLibrary;
+            // A supplied library is already an in-memory list. The default scans disk.
+            if (library == null) _local = new VideoLibraryBuffer();
         }
 
         /// <summary>WPF BubbleCountService.RefillVideoLists (BubbleCountService.cs:877): the count game deals only these six
@@ -104,7 +116,8 @@ namespace ConditioningControlPanel.Services
 
         public bool IsRunning { get; private set; }
         /// <summary>A game (lead-in, clip, answer or retry message) is in progress.</summary>
-        public bool IsBusy { get; private set; }
+        private bool _busy;
+        public bool IsBusy { get => _busy || _local?.HasPending == true; private set => _busy = value; }
         /// <summary>A game is waiting for another fullscreen interaction to end.</summary>
         public bool IsQueued => _queued != null;
         /// <summary>The effects choice is latched for the whole round, including retry/mercy cards.</summary>
@@ -143,6 +156,7 @@ namespace ConditioningControlPanel.Services
             if (IsRunning) return;
             if (!CoreSettings.Current.BubbleCountEnabled) { Log.Information("BubbleCountService: Disabled in settings"); return; }
             IsRunning = true;
+            WarmLibrary();
             ScheduleNext();
             Log.Information("BubbleCountService started - {PerHour}/hour", CoreSettings.Current.BubbleCountFrequency);
         }
@@ -152,6 +166,7 @@ namespace ConditioningControlPanel.Services
         public void Stop()
         {
             IsRunning = false;
+            _local?.CancelPending();
             Dispose(ref _scheduler);
             // WPF Stop releases the latch without cancelling already scheduled polls.
             _feedDefer = null;
@@ -172,6 +187,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>WPF ForceCleanup / ResetBusyState: close everything, no completion, no XP.</summary>
         public void ForceCleanup()
         {
+            _local?.CancelPending();
             try { ForceCleaned?.Invoke(); }
             catch (Exception ex) { Log.Warning(ex, "BubbleCountService: cleanup notification failed"); }
             Dispose(ref _leadIn);
@@ -215,6 +231,12 @@ namespace ConditioningControlPanel.Services
             {
                 Log.Information("BubbleCountService: game dropped - bubble count is disabled in settings");
                 return;
+            }
+            if (_queue.Count == 0 && _local != null)
+            {
+                WarmLibrary();
+                var generation = _generation;
+                if (_local.WaitIfCold(() => { if (_generation == generation) Trigger(forceTest); })) return;
             }
             if (_host.FeedOwnsTheScreen)
             {
@@ -325,7 +347,7 @@ namespace ConditioningControlPanel.Services
                 _host.Show(path, CoreSettings.Current.BubbleCountDifficulty, strict,
                     success => { if (current == _generation) OnComplete(success); },
                     () => { if (current == _generation) OnSkipped(retry); },
-                    duration => { if (IsBusy && current == _generation) ExtendStuck(duration); });
+                    duration => { if (IsBusy && current == _generation) ExtendStuck(duration); }, retry);
                 if (IsBusy && current == _generation)
                     ExtendStuck(_host.LastVideoDurationSeconds);
             }
@@ -439,6 +461,8 @@ namespace ConditioningControlPanel.Services
         public void RefreshVideosPath()
         {
             _queue = new Queue<string>();
+            _local?.Clear();
+            if (IsRunning) WarmLibrary();
             PackVideos?.ResetShuffle();
             PackVideos?.CleanupTemps();
         }
@@ -449,7 +473,12 @@ namespace ConditioningControlPanel.Services
 
         internal string? PickNext()
         {
-            if (_queue.Count == 0) _queue = new Queue<string>(_library().OrderBy(_ => _random.Next()));
+            if (_queue.Count == 0)
+            {
+                var ready = _local == null ? _library() : _local.Take()?.Clips ?? Array.Empty<string>();
+                _queue = new Queue<string>(ready.OrderBy(_ => _random.Next()));
+            }
+            if (_queue.Count <= 3) WarmLibrary();
             // WPF GetNextVideo (BubbleCountService.cs:684-720): pack clips join, weighted by count; a
             // failed decrypt falls through to a local clip.
             if (PackVideos?.TryDraw(_queue.Count, remaining: true) is { } pack) return pack;

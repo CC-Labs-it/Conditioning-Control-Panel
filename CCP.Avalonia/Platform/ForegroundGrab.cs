@@ -11,9 +11,9 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 internal static class ForegroundGrab
 {
     internal enum Step { AlreadyOwned, Direct, BorrowInput }
-    internal static Step Plan(IntPtr foreground, IntPtr target, uint foregroundThread, uint ourThread) =>
+    internal static Step Plan(IntPtr foreground, IntPtr target, uint foregroundThread, uint ourThread, bool hung = false) =>
         target != IntPtr.Zero && foreground == target ? Step.AlreadyOwned :
-        foregroundThread == 0 || foregroundThread == ourThread ? Step.Direct : Step.BorrowInput;
+        hung || foregroundThread == 0 || foregroundThread == ourThread ? Step.Direct : Step.BorrowInput;
 
     private static int _generation;
     internal static int Generation => Volatile.Read(ref _generation);
@@ -36,7 +36,7 @@ internal static class ForegroundGrab
             var foreground = GetForegroundWindow();
             uint thread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out _);
             uint ours = GetCurrentThreadId();
-            switch (Plan(foreground, hwnd, thread, ours))
+            switch (Plan(foreground, hwnd, thread, ours, foreground != IntPtr.Zero && IsHungAppWindow(foreground)))
             {
                 case Step.AlreadyOwned: return true;
                 case Step.Direct: SetForegroundWindow(hwnd); break;
@@ -81,6 +81,7 @@ internal static class ForegroundGrab
             () => { window.Activate(); refocus(); }, who), DispatcherPriority.ContextIdle);
     }
 
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);

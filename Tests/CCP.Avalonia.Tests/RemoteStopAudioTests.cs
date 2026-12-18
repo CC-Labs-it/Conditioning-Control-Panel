@@ -76,9 +76,9 @@ public sealed class RemoteStopAudioTests
     public void CoreCallsThePassOnEveryPathButAControllerLeaving()
     {
         var src = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Core/Services/RemoteControl/RemoteCommands.cs")).ReplaceLineEndings("\n");
-        var stop = src[src.IndexOf("public static void StopEffects(bool force", StringComparison.Ordinal)..];
+        var stop = Regex.Replace(src[src.IndexOf("public static void StopEffects(bool force", StringComparison.Ordinal)..], @"\s+", " ");
         var leaves = stop.IndexOf("if (LeavesLocalRun(force, leashCut))", StringComparison.Ordinal);
-        var kill = stop.IndexOf("if (!controllerLeft)\n                try { KillAllAudio?.Invoke(); }", StringComparison.Ordinal);
+        var kill = stop.IndexOf("if (!controllerLeft) try { KillAllAudio?.Invoke(); }", StringComparison.Ordinal);
         Assert.True(leaves >= 0 && kill > leaves, "KillAllAudio must run after the wearer's-own-run return, for panic, session end and leash cut");
     }
 

@@ -235,13 +235,15 @@ internal static class X11PanicKey
             rightAltCode = XKeysymToKeycode(display, KeysymOf("RightAlt"));
         }
         ResolveFixedKeys();
+        string? lastTried = null, failLoggedFor = null;   // row C59: a failing lookup is logged once per binding
         void Resolve()
         {
             var name = currentKey();
             if (name != boundName)
             {
-                boundName = name;
+                lastTried = name;
                 _boundCode = ResolveKeycode(name, n => KeycodeOf(display, n));
+                boundName = name;   // after the lookup: one that threw is tried again at the next event
             }
             var pause = CoreSettings.Current.PauseKey;
             if (pause != pauseName)
@@ -283,7 +285,19 @@ internal static class X11PanicKey
                 if (keycode < 0) continue;
                 if (evType == XI_RawButtonPress) { RouteCountdownPress(evType, keycode); continue; }
 
-                Resolve();
+                // Row C38: a failed key lookup keeps the last binding and never drops this event.
+                try { Resolve(); failLoggedFor = null; }
+                catch (Exception ex)
+                {
+                    // Row C59: the lookup is still tried at every event, but logged once per binding, not with its
+                    // stack on every key the member presses.
+                    var key = lastTried ?? "";
+                    if (key != failLoggedFor)
+                    {
+                        failLoggedFor = key;
+                        Log.Warning(ex, "Panic key: reading the bound key failed; the last one stays");
+                    }
+                }
                 var videoTook = false;
                 RouteRawKeys(evType == XI_RawKeyPress, keycode, escapeCode, ref escapeDown,
                     () => videoTook = QueueVideoEscape(eventTime), onPress, pauseCode, _boundCode, ref pauseDown, Win32Input.QueuePause);
@@ -370,11 +384,15 @@ internal static class X11PanicKey
 
     internal static void RouteRawKey(bool press, int code, int escapeCode, ref bool down, Func<bool> queue, Action onPress)
     {
-        bool videoOwnsPress = false;
-        RouteVideoEscape(press, code, escapeCode, ref down, () => videoOwnsPress = queue());
-        // Under a leash the panic press also starts the hold-to-cut: the sub can cut the leash
-        // any time, so a video that took the Escape never keeps it from the panic route.
-        if (!videoOwnsPress || Leashed()) Route(press, code, onPress);
+        // Row C38: the panic route FIRST, as on Windows (row B79), then the video's Escape door, each in its own try,
+        // so a throw in the door never swallows the press (on a leash with the panic key off and Escape bound, the
+        // hold-to-cut press). The old "the video owns the press, unless leashed" gate is gone: the panic route only
+        // queues the handler, which refuses a press with the panic key off or under a Lockdown (the only cases in which
+        // the door takes an Escape that is also the panic key) and still runs the leash part when leashed.
+        try { Route(press, code, onPress); }
+        catch (Exception ex) { Log.Warning(ex, "Panic key: the panic route failed"); }
+        try { RouteVideoEscape(press, code, escapeCode, ref down, () => queue()); }
+        catch (Exception ex) { Log.Warning(ex, "Panic key: the video Escape door failed"); }
     }
 
     /// <summary>Is this account on a leash right now (listener thread; tests swap it)?</summary>

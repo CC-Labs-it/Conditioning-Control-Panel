@@ -36,7 +36,7 @@ namespace ConditioningControlPanel.Services
             loadManifest ??= PackEncryptionService.LoadEncryptedManifest;
             var result = new List<Candidate>();
             var dest = Full(Path.Combine(newAssets, ".packs"));
-            var locations = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            var locations = new HashSet<string>(LocalFileSafety.Paths)
             {
                 Full(Path.Combine(oldAssets, ".packs")),
                 Full(Path.Combine(defaultAssets, ".packs")),
@@ -47,6 +47,7 @@ namespace ConditioningControlPanel.Services
                 if (!Directory.Exists(packs)) continue;
                 foreach (var dir in Directory.GetDirectories(packs))
                 {
+                    if (!ContentPackStore.IsPackGuid(Path.GetFileName(dir)) || !LocalFileSafety.IsPlainChild(packs, dir)) continue;
                     var manifestPath = Path.Combine(dir, ContentPackStore.ManifestFileName);
                     if (!File.Exists(manifestPath)) continue;
                     var name = Path.GetFileName(dir);
@@ -71,7 +72,31 @@ namespace ConditioningControlPanel.Services
         /// msg_could_not_move_packs_0); the failing pack's source is then intact and nothing of it is
         /// left in the destination. Packs moved before the failure stay moved and registered.</summary>
         public static (int Moved, int Registered) Move(IReadOnlyList<Candidate> packs, string newAssets, AppSettings settings,
-            Func<string, string>? loadManifest = null)
+            Func<string, string>? loadManifest = null) =>
+            MoveFiles(packs, newAssets, r => r.Apply(settings), loadManifest);
+
+        internal sealed record Registration(string Id, string Folder)
+        {
+            internal void Apply(AppSettings settings)
+            {
+                settings.InstalledPackIds ??= new List<string>();
+                settings.PackGuidMap ??= new Dictionary<string, string>();
+                settings.ActivePackIds ??= new List<string>();
+                if (!settings.InstalledPackIds.Contains(Id)) settings.InstalledPackIds.Add(Id);
+                settings.PackGuidMap[Id] = Folder;
+                if (!settings.ActivePackIds.Contains(Id)) settings.ActivePackIds.Add(Id);
+            }
+        }
+
+        internal static Registration? MoveOne(Candidate pack, string destination)
+        {
+            Registration? result = null;
+            MoveFiles(new[] { pack }, destination, r => result = r);
+            return result;
+        }
+
+        private static (int Moved, int Registered) MoveFiles(IReadOnlyList<Candidate> packs, string newAssets,
+            Action<Registration> register, Func<string, string>? loadManifest = null)
         {
             loadManifest ??= PackEncryptionService.LoadEncryptedManifest;
             var target = Path.Combine(newAssets, ".packs");
@@ -84,8 +109,12 @@ namespace ConditioningControlPanel.Services
             foreach (var c in packs)
             {
                 var guid = Path.GetFileName(c.SourceFolder);
+                var parent = Path.GetDirectoryName(Path.GetFullPath(c.SourceFolder));
+                if (!ContentPackStore.IsPackGuid(guid) || parent == null || !LocalFileSafety.Paths.Equals(Path.GetFileName(parent), ".packs")
+                    || !LocalFileSafety.IsPlainChild(parent, c.SourceFolder)) throw new IOException("Invalid source pack folder.");
                 var dest = Path.Combine(target, guid);
-                if (string.Equals(Full(c.SourceFolder), Full(dest), StringComparison.OrdinalIgnoreCase))
+                if (Directory.Exists(dest) && !LocalFileSafety.IsPlainChild(target, dest)) throw new IOException("Invalid destination pack folder.");
+                if (LocalFileSafety.Paths.Equals(Full(c.SourceFolder), Full(dest)))
                     Log.Information("Pack '{Name}' is already in {Dest}", c.PackName, dest);
                 else if (!Directory.Exists(dest))
                 {
@@ -105,12 +134,7 @@ namespace ConditioningControlPanel.Services
                 {
                     var m = JsonConvert.DeserializeObject<InstalledPackManifest>(loadManifest(manifestPath));
                     if (string.IsNullOrEmpty(m?.PackId)) continue;
-                    settings.InstalledPackIds ??= new List<string>();
-                    settings.PackGuidMap ??= new Dictionary<string, string>();
-                    settings.ActivePackIds ??= new List<string>();
-                    if (!settings.InstalledPackIds.Contains(m!.PackId)) settings.InstalledPackIds.Add(m.PackId);
-                    settings.PackGuidMap[m.PackId] = guid;
-                    if (!settings.ActivePackIds.Contains(m.PackId)) settings.ActivePackIds.Add(m.PackId);
+                    register(new Registration(m.PackId, guid));
                     registered++;
                 }
                 catch (Exception ex) { Log.Warning(ex, "Failed to register pack from manifest: {Path}", manifestPath); }
@@ -138,14 +162,18 @@ namespace ConditioningControlPanel.Services
         {
             try
             {
-                if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);   // our own leftover
+                if (Directory.Exists(staging))
+                {
+                    if (!LocalFileSafety.IsPlainChild(Path.GetDirectoryName(staging)!, staging)) throw new IOException("Invalid staging folder.");
+                    Directory.Delete(staging, recursive: true);
+                }
                 CopyRecursive(source, staging);
                 Verify(source, staging);
                 Directory.Move(staging, dest);   // same volume: a rename, so dest is all or nothing
             }
             catch
             {
-                try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
+                try { if (Directory.Exists(staging) && LocalFileSafety.IsPlainChild(Path.GetDirectoryName(staging)!, staging)) Directory.Delete(staging, recursive: true); }
                 catch (Exception ex) { Log.Warning(ex, "Could not remove the partial pack copy {Staging}", staging); }
                 throw;
             }

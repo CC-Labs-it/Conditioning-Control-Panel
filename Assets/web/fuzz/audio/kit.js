@@ -40,9 +40,9 @@ export function createKit({ makeMedia = () => new Audio(), now = () => performan
     mixer.register(id, label);
     return id;
   }
-  mixer.subscribe((sources) => {
+  mixer.subscribe(() => {
     sourceLevels.clear();
-    for (const s of sources) sourceLevels.set(s.id, s.muted ? 0 : s.volume);
+    for (const s of mixer.levels()) sourceLevels.set(s.id, s.muted ? 0 : s.volume);
     applySources();
   });
   function applySources() {

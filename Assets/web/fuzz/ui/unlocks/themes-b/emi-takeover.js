@@ -21,7 +21,9 @@ import { bindCopyPets } from './emi-pets.js';
 import { LITE, frameRect } from '../../perf.js';
 import * as T from '../../../sim/takeover.js';
 import swarmRows, { liveSwarm } from './emi-swarm.js';
-import { IDLE_FACES, rand, any, CSS, bakeFaces, sprite, controlsRect, hivePictures, HIVE_CHANNELS, hiveChannel, tilesOf } from './emi-kit.js';
+import { IDLE_FACES, rand, any, CSS, bakeFaces, sprite, controlsRect, hivePictures, HIVE_CHANNELS, hiveChannel, tilesOf, copiesWearSanta } from './emi-kit.js';
+import { liveEmi } from '../extras/emi.js';
+import { isChristmas } from '../../../sim/season.js';   // lane DRESS (Christmas round 2): the Santa hat on her copies
 
 const TAKE_CSS = `
 .et-front,.et-back{position:absolute;inset:0;pointer-events:none;}
@@ -66,6 +68,10 @@ export function emiTakeoverTake(ctx, releaseWorld) {
   const sz = live?.sizes?.() || [];
   const spread = T.spreadOrder(grid, pts);
   const seeds = pts.map((p, i) => ({ x: p.x, y: p.y, size: sz[i] || size * 1.6 }));
+  /* lane DRESS: every EMI of the take (the grid, the pile and the giant) wears the Santa hat exactly when EMI does
+   * (emi-kit.js copiesWearSanta): the swarm already follows the desk EMI's pick, so its answer carries on; no swarm,
+   * the desk EMI is asked */
+  const santa = isChristmas() && (typeof live?.santa === 'function' ? !!live.santa() : copiesWearSanta({ xmas: true, desk: liveEmi() }));
   live?.hide?.();
   const pile = T.backPile({ w: W, h: Hfull, pitch: size, seeds, controls: walls, lite: LITE });
   const B = pile.length;
@@ -101,6 +107,7 @@ export function emiTakeoverTake(ctx, releaseWorld) {
       s.setFace(any(IDLE_FACES));
       s.el.dataset.etPet = '';
       s.lit = cell.lit; s.station = i;
+      if (santa) s.santa(true);
       front.appendChild(s.el);
       cells[i] = s;
       if (calm) { s.show(pic(i)); ctx.anim(s.el, [{ opacity: 0 }, { opacity: 1 }], { duration: 400 }); }
@@ -114,6 +121,7 @@ export function emiTakeoverTake(ctx, releaseWorld) {
       back.appendChild(s.el);
       backs[k] = s;
       s.station = k;
+      if (santa) s.santa(true);
       s.el.dataset.etPet = '';
       if (calm) { if (Math.random() < 0.4) s.show(pic(k)); if (!p.seed) ctx.anim(s.el, [{ opacity: 0 }, { opacity: 1 }], { duration: 500 }); }
       else { tune(s); if (!p.seed && !LITE) ctx.anim(s.el, [{ transform: `${s.el.style.transform} scale(.6)` }, { transform: s.el.style.transform }], { duration: 180, easing: 'ease-out' }); }
@@ -251,6 +259,7 @@ export function emiTakeoverTake(ctx, releaseWorld) {
       big.el.style.transform = `translate(${((W - bw) / 2).toFixed(1)}px,${top.toFixed(1)}px)`;
       big.el.style.zIndex = '8';
       big.setFace('0_0');
+      if (santa) big.santa(true);
       root.appendChild(big.el);
       if (calm) ctx.anim(big.el, [{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
       else {
@@ -281,7 +290,7 @@ export function emiTakeoverTake(ctx, releaseWorld) {
       dark: [...cells, ...backs].filter((c) => c && c.scr.dataset.off).length, frozen, shook, jolted, dialog: !!dlg?.isConnected,
       waiting: phase === 'waiting', waitedS: okAt != null ? okAt - at.waiting : phase === 'waiting' ? t - at.waiting : null, okBy,
       waitMaxS, focused: doc.activeElement === dlg?.querySelector('.ok'),
-      big: !!big?.el.isConnected, face: big?.face || '', pose: big?.poseName || '', credit: !credit.hidden,
+      big: !!big?.el.isConnected, santa, santas: [...cells, ...backs, big].filter((c) => c?.santaOn).length, face: big?.face || '', pose: big?.poseName || '', credit: !credit.hidden,
     });
 
     /* the beats after OK, set when it is pressed (or the wait runs out) */

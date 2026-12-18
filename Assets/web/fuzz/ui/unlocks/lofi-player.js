@@ -3,6 +3,7 @@ import { mountVolumeSlider } from './volume-slider.js';
 import { phoneTag, phoneToyCss } from './phone-toy.js';  // phone cockpit
 import { readMedia, remoteFile } from '../media-base.js';  // CCP 7.4.3: tracks the host keeps off disk
 import { frameRect } from '../perf.js';
+import { isChristmas } from '../../sim/season.js';  // lane X (Christmas): the stations' seasonal songs, in season only
 /* Phone cockpit (handoff-1129/tc-phone-cockpit, owner: "make its waveform bigger with play/pause and skip clearly visible on
  * it, the animation below unchanged"): the pill fills the width, play/pause and skip sit on a tall waveform, the desk art
  * under it is untouched. Back stays on the opened radio. */
@@ -40,29 +41,47 @@ ${LANE_T_RADIO_CSS}
 `;
 const assets = new URL('../../assets/lofi/', import.meta.url);
 
+/* Shared with the opening menu's radio (ui/menu-radio.js, owner 2026-12-17), so one engine and one queue serve both. */
+/** The mixer source the radio plays on: the shop row's id, as ui/context.js names an unlock's sound. */
+export const RADIO_SOURCE = 'lofi_radio';
+/** Where the radio's files live (tracks.js src paths are relative to it). */
+export const LOFI_BASE = assets.href;
+/** Loads the radio's scripts (in season the seasonal envelopes too) and answers the player, globalThis.FuzzFM. */
+export function loadFm(season) {
+  const files = ['tracks.js', 'art.js', 'waveforms.js', 'player.js', ...(season ? ['christmas-waves.js'] : [])];
+  return Promise.all(files.map(name => import(new URL(name, assets).href))).then(() => globalThis.FuzzFM);
+}
+/** CCP 7.4.3: a track not shipped plays from caps.media.lofi; with caps.media but no base (Offline Mode) it is skipped. */
+export function fmMedia(caps) {
+  const media = readMedia(caps);
+  return { remote: media.lofi ? track => remoteFile(media.lofi, track.src) : null, skipMissing: media.known };
+}
+/** The radio's stylesheet, once per page. */
+export function fmCss(doc) {
+  if (doc.querySelector('link[data-lofi-css]')) return;
+  const css = doc.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = new URL('player.css', assets).href;
+  css.dataset.lofiCss = '';
+  doc.head.append(css);
+}
+
 export function mountLofi(ctx) {
   // Phone cockpit: alive, always on screen as the whole prop while it holds a place.
   const host = ctx.dock({ title: 'Lo-fi Radio', width: 292, reserveHeight: 274, phone: { kind: 'alive', fits: true, get aspect() { return radioAspect(); }, minW: 120 }   /* measured whole at slot width: the pill over the desk art (113 x 137); lane T 2026-12-01: read per layout (RADIO_ASPECT) */ });
   ctx.css(PHONE_CSS); phoneToyCss(ctx);
-  const doc = host.ownerDocument;
-  if (!doc.querySelector('link[data-lofi-css]')) {
-    const css = doc.createElement('link');
-    css.rel = 'stylesheet';
-    css.href = new URL('player.css', assets).href;
-    css.dataset.lofiCss = '';
-    doc.head.append(css);
-  }
+  fmCss(host.ownerDocument);
   let player = null, removed = false;
-  const files = ['tracks.js', 'art.js', 'waveforms.js', 'player.js'];
-  const media = readMedia(ctx.caps);
-  Promise.all(files.map(name => import(new URL(name, assets).href))).then(() => {
+  /* lane X (Christmas, 2026-12-16): asked once at mount; off season the seasonal envelopes are never fetched and the
+   * player leaves the seasonal rows out of every queue (assets/lofi/player.js queueFor). */
+  const season = isChristmas() ? 'christmas' : null;
+  loadFm(season).then((FM) => {
     if (removed) return;
-    player = globalThis.FuzzFM.mount(host, {
+    player = FM.mount(host, {
       niche: ctx.pick('f5'),
-      base: assets.href,
-      /* CCP 7.4.3: a track not shipped plays from caps.media.lofi; with caps.media but no base (Offline Mode) it is skipped. */
-      remote: media.lofi ? track => remoteFile(media.lofi, track.src) : null,
-      skipMissing: media.known,
+      season,
+      base: LOFI_BASE,
+      ...fmMedia(ctx.caps),   // CCP 7.4.3: remote and skipMissing from caps.media
       autoplay: ctx.store.get('playing') !== false,
       onIntent: playing => ctx.store.set('playing', playing),
       openStream: (url) => {

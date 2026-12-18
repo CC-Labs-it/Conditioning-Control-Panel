@@ -19,6 +19,36 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static bool SetStartupState(bool enabled) =>
             OperatingSystem.IsWindows() ? WindowsStartupShortcut.SetStartupState(enabled) : XdgAutostart.SetStartupState(enabled);
 
+        internal static void RepairMissingTarget()
+        {
+            try
+            {
+                string? target = null;
+                if (OperatingSystem.IsWindows()) target = ShellLinkFile.Read(EntryPath).Target;
+                else
+                {
+                    foreach (var line in File.ReadLines(EntryPath))
+                    {
+                        if (!line.StartsWith("Exec=\"", StringComparison.Ordinal) ||
+                            !line.EndsWith("\" --startup", StringComparison.Ordinal) || line.Length < 18) continue;
+                        var raw = line[6..^11];
+                        if (raw.Contains('\\') || raw.Contains('"')) return;
+                        target = raw.Replace("%%", "%");
+                        if (line != $"Exec={XdgAutostart.Quote(target)} --startup") return;
+                        break;
+                    }
+                }
+                if (string.IsNullOrEmpty(target) || !Path.IsPathFullyQualified(target) ||
+                    string.Equals(target, Environment.ProcessPath, OperatingSystem.IsWindows()
+                        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return;
+                try { File.GetAttributes(target); }
+                catch (FileNotFoundException) { SetStartupState(true); return; }
+                catch (DirectoryNotFoundException) { SetStartupState(true); return; }
+                Log.Warning("Startup points at another installed copy. Leaving the registration unchanged");
+            }
+            catch (Exception ex) { Log.Warning("Startup target could not be checked: {Error}", ex.GetType().Name); }
+        }
+
         /// <summary>The file that stands for the registration on this OS.</summary>
         internal static string EntryPath =>
             OperatingSystem.IsWindows() ? WindowsStartupShortcut.ShortcutPath : XdgAutostart.EntryPath;
@@ -33,17 +63,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
     [SupportedOSPlatform("windows")]
     internal static class WindowsStartupShortcut
     {
-        internal const string ShortcutName = "ConditioningControlPanel.lnk";
+        internal static string ShortcutName => PreviewProfile.IsActive
+            ? "ConditioningControlPanelPreview.lnk" : "ConditioningControlPanel.lnk";
 
         /// <summary>Test seam: the Startup folder. Null = a CCP_USERDATA_DIR sandbox's own folder,
         /// else the user's real Startup folder.</summary>
         internal static string? DirectoryOverride { get; set; }
 
         /// <summary>A sandboxed run (kc, tests, desk runs) never touches the real Startup folder,
-        /// as LauncherShortcutWriter keeps its shortcuts in the sandbox.</summary>
+        /// as LauncherShortcutWriter keeps its shortcuts in the sandbox. Row C80: only a value the profile resolver takes
+        /// as a sandbox (rooted), as in C76; a blank or relative one is the real profile, so the real Startup folder.</summary>
         internal static string StartupFolder =>
             DirectoryOverride
-            ?? (Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is { Length: > 0 } root
+            ?? (Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is { Length: > 0 } root && CorePaths.UserDataFor(root) == root
                 ? Path.Combine(root, "shortcuts", "Startup")
                 : Environment.GetFolderPath(Environment.SpecialFolder.Startup));
 

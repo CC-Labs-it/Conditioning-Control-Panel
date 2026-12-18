@@ -69,7 +69,10 @@ namespace ConditioningControlPanel.Services.Commands
 
             // Every command is cancellable (panic, switch-off); an untokened one gets a synthetic key.
             var token = commandData.Data.Token;
-            if (string.IsNullOrEmpty(token)) token = "#" + Guid.NewGuid().ToString("N");
+            // The model often repeats the example token. Each requested follow-up owns
+            // its delay, while panic and switch-off still cancel the entire collection.
+            if (commandData.Command == AICommandType.getbacktome || string.IsNullOrEmpty(token))
+                token = "#" + Guid.NewGuid().ToString("N");
             else CancelToken(token);
             var cts = new CancellationTokenSource();
             TokenCancellationSources[token] = cts;
@@ -235,7 +238,7 @@ namespace ConditioningControlPanel.Services.Commands
                 case AICommandType.bounce when d is Bounce bn:
                     return bn.On ? "💃 Bouncing text on" : "💃 Bouncing text off";
                 case AICommandType.haptic when d is HapticCommandData h:
-                    var pct = (int)Math.Round(Math.Clamp(h.Intensity, 0, 1) * 100);
+                    var pct = (int)Math.Round(HapticCommand.ClampIntensity(h.Intensity) * 100);
                     return $"📳 Vibrate · {pct}% for {Math.Clamp(h.Duration, 0, 10)}s";
                 case AICommandType.video when d is Media vm:
                     var vt = string.IsNullOrEmpty(vm.Title) ? (vm.Path ?? "video") : vm.Title;

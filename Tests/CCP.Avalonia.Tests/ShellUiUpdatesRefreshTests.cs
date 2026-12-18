@@ -46,9 +46,9 @@ public sealed class ShellUiUpdatesRefreshTests
 
     private static ContentPackStore CreateTestPack(string assetsRoot, AppSettings settings, string packId)
     {
-        var dir = Path.Combine(assetsRoot, ".packs", packId);
+        var dir = Path.Combine(assetsRoot, ".packs", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         Directory.CreateDirectory(Path.Combine(dir, "content"));
-        var manifest = new InstalledPackManifest { PackId = packId, PackGuid = packId, PackName = "Refresh Pack" };
+        var manifest = new InstalledPackManifest { PackId = packId, PackGuid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", PackName = "Refresh Pack" };
         var pngBytes = File.ReadAllBytes(Path.Combine(assetsRoot, "images", "a.png"));
         foreach (var (name, type, payload) in new[]
         {
@@ -104,8 +104,8 @@ public sealed class ShellUiUpdatesRefreshTests
 
             var videoPool = new PackMediaPool(ContentPackStore.VideoType, new Random(1), () => store);
             var bubblePool = new PackMediaPool(ContentPackStore.VideoType, new Random(1), () => store);
-            var videoScheduler = new MandatoryVideoScheduler(MandatoryVideoOverlay.Instance) { PackVideos = null };
-            var bubbleScheduler = new BubbleCountScheduler(BubbleCountHost.Instance) { PackVideos = null };
+            var videoScheduler = new MandatoryVideoScheduler(MandatoryVideoOverlay.Instance, library: MandatoryVideoScheduler.LocalLibrary) { PackVideos = null };
+            var bubbleScheduler = new BubbleCountScheduler(BubbleCountHost.Instance, library: BubbleCountScheduler.LocalLibrary) { PackVideos = null };
             MandatoryVideoOverlay.Instance.Scheduler = videoScheduler;
             BubbleCountHost.Instance.Scheduler = bubbleScheduler;
 

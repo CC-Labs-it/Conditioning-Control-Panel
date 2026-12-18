@@ -64,6 +64,24 @@ internal static class Win32Overlay
         return SetWindowPosNative(hwnd, IntPtr.Zero, 0, 0, w - 1, h, keep) && SetWindowPosNative(hwnd, IntPtr.Zero, 0, 0, w, h, keep);
     }
 
+    // A fullscreen HWND can keep the first monitor's DIP size when Windows sends WM_DPICHANGED
+    // during Show. Read the actual rectangle before repairing it, without changing focus or stacking.
+    internal static void FitVideoScreen(TopLevel window, global::Avalonia.PixelRect target, double scale)
+    {
+        if (!OperatingSystem.IsWindows() || window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var hwnd }
+            || !GetWindowRect(hwnd, out var r)) return;
+        var current = new global::Avalonia.PixelRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+        if (ResizeVideoScreen(hwnd, current, target)) return;
+        if (Math.Abs(window.RenderScaling - scale) < 0.01
+            && (Math.Abs(window.ClientSize.Width * scale - target.Width) > 1.5
+                || Math.Abs(window.ClientSize.Height * scale - target.Height) > 1.5))
+            RefreshClientSize(window);
+    }
+
+    internal static bool ResizeVideoScreen(IntPtr hwnd, global::Avalonia.PixelRect current, global::Avalonia.PixelRect target) =>
+        target.Width > 0 && target.Height > 0 && current != target &&
+        PositionWindow(hwnd, IntPtr.Zero, target.X, target.Y, target.Width, target.Height, SwpNoZOrder | SwpNoActivate);
+
     /// <summary>The flags of a z-order call with SWP_NOOWNERZORDER added; a call that changes no z-order is left alone.</summary>
     internal static uint OneWindowOnly(uint flags) => (flags & SwpNoZOrder) != 0 ? flags : flags | SwpNoOwnerZOrder;
 
@@ -361,10 +379,12 @@ internal static class Win32Overlay
     /// its rects every step gets WS_EX_TRANSPARENT toggled by the cursor: input only while the pointer
     /// is over a rect, click-through everywhere else - the same answer WPF's per-pixel layered bubble
     /// windows gave. Only a changed state touches the window style.</summary>
-    internal static bool SetInputRects(TopLevel window, IntPtr hwnd, global::Avalonia.PixelRect[] rects, int count)
+    internal static bool SetInputRects(TopLevel window, IntPtr hwnd, global::Avalonia.PixelRect[] rects, int count,
+        Func<int, int, bool>? extraHit = null)
     {
         if (!OperatingSystem.IsWindows() || !GetCursorPos(out var p) || !GetWindowRect(hwnd, out var r)) return false;
-        var through = !Hits(rects, count, p.X - r.Left, p.Y - r.Top);
+        int x = p.X - r.Left, y = p.Y - r.Top;
+        var through = !Hits(rects, count, x, y) && extraHit?.Invoke(x, y) != true;
         var box = Track(window);
         if (box.Value == through && (GetWindowLong(hwnd, GwlExStyle) & WsExTransparent) != 0 == through) return true;
         return SetClickThrough(window, hwnd, through);

@@ -1,5 +1,7 @@
 using System;
 using System.Net.Http;
+using System.Threading.Tasks;
+using ConditioningControlPanel.Models;
 using Avalonia.Threading;
 using ConditioningControlPanel.Services.BackRoom;
 using ConditioningControlPanel.Services.Prizes;
@@ -26,7 +28,24 @@ internal static class V2PurchaseHead
             () => FriendsHead.Identity()?.UnifiedId,
             id => V2PurchaseRule.OwnsPrize(id, PrizeOwnership.IsGranted),
             () => CoreSettings.Current.SkillPoints,
-            (account, fromBuy, sp) => Dispatcher.UIThread.Post(() => AdoptSp(account, fromBuy, sp)));
+            (account, fromBuy, sp) => Dispatcher.UIThread.Post(() => AdoptSp(account, fromBuy, sp)),
+            ReconcileRefusalAsync);
+    }
+
+    private static async Task ReconcileRefusalAsync(string account, int cost, int beforeBuy)
+    {
+        if (AccountSeed.Sync is not { Loaded: true } sync) return;
+        var session = sync.SessionVersion;
+        if (FriendsHead.Identity()?.UnifiedId != account || !await sync.SyncBeforeRetryAsync().ConfigureAwait(false)) return;
+        // Only a fresh server balance can correct stale credit. Never overwrite an intervening local award.
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            var s = CoreSettings.Current;
+            if (sync != AccountSeed.Sync || session != sync.SessionVersion || FriendsHead.Identity()?.UnifiedId != account
+                || s.SkillPoints != beforeBuy || SparklePoints.AdoptAfterRefusal(s.SkillPoints, sync.LastConfirmedPoints, cost) is not { } next) return;
+            SparklesLedger.Write(s, next, SparkleSource.Synced);
+            CoreSettings.Save();
+        });
     }
 
     /// <summary>WPF's marshalled write: the account is checked AGAIN, the player may have changed.</summary>

@@ -95,12 +95,45 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
-        /// Export a Session object to a .session.json file
+        /// Export a Session object to a .session.json file for someone else (the Export button, the catalogue share).
+        /// Row B53: a rooted local path (the corner GIF's) is left out, so the file carries no Windows account name;
+        /// the member's own saved session (<see cref="SaveCustomSession"/>) keeps its path.
         /// </summary>
         public void ExportSession(Session session, string filePath)
         {
             var definition = SessionDefinition.FromSession(session);
-            ExportSession(definition, filePath);
+            File.WriteAllText(filePath, WithoutLocalPaths(JsonSerializer.Serialize(definition, JsonOptions)));
+        }
+
+        /// <summary>
+        /// Row B53 (files review FL5, finding N4): a session that leaves this PC drops every rooted path it carries
+        /// (the corner GIF's <c>cornerGifPath</c> and the <c>filePath</c> of a timeline event), as the Linux cloud
+        /// backup does (<see cref="CloudSettingsBackup.IsRootedPath"/>); relative names stay. Keys match
+        /// in any case. Returns the JSON unchanged when it does not parse.
+        /// </summary>
+        public static string WithoutLocalPaths(string json)
+        {
+            System.Text.Json.Nodes.JsonNode? root;
+            try { root = System.Text.Json.Nodes.JsonNode.Parse(json); }
+            catch (JsonException) { return json; }
+            if (root is not System.Text.Json.Nodes.JsonObject session) return json;
+            BlankRooted(Child(session, "settings") as System.Text.Json.Nodes.JsonObject, "cornerGifPath");
+            if (Child(session, "timelineEvents") is System.Text.Json.Nodes.JsonArray events)
+                foreach (var evt in events)
+                    if (evt is System.Text.Json.Nodes.JsonObject e)
+                        BlankRooted(Child(e, "settings") as System.Text.Json.Nodes.JsonObject, "filePath");
+            return session.ToJsonString(JsonOptions);
+        }
+
+        private static System.Text.Json.Nodes.JsonNode? Child(System.Text.Json.Nodes.JsonObject o, string name)
+            => o.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+
+        private static void BlankRooted(System.Text.Json.Nodes.JsonObject? o, string name)
+        {
+            if (o == null) return;
+            foreach (var key in o.Select(p => p.Key).Where(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase)).ToList())
+                if (o[key] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var path) && CloudSettingsBackup.IsRootedPath(path))
+                    o[key] = "";
         }
 
         /// <summary>
@@ -311,7 +344,7 @@ namespace ConditioningControlPanel.Services
                 return false;
 
             // Only allow deleting from custom folder for safety
-            if (!filePath.StartsWith(CustomSessionsPath, StringComparison.OrdinalIgnoreCase))
+            if (!LocalFileSafety.IsPlainChild(CustomSessionsPath, filePath))
                 return false;
 
             try

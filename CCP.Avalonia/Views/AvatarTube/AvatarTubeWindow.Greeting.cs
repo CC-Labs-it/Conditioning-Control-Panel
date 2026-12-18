@@ -90,8 +90,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             int index = Array.IndexOf(CoreMods.GetPhrases(category) ?? Array.Empty<string>(), text);
             var id = index >= 0 ? $"{category}:{index}" : settings.CustomCompanionPhrases?.FirstOrDefault(p => p.Category == category && p.Text == text)?.Id;
             if (id == null) return null;
-            string? Existing(string? file) => !string.IsNullOrEmpty(file) && File.Exists(Path.Combine(Models.CompanionPhrase.DefaultAudioFolder, file))
-                ? Path.Combine(Models.CompanionPhrase.DefaultAudioFolder, file) : null;
+            // Row B51: a bare file name in the phrase audio folder only (an imported phrase may name any path).
+            string? Existing(string? file) => Models.CompanionPhrase.BareFileName(file) is { } name
+                && File.Exists(Path.Combine(Models.CompanionPhrase.DefaultAudioFolder, name))
+                ? Path.Combine(Models.CompanionPhrase.DefaultAudioFolder, name) : null;
             return (settings.PhraseAudioOverrides.TryGetValue(id, out var audio) ? Existing(audio) : null)
                 ?? Existing(settings.CustomCompanionPhrases?.FirstOrDefault(p => p.Id == id)?.AudioFileName);
         }

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -245,12 +244,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static async Task PrefetchDeck(FlashOverlayWindow w, bool localOnly)
         {
             if (w.DeckPrefetching || w.HasDeckReady || w.Deck is not { } deck) return;
+            if (deck.Flips + 1 >= deck.BreakAt) return;   // the next press shatters, it cannot use another picture
             w.DeckPrefetching = true;
             try
             {
-                if (await DeckPicture(w, localOnly) is not { } got) return;
-                if (ReferenceEquals(w.Deck, deck) && !w.IsClosed && !w.IsFadingOut && !w.HasDeckReady) StashDeck(w, got);
-                else Drop(got.Picture);
+                // Animations and clips wait by path. Reading all their frames here only to drop
+                // them ties up the same decode permits needed by a flip already in flight.
+                var load = DeckPicture;
+                (Bitmap? Picture, string Path)? result;
+                if (load == LoadDeckPicture) result = await PickDeckFace(w, localOnly, prefetch: true);
+                else result = await load(w, localOnly);
+                if (result is not { } got) return;
+                if (ReferenceEquals(w.Deck, deck) && !w.IsClosed && !w.IsFadingOut && !w.HasDeckReady)
+                {
+                    if (got.Picture != null) StashDeck(w, (got.Picture, got.Path));
+                    else w.StashDeckReady(null, got.Path, SourceIdentity(got.Path));
+                }
+                else if (got.Picture != null) Drop(got.Picture);
             }
             catch (Exception ex) { Log.Debug("Flicker Deck prefetch failed: {E}", ex.Message); }
             finally { w.DeckPrefetching = false; }
@@ -303,65 +313,91 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>WPF PickDeckPictureAsync (:2865): up to four draws from the flash pool (a remote one only
         /// after the first flip, under the flash consent rule), preferring a picture not up on any card nor
         /// waiting on one, then anything but the card's own face, decoded off the UI thread.</summary>
-        internal static Task<(Bitmap Picture, string Path)?> LoadDeckPicture(FlashOverlayWindow w, bool localOnly)
+        internal static async Task<(Bitmap Picture, string Path)?> LoadDeckPicture(FlashOverlayWindow w, bool localOnly)
         {
-            var up = new HashSet<string>(Active.SelectMany(e => new[] { SourceIdentity(e.Window.SourcePath), e.Window.DeckReadyKey })
-                .OfType<string>().Where(k => k.Length > 0), StringComparer.OrdinalIgnoreCase);
+            var got = await PickDeckFace(w, localOnly, prefetch: false).ConfigureAwait(false);
+            return got is { Picture: { } face } pick ? (face, pick.Path) : null;
+        }
+
+        private static Task<(Bitmap? Picture, string Path)?> PickDeckFace(FlashOverlayWindow w, bool localOnly, bool prefetch)
+        {
+            var up = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (card, _) in Active)
+            {
+                up.Add(SourceIdentity(card.SourcePath));
+                if (card.DeckReadyKey != null) up.Add(card.DeckReadyKey);
+            }
             var own = SourceIdentity(w.SourcePath);
+            up.Add(own);   // AttachDeck starts prefetch before the new card joins Active
             var rect = w.DeckRect;
             var s = CoreSettings.Current;
             var decodeMax = ComputeDecodeMaxDim(s);
             var genToken = CurrentGenerationToken();
-            return Task.Run<(Bitmap Picture, string Path)?>(() =>
+            return Task.Run<(Bitmap? Picture, string Path)?>(() =>
             {
                 if (genToken.IsCancellationRequested) return null;
                 var files = FlashFiles(s);
-                var draws = new List<(string File, string Source, string Key, string? Clip)>();
+                // Drawing can consume a remote item or decrypt a pack file. Stop at the first
+                // usable fresh face, saving already visible alternatives for a second pass.
+                List<(string File, string Source, string? Clip)>? fallback = null;
                 for (var i = 0; i < 4; i++)
                 {
+                    if (genToken.IsCancellationRequested) return null;
                     var remote = !localOnly && FlashSourceRules.ShouldDrawRemote(s, HasLocalImages(files.Count), Rng)
                         ? RemoteFlashSource.TryTake(Rng) : null;
-                    if (remote is { PosterPath: { Length: > 0 } poster, Url: { Length: > 0 } url } item) { draws.Add((poster, url, url, item.ClipPath)); continue; }
-                    if (NextFlashPath(files) is not { } p) break;
-                    draws.Add((p, p, SourceIdentity(p), null));
+                    (string File, string Source, string? Clip) pick;
+                    if (remote is { PosterPath: { Length: > 0 } poster, Url: { Length: > 0 } url } item)
+                        pick = (poster, url, item.ClipPath);
+                    else if (NextFlashPath(files) is { } p) pick = (p, p, null);
+                    else break;
+                    var key = SourceIdentity(pick.Source);
+                    if (!up.Contains(key))
+                    {
+                        if (TryPick(pick) is { } fresh) return fresh;
+                    }
+                    else if (!string.Equals(key, own, StringComparison.OrdinalIgnoreCase)) (fallback ??= new()).Add(pick);
                 }
-                var order = draws.Where(d => !up.Contains(d.Key))
-                    .Concat(draws.Where(d => up.Contains(d.Key) && !string.Equals(d.Key, own, StringComparison.OrdinalIgnoreCase)));
-                foreach (var d in order)
+                if (fallback != null)
+                    foreach (var pick in fallback)
+                        if (TryPick(pick) is { } other) return other;
+                return null;
+
+                (Bitmap? Picture, string Path)? TryPick((string File, string Source, string? Clip) pick)
                 {
                     if (genToken.IsCancellationRequested) return null;
                     try
                     {
-                        if (DecodeDeckFace(d.File, rect, decodeMax, genToken) is { } face)
-                        {
-                            // WPF LoadRemoteImageAsync: the poster carries its clip (FlashService ClipPath).
-                            if (d.Clip is { Length: > 0 } clip) TagClip(face, clip);
-                            return (face, d.Source);
-                        }
+                        if (DeckHeader(pick.File) is not { } header || genToken.IsCancellationRequested) return null;
+                        if (prefetch && (header.Animated || pick.Clip is { Length: > 0 })) return (null, pick.Source);
+                        var face = DecodeDeckPixels(pick.File, rect, decodeMax, genToken, header);
+                        if (pick.Clip is { Length: > 0 } clip) TagClip(face, clip);
+                        return (face, pick.Source);
                     }
                     catch (OperationCanceledException) when (genToken.IsCancellationRequested) { return null; }
-                    catch (Exception ex) { Log.Debug("Flicker Deck: could not decode {Path}: {E}", d.File, ex.Message); }
+                    catch (Exception ex) { Log.Debug("Flicker Deck: could not decode {Path}: {E}", pick.File, ex.Message); return null; }
                 }
-                return null;
             });
         }
 
-        /// <summary>WPF LoadImageAsync: a GIF or WebP keeps its frames (decoded as a flash is), a still decodes under the same gate and cap.</summary>
-        private static Bitmap? DecodeDeckFace(string file, PixelRect rect, int decodeMax, CancellationToken cancellationToken)
+        // Close the probe before waiting for a decode permit or reopening the file.
+        private static (SkiaSharp.SKImageInfo Info, bool Animated)? DeckHeader(string file)
         {
-            SkiaSharp.SKImageInfo info;
-            int frameCount;
-            using (var codec = SkiaSharp.SKCodec.Create(file))
-            {
-                if (codec == null) return null;
-                info = codec.Info;
-                frameCount = codec.FrameCount;
-            }
+            using var codec = SkiaSharp.SKCodec.Create(file);
+            if (codec == null) return null;
+            var info = codec.Info;
             if (info.Width <= 0 || info.Height <= 0) return null;
-            if (frameCount > 1 && FlashFrames.IsSourceWithinGuard(info.Width, info.Height)
-                && DecodeAnimated(file, rect, decodeMax, cancellationToken) is { } first)
+            return (info, codec.FrameCount > 1 && FlashFrames.IsSourceWithinGuard(info.Width, info.Height));
+        }
+
+        private static Bitmap? DecodeDeckFace(string file, PixelRect rect, int decodeMax, CancellationToken cancellationToken) =>
+            DeckHeader(file) is { } header ? DecodeDeckPixels(file, rect, decodeMax, cancellationToken, header) : null;
+
+        private static Bitmap DecodeDeckPixels(string file, PixelRect rect, int decodeMax, CancellationToken cancellationToken,
+            (SkiaSharp.SKImageInfo Info, bool Animated) header)
+        {
+            if (header.Animated && DecodeAnimated(file, rect, decodeMax, cancellationToken) is { } first)
                 return first;
-            return DecodeStill(file, info.Width, info.Height, rect, decodeMax, cancellationToken);
+            return DecodeStill(file, header.Info.Width, header.Info.Height, rect, decodeMax, cancellationToken);
         }
 
         /// <summary>WPF OnSuperChanged (:2948): the switch went off, every card is a plain flash again.</summary>

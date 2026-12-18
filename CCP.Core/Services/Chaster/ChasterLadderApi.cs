@@ -45,7 +45,7 @@ public sealed class ChasterLadderApi : IChasterLadderApi
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(8);
 
-    private static readonly HttpClient SharedHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient SharedHttp = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
     private static readonly JsonSerializerSettings ReadSettings = new() { DateParseHandling = DateParseHandling.None };
 
     private readonly HttpClient _http;

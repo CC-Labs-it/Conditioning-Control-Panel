@@ -393,9 +393,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (sender is not CheckBox cb || cb.Tag is not string id) return;
 
             var s = CoreSettings.Current;
-            var ids = new List<string>(s.BubbleTriggerVariants ?? new List<string>());
-            if (cb.IsChecked ?? false) { if (!ids.Contains(id)) ids.Add(id); }
-            else ids.Remove(id);
+            // #1793: an untick takes out every copy (a list saved with repeats kept the type on).
+            var ids = BubbleTriggerVariantList.Toggle(s.BubbleTriggerVariants, id, cb.IsChecked ?? false);
             s.BubbleTriggerVariants = ids;   // reassign so the setter fires change notification
             CoreSettings.Save();
         }

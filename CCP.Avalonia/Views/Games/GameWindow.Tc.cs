@@ -10,6 +10,7 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -91,8 +92,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// no autoplay-policy switch (WebKitGTK allows autoplay by default) and keep the engine's own per-user profile.</summary>
         private void WireTc()
         {
+            PropertyChanged += (_, e) =>
+            {
+                if (e.Property == WindowStateProperty && _tcOpen && IsReady && !_closing && RaceShell == null)
+                    PostTcFullscreen();
+            };
             Web.WindowsBrowserArguments = TcBrowserArguments;
             Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, TcProfileFolder);
+            WireTcImport();   // the 7.4.7 save, seeded before the first navigation (GameWindow.Tc.Import.cs)
+        }
+
+        private void PostTcFullscreen() =>
+            Post(new { type = "setting", key = TcFrameGate.FullscreenKey, value = WindowState == WindowState.FullScreen });
+
+        private void SetTcFullscreen(bool on)
+        {
+            // The Linux shell owns the visible window and reports its own state.
+            if (ShellFullscreen(on)) return;
+            if (WindowState == WindowState.Minimized || on == (WindowState == WindowState.FullScreen))
+                PostTcFullscreen();
+            else
+                SetPageFullscreen(on);   // WindowStateProperty also covers external changes.
         }
 
         internal const string TcBrowserArguments = "--autoplay-policy=no-user-gesture-required";
@@ -103,6 +123,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (_tcOpen) return;
             _tcOpen = true;
+            var radioHold = RadioService.Instance.HoldForTc();
+            Closed += (_, _) => radioHold.Dispose();
             _tcEdition = TcReadEdition();
             ResetTcStickers();
             TcExpoOnLaunch();
@@ -117,6 +139,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _tcWatch.Tick += (_, _) => CheckTcWatch(DateTime.UtcNow);
             _tcWatch.Start();
             WatchTcFeel(true);
+            // 7.4.10: the server's Christmas switch rides on the radio manifest, read once per run; an open asks the same
+            // fetch again when the last one is 30 minutes old. Never waits: the next ready's init carries the newer word.
+            try { RadioService.RefreshManifestIfCreated(); } catch (Exception ex) { Diag.Swallowed(ex); }
             // WPF TcHostService.cs:148 _host.FocusWeb() at launch: the page's keys work before the first click.
             Dispatcher.UIThread.Post(() =>
             {
@@ -160,6 +185,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 var s = CoreSettings.Current;
                 var caps = TcRules.Caps(_tcEdition, saveSlot: TcSaveSlotOpen, TcExpoCap());
+                if (RaceShell == null)
+                    caps["window"] = new JObject { ["fullscreen"] = WindowState == WindowState.FullScreen, ["f11"] = true };
                 bool? lighter = SoftwareRender.LinuxTier ? SoftwareRender.FloorActive : null;
                 bool? oggAudio = TcOggAudioPresent();
                 bool? shmCompositor = EffectiveTcShmCompositor(SoftwareRender.LinuxTier, TcShmCompositorActive(), s.LighterEffects);
@@ -167,7 +194,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 _tcLastShmCompositor = shmCompositor;
                 Post(TcMediaInit(TcHostRules.InitFrame(LocalizationManager.Instance.CurrentLanguage, s.MotionLevel, GentleVisuals.On, CoreMods.ActiveModId, caps,
                     picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: true, toysConnected: TcToysReady, offlineMode: s.OfflineMode,
-                    lighter: lighter, oggAudio: oggAudio, shmCompositor: shmCompositor)));
+                    lighter: lighter, oggAudio: oggAudio, shmCompositor: shmCompositor, season: TcSeasonGate.Cap)));
             }
             catch (Exception ex) { Log.Warning("Tc: init post failed: {E}", ex.Message); }
             try { ActivateAndFocusWeb(this, Web); } catch (Exception ex) { Diag.Swallowed(ex); }   // WPF :233 FocusWeb after init
@@ -179,7 +206,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (_closing) return true;
             if (!_tcOpen) OpenTc();   // a ready that beat Opened still gets its init
             _tcLastAnyUtc = DateTime.UtcNow;
-            var gate = TcFrameGate.Check(o);
+            var gate = TcFrameGate.Check(o, allowFullscreen: true);
             if (!gate.Accepted || gate.Frame is not { } f)
             {
                 Log.Debug("Tc: page frame refused ({Type}: {Why})", (string?)o["type"], gate.Refusal);
@@ -244,7 +271,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         OpenTcTierCard();   // desktop: every nudge is the tier compare card (Contract v2)
                         break;
                     case "set-setting":
-                        _ = SetTcPicturesAsync(f);
+                        if (f.SettingKey == TcFrameGate.FullscreenKey) SetTcFullscreen(f.Value);
+                        else if (f.SettingKey == TcMediaRules.SettingKey) _ = SetTcPicturesAsync(f);
                         break;
                     case "scrolller-niches":
                         SetTcNiches(f);

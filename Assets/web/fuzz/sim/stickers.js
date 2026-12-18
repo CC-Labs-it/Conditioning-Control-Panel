@@ -13,6 +13,7 @@ import { THEME_IDS } from '../data/content/themes.js';
 import { OFF_SHELF } from './economy.js';
 import { isCut } from '../ui/edition.js';
 import { HERD_ENDINGS } from '../data/fate.js';
+import { SEASON_UPS_KEY } from './season.js';
 
 export const METER_CELLS = 10;
 export const METER_STEP = 0.1;
@@ -65,6 +66,7 @@ export function earnSticker(life, id, run = currentRun(life)) {
   life.stickers ||= {};
   if (life.stickers[id]) return false;
   life.stickers[id] = Math.max(1, Math.floor(run));
+  if (SEASON_STICKERS.includes(id)) mirrorSeason(life);
   return true;
 }
 
@@ -73,7 +75,62 @@ export function noteLife(life, key, n = 1) {
   if (!life || !LIFE_TALLIES.includes(key)) return 0;
   life.tally ||= {};
   life.tally[key] = (life.tally[key] || 0) + n;
+  if (SEASON_TALLIES.includes(key)) mirrorSeason(life);
   return life.tally[key];
+}
+
+/* ---- the Christmas stickers outlive an older game (review correction, 2026-12-17) ----
+ * An older game's parser keeps only the sticker ids and counters it knows, so its first save drops the two Christmas
+ * stickers and their two counters. Every parser keeps life.store as it is, so the two ids and the two counters are
+ * mirrored into life.store.season_ups (`stickers`, `tally`) whenever they change, and merged back on load. The merge
+ * runs all year: it restores a sticker only when the mirror holds its id, and it never lowers a count. */
+export const SEASON_STICKERS = Object.freeze(['x_antler', 'x_snow']);
+export const SEASON_TALLIES = Object.freeze(['antler', 'snow']);
+const isBag = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+const cleanCount = (v, hi) => (Number.isFinite(v) && v >= 1 ? Math.floor(Math.min(v, hi)) : 0);
+/** Copies the two Christmas stickers and their counters into the mirror; keeps every other key there and never lowers a
+ *  count it holds. Writes nothing for a player who has none of them. Answers true when the mirror changed. */
+export function mirrorSeason(life) {
+  if (!life) return false;
+  const st = SEASON_STICKERS.filter((id) => cleanCount(life.stickers?.[id], 1e6));
+  const ta = SEASON_TALLIES.filter((k) => cleanCount(life.tally?.[k], 1e9));
+  if (!st.length && !ta.length) return false;
+  life.store ||= {};
+  const bag = isBag(life.store[SEASON_UPS_KEY]) ? life.store[SEASON_UPS_KEY] : (life.store[SEASON_UPS_KEY] = {});
+  let changed = false;
+  if (st.length) {
+    const ms = isBag(bag.stickers) ? bag.stickers : (bag.stickers = {});
+    for (const id of st) if (!cleanCount(ms[id], 1e6)) { ms[id] = cleanCount(life.stickers[id], 1e6); changed = true; }
+  }
+  if (ta.length) {
+    const mt = isBag(bag.tally) ? bag.tally : (bag.tally = {});
+    for (const k of ta) {
+      const v = cleanCount(life.tally[k], 1e9);
+      if (v > cleanCount(mt[k], 1e9)) { mt[k] = v; changed = true; }
+    }
+  }
+  return changed;
+}
+/** On load: a Christmas sticker or a higher count found in the mirror and missing from the book is put back. A sticker
+ *  comes back only when the mirror holds its id; a count is only ever raised. Then the mirror is brought up to date. */
+export function restoreSeason(life) {
+  if (!life) return;
+  const bag = life.store?.[SEASON_UPS_KEY];
+  if (isBag(bag)) {
+    if (isBag(bag.stickers)) {
+      for (const id of SEASON_STICKERS) {
+        const n = cleanCount(bag.stickers[id], 1e6);
+        if (n && STICKER_BY_ID[id] && !life.stickers?.[id]) (life.stickers ||= {})[id] = n;
+      }
+    }
+    if (isBag(bag.tally)) {
+      for (const k of SEASON_TALLIES) {
+        const n = cleanCount(bag.tally[k], 1e9);
+        if (n > (life.tally?.[k] || 0)) (life.tally ||= {})[k] = n;
+      }
+    }
+  }
+  mirrorSeason(life);
 }
 
 /** Writes every lifetime sticker the save already earns (endings, themes count, Renewal, llamas, life tallies).
@@ -101,7 +158,7 @@ export function stickerAsleep(s, ed = null) {
 
 /** What the book shows: every sticker, except a retired one the player never earned. In small a sticker it cannot give
  *  is never shown as missing; one the save already holds still shows as earned (sleep never hides a record). */
-export const shown = (life, ed = null) => STICKERS.filter((s) => (!s.legacy && !stickerAsleep(s, ed)) || life?.stickers?.[s.id]);
+export const shown = (life, ed = null) => STICKERS.filter((s) => (!s.legacy && !s.season && !stickerAsleep(s, ed)) || life?.stickers?.[s.id]);   // lane X: a seasonal sticker (s.season) shows only once earned, like a retired one
 
 /** Book view for one page: [{sticker, run}] with run = 0 for not earned. */
 export function pageView(life, pageId, ed = null) {

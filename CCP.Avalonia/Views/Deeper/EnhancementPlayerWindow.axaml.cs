@@ -329,6 +329,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             _eventScroll = this.FindControl<ScrollViewer>("EventScroll")!;
             _videoBrowser = this.FindControl<Controls.WebHost>("VideoBrowser")!;
             _videoBrowser.TrustTopFrameOnly = true;
+            _videoBrowser.TrustedKeyPrefix = VideoKeyPrefix;
+            _videoBrowser.AllFramesDocumentStartScript = BrowserFullscreenScript.Replace("__CCP_KEY_PREFIX__", VideoKeyPrefix);
             _videoBrowser.SuppressNewWindows = true; // WPF EnhancementPlayerWindow.xaml.cs OnVideoNewWindowRequested: every player popup swallowed
             _lstEvents = this.FindControl<ItemsControl>("LstEvents")!;
             _pillAll = this.FindControl<ToggleButton>("PillFilterAll")!;
@@ -863,6 +865,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             foreach (var p in OpenPlayers.ToArray())
             {
+                if (p._videoNavigated) _ = p._videoBrowser.SetEngineMutedAsync(true);
                 p.StopPlayNow();
                 p.StopDeeper(suppressCompletion: true);
                 ++p._audioLoad; ++p._videoLoad; p._localAudio?.Pause(); p._isPlaying = false;
@@ -980,6 +983,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 var full = System.IO.Path.GetFullPath(path);
                 _videoBrowser.AllowNavigation = u => u.IsFile && DeeperPreview.PathsEqual(u.LocalPath, full);
                 TickDeeper(bindVideo: true); // WPF binds the enhancement before navigation.
+                _ = _videoBrowser.SetEngineMutedAsync(false);
                 _videoBrowser.Source = new Uri(full);
                 _videoNavigated = true;
             }
@@ -1070,6 +1074,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 // WPF's NavigationStarting (xaml.cs:1796): every later hop passes the same fence.
                 _videoBrowser.AllowNavigation = DeeperPreview.IsAllowedPreviewHost;
                 TickDeeper(bindVideo: true); // WPF binds the enhancement before navigation.
+                _ = _videoBrowser.SetEngineMutedAsync(false);
                 _videoBrowser.Source = uri;
                 _videoNavigated = true;
             }
@@ -1127,6 +1132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             var want = !_isPlaying;
             if (want) TickDeeper(bindVideo: true); // WPF rebinds after Stop before Play.
             var load = _videoLoad;
+            if (want) _ = _videoBrowser.SetEngineMutedAsync(false);
             var result = await _videoBrowser.InvokeScriptAsync(
                 DeeperPreview.Invoke(want ? "l.play();" : "l.pause();"));
             if (_closing || load != _videoLoad || !_isVideoMode || !_videoNavigated

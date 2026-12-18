@@ -32,7 +32,8 @@ internal sealed class UiHangWatchdog
     internal const int StackCaptureBudgetMs = 20_000;
 
     private readonly string _logsDir;
-    private long _lastBeatTick = Environment.TickCount64;
+    private long _lastBeatTick;
+    private readonly Func<long> _clock;
     private int _firstBeatSeen;
     private int _startupDone;
     private bool _hangLogged;
@@ -43,7 +44,14 @@ internal sealed class UiHangWatchdog
     /// <summary>The stack capture, a seam so a test need not snapshot its own process for every report.</summary>
     internal Func<int, string> CaptureStacks = id => UiThreadStacks.CaptureWithBudget(id, StackCaptureBudgetMs);
 
-    internal UiHangWatchdog(string logsDir) => _logsDir = logsDir;
+    internal UiHangWatchdog(string logsDir, Func<long>? clock = null)
+    {
+        _logsDir = logsDir;
+        _clock = clock ?? WatchdogClock.AwakeMs;
+        _lastBeatTick = _clock();
+    }
+
+    internal long SilenceMs => _clock() - Volatile.Read(ref _lastBeatTick);
 
     /// <summary>What a hang during a Lockdown does beyond the report (owner 2026-12-13, "Fail safe after 15 s").</summary>
     internal LockdownFailSafe FailSafe { get; set; } = new();
@@ -77,7 +85,7 @@ internal sealed class UiHangWatchdog
                 Dispatcher.UIThread.Post(Beat, DispatcherPriority.Normal);
 
                 bool started = Started;
-                long silence = Environment.TickCount64 - Volatile.Read(ref _lastBeatTick);
+                long silence = SilenceMs;
                 // WPF UiHangWatchdog.cs:150: GC work is measured from the last good beat.
                 if (silence < 2 * HeartbeatMs) _lastGoodGc = GcMark.Now();
                 if (IsHung(silence, started))
@@ -85,14 +93,14 @@ internal sealed class UiHangWatchdog
                     // A sleep/resume gap or a debugger break also stalls the beat, but recovers within one.
                     Thread.Sleep(GraceMs);
                     if (App.IsExiting) return;
-                    silence = Environment.TickCount64 - Volatile.Read(ref _lastBeatTick);
+                    silence = SilenceMs;
                     // During a Lockdown the verdict waits for the fail-safe's full 15 s and measures again, so the
                     // fail-safe goes at 15 s, not after the report's stack capture (which can take 20 s).
                     if (IsHung(silence, started) && FailSafe.WantsFullSilence(silence, started))
                     {
                         Thread.Sleep((int)(LockdownFailSafe.SilenceMs - silence) + 50);
                         if (App.IsExiting) return;
-                        silence = Environment.TickCount64 - Volatile.Read(ref _lastBeatTick);
+                        silence = SilenceMs;
                     }
                 }
                 Observe(silence, started);
@@ -106,7 +114,7 @@ internal sealed class UiHangWatchdog
     /// 120 s startup allowance, or a slow cold step would be judged on the 10 s budget.</summary>
     internal void Beat()
     {
-        Volatile.Write(ref _lastBeatTick, Environment.TickCount64);
+        Volatile.Write(ref _lastBeatTick, _clock());
         // The beat runs on the UI thread: this is the managed thread the stack capture looks for
         // (WPF SafeUiManagedThreadId reads dispatcher.Thread, which Avalonia's dispatcher does not expose).
         Volatile.Write(ref _uiManagedThreadId, Environment.CurrentManagedThreadId);

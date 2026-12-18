@@ -14,12 +14,11 @@ namespace ConditioningControlPanel.Services
     {
         public const int DailyXpCap = 300;
 
-        private static string Today => DateTime.Now.ToString("yyyy-MM-dd");
-
-        /// <summary>Paid today, 0..cap. Read-only: a stale day key reads as 0 without mutating settings.</summary>
+        /// <summary>Paid today, 0..cap. Read-only: a stale day key reads as 0 without mutating settings. Row B235: the
+        /// key is Gregorian, and a key an older build wrote today in the member's own calendar still counts.</summary>
         public static int PaidToday(AppSettings? s)
         {
-            if (s == null || !string.Equals(s.AmbientBubbleXpDayKey, Today, StringComparison.Ordinal)) return 0;
+            if (s == null || !LocalDayKey.IsSameDay(s.AmbientBubbleXpDayKey, DateTime.Now)) return 0;
             return Math.Clamp(s.AmbientBubbleXpPaidToday, 0, DailyXpCap);
         }
 
@@ -30,12 +29,15 @@ namespace ConditioningControlPanel.Services
         public static int Take(AppSettings? s, int earnedXp)
         {
             if (s == null) return earnedXp;
-            var today = Today;
-            if (!string.Equals(s.AmbientBubbleXpDayKey, today, StringComparison.Ordinal))
+            var now = DateTime.Now;
+            var today = LocalDayKey.For(now);
+            if (!LocalDayKey.IsSameDay(s.AmbientBubbleXpDayKey, now))
             {
                 s.AmbientBubbleXpDayKey = today;
                 s.AmbientBubbleXpPaidToday = 0;
             }
+            else if (!string.Equals(s.AmbientBubbleXpDayKey, today, StringComparison.Ordinal))
+                s.AmbientBubbleXpDayKey = today;   // row B235: an old-form key of today is rewritten, its count kept
             var paidSoFar = Math.Max(0, s.AmbientBubbleXpPaidToday);   // hand-edited negatives read as 0
             var remaining = DailyXpCap - paidSoFar;
             if (remaining <= 0) return 0;

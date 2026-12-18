@@ -515,7 +515,8 @@ internal sealed class KeywordAudioRuntime
         }
         try
         {
-            foreach (Match match in Regex.Matches(textBuilder.ToString(), trigger.Keyword, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100)))
+            // Row B236: case folded the same way on every regional format, as KeywordTextInput.Match.
+            foreach (Match match in Regex.Matches(textBuilder.ToString(), trigger.Keyword, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)))
             {
                 if (match.Length == 0) continue;
                 System.Drawing.Rectangle? bounds = null;
@@ -607,7 +608,9 @@ internal sealed class KeywordAudioRuntime
                         break;
                     case HighlightAction: KeywordHighlightOverlay.Show(words); break;
                     case VisualEffectAction visual:
-                        (Visual ?? FireVisual)(visual.Effect, first.Keyword);
+                        if (visual.Effect == KeywordVisualEffect.ImageFlash && ConditioningControlPanel.Services.UI.DndGuard.ShouldSuppressFlashes())
+                            ConditioningControlPanel.Services.UI.DndGuard.LogSuppressionThrottled("keyword flash");
+                        else (Visual ?? FireVisual)(visual.Effect, first.Keyword);
                         if (legacy) KeywordHighlightOverlay.Show(words);
                         break;
                     case HapticAction haptic: Haptic(first.Keyword, haptic.Intensity); break;

@@ -74,6 +74,35 @@ public sealed class ServerAnnouncementInboxTests
         }
     });
 
+    [Fact]
+    public Task PanicClosesWithoutDismissalAndParksAnInFlightAnnouncement() => Run(async fake =>
+    {
+        var shell = new MainShellWindow();
+        var popup = new AnnouncementPopup("old", "Old", "Body", null);
+        var release = fake.AnnouncementRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            shell.Show();
+            popup.Show();
+            var fetch = shell.CheckServerAnnouncementAsync();
+            await Until(() => fake.AnnouncementCalls.Length > 0);
+            Assert.False(fetch.IsCompleted);
+            PanicSurfaces.All.Single(row => row.Id == "announcement").Stop(shell);
+            Assert.False(popup.IsVisible);
+            release.TrySetResult(true);
+            await fetch;
+            Assert.Equal("announcement:a1", Assert.Single(StartupLadder.Inbox.Items).Key);
+            Assert.True(string.IsNullOrEmpty(CoreSettings.Current.DismissedAnnouncementId));
+            Assert.DoesNotContain(fake.Calls, c => c.StartsWith("POST"));
+        }
+        finally
+        {
+            release.TrySetResult(true);
+            if (popup.IsVisible) popup.Close();
+            shell.Close();
+        }
+    });
+
     private static void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static async Task Until(Func<bool> done)

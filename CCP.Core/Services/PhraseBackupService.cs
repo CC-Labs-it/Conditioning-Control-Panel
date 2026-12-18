@@ -148,8 +148,42 @@ namespace ConditioningControlPanel.Services
             };
 
             JsonConvert.PopulateObject(filtered.ToString(), settings, populateSettings);
+            int kept = 0;
+            if (filtered.Remove("CustomCompanionPhrases"))
+            {
+                CapCompanionPhrases(settings.CustomCompanionPhrases);
+                kept = settings.CustomCompanionPhrases?.Count ?? 0;
+            }
             Log.Information("Imported phrases from {Path}", filePath);
-            return CountEntries(filtered);
+            return CountEntries(filtered) + kept;
+        }
+
+        /// <summary>The caps a mod's companion phrases get (<c>ModService.SanitizeManifest</c>): 500 phrases.</summary>
+        internal const int MaxCompanionPhrases = 500;
+
+        /// <summary>...and 500 characters each.</summary>
+        internal const int MaxCompanionPhraseLength = 500;
+
+        /// <summary>
+        /// Row B51: an imported phrase file takes the mod caps (500 phrases, 500 characters each, cut without splitting
+        /// a surrogate pair) and keeps a phrase's audio only when it is a bare file name
+        /// (<see cref="CompanionPhrase.BareFileName"/>); any other audio value is dropped, the phrase stays.
+        /// </summary>
+        internal static void CapCompanionPhrases(List<CustomCompanionPhrase>? phrases)
+        {
+            if (phrases == null) return;
+            phrases.RemoveAll(p => p == null);
+            if (phrases.Count > MaxCompanionPhrases) phrases.RemoveRange(MaxCompanionPhrases, phrases.Count - MaxCompanionPhrases);
+            foreach (var p in phrases)
+            {
+                if (p.Text is { Length: > MaxCompanionPhraseLength } text)
+                    p.Text = text[..(char.IsHighSurrogate(text[MaxCompanionPhraseLength - 1]) ? MaxCompanionPhraseLength - 1 : MaxCompanionPhraseLength)];
+                if (p.AudioFileName != null && CompanionPhrase.BareFileName(p.AudioFileName) == null)
+                {
+                    Log.Warning("Phrase import: a companion phrase's audio was not a bare file name and was dropped");
+                    p.AudioFileName = null;
+                }
+            }
         }
 
         /// <summary>Rough total of phrase entries across all pools, for confirmation messages.</summary>

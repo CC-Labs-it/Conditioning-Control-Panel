@@ -171,6 +171,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>The leave animation running after a pop, or null.</summary>
         internal FlashExitState? Exit { get; private set; }
 
+        internal bool CanDrag => PreviewV2 || (CoreSettings.Current.FlashDraggable && FlashOverlay.OwnsMotion);
+
+        internal PixelPoint SampleDrag(FlashDragState drag, PixelPoint pointer, double now)
+        {
+            // Always count physical travel. A long drag starting at the edge must never count as a tap.
+            FlashDrag.Sample(drag, pointer.X, pointer.Y, now);
+            if (!Staged) return pointer;
+            var visible = new PixelPoint(Math.Clamp(pointer.X, StageBounds.X, StageBounds.Right - 1),
+                Math.Clamp(pointer.Y, StageBounds.Y, StageBounds.Bottom - 1));
+            // An overflow or anchored card stays on its stage. At the same timestamp FlashDrag replaces
+            // just the last position, retaining the travel maximum and the previous velocity sample.
+            if (visible != pointer) FlashDrag.Sample(drag, visible.X, visible.Y, now);
+            return visible;
+        }
+
+        private void SizeDraggedPicture(FlashMotionState m, double k)
+        {
+            // A Deck face must still be free to reshape on the next flip (#1936), even after a grab.
+            _card.Width = Deck == null ? m.MediaW / k : double.NaN;
+            _card.Height = Deck == null ? m.MediaH / k : double.NaN;
+            if (Deck == null && _image.Clip is RectangleGeometry clip)
+                clip.Rect = new Rect(0, 0, _card.Width, _card.Height);
+        }
+
         /// <summary>WPF FlashService.cs:1765 IsClickable: this flash takes the mouse, and a press
         /// pops it (<paramref name="onPop"/>). Without this call the window stays hit-test invisible.</summary>
         internal void MakeClickable(Action onPop, Action? onTap = null)
@@ -181,6 +205,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var target = HitTarget;
             if (_slot != null) { _slot.IsHitTestVisible = true; FlashOverlay.RefreshStageInput(); }
             double NowMs() => FlashOverlay.Clock.GetElapsedTime(0).TotalMilliseconds;
+            FlashMotionState? dragged = null;
+            // Windows applies its proposed size after ScalingChanged. Refit once the move returns,
+            // using the latest drag position in case another pointer sample arrived during the move.
+            var refitPending = false;
+            if (!Staged) ScalingChanged += (_, _) =>
+            {
+                if (dragged == null || refitPending) return;
+                refitPending = true;
+                Dispatcher.UIThread.Post(RefitAfterMove, DispatcherPriority.Normal);
+            };
+            void RefitAfterMove()
+            {
+                refitPending = false;
+                if (dragged == null || _closed || !IsVisible || IsFadingOut || Exit != null || Shatter != null || DeckShatter != null) return;
+                if (Services.UI.DisplayChangeCoordinator.RenderQuiesced)
+                {
+                    refitPending = true;
+                    DispatcherTimer.RunOnce(RefitAfterMove, TimeSpan.FromMilliseconds(150));
+                    return;
+                }
+                var k = DeckScaling;
+                var pad = GlowPadPx;
+                var px = new PixelRect((int)Math.Round(dragged.X) - pad, (int)Math.Round(dragged.Y) - pad,
+                    (int)Math.Ceiling(dragged.W) + 2 * pad, (int)Math.Ceiling(dragged.H) + 2 * pad);
+                Width = px.Width / k;
+                Height = px.Height / k;
+                _card.Margin = _deckRest = new Thickness(pad / k);
+                SizeDraggedPicture(dragged, k);
+                if (DeckShapeFrom != null) ShapeCard();
+                if (OperatingSystem.IsWindows()) Win32Overlay.FitVideoScreen(this, px, k);
+                else X11Overlay.TrackPhysicalBounds(this, px);
+            }
             target.PointerPressed += (_, e) =>
             {
                 // WPF FlashService.cs:5401-5408 routes only left and right mouse presses to the flash.
@@ -196,38 +252,53 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 e.Handled = pop || !mouse;
                 if (pop) { onPop(); return; }
                 // WPF FlashService.cs:2700: a left press grabs when dragging is on and owned, and always on a Back Room preview.
-                if (!PreviewV2 && (!CoreSettings.Current.FlashDraggable || !FlashOverlay.OwnsMotion)) { onTap(); return; }
-                var m = FlashOverlay.MotionForDrag(this);
+                if (!CanDrag) { onTap(); return; }
+                var m = dragged = FlashOverlay.MotionForDrag(this);
                 var p = target.PointToScreen(e.GetPosition(target));
                 FlashDrag.Begin(m, p.X, p.Y, NowMs());
                 MotionStyle = FlashMotionStyle.DriftBounce;
                 _motionRotate.Angle = 0;
-                var k = DesktopScaling > 0 ? DesktopScaling : 1;
-                _card.Width = m.MediaW / k;
-                _card.Height = m.MediaH / k;
-                if (_image.Clip is RectangleGeometry clip) clip.Rect = new Rect(0, 0, _card.Width, _card.Height);
+                SizeDraggedPicture(m, DeckScaling);
                 e.Pointer.Capture(target);
             };
             target.PointerMoved += (_, e) =>
             {
                 if (FlashOverlay.Drifting.Find(x => x.Window == this).Motion?.Drag is not { Held: true } d) return;
-                var p = target.PointToScreen(e.GetPosition(target));
-                FlashDrag.Sample(d, p.X, p.Y, NowMs());
+                SampleDrag(d, target.PointToScreen(e.GetPosition(target)), NowMs());
             };
             target.PointerReleased += (_, e) =>
             {
                 var m = FlashOverlay.Drifting.Find(x => x.Window == this).Motion;
-                if (m?.Drag is not { Held: true }) return;
+                if (m?.Drag is not { Held: true } drag) return;
                 // WPF FlashService.cs:2768-2773,2876: final sample and destination work area, in pixels.
-                var p = target.PointToScreen(e.GetPosition(target));
-                FlashDrag.Sample(m.Drag, p.X, p.Y, NowMs());
-                var area = (ScreenList.Enumerate(target).FirstOrDefault(s => s.Bounds.Contains(p)) ?? Screens.ScreenFromPoint(p))?.WorkingArea;
-                if (area is { Width: > 0, Height: > 0 } wa)
+                var now = NowMs();
+                var p = SampleDrag(drag, target.PointToScreen(e.GetPosition(target)), now);
+                // PixelRect.Contains includes the far edge. At a shared edge only the next display owns the pixel.
+                var destination = ScreenList.Enumerate(target).FirstOrDefault(s =>
+                    p.X >= s.Bounds.X && p.X < s.Bounds.Right && p.Y >= s.Bounds.Y && p.Y < s.Bounds.Bottom)
+                    ?? Screens.ScreenFromPoint(p);
+                if (destination?.WorkingArea is { Width: > 0, Height: > 0 } wa)
                     (m.BoundsX, m.BoundsY, m.BoundsW, m.BoundsH) = (wa.X, wa.Y, wa.Width, wa.Height);
-                var drag = m.Drag;
                 // WPF FlashService.cs:3135: MotionFx.Level, the setting capped by the OS and Gentle visuals.
                 var level = DeckLevel;
-                var outcome = FlashDrag.Release(m, NowMs(), level);
+                var outcome = FlashDrag.Release(m, now, level);
+                if (outcome != FlashDragOutcome.Tap)
+                {
+                    if (destination != null)
+                    {
+                        SpawnScreen = destination;
+                        if (Deck != null) DeckBounds = destination.Bounds;
+                    }
+                    // Release can beat the next drift tick. Apply that last sample before a placement
+                    // parks or a fling starts, retaining the original grab offset in desktop pixels.
+                    var x = p.X + drag.GrabDx;
+                    var y = p.Y + drag.GrabDy;
+                    if (m.X != x || m.Y != y)
+                    {
+                        (m.X, m.Y) = (x, y);
+                        FlashOverlay.PositionMotion(this, m);
+                    }
+                }
                 e.Pointer.Capture(null);
                 e.Handled = true;
                 if (PreviewV2)
@@ -242,7 +313,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         m.Vy = (FlashOverlay.Rng.NextDouble() - .5) * 500;
                     }
                     m.Drag = drag;
-                    if (drag != null) drag.Flinging = true;
+                    drag.Flinging = true;
                     m.BoundsX -= m.BoundsW; m.BoundsY -= m.BoundsH;
                     m.BoundsW *= 3; m.BoundsH *= 3;
                     return;
@@ -736,6 +807,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// after drawing the glow. The clip follows the letterboxed picture, not the outer card.</summary>
         private void ClipCorners()
         {
+            // Deck reshapes on every flip. Only the outer picture clip follows the new face.
+            if (Deck != null && _image.Clip != null) _image.Clip = null;
             if (EntranceProgress < 1) { ClipEntrance(); return; }   // flying out of its bubble (FlashOverlayWindow.DeckEntrance.cs)
             if (CornerRadiusDip <= 0 || _image.Source is not { } src || _image.Bounds.Width <= 0 || _image.Bounds.Height <= 0)
             {

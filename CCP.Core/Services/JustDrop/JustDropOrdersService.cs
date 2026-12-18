@@ -42,7 +42,7 @@ namespace ConditioningControlPanel.Services.JustDrop
         private static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(90);
 
         private static readonly SemaphoreSlim _gate = new(1, 1);
-        private static readonly HttpClient DefaultHttp = new() { Timeout = TimeSpan.FromSeconds(12) };
+        private static readonly HttpClient DefaultHttp = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromSeconds(12) };
         internal static HttpClient Http = DefaultHttp;
 
         private static IReadOnlyList<Order> _cached = Array.Empty<Order>();

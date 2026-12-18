@@ -10,7 +10,7 @@ namespace ConditioningControlPanel.Services.Lobby;
 /// Keeps the last successful directory on a fault, as the WPF collection does.</summary>
 public sealed class RemoteLobbyApi
 {
-    private static readonly HttpClient Shared = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient Shared = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromSeconds(15) };
     private readonly HttpClient _http;
     private readonly Func<(string UnifiedId, string Token)?> _identity;
     private readonly Func<string?> _baseUrl;

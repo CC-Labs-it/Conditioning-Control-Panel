@@ -264,6 +264,21 @@ public class InteractionQueueServiceTests
     // ── WPF :38-47, :404-499: the user-paced watch ──────────────────────────────────────
 
     [Fact]
+    public void TestResetKeepsTheOriginalWatchDeadlineWhileDroppingPendingRequests()
+    {
+        var clock = new FakeTimeProvider();
+        var q = New(clock);
+        q.ForceCleanup = t => { _ran.Add("cleanup"); End(q, t); };
+        q.TryStart(T.LockCard, Up(T.LockCard, "card"));
+        q.Began(T.LockCard);
+        q.TryStart(T.Video, Up(T.Video, "video"));
+        for (var i = 0; i < 5; i++) { clock.Advance(TimeSpan.FromMinutes(5)); RunPosted(); }
+        q.ForceReset(keepWatch: true);
+        clock.Advance(TimeSpan.FromMinutes(5)); RunPosted(); RunPosted();
+        Assert.Equal(new[] { "card", "cleanup" }, _ran);
+    }
+
+    [Fact]
     public void LockCardOnScreenRenewsUntil30Minutes_ThenIsForceClosed_AndTheNextStarts()
     {
         var clock = new FakeTimeProvider();

@@ -139,6 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 StandardOutputEncoding = System.Text.Encoding.UTF8 };
             foreach (var a in args) info.ArgumentList.Add(a);
             using var process = Process.Start(info) ?? throw new IOException("media helper did not start");
+            using var job = WindowsHelperJob.Attach(process);
             using var reg = ct.Register(() => { try { process.Kill(entireProcessTree: true); } catch { } });
             string? line;
             while ((line = await process.StandardOutput.ReadLineAsync().ConfigureAwait(false)) != null) onLine(line);

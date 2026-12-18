@@ -14,6 +14,7 @@ using Avalonia.Skia;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using Xunit;
@@ -118,7 +119,8 @@ public sealed class FirstRunFolderPickerTests
 
             // The shell's follow-ups: settings written, images/ and videos/ made, then the
             // "folder set" dialog owned by the shell.
-            await WaitFor(() => shell.OwnedWindows.Count > 0);
+            await WaitFor(() => shell.OwnedWindows.OfType<MessageDialog>().Any(dialog =>
+                dialog.IsVisible && dialog.Title == ConditioningControlPanel.Localization.Loc.Get("title_assets_folder_set")));
             Assert.Equal(chosen, CoreSettings.Current.CustomAssetsPath);
             Assert.True(Directory.Exists(Path.Combine(chosen, "images")));
             Assert.True(Directory.Exists(Path.Combine(chosen, "videos")));

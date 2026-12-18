@@ -113,14 +113,37 @@ public sealed class BackRoomRoomInitTests
         Assert.Equal(0.5, (double)frame["audio"]!["sub"]!);
     }
 
+    // B31 (review G2): with Gentle Visuals on, Motion Full reaches the room as Reduced in both frames; Reduced and
+    // Off are unchanged, and with the switch off Full stays full.
+    [Theory]
+    [InlineData(MotionLevel.Full, false, "full", false, "full")]
+    [InlineData(MotionLevel.Full, true, "reduced", true, "calm")]
+    [InlineData(MotionLevel.Reduced, true, "reduced", true, "calm")]
+    [InlineData(MotionLevel.Off, true, "off", true, "calm")]
+    public void GentleVisuals_ReachesTheRoomAsReducedMotion(MotionLevel level, bool gentle, string motion, bool reduced, string intensity)
+    {
+        var s = Settings();
+        (s.MotionLevel, s.GentleVisuals) = (level, gentle);
+        var init = GameWindow.RoomInitWire(s, fullBreakout: true, "en", new Dictionary<string, string>(), null, "soap", Array.Empty<int>());
+        var frame = GameWindow.RoomSettingsWire("settings", s, fullBreakout: true, "soap");
+        foreach (var f in new[] { init, frame })
+        {
+            Assert.Equal(motion, (string?)f["motion"]);
+            Assert.Equal(reduced, (bool)f["reduced"]!);
+            Assert.Equal(intensity, (string?)f["intensity"]);
+            Assert.Equal("full", (string?)f["intensityChoice"]);   // the member's own choice is never rewritten
+        }
+        Assert.Equal(level, s.MotionLevel);
+    }
+
     [Fact]
-    public void TheFrameAndRepoolPropertySetsAreWpfs()
+    public void TheFrameIncludesGentleVisualsWithoutRepooling()
     {
         Assert.Equal(new[]
         {
             "BackRoomFxIntensity", "BackRoomInvertLook", "BackRoomMediaSource", "BackRoomMediaSubs", "BackRoomMediaSubsOff",
             "BackRoomMelt", "BackRoomMusicVolume", "BackRoomSfxVolume", "BackRoomSubVolume", "BackRoomTunnel",
-            "BreakoutMusicVolume", "BreakoutSfxVolume", "BreakoutSubVolume", "MediaSource", "MotionLevel", "RemoteMediaRatio",
+            "BreakoutMusicVolume", "BreakoutSfxVolume", "BreakoutSubVolume", "GentleVisuals", "MediaSource", "MotionLevel", "RemoteMediaRatio",
         }, BackRoomWire.SettingsFrameProperties.OrderBy(x => x, StringComparer.Ordinal));
         Assert.Equal(new[]
         {

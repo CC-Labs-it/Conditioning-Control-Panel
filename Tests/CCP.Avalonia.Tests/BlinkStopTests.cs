@@ -24,6 +24,31 @@ namespace CCP.Avalonia.Tests;
 /// opted in and never where the panic key could not stop either. And :477: the camera pill stops it.</summary>
 public sealed class BlinkStopTests
 {
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    public async Task Recalibration_only_returns_a_camera_it_started(bool running, bool focus, bool yes, bool expectStop)
+    {
+        bool stopped = false, calibrated = false;
+        await MainShellWindow.OfferBlinkCalibration(() => running, () => Task.FromResult(running = true),
+            () => { stopped = true; return Task.CompletedTask; }, () => focus, () => Task.FromResult(yes),
+            () => { calibrated = true; return Task.CompletedTask; });
+        Assert.Equal(yes, calibrated);
+        Assert.Equal(expectStop, stopped);
+    }
+
+    [Fact]
+    public async Task Recalibration_question_failure_releases_the_camera()
+    {
+        bool running = false, stopped = false;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => MainShellWindow.OfferBlinkCalibration(
+            () => running, () => Task.FromResult(running = true), () => { stopped = true; return Task.CompletedTask; },
+            () => false, () => throw new InvalidOperationException(), () => Task.CompletedTask));
+        Assert.True(stopped);
+    }
+
     private static void Setup()
     {
         if (Application.Current is null)
@@ -71,14 +96,42 @@ public sealed class BlinkStopTests
         // Plus keyword-triggers (hard rule 6, restack fixkwstop): the panic pass switches them off, so this stop does too.
         // dares-cards: the Dares cards close on the 6-blink stop, stricter than WPF StopAllForRecalibration (decisions 2026-11-28).
         // sparkle-flight: WPF LabTab.cs:230, the flight and its bells stop. goon-toys: WPF KillAllAudio (App.xaml.cs:1310) ends a Goon toy cue.
-        Assert.Equal(new[] { "leash-task", "dares-cards", "dares", "lights-down", "winter", "sparkle-flight", "goon-toys", "blink-trainer", "mantra-chant", "audio-playlist", "radio", "companion-audio", "mantra", "keyword-triggers", "takeover", "wallpaper", "engine", "pink-rush", "tube-speech", "lock-cards", "audio-duck", "gaze-refine" }, stopped);
+        Assert.Equal(new[] { "leash-task", "dares-cards", "dares", "lights-down", "winter", "sparkle-flight", "goon-toys", "blink-trainer", "mantra-chant", "audio-playlist", "radio", "companion-audio", "mantra", "keyword-triggers", "audio-sync", "haptics", "remote-haptics", "takeover", "wallpaper", "engine", "pink-rush", "tube-speech", "lock-cards", "audio-duck", "gaze-refine" }, stopped);
         // lights-down, wallpaper, audio-duck: WPF KillAllAudio (App.xaml.cs:1960, :2023-2024, :2032), which StopAllForRecalibration calls.
+        // audio-sync, haptics, remote-haptics: the toys stop too (hard rule 6, row B23).
         // A recalibration stop, not a panic: today's program run is paused by the engine stop, never ended,
-        // and the camera, mic, AI and every other toy source are left alone.
-        foreach (var kept in new[] { "program-session", "camera", "voice-capture", "ai-followups", "haptics", "remote-haptics", "intake", "chaos" })
+        // and the camera, mic and AI are left alone.
+        foreach (var kept in new[] { "program-session", "camera", "voice-capture", "ai-followups", "intake", "chaos" })
             Assert.DoesNotContain(kept, stopped);
         return Task.CompletedTask;
     });
+
+    /// <summary>Review Y5 (row B23, hard rule 6): every registry row whose only job is to stop a toy is in the
+    /// six-blink list, so six blinks never leave a toy running that the panic key would stop. Row C6: the test
+    /// walks the real panic registry, so a NEW row whose id names haptics, a toy or audio sync fails here until it
+    /// is added to PanicSurfaces.ToyStopIds and the blink list; a stale entry in the list fails too.</summary>
+    [Fact]
+    public void Every_toy_row_of_the_panic_pass_is_in_the_blink_stop()
+    {
+        static bool NamesAToy(string id) =>
+            id.Contains("haptic", StringComparison.OrdinalIgnoreCase) || id.Contains("toy", StringComparison.OrdinalIgnoreCase)
+            || id.Contains("audio-sync", StringComparison.OrdinalIgnoreCase);
+        var registry = PanicSurfaces.All.Select(x => x.Id).ToList();
+        var toyRows = registry.Where(NamesAToy).ToList();
+        // The walk itself still finds the four rows known today (a rename must not empty it unnoticed).
+        Assert.Subset(toyRows.ToHashSet(), new HashSet<string> { "goon-toys", "audio-sync", "haptics", "remote-haptics" });
+        foreach (var id in toyRows)
+        {
+            Assert.Contains(id, PanicSurfaces.ToyStopIds);
+            Assert.Contains(id, MainShellWindow.BlinkStopIds);
+        }
+        foreach (var id in PanicSurfaces.ToyStopIds) Assert.Contains(id, registry);   // no stale entry
+        // Row C16: the walk matches rows by name, so the exact list stands beside it (a toy row added to the list under
+        // a name the walk does not match is still checked), and every id of the list is in the blink stop with no
+        // condition attached.
+        Assert.Equal(new[] { "goon-toys", "audio-sync", "haptics", "remote-haptics" }, PanicSurfaces.ToyStopIds);
+        foreach (var id in PanicSurfaces.ToyStopIds) Assert.Contains(id, MainShellWindow.BlinkStopIds);
+    }
 
     /// <summary>WPF LabTab.cs:287 InteractionQueue.ForceReset: the stop frees the interaction slot.</summary>
     [Fact]

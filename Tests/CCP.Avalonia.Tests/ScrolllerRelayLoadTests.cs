@@ -102,9 +102,10 @@ public sealed class ScrolllerRelayLoadTests : IDisposable
         using var http = new HttpClient();
         var refused = await http.GetAsync(s.RelayOrigin + ScrolllerRelay.ToRelayPath("https://images.scrolller.com/a/b.jpg"));
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);   // no token in the path
-        Assert.Contains("*", refused.Headers.GetValues("Access-Control-Allow-Origin"));
+        Assert.False(refused.Headers.Contains("Access-Control-Allow-Origin"));
         var preflight = await http.SendAsync(new HttpRequestMessage(HttpMethod.Options, Relay(s, 1)));
         Assert.Equal(HttpStatusCode.NoContent, preflight.StatusCode);
+        Assert.Equal("*", Assert.Single(preflight.Headers.GetValues("Access-Control-Allow-Origin")));
         Assert.Contains("Range", string.Join(",", preflight.Headers.GetValues("Access-Control-Allow-Headers")));
         Assert.Equal(0, Volatile.Read(ref _started));
     }

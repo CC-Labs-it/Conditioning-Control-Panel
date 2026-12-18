@@ -185,6 +185,30 @@ namespace ConditioningControlPanel.Avalonia
             if (System.IO.File.Exists(conf)) setenv("FONTCONFIG_FILE", conf, 0);
         }
 
+        /// <summary>The probe switches that build part or all of the app, or write its logs, on the profile folder.
+        /// Not listed, so left exactly as before: <c>--webkit-race</c> (the app's own child for every 3D game on Linux,
+        /// started with no sandbox), <c>--webkit-env-check</c>, <c>--tray-check</c> and <c>--webview-check</c>.</summary>
+        internal static readonly string[] ProfileProbes =
+        {
+            "--smoke", "--nav-check", "--perf-bench", "--fx-bench", "--click-through", "--uia-dump", "--render",
+            "--render-view", "--render-all", "--x11-probe", "--tube-shape-probe", "--wave-timer-check",
+            "--x11-managed-raise-check", "--overlay-check", "--tray-probe", "--notify-check", "--portal-check",
+            "--panic-check", "--win-panic-check", "--audio-probe", "--layers-probe", "--speech-check", "--video-check",
+        };
+
+        /// <summary>B256: a probe ran on the REAL profile (and --panic-check set its sandbox only after the profile
+        /// folder was resolved, so it wrote another panic key and three effects into the real settings). When a
+        /// profile probe is on the command line and no sandbox is set, the probe gets a fresh folder of its own.
+        /// Returns the folder to use, or null to leave the variable as it is. No probe is refused.</summary>
+        internal static string? ProbeSandbox(string[] args, string? userDataDir, Func<string> newFolder)
+        {
+            // CorePaths.UserDataFor reads a blank or relative value as "not set", the real profile.
+            if (!string.IsNullOrWhiteSpace(userDataDir) && System.IO.Path.IsPathRooted(userDataDir)) return null;
+            foreach (var a in args)
+                if (Array.IndexOf(ProfileProbes, a) >= 0) return newFolder();
+            return null;
+        }
+
         /// <summary>WPF LogPipeline.VerboseRequested (:65-86): Debug on disk for this run, asked by support either as
         /// <c>--verbose</c> (also <c>-verbose</c>, <c>/verbose</c>) on a shortcut or as <c>CCP_LOG_VERBOSE=1</c> (or true).</summary>
         internal static bool VerboseRequested(string[]? args, Func<string, string?>? env = null)
@@ -215,6 +239,10 @@ namespace ConditioningControlPanel.Avalonia
 
         private static int Run(string[] args)
         {
+            // Before anything resolves the profile folder (B256): a probe never runs on the real profile.
+            if (ProbeSandbox(args, Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"),
+                    () => System.IO.Directory.CreateTempSubdirectory("ccp-probe-").FullName) is { } probeProfile)
+                Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", probeProfile);
             PerfBench.SinceMain.Start();   // --perf-bench startup clock: the first line of Main, by definition
             Platform.MemoryTrim.ConfigureStartup();
             bool webkitRace = Array.IndexOf(args, "--webkit-race") >= 0;
@@ -518,11 +546,15 @@ namespace ConditioningControlPanel.Avalonia
             var handoffs = new Platform.HandoffQueue();
             // The Windows preview beside WPF (CCP.Core PreviewProfile) holds its own mutex and pipe.
             Platform.SingleInstance.Preview = PreviewProfile.IsActive;
-            using var instance = Platform.SingleInstance.Claim(Platform.SingleInstance.SandboxSuffix(), handoffs.Enqueue,
+            // B258 a: the names follow the folder this run resolved to, so a sandbox value that resolves to the real
+            // profile (spelled out, a trailing separator, blank or relative) cannot run a second copy on it.
+            using var instance = Platform.SingleInstance.Claim(Platform.SingleInstance.SuffixForProfile(
+                    ConditioningControlPanel.CorePaths.UserData, ConditioningControlPanel.CorePaths.UserDataFor(null), PreviewProfile.IsActive),
+                handoffs.Enqueue,
                 Services.Deeper.DeeperFileOpen.Encode(args) ?? Services.Launcher.LauncherHandoff.Encode(args));
             if (instance is null)
             {
-                Serilog.Log.Information("Another instance is running; asked it to show its window");
+                Serilog.Log.Information("Another instance holds this profile; this launch exits");
                 return Views.Windows.MainShellWindow.TrayCheck ? 2 : 0;   // the check proved nothing
             }
 
@@ -535,6 +567,9 @@ namespace ConditioningControlPanel.Avalonia
                     global::Avalonia.Threading.DispatcherPriority.ApplicationIdle);
             };
             App.Handoffs = handoffs;
+            // Row C89: a copy running without the instance mutex steps down at the start of its exit (the UI thread is
+            // this thread, which owns its mutexes).
+            App.DesktopExiting = instance.StepDown;
             var app = BuildAvaloniaApp().AfterPlatformServicesSetup(_ => Platform.CrashLog.RegisterDispatcherLast());
 #if DEBUG
             // Keincheck MCP server on http://127.0.0.1:3001, Debug builds only. Kept out of

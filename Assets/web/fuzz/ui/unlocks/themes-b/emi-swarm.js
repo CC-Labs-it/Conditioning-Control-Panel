@@ -16,7 +16,8 @@ import { LITE, frameRect } from '../../perf.js';
 import { shopDoor } from '../../shop.js';
 import * as T from '../../../sim/takeover.js';
 import { heldEnding } from '../../../sim/economy.js';
-import { SWAY, IDLE_FACES, rand, any, CSS, pose, bakeFaces, sprite, controlsRect, emiPicture, HIVE_CHANNELS, hiveChannel, hivePictures, bubble, placeBubble, deskHandoff } from './emi-kit.js';
+import { SWAY, IDLE_FACES, rand, any, CSS, pose, bakeFaces, sprite, controlsRect, emiPicture, HIVE_CHANNELS, hiveChannel, hivePictures, bubble, placeBubble, deskHandoff, copiesWearSanta } from './emi-kit.js';
+import { isChristmas } from '../../../sim/season.js';   // lane DRESS (Christmas round 2): the Santa hat on her copies
 import { bindCopyPets } from './emi-pets.js';
 import { createUiTakeover, UI_TAKEOVER_CSS } from './emi-ui-takeover.js';
 import { bindEmiGrab } from './emi-grab.js';
@@ -51,7 +52,7 @@ function mountSwarm(ctx) {
   ctx.css(CSS);
   ctx.css(SWARM_CSS);
   ctx.css(UI_TAKEOVER_CSS);
-  const uiTakeover = createUiTakeover(ctx);
+  const uiTakeover = createUiTakeover(ctx, { santa: () => santa });   // lane DRESS: her small copies follow the hat too
   bakeFaces(doc);
   for (const n of [...SWAY, 'body-idle']) pose(n);
   const on = (id) => ctx.has(id) && ctx.switches.isOn(id);
@@ -102,6 +103,10 @@ function mountSwarm(ctx) {
 
   const emis = [];
   let t = 0;
+  /* lane DRESS (Christmas round 2): every EMI here wears the Santa hat exactly when the desk EMI does (emi-kit.js
+   * copiesWearSanta), asked once at mount for the season and again on the slow tick (borrowDesk) for her pick. */
+  const xmas = isChristmas();
+  let santa = copiesWearSanta({ xmas, desk });
   function add(main, at = null) {
     const size = sizeOf(main);
     const s = sprite(doc, size, size >= 80 || (main && !!desk), ctx.pictures);
@@ -116,6 +121,7 @@ function mountSwarm(ctx) {
       mode: 'face', modeUntil: t + rand(0.6, 2.5), lastScreen: -Infinity,
     });
     if (!main) { s.el.dataset.etPet = ''; s.el.title = 'Drag or pat EMI'; }
+    if (santa) s.santa(true);
     emis.push(e);
     return e;
   }
@@ -173,6 +179,8 @@ function mountSwarm(ctx) {
     if (!desk.borrowed) desk.borrow(true);
     const want = desk.hat?.textContent || '';
     if (hat.textContent !== want) hat.textContent = want;
+    const wear = copiesWearSanta({ xmas, desk });
+    if (wear !== santa) { santa = wear; for (const e of emis) e.santa(wear); uiTakeover.santaChanged(wear); }
   }
   borrowDesk();
   if (!ctx.restored && !desk) popIn(main);
@@ -708,11 +716,13 @@ function mountSwarm(ctx) {
     advanceEndingUi(dt) { uiTakeover.update(dt, true); },
     hide() { pets.clear(); box.hidden = true; box.style.display = 'none'; shopDoor?.guest(null); guest = null; borrowDesk(); },
     count: () => emis.length,
+    /** lane DRESS: whether the swarm's EMIs wear the Santa hat now (the ending carries it on). */
+    santa: () => santa,
     arrive(id) { milestones.push(id); },
     state: () => ({
       stage: stage(), phase: phase(), budget: Math.floor(bag.budget), bought: [...bag.bought], count: emis.length, copies: emis.length - 1,
       bubbles: bubs.length, shopping: !!shopping, pattern: phase() === 'hive' ? pattern : null, gone: gone.size, tabs: tabs.size, buzzing: buzzing.size, sinceOver: Math.floor(bag.sinceOver),
-      main: { x: main.x, y: main.y, size: main.size, state: main.state, jumping: main.jumpT >= 0, dir: main.dir, desk: !!desk?.borrowed, hat: hat.textContent }, pics: emis.filter((e) => e.pic).length,
+      main: { x: main.x, y: main.y, size: main.size, state: main.state, jumping: main.jumpT >= 0, dir: main.dir, desk: !!desk?.borrowed, hat: hat.textContent, santa: main.santaOn }, santas: emis.filter((e) => e.santaOn).length, pics: emis.filter((e) => e.pic).length,
     }),
     /** Dev drives and the play door only: hand her budget, her first `n` tiles, or time since Override. */
     dev: {

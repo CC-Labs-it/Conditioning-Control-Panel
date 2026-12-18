@@ -57,8 +57,9 @@ public class MediaHostTests
         const string js = "window.FUZZ_TRACKS = [{\"id\":\"ten-to-one\",\"title\":\"Ten to One\",\"station\":\"trance\"},"
                         + "{\"id\":\"breathe-in\",\"title\":\"Breathe In\",\"station\":\"trance\"}];";
         var shipped = RadioCatalog.ParseTracksJs(js, "X:/audio", p => p.EndsWith("breathe-in.mp3"));
-        var json = "{\"tracks\":[{\"id\":\"ten-to-one\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "ten-to-one.mp3\"},"
-                 + "{\"id\":\"breathe-in\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "breathe-in.mp3\"}]}";
+        var sha = new string('a', 64);
+        var json = "{\"tracks\":[{\"id\":\"ten-to-one\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "ten-to-one.mp3\",\"sha256\":\"" + sha + "\"},"
+                 + "{\"id\":\"breathe-in\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "breathe-in.mp3\",\"sha256\":\"" + sha + "\"}]}";
         var all = RadioCatalog.Merge(shipped, RadioCatalog.ParseManifest(json).Tracks);
         Assert.Equal(2, all.Count);
         Assert.NotNull(Assert.Single(all, t => t.Id == "breathe-in").LocalPath);

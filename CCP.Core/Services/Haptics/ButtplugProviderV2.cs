@@ -60,6 +60,8 @@ namespace ConditioningControlPanel.Services.Haptics
         private ButtplugWebsocketConnector? _connector;
         private string? _urlOverride;
         private bool _disposed;
+        private long _connectionEpoch;
+        internal TimeSpan ConnectionTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
         /// <summary>Per-device dispatch state, keyed by our stable provider-scoped device id.</summary>
         private sealed class Entry
@@ -142,7 +144,9 @@ namespace ConditioningControlPanel.Services.Haptics
         {
             if (_disposed) return false;
 
-            await DisconnectAsync().ConfigureAwait(false);
+            var epoch = Interlocked.Increment(ref _connectionEpoch);
+            await DisconnectClientAsync().ConfigureAwait(false);
+            if (_disposed || epoch != Volatile.Read(ref _connectionEpoch)) return false;
 
             var typed = ResolveUrl();
             // #1310: "localhost.12345" never linked. Clean the address up (dot before a port,
@@ -157,6 +161,29 @@ namespace ConditioningControlPanel.Services.Haptics
                 Log.Information("ButtplugProviderV2: connecting to {Host}", Logging.UrlLog.Host(url));
 
                 client = new ButtplugClient("Conditioning Control Panel");
+                var connector = new ButtplugWebsocketConnector(uri);
+                // One deadline for handshake and discovery, including clients that ignore cancellation.
+                // The worker never publishes a client. A late reply cannot reconnect after timeout or stop.
+                using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var token = lifetime.Token;
+                try
+                {
+                    await Task.Run(async () =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        await client.ConnectAsync(connector, token).ConfigureAwait(false);
+                        token.ThrowIfCancellationRequested();
+                        try { await client.StartScanningAsync(token).ConfigureAwait(false); }
+                        catch (Exception ex) when (ex is not OperationCanceledException && ex is not TimeoutException)
+                        { Log.Debug(ex, "ButtplugProviderV2: StartScanning failed (server may already be scanning)"); }
+                    }, token).WaitAsync(ConnectionTimeout, ct).ConfigureAwait(false);
+                }
+                catch
+                {
+                    _ = lifetime.CancelAsync();
+                    throw;
+                }
+                if (!client.Connected) throw new InvalidOperationException("Intiface server disconnected.");
                 client.DeviceAdded += OnDeviceAdded;
                 client.DeviceRemoved += OnDeviceRemoved;
                 client.ServerDisconnect += OnServerDisconnect;
@@ -164,17 +191,19 @@ namespace ConditioningControlPanel.Services.Haptics
                 client.InputReadingReceived += OnInputReadingReceived;
                 client.ScanningFinished += OnScanningFinished;
 
-                var connector = new ButtplugWebsocketConnector(uri);
-                await client.ConnectAsync(connector, ct).ConfigureAwait(false);
-
-                _client = client;
-                _connector = connector;
-
+                lock (_sync)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (_disposed || epoch != _connectionEpoch) throw new OperationCanceledException();
+                    _client = client;
+                    _connector = connector;
+                }
                 RebuildDevices();
-
-                // Kick off discovery; devices arrive asynchronously via DeviceAdded.
-                try { await client.StartScanningAsync(ct).ConfigureAwait(false); }
-                catch (Exception ex) { Log.Debug(ex, "ButtplugProviderV2: StartScanning failed (server may already be scanning)"); }
+                foreach (var device in client.Devices)
+                {
+                    _ = RefreshBatteryAsync(device);
+                    _ = SubscribeInputsAsync(device);
+                }
 
                 Log.Information("ButtplugProviderV2: connected, {Count} device(s) known", Devices.Count);
                 RaiseDevicesChanged();
@@ -184,39 +213,55 @@ namespace ConditioningControlPanel.Services.Haptics
             {
                 Log.Warning(ex, "ButtplugProviderV2: connect failed ({Host})", Logging.UrlLog.Host(url));
                 RaiseError($"Intiface connection failed: {ex.Message}");
-                if (!ReferenceEquals(client, _client))
+                if (client != null)
                 {
+                    lock (_sync)
+                    {
+                        if (ReferenceEquals(client, _client))
+                        {
+                            _client = null;
+                            _connector = null;
+                            ClearDevices();
+                        }
+                    }
                     UnhookAndDispose(client);
-                }
-                else
-                {
-                    await DisconnectAsync().ConfigureAwait(false);
                 }
                 return false;
             }
         }
 
-        public async Task DisconnectAsync()
+        public Task DisconnectAsync()
         {
-            var client = _client;
-            _client = null;
-            _connector = null;
+            Interlocked.Increment(ref _connectionEpoch);
+            return DisconnectClientAsync();
+        }
 
-            ClearDevices();
+        private async Task DisconnectClientAsync()
+        {
+            ButtplugClient? client;
+            lock (_sync)
+            {
+                client = _client;
+                _client = null;
+                _connector = null;
+                ClearDevices();
+            }
 
             if (client == null) return;
 
             Unhook(client);
             try
             {
-                if (client.Connected) await client.DisconnectAsync().ConfigureAwait(false);
+                await Task.Run(async () =>
+                {
+                    if (client.Connected) await client.DisconnectAsync().ConfigureAwait(false);
+                }).WaitAsync(ConnectionTimeout).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 Log.Debug(ex, "ButtplugProviderV2: disconnect threw (ignored)");
             }
-            try { client.Dispose(); } catch { }
-
+            DisposeInBackground(client);
             RaiseDevicesChanged();
         }
 
@@ -344,6 +389,9 @@ namespace ConditioningControlPanel.Services.Haptics
                 {
                     if (!entry.Targets.TryGetValue(key, out target)) continue;
                     steps = Quantize(output.Intensity, target);
+                    // A hardware minimum must never turn a capped level into a stronger output.
+                    if (output.Type is not ActuatorType.Position and not ActuatorType.Stroke
+                        && steps > output.Intensity * target.Max + 1e-9) steps = 0;
                     if (entry.LastSent.TryGetValue(key, out var last) && last == steps) continue;
                 }
 
@@ -443,17 +491,21 @@ namespace ConditioningControlPanel.Services.Haptics
 
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
+            ButtplugClient? client;
+            lock (_sync)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                client = _client;
+                _client = null;
+                _connector = null;
+                ClearDevices();
+            }
+            UnhookAndDispose(client);
+        }
 
-            var client = _client;
-            _client = null;
-            _connector = null;
-            ClearDevices();
-
-            if (client == null) return;
-            Unhook(client);
-
+        private static void DisposeInBackground(ButtplugClient client)
+        {
             // ButtplugClient.Dispose() disconnects synchronously; keep it off the caller's thread
             // so app shutdown can never block on a dead socket.
             _ = Task.Run(() =>
@@ -546,12 +598,14 @@ namespace ConditioningControlPanel.Services.Haptics
             // Ordered by the server's device index so the #n suffixes MakeStableId hands out are at
             // least reproducible within a session (client.Devices is an array whose order follows
             // whatever arrived first).
-            var natives = (_client?.Devices ?? Array.Empty<ButtplugClientDevice>())
+            var current = _client;
+            var natives = (current?.Devices ?? Array.Empty<ButtplugClientDevice>())
                 .OrderBy(d => d.Index)
                 .ToList();
 
             lock (_sync)
             {
+                if (!ReferenceEquals(current, _client)) return;
                 var kept = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
                 var byIndex = new Dictionary<uint, string>();
                 var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -856,7 +910,7 @@ namespace ConditioningControlPanel.Services.Haptics
         {
             if (client == null) return;
             Unhook(client);
-            try { client.Dispose(); } catch { }
+            DisposeInBackground(client);
         }
 
         private void RaiseDevicesChanged()

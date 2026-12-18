@@ -329,7 +329,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (!CoreSettings.Current.RestrictGazeContentToCalibratedScreen || WebcamTracker.Instance.Calibration?.MonitorBounds?.DeviceName is not { } name) return true;
             // WPF GetCalibratedScreen: an unplugged/unknown calibration fails open.
             foreach (var screen in WebcamScreens.Enumerate())
-                if (string.Equals(WebcamScreens.Name(screen), name, StringComparison.OrdinalIgnoreCase))
+                if (WebcamScreens.Matches(screen, name))
                 {
                     var b = screen.Bounds; var k = screen.Scaling;
                     return new Rect(b.X / k, b.Y / k, b.Width / k, b.Height / k).Contains(r.Center);
@@ -408,7 +408,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch (Exception ex) { Log.Debug("Gaze refine open failed: {Error}", ex.Message); CloseRefine(true); return false; }
         }
 
-        private static bool CanGazePop(AmbientBubble b) => b.Clickable && !b.Popping
+        private static bool CanGazePop(AmbientBubble b) => b.Clickable && !b.Popping && !b.ClaimedByAvatar
             && (b.Spec == null || (!b.Spec.IsLive && !b.Spec.IsTease && !b.Spec.IsBrittle));
 
         private bool Alive(object target)

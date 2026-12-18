@@ -136,4 +136,219 @@ public class RemoteHoldingsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    // Review finding HB3 (row B43, owner call 41): an unreadable hand-back file fails open, as Lockdown's does. Row
+    // B144: the fail-open value is saved and the file goes with that save; the reload from disk proves it.
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("")]
+    [InlineData("null")]
+    public void An_unreadable_hand_back_file_switches_strict_lock_off(string content)
+    {
+        using var kit = new global::CCP.Core.Tests.RecoveryRuleKit("ccp-remote-holdings-");
+        var path = kit.PathOf(RemoteHoldings.FileName);
+        (kit.Service.Current.StrictLockEnabled, kit.Service.Current.SpiralEnabled, kit.Service.Current.PanicKeyEnabled) = (true, true, true);
+        Assert.True(kit.Service.TrySaveImmediate());
+        File.WriteAllText(path, content);
+        Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        var disk = kit.Reload();
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.SpiralEnabled);       // nothing else is guessed at
+        Assert.True(disk.PanicKeyEnabled);
+        Assert.False(File.Exists(path));
+    }
+
+    // Row C13: a file that cannot be READ (held by another process here) is left for the next launch and changes
+    // nothing on disk. Only a file read and not parsed fails open (theory above). Row B146 (point 13) re-bases it: after
+    // three tries the new app runs with Strict Lock OFF in memory (not saved by the heal), spiral untouched.
+    [Fact]
+    public void A_hand_back_file_that_cannot_be_read_is_left_and_changes_nothing()
+    {
+        using var kit = new global::CCP.Core.Tests.RecoveryRuleKit("ccp-remote-holdings-");
+        var s = new AppSettings { SpiralEnabled = true };
+        var h = TakeFrom(s);
+        ControllerWrites(h, s, RemoteHeld.Spiral, 0);
+        RemoteHoldings.Save(kit.Dir, h);
+        var path = kit.PathOf(RemoteHoldings.FileName);
+        (kit.Service.Current.StrictLockEnabled, kit.Service.Current.SpiralEnabled, kit.Service.Current.PanicKeyEnabled) = (true, false, true);
+        Assert.True(kit.Service.TrySaveImmediate());
+        var saves = kit.Service.LastWrittenSaveSequence;
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.False(kit.Service.Current.StrictLockEnabled);   // row B146: fail-open in memory for this run
+        Assert.False(kit.Service.Current.SpiralEnabled);
+        Assert.Equal(saves, kit.Service.LastWrittenSaveSequence);
+        Assert.True(File.Exists(path));
+        Assert.True(kit.Reload().StrictLockEnabled);          // nothing on disk moved
+        // The next launch, with the file free again, hands spiral back as usual.
+        kit.Relaunch();
+        Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        var disk = kit.Reload();
+        Assert.True(disk.SpiralEnabled);
+        Assert.True(disk.StrictLockEnabled);
+        Assert.False(File.Exists(path));
+    }
+
+    // Review finding HB3 (row B43): the healed values are saved at once. Row B144 replaces row C11's timer: the file
+    // goes only with a save issued after the heal that reached disk, and stays for the next launch while none did.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_launch_heal_keeps_the_file_until_a_save_reached_disk(bool saveFails)
+    {
+        using var kit = new global::CCP.Core.Tests.RecoveryRuleKit("ccp-remote-holdings-");
+        var path = kit.PathOf(RemoteHoldings.FileName);
+        var s = new AppSettings { SpiralEnabled = true };
+        var h = TakeFrom(s);
+        ControllerWrites(h, s, RemoteHeld.Spiral, 0);
+        RemoteHoldings.Save(kit.Dir, h);
+        Assert.False(File.Exists(path + ".tmp"));
+        kit.Service.Current.SpiralEnabled = false;   // the controller's value, on disk when the app died
+        Assert.True(kit.Service.TrySaveImmediate());
+
+        kit.FailSaves = saveFails;
+        Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.True(kit.Service.Current.SpiralEnabled);   // live in memory at once, either way
+        Assert.Equal(saveFails, File.Exists(path));
+        Assert.Equal(!saveFails, kit.Reload().SpiralEnabled);
+
+        // The first later save that reaches disk lets the file go.
+        kit.FailSaves = false;
+        Assert.True(kit.Service.TrySaveImmediate());
+        Assert.False(File.Exists(path));
+        Assert.True(kit.Reload().SpiralEnabled);
+    }
+
+    private static readonly System.ComponentModel.PropertyChangedEventHandler ThrowOnSpiral = (_, e) =>
+    {
+        if (e.PropertyName == nameof(AppSettings.SpiralEnabled)) throw new InvalidOperationException("stand-in subscriber");
+    };
+
+    // Row C71: a spiral subscriber that throws during the launch heal skipped the Strict Lock hand-back and the record
+    // was deleted, so the controller's Strict Lock stayed with nothing left to heal from. Now Strict Lock is the member's
+    // live at once, and the record goes only with a save of the handed-back values that reached disk.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void C71_a_throw_in_the_launch_heal_still_hands_strict_lock_back_and_keeps_the_record(bool saveFails)
+    {
+        using var kit = new global::CCP.Core.Tests.RecoveryRuleKit("ccp-remote-holdings-");
+        var path = kit.PathOf(RemoteHoldings.FileName);
+        var s = new AppSettings { SpiralEnabled = true, StrictLockEnabled = false };
+        var h = TakeFrom(s);
+        ControllerWrites(h, s, RemoteHeld.Spiral, 0);
+        ControllerWrites(h, s, RemoteHeld.StrictLock, 1);
+        RemoteHoldings.Save(kit.Dir, h);
+        (kit.Service.Current.SpiralEnabled, kit.Service.Current.StrictLockEnabled) = (false, true);   // the controller's, on disk
+        Assert.True(kit.Service.TrySaveImmediate());
+
+        kit.FailSaves = saveFails;
+        var settings = kit.Service.Current;
+        settings.PropertyChanged += ThrowOnSpiral;
+        try { Assert.True(RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service) >= 1); }
+        finally { settings.PropertyChanged -= ThrowOnSpiral; }
+        Assert.False(settings.StrictLockEnabled);           // the member's own, live at once
+        Assert.True(settings.SpiralEnabled);                // the value landed before its subscriber threw
+        Assert.Equal(saveFails, File.Exists(path));
+        Assert.Equal(saveFails, kit.Reload().StrictLockEnabled);
+
+        // A crash before any save reached disk: the next launch heals from the kept record.
+        kit.FailSaves = false;
+        kit.Crash();
+        RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service);
+        var disk = kit.Reload();
+        Assert.False(disk.StrictLockEnabled);
+        Assert.True(disk.SpiralEnabled);
+        Assert.False(File.Exists(path));
+    }
+
+    private static readonly System.ComponentModel.PropertyChangedEventHandler ThrowOnStrict = (_, e) =>
+    {
+        if (e.PropertyName == nameof(AppSettings.StrictLockEnabled)) throw new InvalidOperationException("stand-in subscriber");
+    };
+
+    // Row C83 d (rows C71 and C83): Strict Lock's own subscriber throws during the launch heal. The member's Strict Lock
+    // is live at once (the value landed before its subscriber threw), the other fields are back, the heal counts and
+    // saves, and the record goes only with a save that reached disk.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void C83d_a_throwing_strict_lock_subscriber_in_the_launch_heal_still_saves_and_keeps_the_record(bool saveFails)
+    {
+        using var kit = new global::CCP.Core.Tests.RecoveryRuleKit("ccp-remote-holdings-");
+        var path = kit.PathOf(RemoteHoldings.FileName);
+        var s = new AppSettings { SpiralEnabled = true, StrictLockEnabled = false };
+        var h = TakeFrom(s);
+        ControllerWrites(h, s, RemoteHeld.Spiral, 0);
+        ControllerWrites(h, s, RemoteHeld.StrictLock, 1);
+        RemoteHoldings.Save(kit.Dir, h);
+        (kit.Service.Current.SpiralEnabled, kit.Service.Current.StrictLockEnabled) = (false, true);   // the controller's, on disk
+        Assert.True(kit.Service.TrySaveImmediate());
+
+        kit.FailSaves = saveFails;
+        var settings = kit.Service.Current;
+        settings.PropertyChanged += ThrowOnStrict;
+        try { Assert.True(RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service) >= 1); }
+        finally { settings.PropertyChanged -= ThrowOnStrict; }
+        Assert.False(settings.StrictLockEnabled);           // the member's own, live at once
+        Assert.True(settings.SpiralEnabled);
+        Assert.Equal(saveFails, File.Exists(path));
+        Assert.Equal(saveFails, kit.Reload().StrictLockEnabled);
+    }
+
+    // Row C83 g (rows C71 and C83): the old WPF head heals through the settings-only overload and saves only when the
+    // count is above zero (App.xaml.cs, the launch heal), and that overload deletes the record. A held spiral whose
+    // subscriber throws, with nothing else held, must still count, or the old head would skip its save while the record
+    // that could heal the spiral is gone.
+    [Fact]
+    public void C83g_a_throw_in_the_old_heads_heal_still_counts_so_that_head_saves()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-remote-holdings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var s = new AppSettings { SpiralEnabled = true, StrictLockEnabled = false };
+            var h = TakeFrom(s);
+            ControllerWrites(h, s, RemoteHeld.Spiral, 0);
+            RemoteHoldings.Save(dir, h);
+
+            var onDisk = new AppSettings { SpiralEnabled = false, StrictLockEnabled = false };
+            onDisk.PropertyChanged += ThrowOnSpiral;
+            int healed;
+            try { healed = RemoteHoldings.HealOnLaunch(dir, onDisk); }
+            finally { onDisk.PropertyChanged -= ThrowOnSpiral; }
+            Assert.True(healed > 0);                      // the old head saves
+            Assert.True(onDisk.SpiralEnabled);            // the member's own value landed before its subscriber threw
+            Assert.False(File.Exists(Path.Combine(dir, RemoteHoldings.FileName)));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // Row B144: with no save reaching disk the file outlives the launch, and the next launch heals from it again.
+    [Fact]
+    public void A_heal_whose_saves_never_reach_disk_heals_again_at_the_next_launch()
+    {
+        using var kit = new global::CCP.Core.Tests.RecoveryRuleKit("ccp-remote-holdings-");
+        var path = kit.PathOf(RemoteHoldings.FileName);
+        var s = new AppSettings { StrictLockEnabled = false };
+        var h = TakeFrom(s);
+        ControllerWrites(h, s, RemoteHeld.StrictLock, 1);
+        RemoteHoldings.Save(kit.Dir, h);
+        kit.Service.Current.StrictLockEnabled = true;   // the controller's Strict Lock, on disk
+        Assert.True(kit.Service.TrySaveImmediate());
+
+        kit.FailSaves = true;
+        Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.False(kit.Service.Current.StrictLockEnabled);
+        Assert.False(kit.Service.TrySaveImmediate());   // ordinary saves keep failing all run
+        Assert.True(File.Exists(path));
+        Assert.True(kit.Reload().StrictLockEnabled);
+
+        // Crash. The next launch:
+        kit.FailSaves = false;
+        kit.Relaunch();
+        Assert.Equal(1, RemoteHoldings.HealOnLaunch(kit.Dir, kit.Service));
+        Assert.False(File.Exists(path));
+        Assert.False(kit.Reload().StrictLockEnabled);
+    }
 }

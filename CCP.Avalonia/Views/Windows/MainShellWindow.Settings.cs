@@ -64,6 +64,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         internal static async Task<string?> PickAssetsFolder(global::Avalonia.Controls.Window owner)
         {
+            if (_pickerOpen || _changingAssets || _packExit) return null;
+            _pickerOpen = true;
             try { CoreBark.NotifyUiAction("pick_assets"); } catch { }
             try
             {
@@ -91,10 +93,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Warning(ex, "RequestPickAssetsFolder failed");
                 return null;
             }
+            finally { _pickerOpen = false; }
+        }
+
+        private static bool _pickerOpen, _changingAssets, _packExit;
+        private static Task<PackFolderMover.Registration?>? _currentPack;
+        private static string? _packDestination;
+
+        // Only wait on the worker. Its continuation needs the dispatcher, so apply its result here on exit.
+        internal static void FinishPackMoveOnExit()
+        {
+            if (!_changingAssets) return;
+            _packExit = true;
+            try
+            {
+                _currentPack?.GetAwaiter().GetResult()?.Apply(CoreSettings.Current);
+                if (_packDestination != null) CoreSettings.Current.CustomAssetsPath = _packDestination;
+            }
+            catch (Exception ex) { Log.Warning(ex, "Pack move failed on exit"); }
         }
 
         /// <summary>The chosen-folder half of the OS picker; tests supply only scratch roots.</summary>
         internal static async Task<string?> ApplyAssetsFolder(global::Avalonia.Controls.Window owner,
+            string selected, string oldAssets, string defaultAssets)
+        {
+            if (_changingAssets || _packExit) return null;
+            _changingAssets = true;
+            try { return await ChangeAssetsFolder(owner, selected, oldAssets, defaultAssets); }
+            finally { _currentPack = null; _packDestination = null; _changingAssets = false; }
+        }
+
+        private static async Task<string?> ChangeAssetsFolder(global::Avalonia.Controls.Window owner,
             string selected, string oldAssets, string defaultAssets)
         {
             // #1053: scans and writes must never target a personal folder or a whole drive.
@@ -105,19 +134,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return null;
             }
 
-            var packs = PackFolderMover.Find(oldAssets, defaultAssets, selected);
+            var packs = await Task.Run(() => PackFolderMover.Find(oldAssets, defaultAssets, selected));
+            if (_packExit) return null;
             var bytes = packs.Sum(p => p.Bytes);
             var move = packs.Count > 0 && await MessageDialog.AskYesNoAsync(owner,
                 Loc.Get("title_move_downloaded_packs"), Loc.GetF("msg_move_packs_confirm", packs.Count,
                     PackFolderMover.FormatSize(bytes), string.Join("\n• ", packs.Select(p => p.PackName)),
                     bytes > 500_000_000 ? ConditioningControlPanel.Avalonia.Controls.IconText.BareLoc("msg_may_take_a_moment") : ""),
                 MessageIcon.Question);   // WPF MainWindow.UiUpdates.cs:2147 YesNo + Question
+            if (_packExit) return null;
             Directory.CreateDirectory(Path.Combine(selected, "images"));
             Directory.CreateDirectory(Path.Combine(selected, "videos"));
             var moved = false;
             if (move)
             {
-                try { PackFolderMover.Move(packs, selected, CoreSettings.Current); moved = true; }
+                try
+                {
+                    _packDestination = selected;
+                    foreach (var pack in packs)
+                    {
+                        _currentPack = Task.Run(() => PackFolderMover.MoveOne(pack, selected));
+                        var registration = await _currentPack;
+                        if (_packExit) return null;
+                        registration?.Apply(CoreSettings.Current);
+                        _currentPack = null;
+                    }
+                    moved = true;
+                }
                 catch (Exception ex)
                 {
                     Log.Warning(ex, "Failed to move packs to new location");

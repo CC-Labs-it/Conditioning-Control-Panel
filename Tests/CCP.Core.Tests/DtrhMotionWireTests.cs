@@ -40,4 +40,22 @@ public class DtrhMotionWireTests
         }
         finally { CoreSettings.Current.MotionLevel = old; }
     }
+
+    /// <summary>B31: with Gentle Visuals on, Full is sent as "reduced"; Off stays "off".</summary>
+    [Fact]
+    public void GentleVisualsSendsFullAsReduced()
+    {
+        var (old, oldGentle) = (CoreSettings.Current.MotionLevel, CoreSettings.Current.GentleVisuals);
+        try
+        {
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            CoreSettings.Current.GentleVisuals = false;
+            Assert.Equal("full", DtrhMotionWire.Current());
+            CoreSettings.Current.GentleVisuals = true;
+            Assert.Equal("reduced", DtrhMotionWire.Current());
+            CoreSettings.Current.MotionLevel = MotionLevel.Off;
+            Assert.Equal("off", DtrhMotionWire.Current());
+        }
+        finally { (CoreSettings.Current.MotionLevel, CoreSettings.Current.GentleVisuals) = (old, oldGentle); }
+    }
 }

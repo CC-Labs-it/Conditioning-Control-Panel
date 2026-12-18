@@ -45,7 +45,7 @@ begin
               mbConfirmation, MB_OKCANCEL) = IDOK then
     begin
       // Try to close gracefully first
-      ShellExec('', 'taskkill', '/IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+      ShellExec('', ExpandConstant('{sys}\taskkill.exe'), '/IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
       Sleep(2000);
 
       // Force kill if still running. Same real mutex as above: the old '{#MyAppName}_Mutex'

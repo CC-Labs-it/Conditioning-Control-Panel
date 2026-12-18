@@ -293,12 +293,20 @@ namespace ConditioningControlPanel.Services.Haptics
         /// <summary>haptic-state {running, depth, melt} — the page's ~2s ambient feed.</summary>
         public static void OnHapticState(JObject o)
         {
+            bool paused;
             lock (Gate)
             {
+                var wasRunning = _pageRunning;
                 _pageRunning = (bool?)o["running"] ?? false;
                 _depth = Math.Clamp((double?)o["depth"] ?? 0, 0, 1);
                 _melt = Math.Clamp((double?)o["melt"] ?? 0, 0, 1);
+                // Review Y6 (row B28): the page stopped running (pause, a draft, Escape). The ambient tick only
+                // skips while paused, so the floor it last set would hold: zero it once, and forget it, so the
+                // next running report's tick sets it again.
+                paused = wasRunning && !_pageRunning;
+                if (paused) _lastAmbientSent = -1;
             }
+            if (paused) _ = SafeStopDevice();
         }
 
         /// <summary>A bark-stream game event (tapped in DtrhHostService BEFORE the
@@ -470,6 +478,16 @@ namespace ConditioningControlPanel.Services.Haptics
                 // Level-set: the mixer holds this until we change it, so there is no refresh
                 // traffic at all. Zero is just another level, hence no special-case stop.
                 CoreHaptics.Service?.SetLayer(HapticLayer.Dtrh, target);
+                // Row C3: a pause, run end, freeze, close or switch-off that landed between the decision above and
+                // this set zeroed the layer first, and this set would hold over it while later ticks return early.
+                // Look again and zero it. The mixer's lock is never taken under Gate here, as everywhere in this class.
+                var stopped = !Ready;
+                lock (Gate)
+                {
+                    stopped |= !_active || !_runActive || !_pageRunning || _worldFrozen;
+                    if (stopped) _lastAmbientSent = -1;
+                }
+                if (stopped) _ = SafeStopDevice();
             }
             catch (Exception ex)
             {

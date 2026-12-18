@@ -58,6 +58,12 @@ internal static class ScrolllerAwayHost
         if (locked) Views.Overlays.MandatoryVideoOverlay.Instance.SystemUnavailable();
     }
 
+    internal static void StopForSuspend(Action stop, Action flush)
+    {
+        try { stop(); } catch (Exception ex) { Log.Debug(ex, "Suspend toy stop failed"); }
+        try { flush(); } catch (Exception ex) { Log.Debug(ex, "Suspend toy flush failed"); }
+    }
+
     internal static void SetSleeping(bool sleeping)
     {
         Tracker.SetSleeping(sleeping);
@@ -136,7 +142,10 @@ internal static class ScrolllerAwayHost
             if (msg != WM_POWERBROADCAST) return;
             switch (wParam.ToInt64())
             {
-                case PBT_APMSUSPEND: SetSleeping(true); break;
+                case PBT_APMSUSPEND:
+                    StopForSuspend(() => Views.Windows.PanicSurfaces.StopToys(), () => CoreHaptics.Service?.FlushForSuspend());
+                    SetSleeping(true);
+                    break;
                 case PBT_APMRESUMESUSPEND:
                 case PBT_APMRESUMEAUTOMATIC: SetSleeping(false); break;
                 case PBT_POWERSETTINGCHANGE when lParam != IntPtr.Zero:

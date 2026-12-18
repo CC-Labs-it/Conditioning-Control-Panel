@@ -4,8 +4,9 @@
 //
 // The stop pass is exactly WPF StopAllForRecalibration's set (decision 2026-10-12 in
 // docs/avalonia-decisions.html): a recalibration stop, not a panic. It pauses the session (never ends
-// it) and leaves the camera, mic, haptics and program run alone. One addition to the WPF set: it switches
-// keyword triggers off through the panic pass's own row (hard rule 6, restack fixkwstop).
+// it) and leaves the camera, mic and program run alone. Additions to the WPF set: it switches keyword triggers
+// off through the panic pass's own row (hard rule 6, restack fixkwstop), and it stops the toys through the panic
+// pass's toy rows (hard rule 6, row B23).
 
 using System;
 using System.Collections.Generic;
@@ -33,7 +34,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// SkillTree, LockCardWindow.ForceCloseAll). Run in registry order.</summary>
         internal static readonly HashSet<string> BlinkStopIds = new()
             { "dares-cards", "dares", "leash-task", "winter", "sparkle-flight", "goon-toys", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech",
-              "lights-down", "wallpaper", "audio-duck" };
+              "lights-down", "wallpaper", "audio-duck", "audio-sync", "haptics", "remote-haptics" };
+        // audio-sync, haptics, remote-haptics (review Y5, row B23): the toy rows of the panic pass
+        // (PanicSurfaces.ToyStopIds). Hard rule 6: six blinks that stop the show and leave a toy running are more
+        // permissive than the panic key. Stricter than WPF StopAllForRecalibration, which left haptics alone.
         // lights-down, wallpaper, audio-duck: WPF KillAllAudio (App.xaml.cs:1960 LightsDownService.Panic, :2023-2024
         // Wallpaper.StopCollage + Deactivate, :2032 Audio.ForceUnduck), the same rows as the remote stop (RemoteStopPass).
         // keyword-triggers: hard rule 6 (a stop gesture is never more permissive than the panic key) with the
@@ -53,7 +57,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void InitializeRapidBlinkStop()
         {
             var tracker = WebcamTracker.Instance;
-            Action onBlink = () => Dispatcher.UIThread.Post(() => OnRapidBlink(DateTime.UtcNow));
+            Action onBlink = () =>
+            {
+                var observed = tracker.BlinkAt ?? DateTime.UtcNow;
+                Dispatcher.UIThread.Post(() => OnRapidBlink(observed));
+            };
             Opened += (_, _) => { tracker.OnBlink -= onBlink; tracker.OnBlink += onBlink; };   // Opened fires on every Hide/Show
             Closed += (_, _) => tracker.OnBlink -= onBlink;
         }
@@ -98,20 +106,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 StopAllForRecalibration(this);
                 if (BlinkRecalOfferForTests != null) { await BlinkRecalOfferForTests(); return; }
 
-                // WPF :233-241: the capture loop may have stopped between the blink and here.
                 var tracker = WebcamTracker.Instance;
-                if (!tracker.IsRunning) await tracker.StartAsync();
-                if (!tracker.IsRunning)
-                {
-                    Log.Warning("Rapid-blink recal: webcam not running and could not be (re)started; aborting.");
-                    return;
-                }
-
-                // WPF :243-249 MessageBox YesNo, then the calibration window.
-                if (!await Dialogs.MessageDialog.AskYesNoAsync(this, "Recalibrate?",
-                        "You blinked to stop everything. Recalibrate webcam tracking now?", Dialogs.MessageIcon.Question))
-                    return;
-                await WebcamCalibrationWindow.ShowDialogWithRecalibrate(this);
+                var owner = new object();
+                await OfferBlinkCalibration(() => tracker.IsRunning, () => tracker.StartOwnedAsync(owner),
+                    () => tracker.StopOwnedAsync(owner), () => CoreSettings.Current.FocusGazeEnabled,
+                    () => Dialogs.MessageDialog.AskYesNoAsync(this, "Recalibrate?",
+                        "You blinked to stop everything. Recalibrate webcam tracking now?", Dialogs.MessageIcon.Question),
+                    () => WebcamCalibrationWindow.ShowDialogWithRecalibrate(this));
             }
             catch (Exception ex) { Log.Warning(ex, "Rapid-blink recalibration failed"); }
             finally
@@ -121,10 +122,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
+        internal static async Task OfferBlinkCalibration(Func<bool> running, Func<Task<bool>> start, Func<Task> stop,
+            Func<bool> focus, Func<Task<bool>> ask, Func<Task> calibrate)
+        {
+            var opened = !running() && await start();
+            var calibrated = false;
+            try
+            {
+                if (!running() || !await ask()) return;
+                await calibrate();
+                calibrated = true;
+            }
+            finally
+            {
+                if (opened && !calibrated && !focus()) await stop();
+            }
+        }
+
         /// <summary>WPF StopAllForRecalibration (:268): the <see cref="BlinkStopIds"/> surfaces only.
         /// One failing stop never skips the rest.</summary>
         internal static void StopAllForRecalibration(MainShellWindow? shell)
         {
+            PanicSurfaces.StopToysFirst();   // row C47: the toys before every other row; the toy rows below stop them again
             // WPF LabTab.cs:229,270: park the task before closing the help card and the other stops.
             var leash = PanicSurfaces.All.FirstOrDefault(x => x.Id == "leash-task");
             try { leash?.Stop(shell); }

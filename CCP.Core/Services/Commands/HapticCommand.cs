@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Models.CommandData;
@@ -11,24 +12,31 @@ namespace ConditioningControlPanel.Services.Commands
         public const int MaxDurationSec = 10;
 
         private readonly HapticCommandData _data;
-        public HapticCommand(HapticCommandData data) { _data = data; }
+        private readonly CancellationToken _token;
+        public HapticCommand(HapticCommandData data, CancellationToken token = default) { _data = data; _token = token; }
 
-        public Task<bool> ExecuteAsync()
+        internal static double ClampIntensity(double requested)
+        {
+            var limit = CoreSettings.Current?.CompanionPrompt?.MaxAiHapticIntensity ?? 0.6;
+            return double.IsFinite(requested) && double.IsFinite(limit) ? Math.Clamp(requested, 0, Math.Clamp(limit, 0, 1)) : 0;
+        }
+
+        public async Task<bool> ExecuteAsync()
         {
             var duration = Math.Clamp(_data.Duration, 0, MaxDurationSec);
-            // User-set ceiling on AI haptic intensity.
-            var maxIntensity = CoreSettings.Current?.CompanionPrompt?.MaxAiHapticIntensity ?? 0.6;
-            var intensity = Math.Clamp(_data.Intensity, 0, maxIntensity);
+            var intensity = ClampIntensity(_data.Intensity);
 
             try
             {
-                _ = CoreHaptics.Service?.ApplyVibrationModeAsync(intensity, duration * 1000, VibrationMode.Pulse);
-                return Task.FromResult(true);
+                var service = CoreHaptics.Service;
+                if (service == null || _token.IsCancellationRequested) return false;
+                await service.PlayCompanionAsync(intensity, duration * 1000, _token);
+                return true;
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "HapticCommand failed");
-                return Task.FromResult(false);
+                return false;
             }
         }
     }

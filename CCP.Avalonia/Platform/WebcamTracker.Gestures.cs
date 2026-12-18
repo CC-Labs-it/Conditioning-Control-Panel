@@ -12,7 +12,7 @@ internal sealed partial class WebcamTracker
     {
         double ratio = _mouth.IsOpen ? TongueRatio(bgr, lm) : 0;
         bool fired = _tongue.Update(_mouth.IsOpen, ratio, now);
-        if (fired) Dispatcher.UIThread.Post(() => { if (run != null && ReferenceEquals(_run, run)) OnTongueOut?.Invoke(); });
+        if (fired) _events.Enqueue(() => { if (run != null && ReferenceEquals(_run, run)) OnTongueOut?.Invoke(); });
         return fired;
     }
     internal static double TongueRatio(Mat bgr, float[][] lm) => TongueDetector.Ratio(bgr, lm, out _, out _, out _, out _);

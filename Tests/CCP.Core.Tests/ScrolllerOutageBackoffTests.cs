@@ -5,6 +5,8 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Services.Fyp.Online;
+using ConditioningControlPanel.Services.GoonGame;
+using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace CCP.Core.Tests;
@@ -40,6 +42,95 @@ public sealed class ScrolllerOutageBackoffTests : IDisposable
 
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task TcRetriesPicturesAfterEmptyResultsAndKeepsAnyClips(bool clips, bool nullSub)
+    {
+        var oldMaterialize = GoonOnlineMedia.Materialize;
+        var oldRelease = GoonOnlineMedia.ReleaseTempFile;
+        var done = new TaskCompletionSource<GoonOnlineMedia.Snapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int pictures = 0, gifs = 0;
+        bool recovered = false;
+        ScrolllerSource.SendGraphQlOverride = (payload, _) =>
+        {
+            bool picture = (string?)JObject.Parse(payload)["variables"]?["filter"] == "PICTURE";
+            if (picture) Interlocked.Increment(ref pictures); else Interlocked.Increment(ref gifs);
+            var items = new JArray();
+            if (picture ? recovered : clips)
+            {
+                var file = picture ? "photo.jpg" : "clip.webm";
+                items.Add(new JObject
+                {
+                    ["id"] = picture ? 1 : 2,
+                    ["mediaSources"] = new JArray(new JObject
+                    {
+                        ["url"] = "https://images.scrolller.com/" + file, ["width"] = 480, ["height"] = 480
+                    })
+                });
+            }
+            var sub = new JObject { ["children"] = new JObject { ["items"] = items } };
+            var body = new JObject { ["data"] = new JObject { ["getSubreddit"] = nullSub && !recovered ? null : sub } };
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, body.ToString()));
+        };
+        try
+        {
+            GoonOnlineMedia.Materialize = (url, _) => Task.FromResult<string?>(System.IO.Path.Combine(
+                ConditioningControlPanel.CorePaths.EffectiveAssets, ".temp", System.IO.Path.GetFileName(url)));
+            GoonOnlineMedia.ReleaseTempFile = _ => { };
+            using var pool = GoonOnlineMedia.ForGame("tc", s =>
+            {
+                if (s.State != "loading") done.TrySetResult(s);
+            });
+            var subs = new[] { "tcphotos" };
+            pool.Start(subs);
+            var first = await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Empty(first.Images);
+            Assert.Equal(nullSub ? "error" : clips ? "ready" : "empty", first.State);
+            Assert.Equal(clips ? 1 : 0, first.Videos.Count);
+            Assert.True(pictures > 0);
+            int firstGifCalls = gifs;
+            recovered = true;
+            done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            pool.Start(subs);
+            var second = await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.EndsWith("photo.jpg", Assert.Single(second.Images).Path);
+            if (clips)
+            {
+                Assert.Equal(firstGifCalls, gifs);
+                Assert.Equal(Assert.Single(first.Videos), Assert.Single(second.Videos));
+            }
+        }
+        finally
+        {
+            GoonOnlineMedia.Materialize = oldMaterialize;
+            GoonOnlineMedia.ReleaseTempFile = oldRelease;
+        }
+    }
+
+    /// <summary>Review findings PV2 and Z4 (row B40): Offline Mode asks Scrolller for no post list.</summary>
+    [Fact]
+    public async Task OfflineModeSendsNoPostListRequest()
+    {
+        var settings = ConditioningControlPanel.CoreSettings.Current;
+        var wasOffline = settings.OfflineMode;
+        int calls = 0;
+        ScrolllerSource.SendGraphQlOverride = (_, _) =>
+        {
+            calls++;
+            return Task.FromResult(JsonResponse(HttpStatusCode.OK, "{\"data\":{\"getSubreddit\":{\"id\":\"1\",\"url\":\"/r/test\",\"title\":\"t\",\"isNsfw\":false,\"videoCount\":5,\"children\":{\"iterator\":null,\"items\":[]}}}}"));
+        };
+        try
+        {
+            settings.OfflineMode = true;
+            Assert.Null(await new ScrolllerSource().FetchPageAsync(new FeedChannelState { Name = "sub1" }, FeedMediaKind.Image, CancellationToken.None));
+            Assert.Equal(0, calls);
+            Assert.Equal(DateTime.MinValue, ScrolllerSource.OutageUntilUtc);
+        }
+        finally { settings.OfflineMode = wasOffline; }
+    }
 
     [Fact]
     public async Task Repeated522TripsOutageBackoffShortCircuitsCallsAndRecoversOn200()

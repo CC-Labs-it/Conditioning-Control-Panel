@@ -39,7 +39,7 @@ public partial class AvatarTubeWindow
             if (this.FindControl<Border>("BtnDressingRoom") is not { } hanger) return;
             bool gateOn = RainGateOn();
             bool open = !IsPortraitMode && DressingRoom.DoorOpen(gateOn, gateOn ? V2FolderFor(CoreMods.ActiveModId) : null,
-                                                                 CoreSettings.Current?.AvatarGeneration, DressingFilesInstalled());
+                                                                 ChosenGeneration(CoreMods.ActiveModId), DressingFilesInstalled());
             if (hanger.IsVisible == open) return;
             hanger.IsVisible = open;
             DressingDoorChanged(open);

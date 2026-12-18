@@ -82,6 +82,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Canvas? _deckFx;
         private Path? _crackUnder;
         private double _crackAmount = -1, _crackReach = -1, _shadowLift = -1;
+        private FlickerPose? _appliedPose;
+        private Size _poseSize;
+        private double _peekX, _peekY;
         private Size _crackFit;
 
         private static readonly Color SparkPink = Color.FromRgb(0xFF, 0x8F, 0xD0);
@@ -317,7 +320,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// sheen (:1005) and hairline cracks (:1028).</summary>
         internal void ApplyDeckPose(FlickerPose p)
         {
-            double w = _card.Bounds.Width, h = _card.Bounds.Height;
+            // Keep simulation and input live. A resting card with unchanged geometry
+            // needs no writes to its Avalonia transforms, shadow or crack strokes.
+            var size = _card.Bounds.Size;
+            if (Deck != null && Exit == null && _appliedPose == p && _poseSize == size
+                && DeckPeekDx == _peekX && DeckPeekDy == _peekY) return;
+            _appliedPose = Deck != null && Exit == null ? p : null;
+            (_poseSize, _peekX, _peekY) = (size, DeckPeekDx, DeckPeekDy);
+            double w = size.Width, h = size.Height;
             // WPF FlashLayer.cs:620-623: width = cos of the turn (in the scale) and a light perspective about the centre.
             var persp = global::ConditioningControlPanel.SuperCore.DeckTurn.PerspectiveTerm(p.TurnRad, w / 2.0, p.Persp);
             if (DeckTurnMatrix.Matrix.M13 != persp) DeckTurnMatrix.Matrix = new Matrix(1, 0, persp, 0, 1, 0, 0, 0, 1);
@@ -369,6 +379,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _deckFx.Height = fit.Height;
             _deckFx.Margin = new Thickness((box.Width - fit.Width) / 2, (box.Height - fit.Height) / 2, 0, 0);
             _crackAmount = -1;
+            _appliedPose = null;
             SyncCreditToLook();   // the mark keeps inside a worn band, which scales with the card
             if (Deck is { } deck) ApplyDeckPose(FlickerDeck.Sample(deck, DeckLevel));
         }

@@ -175,7 +175,9 @@ public sealed partial class FriendsDrawerTests
             Dispatcher.UIThread.RunJobs();
             box = Tagged<TextBox>(chip.Drawer, "friends-code-box")!;
             Assert.NotNull(box);
-            Click(TopLevel.GetTopLevel(box)!, box);
+            var popup = TopLevel.GetTopLevel(box)!;
+            HeadlessRendering.RenderLiveTree(popup);
+            Click(popup, box);
             Dispatcher.UIThread.RunJobs();
             Assert.True(owner.IsActive);
             Assert.True(box.IsFocused);
@@ -209,7 +211,9 @@ public sealed partial class FriendsDrawerTests
             Dispatcher.UIThread.RunJobs();
             Assert.True(chip.IsOpen);
             Assert.False(owner.IsActive);
-            Click(TopLevel.GetTopLevel(box)!, box);
+            var popup = TopLevel.GetTopLevel(box)!;
+            HeadlessRendering.RenderLiveTree(popup);
+            Click(popup, box);
             Dispatcher.UIThread.RunJobs();
             Assert.True(owner.IsActive);
             Assert.True(box.IsFocused);

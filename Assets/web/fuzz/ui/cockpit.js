@@ -25,6 +25,7 @@ import { foldMsFor } from './cockpit-rules.js';   // feedback round 1, item 8
 import { PLAYED_FOLD_MS } from './cockpit-rules.js';   // feedback round 2, item A
 import { quizSpotFor, quizBack, quizDrop } from './cockpit-rules.js';   // feedback round 1, item 10
 import { freeSpot } from './cockpit-rules.js';   // feedback round 1, item 11
+import { quizRoom, quizAvoids, deckRect, litBadge, COPY_BACK_OPACITY } from './cockpit-rules.js';   // lane P, Christmas update: decluttering
 import { inMapPinch } from './map-zoom.js';   // 2026-12-01: a map that zooms itself (the Renewal Sky, the Guide) keeps two fingers
 import { autoGate } from './auto-gate.js';   // feedback round 2, item D: one auto open at a time, AUTO_GAP_MS apart
 import { glassGesture, canMoveFrom } from './dock.js';   // feedback round 1, item 10
@@ -330,6 +331,24 @@ body.phone-cockpit .dk[data-ck-lean=r] > .ck-tag { rotate: ${DECK_TILT.r}deg; }
 #ck-deck { position: fixed; left: var(--ck-deck-x, 12px); top: var(--ck-deck-y, 131px); width: var(--ck-deck-w, 404px); height: var(--ck-deck-h, 54px); visibility: hidden; pointer-events: none; }
 `;
 
+/* Lane P (Christmas update, 2026-12-16, handoff-1216/tc-christmas/BRIEF.md item 6, decluttering; permanent). Phone cockpit
+   only. One badge lit: every red badge is a quiet lilac mark in its own place (no pulse) unless it wears data-ck-lit, which
+   the cockpit gives the most useful one shown (paintBadges); the change is a 320 ms colour fade, in and out. The bouncing
+   copies of the main button sit back at COPY_BACK_OPACITY (they already draw under it and smaller); they bounce, press and
+   pay as before. */
+const QUIET = '#6f68a0', QUIET_RING = '0 0 0 1.5px #c9c3e6';
+export const LANE_P_CSS = `
+html[data-phone-cockpit] .ck-badge, html[data-phone-cockpit] #ps-more, html[data-phone-cockpit] #ck-pills .dk-ready, html[data-phone-cockpit] #ck-shop .ck-shop-dot, html[data-phone-cockpit] .ck-new,
+html[data-phone-cockpit] #ck-pills .dk-chip.ck-ready::before, html[data-phone-cockpit] #audio-toggle.ck-fold-dot::after { transition: background-color 320ms ease, box-shadow 320ms ease; }
+html[data-phone-cockpit] .ck-tag.ready:not([data-ck-lit]) > .ck-badge { background: ${QUIET}; box-shadow: ${QUIET_RING}; animation: none; }
+html[data-phone-cockpit] #ps-more:not([data-ck-lit]) { background: ${QUIET}; box-shadow: ${QUIET_RING}, 0 2px 4px #0006; animation: none; }
+html[data-phone-cockpit] #ck-pills .dk-chip:not([data-ck-lit]) .dk-ready, html[data-phone-cockpit] #ck-pills .dk-chip.ck-ready:not([data-ck-lit])::before { background: ${QUIET}; box-shadow: ${QUIET_RING}; }
+html[data-phone-cockpit] #ck-shop:not([data-ck-lit]) .ck-shop-dot { background: ${QUIET}; box-shadow: ${QUIET_RING}; }
+html[data-phone-cockpit] #audio-toggle.ck-fold-dot:not([data-ck-lit])::after { background: ${QUIET}; box-shadow: ${QUIET_RING}; }
+html[data-phone-cockpit] .ck-new:not([data-ck-lit]) { background: ${QUIET}; box-shadow: ${QUIET_RING}; }
+html[data-phone-cockpit] [data-stray] { opacity: ${COPY_BACK_OPACITY}; }
+`;
+
 /** Builds the cockpit on the page. shell: ui/phone-shell.js (the Shop sheet, the counter fit); prefs: { read(), write(v) }
  *  for Heads Up and the open mode; blur: the glass's backdrop blur in px (ui/perf.js heat-glassBlur, 0 = none).
  *  glass, autoOpen, fitOnce, tweens: the bench's switches (ui/perf.js heat-ckGlass, -ckAutoOpen, -ckFitOnce, -ckTweens). */
@@ -342,6 +361,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
   root.setAttribute('data-safari-pinch', SAFARI_PINCH_MODES.includes(safariPinch) ? safariPinch : 'always');
   if (!doc.getElementById('ck-css')) { const st = doc.createElement('style'); st.id = 'ck-css'; st.textContent = COCKPIT_CSS; doc.head.appendChild(st); }
   if (!doc.getElementById('ck-s-css')) { const st = doc.createElement('style'); st.id = 'ck-s-css'; st.textContent = LANE_S_CSS; doc.head.appendChild(st); }
+  if (!doc.getElementById('ck-p-css')) { const st = doc.createElement('style'); st.id = 'ck-p-css'; st.textContent = LANE_P_CSS; doc.head.appendChild(st); }   // lane P
   const $ = (id) => doc.getElementById(id);
   let opts = cockpitPrefs(safe(() => prefs?.read?.()));
   function safe(fn) { try { return fn(); } catch { return null; } }
@@ -791,6 +811,9 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
    *  toys aside (they fold back), and the clear spot a newcomer takes when its slot is not clear (cockpit-rules freeSpot).
    *  A spot already kept for it (the player's drag, or an earlier pick) wins; only the newcomer moves. */
   const takenBoxes = (but = null) => [...list].filter((o) => o !== but && managed(o) && o.ck && !o.ck.docked && o.ckWH && !isExpanded(stateOf(o)))
+    .map((o) => ({ x: o.x, y: o.y, w: o.ckWH[0], h: o.ckWH[1] }));
+  /** Lane P: the toys on the glass as last laid out (put caches each size; no layout read), the ones the quiz keeps clear of. */
+  const quizToys = () => [...list].filter((o) => managed(o) && o.ck && !o.ck.docked && o.ckWH && quizAvoids({ kind: o.ckKind, role: roleOf(o), state: stateOf(o) }))
     .map((o) => ({ x: o.x, y: o.y, w: o.ckWH[0], h: o.ckWH[1] }));
   function spawnSpot(s) {
     const st = stateOf(s), key = posKey(st);
@@ -1422,6 +1445,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     const geo = readGeometry();
     const ban = readBanners();   // last of the reads: a banner arriving or leaving is marked before it is measured
     const drift = DRIFT_ON ? driftRead() : null;   // lane S (off since 2026-12-01): the main button as drawn and what rests on it, for the drift
+    const seenChips = badgeRead();   // lane P: which strip tiles with a dot are in view, the last of the reads
     const changed = applyGeometry(geo);
     placeBanners(ban);
     if (changed) { for (const s of list) { s.ckAway = 0; paint(s); } if (openS) keepWhole(openS); }   // lane S: a new layout learns its draws again
@@ -1431,8 +1455,43 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     if (openS?.ckAwayDue) { openS.ckAwayDue = false; paint(openS); }   // lane S: an opened toy drawn taller than its band
     paintBusy(busy);
     paintShopBtn();
+    paintBadges(seenChips);   // lane P: after the Shop dot is painted
     const ex = String(shell?.open === 'shop');
     if (shopBtn.getAttribute('aria-expanded') !== ex) shopBtn.setAttribute('aria-expanded', ex);
+  }
+  /* ---- Lane P (Christmas update, 2026-12-16, BRIEF item 6): one red badge lit on the whole screen ----
+   * Every badge keeps its own code and its own place; the CSS (LANE_P_CSS) draws each one as a quiet mark unless it wears
+   * data-ck-lit, and once a second this marks the most useful one shown now (cockpit-rules BADGE_ORDER, litBadge). A badge
+   * that appears between two ticks shows quiet until the next one, so two never stand red at once. */
+  let litId = null, litEl = null;
+  const chipDot = (s) => !!s.chip && (s.chip.classList.contains('ck-ready') || (!!s.dot && !s.dot.hidden));
+  /** The reads: the strip tiles with a dot that are in the strip's view now (a tile scrolled out of sight is not shown). */
+  function badgeRead() {
+    const seen = new Set();
+    const withDot = [...list].filter((s) => s.ck?.docked && chipDot(s) && s.chip.isConnected);
+    if (!withDot.length) return seen;
+    const p = pills.getBoundingClientRect();
+    for (const s of withDot) { const r = s.chip.getBoundingClientRect(); if (r.width > 0 && r.right > p.left + 8 && r.left < p.right - 8) seen.add(s); }
+    return seen;
+  }
+  /** The writes: which badge is lit, by the steady order tags, strip, NEW marks, then the Shop, the chevron, the pile. */
+  function paintBadges(seenChips) {
+    const cands = [];
+    for (const s of list) {
+      if (!managed(s) || !s.ck) continue;
+      if (s.ckTagEl && !s.ck.docked && stateOf(s) === 'tag' && s.ckTagEl.classList.contains('ready')) cands.push({ id: 'tag:' + idOf(s), key: ownerOf(s), el: s.ckTagEl });
+      else if (s.ck.docked && seenChips.has(s) && chipDot(s)) cands.push({ id: 'chip:' + idOf(s), key: ownerOf(s), el: s.chip });
+      if (s.ckNewEl?.isConnected && !s.ck.docked) cands.push({ id: 'new:' + idOf(s), key: 'new', el: s.ckNewEl });
+    }
+    if (!shopBtn.hidden && !shopDot.hidden) cands.push({ id: 'shop', key: 'shop', el: shopBtn });
+    const fold = $('audio-toggle');
+    if (fold?.classList.contains('ck-fold-dot')) cands.push({ id: 'fold', key: 'fold', el: fold });
+    const more = $('ps-more');
+    if (more && !more.hidden && !root.hasAttribute('data-ck-open')) cands.push({ id: 'pile', key: 'pile', el: more });
+    const id = litBadge(cands, litId);
+    const el = id ? cands.find((c) => c.id === id).el : null;
+    if (el !== litEl) { litEl?.removeAttribute('data-ck-lit'); if (el) el.setAttribute('data-ck-lit', ''); litEl = el; }
+    litId = id;
   }
   /* round six: the Shop button arrives (with the tag's pop) the first time a part of the customisation shop opens, and
      wears the red dot while something in it is new or newly affordable. It never opens the sheet by itself. */
@@ -1817,7 +1876,7 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     return bigCardPlace(lay, w, h, { W: win.innerWidth, mainY: mainY() });
   }
   /** The quiz card's spot: under the finger mid-drag, else the run's saved spot when it still fits, else p (default). */
-  function quizAt(el, w, h, p) {
+  function quizAt(el, w, h, p, opening = null) {
     if (!el?.matches?.(QUIZ_SEL)) return p;
     const size = { w: w * p.k, h: h * p.k };
     let at = null;
@@ -1827,6 +1886,15 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
       if (saved) { const [x, y] = fromRef([saved.x, saved.y], lay); at = quizBack({ x, y, ...size }, quizView()); }
     }
     if (at) p = { ...p, x: at.x, y: at.y };
+    /* Lane P (Christmas update, 2026-12-16): opening by itself, it keeps clear of the toys on the glass (cockpit-rules
+     * quizRoom), or waits; asked from its chip, mid-drag or placed again while it stands, it goes where it always did */
+    if (opening && !opening.asked && !quizDrag) {
+      const m = lay.rects.main, top = mainY();
+      const room = quizRoom({ x: p.x, y: p.y, ...size }, quizToys(), { W: win.innerWidth, top: deckRect(lay).y, bottom: lay.rects.strip.y, btn: { x: m.x, y: top, w: m.w, h: m.y + m.h - top } },
+        { waited: opening.waited || 0 });
+      if (room.wait) return { ...p, wait: true };
+      p = { ...p, x: room.x, y: room.y };
+    }
     quizLast = { el, x: p.x, y: p.y, ...size };
     return p;
   }
@@ -1967,7 +2035,11 @@ export function createCockpit({ doc, win = doc.defaultView, shell = null, prefs 
     popupRect: () => deckParts(lay).center,   // lane S: the pile's slot is the deck's centre
     /** One overlay at a time: a card that fits the spot at 0.75 or more shows there; a bigger one (the quiz, a fork card)
      *  shows whole and centred where an opened toy would stand, and no toy opens while it is up. */
-    popupPlace: (w, h, el = null) => quizAt(el, w, h, cardPlace(w, h)),   // feedback round 1, item 10: the quiz's own spot
+    popupPlace: (w, h, el = null, opening = null) => {   // feedback round 1, item 10: the quiz's own spot
+      const p = quizAt(el, w, h, cardPlace(w, h), opening);
+      if (p.wait) { cardBig = false; deckBusy = false; root.removeAttribute('data-ck-card-big'); }   // lane P: it waits, so nothing is up
+      return p;
+    },
     /** Feedback round 1, item 11: the boxes on the glass as last laid out (screen px), so a Mystery Box lands clear of them. */
     taken: () => takenBoxes(),
     /** The pile cleared its card (or showed a small one): toys may open again. */

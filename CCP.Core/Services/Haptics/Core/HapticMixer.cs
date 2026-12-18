@@ -73,6 +73,23 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// <summary>Output loop cadence when anything is live. 10 Hz — the self-imposed rate
         /// limit for the Lovense LAN API, which documents none.</summary>
         public const int DefaultTickMs = 100;
+
+        // Separate from triggered effects and never displace another priority when the mixer is full.
+        internal const int CompanionPriority = int.MinValue;
+
+        internal double FinishLevel(double raw, double trim)
+        {
+            var scaled = raw * MasterIntensity;
+            if (!(scaled > 0)) return 0;
+            return Math.Min(Math.Max(scaled, MinPerceptibleIntensity), MasterCap) * Math.Clamp(trim, 0, 1);
+        }
+
+        // If even one native step exceeds the ceiling, the only safe output is zero.
+        internal static int QuantizeLevel(double level, int steps, double ceiling)
+        {
+            if (!(level > 0) || !(ceiling > 0)) return 0;
+            return (int)Math.Min(Math.Round(Math.Min(1, level) * steps), Math.Floor(Math.Min(1, ceiling) * steps + 1e-9));
+        }
         /// <summary>Idle cadence: nothing is playing, so we only need to notice new work.</summary>
         public const int IdleTickMs = 250;
         /// <summary>Time for the continuous floor to climb from silence to full. Safety, not taste:
@@ -184,6 +201,16 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// <summary>One-shot latch for <see cref="ShutdownStopBlocking"/> so the deterministic
         /// shutdown stop cannot burn its budget twice (App.OnExit calls it, then Dispose does).</summary>
         private int _shutdownStopped;
+        /// <summary>Set by the exit stop (review Y2, row B26): through the rest of teardown every drive call (play, a
+        /// non-zero layer, an envelope, a position) is a no-op, while zeros still go out. Never cleared.</summary>
+        private volatile bool _draining;
+
+        /// <summary>Rows C15 and B91: the exit stop raises the drain flag before anything that can block (a Test's
+        /// cleanup waits on the device manager's lock), so every drive call is refused from that moment.</summary>
+        internal void BeginDrain() => _draining = true;
+
+        /// <summary>True once the exit stop began; never cleared.</summary>
+        internal bool IsDraining => _draining;
 
         /// <summary>Fires on the loop thread with a short human string ("FlashClick 55%") for the
         /// UI's activity readout. Subscribers MUST marshal to the dispatcher themselves.</summary>
@@ -350,7 +377,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                         var values = p.EnvelopeAt(instants);
                         if (values == null) continue;   // silent at every instant in this window
                         (pulseSamples ??= new List<PulseSample>(_active.Count))
-                            .Add(new PulseSample(values, p.Priority, p.Target));
+                            .Add(new PulseSample(values, p.Priority, p.Target, p.Intensity));
                     }
                 }
 
@@ -502,7 +529,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             // overlapping envelopes a level neither one asked for. Every sample carries its value at
             // the same shared grid of instants, so summing per instant and taking the max across
             // them is the sum's own peak.
-            double transient = 0;
+            double transient = 0, companion = 0, companionCeiling = 0;
             if (pulses != null && pulses.Count > 0)
             {
                 var instants = pulses[0].Values.Length;   // one grid for the whole tick
@@ -517,7 +544,12 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                         {
                             if (s.Priority != priority) continue;
                             if (!RoleMatches(s.Target, device.Role)) continue;
-                            groupSum += s.Values[k] * temperament.TransientScale;
+                            if (priority == CompanionPriority)
+                            {
+                                companion = Math.Max(companion, s.Values[k] * temperament.TransientScale);
+                                companionCeiling = Math.Max(companionCeiling, s.Peak);
+                            }
+                            else groupSum += s.Values[k] * temperament.TransientScale;
                         }
                         if (groupSum > groupPeak) groupPeak = groupSum;
                     }
@@ -534,13 +566,13 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 // The perceptible floor is applied BEFORE the cap: the cap is a SAFETY ceiling and
                 // must be inviolable (a 0.05 MasterCap used to emit 0.06). #516 asked for a faint
                 // buzz to survive quantization, not for the ceiling to leak.
-                var v = rawLevel * MasterIntensity;
-                if (rawLevel > 0) v = Math.Max(v, MinPerceptibleIntensity);
-                v = Math.Min(v, MasterCap);
-                return Math.Clamp(v * Math.Clamp(device.IntensityTrim, 0, 1), 0, 1);
+                return FinishLevel(rawLevel, device.IntensityTrim);
             }
 
             var value2 = Finish(raw);
+            var trim = Math.Clamp(device.IntensityTrim, 0, 1);
+            var ceiling = MasterCap * trim;
+            var companionLevel = Finish(companion);
 
             // Band-split: the ramped floor is redistributed across the motors by the ratio the
             // layer asked for, so soft-ramp / cap / trim / master all still apply exactly once.
@@ -590,7 +622,9 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 }
 
                 var steps = Math.Max(1, a.Steps);
-                var q = (int)Math.Round(level * steps);
+                var q = QuantizeLevel(level, steps, ceiling);
+                if (companionLevel > 0)
+                    q = Math.Max(q, QuantizeLevel(companionLevel, steps, Math.Min(ceiling, companionCeiling * trim)));
                 if (q != 0) allZero = false;
                 if (previous[i] != q) changed = true;
                 next[i] = q;
@@ -688,8 +722,10 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         {
             if (_disposed) return;
             value = double.IsNaN(value) ? 0 : Math.Clamp(value, 0, 1);
+            if (_draining && value > 0) return;
             lock (_gate)
             {
+                if (_draining && value > 0) return;   // row C2: the exit stop may have cleared while this waited
                 var i = (int)layer;
                 _layerEnvelopes[i] = null;                       // an explicit set wins over a running envelope
                 _layerValues[i] = value;
@@ -709,7 +745,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// take the shared value. Every later SetLayer, envelope or stop clears the map.
         /// </summary>
         public void SetLayerByToy(HapticLayer layer, double value, double[]? perMotor,
-                                  IReadOnlyDictionary<string, ToyLayerValue>? byToy)
+                                  IReadOnlyDictionary<string, ToyLayerValue>? byToy, int autoZeroMs = 0)
         {
             if (_disposed) return;
             var shared = CleanToyValue(new ToyLayerValue(value, perMotor));
@@ -724,13 +760,15 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 }
             }
 
+            var drives = shared.Value > 0 || copy?.Values.Any(t => t.Value > 0) == true;
+            if (_draining && drives) return;
             bool live;
             lock (_gate)
             {
+                if (_draining && drives) return;   // row C2
                 var i = (int)layer;
                 _layerEnvelopes[i] = null;
                 _layerValues[i] = shared.Value;
-                _layerAutoZeroAt[i] = 0;
                 if (!ReferenceEquals(_layerSplits[i], shared.PerMotor))
                 {
                     _layerSplits[i] = shared.PerMotor;
@@ -739,6 +777,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 if (_layerTargets[i] != null) { _layerTargets[i] = null; RecomputeAnyLayerTargetLocked(); }
                 SetByToyLocked(i, copy);
                 live = shared.Value > 0 || AnyToyValueLocked(i);
+                _layerAutoZeroAt[i] = live && autoZeroMs > 0 ? Environment.TickCount64 + autoZeroMs : 0;
             }
             if (live) Start();
         }
@@ -795,8 +834,9 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// Passing null (or an empty array) clears the breakdown and leaves the layer scalar.
         /// The split rides through soft-ramp, master multiplier, master cap and per-device trim
         /// unchanged: only the RATIO between motors comes from here.
+        /// <paramref name="autoZeroMs"/> &gt; 0 makes the layer self-clear, as <see cref="SetLayer"/>.
         /// </summary>
-        public void SetLayerPerActuator(HapticLayer layer, double[]? perMotor)
+        public void SetLayerPerActuator(HapticLayer layer, double[]? perMotor, int autoZeroMs = 0)
         {
             if (_disposed) return;
 
@@ -812,14 +852,16 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                     if (v > scalar) scalar = v;
                 }
             }
+            if (_draining && scalar > 0) return;
 
             lock (_gate)
             {
+                if (_draining && scalar > 0) return;   // row C2
                 var i = (int)layer;
                 _layerEnvelopes[i] = null;
                 _layerSplits[i] = copy;
                 _layerValues[i] = scalar;
-                _layerAutoZeroAt[i] = 0;
+                _layerAutoZeroAt[i] = scalar > 0 && autoZeroMs > 0 ? Environment.TickCount64 + autoZeroMs : 0;
                 RecomputeAnySplitLocked();
                 if (_layerTargets[i] != null) { _layerTargets[i] = null; RecomputeAnyLayerTargetLocked(); }
                 SetByToyLocked(i, null);
@@ -889,11 +931,12 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         public void PlayLayerEnvelope(HapticLayer layer, IReadOnlyList<double> values, int totalMs,
                                       ToyRole? targetOverride, bool isTest)
         {
-            if (_disposed || values == null || values.Count == 0 || totalMs <= 0) return;
+            if (_disposed || _draining || values == null || values.Count == 0 || totalMs <= 0) return;
             var copy = new double[values.Count];
             for (int i = 0; i < copy.Length; i++) copy[i] = Math.Clamp(values[i], 0, 1);
             lock (_gate)
             {
+                if (_draining) return;   // row C2
                 var i = (int)layer;
                 _layerEnvelopes[i] = new LayerEnvelope
                 {
@@ -941,6 +984,9 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 {
                     _layerAutoZeroAt[i] = 0;
                     _layerValues[i] = 0;
+                    // A band split or per-toy values expire with the level they belong to (ccp-bugs #1900).
+                    if (_layerSplits[i] != null) { _layerSplits[i] = null; RecomputeAnySplitLocked(); }
+                    SetByToyLocked(i, null);
                 }
             }
         }
@@ -959,13 +1005,14 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// the only transients a test window lets through while the master toggle is off.</summary>
         public HapticSequence Play(IReadOnlyList<HapticPulseStep> steps, bool isTest)
         {
-            if (_disposed || steps == null || steps.Count == 0) return HapticSequence.Completed();
+            if (_disposed || _draining || steps == null || steps.Count == 0) return HapticSequence.Completed();
             if (!AdmitsPulse(_settings.Enabled, IsGateOpen, isTest)) return HapticSequence.Completed();
 
             var now = Environment.TickCount64;
             HapticSequence seq;
             lock (_gate)
             {
+                if (_draining) return HapticSequence.Completed();   // row C2
                 var id = _nextSeqId++;
                 seq = new HapticSequence(this, id);
                 long end = now;
@@ -1241,6 +1288,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// </summary>
         public void ShutdownStopBlocking(TimeSpan? cap = null)
         {
+            _draining = true;   // before the stop: nothing can drive a toy again behind it
             if (Interlocked.Exchange(ref _shutdownStopped, 1) != 0) return;
             var budget = cap ?? ShutdownFlushCap;
             try
@@ -1256,6 +1304,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// so a bounded blocking wait HERE is correct — never on the UI thread.</summary>
         private void OnProcessExit(object? sender, EventArgs e)
         {
+            _draining = true;
             try
             {
                 lock (_gate) ClearAllInternal(completeSequences: true);
@@ -1268,7 +1317,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// generic mixer — position is placement, not intensity. Phase F (FunScript) owns this.</summary>
         public Task SetPositionAsync(string deviceKey, double position01, CancellationToken ct = default)
         {
-            if (_disposed || !IsGateOpen) return Task.CompletedTask;
+            if (_disposed || _draining || !IsGateOpen) return Task.CompletedTask;
             var device = _devices.Find(deviceKey);
             if (device == null || !device.Enabled) return Task.CompletedTask;
             var actuator = device.Actuators.FirstOrDefault(a => a.Type == ActuatorType.Position);
@@ -1426,14 +1475,15 @@ namespace ConditioningControlPanel.Services.Haptics.Core
 
         private readonly struct PulseSample
         {
-            public PulseSample(double[] values, int priority, ToyRole target)
+            public PulseSample(double[] values, int priority, ToyRole target, double peak)
             {
-                Values = values; Priority = priority; Target = target;
+                Values = values; Priority = priority; Target = target; Peak = peak;
             }
             /// <summary>Envelope level at each instant of the tick's shared grid — same length and
             /// same order for every sample in a tick, which is what lets a priority group be summed
             /// instant by instant instead of peak by peak.</summary>
             public double[] Values { get; }
+            public double Peak { get; }
             public int Priority { get; }
             public ToyRole Target { get; }
         }

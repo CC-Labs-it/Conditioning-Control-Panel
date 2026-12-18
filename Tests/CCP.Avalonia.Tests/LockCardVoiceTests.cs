@@ -50,6 +50,117 @@ public sealed class LockCardVoiceTests
         Assert.False(card.IsCompleted);
     }, holdMic: true);
 
+    /// <summary>ccp-bugs #1852: a microphone that opens but sends only digital silence (a virtual mic whose app is not
+    /// running) left the card listening forever. Three silent listens with no level fall back to typing.</summary>
+    [Fact]
+    public Task ADeadMicrophoneFallsBackToTyping() => Run(Array.Empty<byte>(), Spoken, async (card, mic) =>
+    {
+        await Until(() => !card.VoiceMode, 60);
+        Assert.False(card.IsCompleted);
+        Assert.True(LockCardWindow.IsAnyOpen());   // the lock still has to be solved, by typing
+        Assert.True(mic.Starts >= SilentMicCounter.ListensToFallBack);
+    });
+
+    /// <summary>Review finding T2: a phrase the speech model never recognises answered "Again, slower" for ever. After
+    /// five misses in a row the card falls back to typing; it stays open and unsolved, so the phrase must be typed.</summary>
+    [Fact]
+    public Task APhraseTheModelNeverHearsFallsBackToTyping() => Run(Wav(), "hello my darling", async (card, mic) =>
+    {
+        await Until(() => !card.VoiceMode, 120);
+        Assert.False(card.IsCompleted);
+        Assert.True(LockCardWindow.IsAnyOpen());   // no exit, no skip: the lock is solved by typing the phrase
+        Assert.True(mic.Starts >= PhraseMissCounter.MissesToFallBack);
+    });
+
+    [Fact]
+    public void FiveMissesInARowFallBack()
+    {
+        var c = new PhraseMissCounter();
+        for (int i = 1; i < PhraseMissCounter.MissesToFallBack; i++)
+            Assert.False(c.Note(timedOut: false, "one zero zero", matched: false, louder: false), $"miss {i}");
+        Assert.True(c.Note(timedOut: true, "one zero", matched: false, louder: false));   // words before the timeout still miss
+        Assert.Equal(5, c.Misses);
+    }
+
+    [Fact]
+    public void FourMissesThenAMatchDoNotFallBack()
+    {
+        var c = new PhraseMissCounter();
+        for (int i = 0; i < 4; i++) Assert.False(c.Note(false, "wrong words", false, false));
+        Assert.False(c.Note(false, "the phrase", matched: true, louder: false));
+        Assert.Equal(0, c.Misses);
+        for (int i = 0; i < 4; i++) Assert.False(c.Note(false, "wrong words", false, false));   // the count starts again
+        Assert.True(c.Note(false, "wrong words", false, false));
+    }
+
+    [Fact]
+    public void SilenceAndLouderNeitherCountNorResetAMissRun()
+    {
+        var c = new PhraseMissCounter();
+        var silent = new SilentMicCounter();
+        void Listen(bool timedOut, string transcript, bool matched, bool louder, double peak, bool missFallback)
+        {
+            Assert.Equal(missFallback, c.Note(timedOut, transcript, matched, louder));
+            Assert.False(silent.Note(timedOut, transcript, matched, louder, peak));
+        }
+        Listen(false, "wrong", false, false, 0.05, false);
+        Listen(false, "wrong", false, false, 0.05, false);
+        Listen(true, "", false, false, 0.001, false);            // a quiet pause between attempts
+        Listen(true, "", false, false, 0, false);                // digital silence: the silent counter's fact, not this one's
+        Listen(true, "", false, louder: true, 0.01, false);      // "Louder": a near-match, not a miss
+        Assert.Equal(2, c.Misses);
+        Assert.Equal(0, silent.SilentListens);                    // the "Louder" listen reset the silent run
+        Listen(false, "wrong", false, false, 0.05, false);
+        Listen(false, "wrong", false, false, 0.05, false);
+        Listen(false, "wrong", false, false, 0.05, true);         // five misses in a row, pauses between them
+        Assert.False(PhraseMissCounter.IsMiss(true, " ", false, false));
+        Assert.True(PhraseMissCounter.IsMiss(false, "", false, false));   // a final result with no words is the card's "Again"
+    }
+
+    [Fact]
+    public void ADeadMicFallsBackAfterTheThirdSilentListen()
+    {
+        var c = new SilentMicCounter();
+        Assert.False(c.Note(timedOut: true, "", matched: false, louder: false, peakLevel: 0));
+        Assert.False(c.Note(timedOut: true, null, matched: false, louder: false, peakLevel: 1.0 / 32768));   // dithered silence
+        Assert.True(c.Note(timedOut: true, " ", matched: false, louder: false, peakLevel: 0));
+        Assert.Equal(3, c.SilentListens);
+    }
+
+    [Fact]
+    public void AQuietRealMicNeverFallsBack()
+    {
+        // A real microphone in a quiet room: a noise floor above zero (about -60 dBFS) and no words, forever.
+        var c = new SilentMicCounter();
+        for (int i = 0; i < 20; i++)
+            Assert.False(c.Note(timedOut: true, "", matched: false, louder: false, peakLevel: 0.001), $"listen {i + 1}");
+        // Even the quietest analogue floor (three 16-bit steps) is not a dead mic.
+        for (int i = 0; i < 20; i++)
+            Assert.False(c.Note(timedOut: true, "", matched: false, louder: false, peakLevel: 3.0 / 32768), $"listen {i + 1}");
+    }
+
+    [Fact]
+    public void AnythingHeardResetsTheCount()
+    {
+        var c = new SilentMicCounter();
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(false, "hello my darling", false, false, 0.05));   // a spoken wrong phrase
+        Assert.Equal(0, c.SilentListens);
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, louder: true, 0));                // a "Louder" result
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(false, "", matched: true, false, 0));              // a match
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, false, 0));
+        Assert.False(c.Note(true, "", false, false, 0.01));                   // a level, no words
+        Assert.Equal(0, c.SilentListens);
+        Assert.False(c.Note(true, "one", false, false, 0));                   // words with no level still reset
+        Assert.Equal(0, c.SilentListens);
+    }
+
     /// <summary>Closing mid-listen (panic) cuts the open mic now, not when its 10 s window ends;
     /// Run's tail checks every Start was stopped.</summary>
     [Fact]

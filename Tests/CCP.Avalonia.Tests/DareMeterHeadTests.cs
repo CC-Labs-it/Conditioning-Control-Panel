@@ -128,7 +128,7 @@ public sealed class DareMeterHeadTests
     public void Camera_probe_start_queued_before_a_panic_stop_never_opens() => AvaloniaTestDispatcher.Run(() =>
     {
         var s = CoreSettings.Current;
-        var saved = (s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory);
+        var saved = (s.CameraHeldOff, s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory);
         var src = new OpenableSource();
         try
         {
@@ -137,7 +137,10 @@ public sealed class DareMeterHeadTests
             WebcamTracker.SourceFactory = () => src;
             // The panic / Lockdown-end stop lands after the Dares start is queued but before the pool runs it.
             WebcamTracker.StartHopForTest = () => { WebcamTracker.StartHopForTest = null; WebcamTracker.Instance.StopAsync().Wait(); };
-            Assert.True(new AvaloniaDareCameraProbe().TryStart());
+            s.CameraHeldOff = false;
+            var probe = new AvaloniaDareCameraProbe();
+            Assert.True(probe.TryStart());
+            Assert.True(System.Threading.SpinWait.SpinUntil(() => probe.StartFailed, TimeSpan.FromSeconds(5)));
             Assert.True(System.Threading.SpinWait.SpinUntil(() => !WebcamTracker.Instance.IsStarting, TimeSpan.FromSeconds(5)));
             Assert.False(WebcamTracker.Instance.IsRunning);
             Assert.True(WebcamTracker.Instance.StartWasStopped);
@@ -148,7 +151,7 @@ public sealed class DareMeterHeadTests
         {
             WebcamTracker.StartHopForTest = null;
             WebcamTracker.Instance.Stop();
-            (s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory) = saved;
+            (s.CameraHeldOff, s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory) = saved;
         }
     });
 

@@ -111,6 +111,60 @@ public sealed class ProgressionBankParityTests
     public void OfflineModeMeansOfflineWithALocalName(bool offline, string user, bool expected) =>
         Assert.Equal(expected, ProgressionBank.InOfflineMode(new ConditioningControlPanel.Models.AppSettings { OfflineMode = offline, OfflineUsername = user }));
 
+    [Fact]
+    public void PlainAwardsShareOneDeadlineAndEngineStopFlushes() => WithBank(s =>
+    {
+        var service = CoreSettings.Service!;
+        service.SaveDebounceDueTimeMilliseconds = System.Threading.Timeout.Infinite;
+        service.SaveImmediate();
+        s.ActiveCompanionProgress.Level = 1;
+        s.ActiveCompanionProgress.CurrentXP = 0;
+        var before = service.LastWrittenSaveSequence;
+        for (int i = 0; i < 10; i++) ProgressionBank.Add(1, "Session");
+        Assert.Equal(30000, service.XpDeadlineMs);
+        Assert.True(service.HasPendingXp);
+        Assert.False(service.HasPendingSave);
+        Assert.Equal(before, service.LastWrittenSaveSequence);
+        CoreEngine.Stop();
+        Assert.False(service.HasPendingXp);
+        Assert.True(service.LastWrittenSaveSequence > before);
+    });
+
+    [Fact]
+    public void AQuietLastAwardIsSavedWithoutAnotherEvent() => WithBank(s =>
+    {
+        var service = CoreSettings.Service!;
+        service.SaveImmediate();
+        var before = service.LastWrittenSaveSequence;
+        service.XpDeadlineMs = 50;
+        ProgressionBank.Add(1, "Session");
+        Assert.True(System.Threading.SpinWait.SpinUntil(
+            () => service.LastWrittenSaveSequence > before, TimeSpan.FromSeconds(10)));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALevelGainDoesNotWaitForTheXpDeadline(bool companion) => WithBank(s =>
+    {
+        var service = CoreSettings.Service!;
+        service.SaveDebounceDueTimeMilliseconds = System.Threading.Timeout.Infinite;
+        service.SaveImmediate();
+        if (companion)
+        {
+            s.ActiveCompanionProgress.Level = 1;
+            s.ActiveCompanionProgress.CurrentXP = s.ActiveCompanionProgress.XPForNextLevel - 1;
+            ConditioningControlPanel.Services.Companion.CompanionCore.AddCompanionXP(5, "Session");
+            Assert.True(s.ActiveCompanionProgress.Level > 1);
+        }
+        else
+        {
+            ProgressionBank.AddClaimed(XpCurve.GetXPForLevel(s.PlayerLevel, XpCurve.EpochOf(s)));
+            Assert.True(s.PlayerLevel > 10);
+        }
+        Assert.True(service.HasPendingSave);
+    });
+
     internal static void WithBank(Action<ConditioningControlPanel.Models.AppSettings> body)
     {
         var previous = CoreSettings.ServiceProvider;

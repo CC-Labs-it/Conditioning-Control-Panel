@@ -157,6 +157,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             else Dispatcher.UIThread.Post(() => SubliminalOverlay.CloseOwned(bubbleOwner));
         }
 
+        /// <summary>Row B88: the panic fallback's whisper step, for a frozen window thread: the audio half of
+        /// <see cref="StopAll"/> (retire pending whispers, stop the playing clip), never a window. The card close and the
+        /// bubble owner swap stay with the panic pass, which runs StopAll when the window's thread is back.</summary>
+        internal static void StopWhisperAudioForPanic()
+        {
+            Action? stopWhisper, stopBubble;
+            lock (ClipGate)
+            {
+                Interlocked.Increment(ref _gen);
+                Interlocked.Increment(ref _bubbleWhisperGen);
+                stopBubble = Interlocked.Exchange(ref _stopBubbleWhisper, null);
+                stopWhisper = Interlocked.Exchange(ref _stopWhisper, null);
+            }
+            stopWhisper?.Invoke();
+            if (stopBubble != null && !ReferenceEquals(stopBubble, stopWhisper)) stopBubble();
+        }
+
         /// <summary>Bubble AudioPayload one-shot whisper (WPF EffectPayload.cs:296-308): reuses the subliminal
         /// whisper+card flow under its own owner so <see cref="StopBubbleWhisper"/> tears down only this one-shot.</summary>
         internal static void BubbleWhisper(string text, Visual? host = null)

@@ -97,33 +97,61 @@ namespace ConditioningControlPanel
         {
             if (_stopInProgress) return;   // WPF #364 re-entrancy guard
             _stopInProgress = true;
+            // Row B157: every step runs in its own try, so one that throws never skips the steps after it or the
+            // stopped hook. The engine reads stopped as before; StopIncomplete says a step failed, and the Start
+            // button (and the other surfaces that offer Stop) keep offering Stop, whose press runs this again.
+            var failed = false;
+            void Step(string name, Action step)
+            {
+                try { step(); }
+                catch (Exception ex) { failed = true; Log.Warning(ex, "Engine stop: the {Step} step failed", name); }
+            }
             try
             {
-                CoreFlash.Stop();
-                CoreBubbles.Stop();   // WPF StartStop.cs:473, before video
-                Video?.Stop();   // WPF StartStop.cs:477
-                BubbleCount?.Stop();   // WPF StartStop.cs:488
-                BubbleCount?.ForceCleanup();   // WPF StartStop.cs:517-518 ForceCloseAll (panic)
-                CoreBouncingText.Stop();
-                CoreSubliminal.Stop();
-                LockCardScheduler.Instance.Stop();
+                Step("flash", CoreFlash.Stop);
+                Step("bubbles", CoreBubbles.Stop);   // WPF StartStop.cs:473, before video
+                Step("video", () => Video?.Stop());   // WPF StartStop.cs:477
+                Step("bubble count", () => BubbleCount?.Stop());   // WPF StartStop.cs:488
+                Step("bubble count cleanup", () => BubbleCount?.ForceCleanup());   // WPF StartStop.cs:517-518 ForceCloseAll (panic)
+                Step("bouncing text", CoreBouncingText.Stop);
+                Step("subliminal", CoreSubliminal.Stop);
+                Step("lock cards", () => LockCardScheduler.Instance.Stop());
                 // WPF StartStop.cs:547-553: the engine is stopping, so nothing queued may fire afterwards; the shared
                 // interaction queue empties and the web-video slot is freed before the quiz and the cards close.
-                Services.InteractionQueueCoordinator.Shared.ForceReset();
-                PopQuiz?.Stop();   // closes an open quiz (WPF StartStop.cs:492)
-                try { StopBrainDrain?.Invoke(); }
-                catch (Exception ex) { Log.Warning(ex, "Brain Drain stop failed"); }
-                CoreMindWipe.Stop();   // WPF StartStop.cs:489, also ends the loop
+                Step("interaction queue", () => Services.InteractionQueueCoordinator.Shared.ForceReset());
+                Step("pop quiz", () => PopQuiz?.Stop());   // closes an open quiz (WPF StartStop.cs:492)
+                Step("brain drain", () => StopBrainDrain?.Invoke());
+                Step("mind wipe", CoreMindWipe.Stop);   // WPF StartStop.cs:489, also ends the loop
                 _running = false;
                 _visualRun = false;
-                RemoteCommands.StopOverlays(); // remote-only overlays must not survive Stop or panic
+                Step("remote overlays", RemoteCommands.StopOverlays); // remote-only overlays must not survive Stop or panic
                 StartedUtc = null;
+                Step("xp checkpoint", () => CoreSettings.Service?.FlushXp());
+                // Set BEFORE the hook: the hook repaints the Start button itself. A clean stop clears it.
+                _stopIncomplete = failed;
                 try { StoppedHook?.Invoke(); }
-                catch (Exception ex) { Log.Warning(ex, "Engine stop hook failed"); }
-                Log.Information("Engine stopped");
+                catch (Exception ex) { _stopIncomplete = true; Log.Warning(ex, "Engine stop hook failed"); }
+                if (_stopIncomplete) Log.Warning("Engine stopped with a failed step: Stop stays offered");
+                else Log.Information("Engine stopped");
             }
             finally { _stopInProgress = false; }
         }
+
+        private static volatile bool _stopIncomplete;
+
+        /// <summary>Row B157: the last stop had a step (or a step of the head's stopped hook) that threw. Every other
+        /// step still ran and <see cref="IsRunning"/> reads false; the surfaces that offer Stop keep offering it, and
+        /// the next stop clears this when it runs clean.</summary>
+        public static bool StopIncomplete => _stopIncomplete;
+
+        /// <summary>Row B157: what a surface that offers Start or Stop reads: running, or a stop that did not finish.</summary>
+        public static bool RunningOrStopIncomplete => _running || _stopIncomplete;
+
+        /// <summary>Row B157: the head's stopped hook marks a step of its own that threw.</summary>
+        public static void MarkStopIncomplete() => _stopIncomplete = true;
+
+        /// <summary>Row C53: a press from the marked state ran the stop once more; the mark goes whatever the result.</summary>
+        internal static void ClearStopIncomplete() => _stopIncomplete = false;
 
         /// <summary>WPF ReconcileRunningServices (MainWindow.Presets.cs:2245, #872): after a preset
         /// load, stop every running service whose flag is now off. One-way: never starts one (Mind Wipe

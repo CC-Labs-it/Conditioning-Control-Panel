@@ -14,7 +14,7 @@ public static class EnhancementAnalytics
 
     public static string CurrentSeasonKey(AppSettings? s, DateTime utcNow) =>
         !string.IsNullOrWhiteSpace(s?.CurrentSeason) && ProfileAdopt.LooksLikeMonthKey(s.CurrentSeason!)
-            ? s.CurrentSeason! : utcNow.ToString("yyyy-MM");
+            ? s.CurrentSeason! : utcNow.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
 
     public static string LiveKey(AppSettings s, string fallback) => s.SeasonStatsSeason ?? fallback;
 

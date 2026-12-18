@@ -45,6 +45,25 @@ public sealed class LockCardDeadManSwitchTests
     }
 
     [Fact]
+    public void ARealWakeKeepsTheTimeAlreadySpentWaiting()
+    {
+        var rig = new Rig();
+        var card = new object();
+        rig.Switch.Register(card, new PlatformHandle((IntPtr)11, "HWND"));
+        try
+        {
+            Assert.Equal(Step.Pinged, rig.Switch.Tick());
+            rig.Clock = 8000;
+            Assert.Equal(Step.Waiting, rig.Switch.Tick());
+            // The awake clock stands still over a lid close.
+            Assert.Equal(Step.Waiting, rig.Switch.Tick());
+            rig.Clock += 2000;
+            Assert.Equal(Step.Dropped, rig.Switch.Tick());
+        }
+        finally { rig.Switch.Unregister(card); }
+    }
+
+    [Fact]
     public void ThresholdsAreWpfs()
     {
         Assert.Equal(10_000, LockCardDeadManSwitch.WedgeMs);

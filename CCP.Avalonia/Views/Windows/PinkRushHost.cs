@@ -128,6 +128,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try { p?.Close(); } catch { /* already closing */ }
         }
 
+        internal const double WashPeakOpacity = 0.6;
+
+        /// <summary>The wash's timing: with the switch off it appears at its peak in one frame and fades out over
+        /// 500 ms (unchanged); under Gentle Visuals it starts at 0 and rises over the switch's rise time
+        /// (<see cref="ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(int, bool)"/>) before the same
+        /// fade-out (B32, review G3).</summary>
+        internal static (double StartOpacity, int RiseMs, int FadeMs) WashPlan(bool gentle)
+            => gentle ? (0, ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(0, true), 500) : (WashPeakOpacity, 0, 500);
+
         /// <summary>WPF's half-second pink wash (FF1493 at alpha 100, window opacity 0.6 -> 0 over 500 ms).
         /// Only where a click-through tint can reach the screen, as PinkFilterOverlay refuses otherwise.</summary>
         private static void WashScreens()
@@ -136,19 +145,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var host = MainShellWindow.Current;
                 if (host is null || !PinkFilterOverlay.CanShowTint(host)) return;
+                var plan = WashPlan(ConditioningControlPanel.Services.Safety.GentleVisuals.On);
                 foreach (var screen in ScreenList.Enumerate(host))
                 {
-                    var w = new TintOverlayWindow { Opacity = 0.6 };
+                    var w = new TintOverlayWindow { Opacity = plan.StartOpacity };
                     w.SetTint(0xFF, 0x14, 0x93, 100 / 255.0);
                     if (!X11Overlay.SetClickThrough(w, true) || !X11Overlay.SetOverrideRedirect(w, screen.Bounds)) { w.Close(); return; }
                     w.PlaceOn(screen);   // geometry only after override-redirect, as X11Overlay.SetOverrideRedirect requires
                     w.Show();
+                    void FadeOut()
+                    {
+                        w.Transitions = new Transitions
+                        {
+                            new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(plan.FadeMs) }
+                        };
+                        w.Opacity = 0;
+                        DispatcherTimer.RunOnce(() => { try { w.Close(); } catch { } }, TimeSpan.FromMilliseconds(plan.FadeMs));
+                    }
+                    if (plan.RiseMs <= 0) { FadeOut(); continue; }
+                    // B32: under Gentle Visuals the wash rises from nothing over the switch's rise time first.
                     w.Transitions = new Transitions
                     {
-                        new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(500) }
+                        new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(plan.RiseMs) }
                     };
-                    w.Opacity = 0;
-                    DispatcherTimer.RunOnce(() => { try { w.Close(); } catch { } }, TimeSpan.FromMilliseconds(500));
+                    w.Opacity = WashPeakOpacity;
+                    DispatcherTimer.RunOnce(() => { try { FadeOut(); } catch { } }, TimeSpan.FromMilliseconds(plan.RiseMs));
                 }
             }
             catch (Exception ex)

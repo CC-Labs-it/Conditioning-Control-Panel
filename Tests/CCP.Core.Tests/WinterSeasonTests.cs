@@ -28,11 +28,35 @@ public sealed class WinterSeasonTests : IDisposable
         WinterSeason.SetServer(true, null, null);
     }
 
+    [Fact]
+    public void AnOpenWindowSeesTheSeasonEndOnce()
+    {
+        var now = new DateTime(2027, 1, 6, 23, 59, 0);
+        WinterSeason.Clock = () => now;
+        WinterSeason.SetServer(true);
+        // Observe our test clock before subscribing, even when the server setting was unchanged.
+        WinterSeason.Recheck();
+        var count = 0;
+        void Observe() => count++;
+        WinterSeason.Changed += Observe;
+        try
+        {
+            WinterSeason.Recheck();
+            Assert.Equal(0, count);
+            now = now.AddMinutes(1);
+            WinterSeason.Recheck();
+            WinterSeason.Recheck();
+            Assert.Equal(1, count);
+        }
+        finally { WinterSeason.Changed -= Observe; }
+    }
+
     public void Dispose()
     {
         WinterSeason.Clock = _oldClock;
         WinterSeason.AllowAmbientLoopsProvider = _oldAmbient;
         WinterSeason.SetServer(true, null, null);
+        WinterSeason.Recheck();
         WinterAudio.SaveAction = _oldSave;
         CoreSettings.ServiceProvider = _oldProvider;
         try { System.IO.Directory.Delete(_dir, true); } catch { }
@@ -167,5 +191,27 @@ public sealed class WinterSeasonTests : IDisposable
             Assert.Equal((2, 2), (saves, events));
         }
         finally { WinterAudio.MutedChanged -= onMuted; }
+    }
+
+    // Row B215: the change is raised from the engine's start and stop hooks and the session's stopped event; a subscriber
+    // that throws no longer skips the subscribers after it, nor escapes the raise.
+    [Fact]
+    public void A_throwing_change_subscriber_never_skips_a_later_one()
+    {
+        var later = 0;
+        Action thrower = () => throw new InvalidOperationException("stand-in subscriber");
+        Action counter = () => later++;
+        WinterSeason.Changed += thrower;
+        WinterSeason.Changed += counter;
+        try
+        {
+            WinterSeason.RaiseChanged();
+            Assert.Equal(1, later);
+        }
+        finally
+        {
+            WinterSeason.Changed -= thrower;
+            WinterSeason.Changed -= counter;
+        }
     }
 }

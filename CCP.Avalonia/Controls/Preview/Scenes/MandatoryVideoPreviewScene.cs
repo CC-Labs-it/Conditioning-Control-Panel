@@ -15,7 +15,7 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
     /// colour bars sliding across it and a play mark with a progress strip that fills while it plays.
     ///
     /// <para>Full screen (default): one video covers the visible band, fading in and out. Floating
-    /// (<see cref="AppSettings.MandatoryVideoFloating"/>): small 16:9 windows drift and bounce in the band,
+    /// (<see cref="AppSettings.MandatoryVideoFloating"/>): small windows stay put until a click demonstrates a throw,
     /// sized by Size, at most Most-at-once, one per trigger (or all at once with Pop up together), moving
     /// at Speed. The mini-game (attention checks): round targets on the video that pop when clicked, count
     /// from Density, size from Size, life from Lifespan. Lights Down when its Super switch is on: the room
@@ -48,6 +48,7 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
         {
             public SKRect Rect;
             public float Vx, Vy;
+            public bool Thrown;
             public double Born, Length, LeaveAt = -1;
             public int Hue;
             public bool Full;
@@ -153,7 +154,7 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
                     }
                 }
                 else v.Alpha = fin <= 0 ? 1 : Math.Clamp((_t - v.Born) / fin, 0, 1);
-                if (!v.Full && !Off) Drift(v, speed, (float)dt);
+                if (v.Thrown && !Off) Drift(v, speed, (float)dt);
             }
 
             MiniGame(s);
@@ -211,6 +212,14 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
                 if (t.Popped || t.Host.Alpha < 0.5) continue;
                 float dx = at.X - t.At.X, dy = at.Y - t.At.Y;
                 if (dx * dx + dy * dy <= (t.R + 4) * (t.R + 4)) { t.PopAt = _t; Popped++; return; }
+            }
+            // Real windows begin stationary. A click in this preview demonstrates throw speed.
+            for (int i = _videos.Count - 1; i >= 0; i--)
+            {
+                var clip = _videos[i];
+                if (clip.Full || clip.Leaving || !clip.Rect.Contains(at.X, at.Y)) continue;
+                clip.Thrown = true;
+                return;
             }
             // A click on an empty desk asks for the next video now.
             if (_videos.Count == 0) _next = Math.Min(_next, _t + 0.15);

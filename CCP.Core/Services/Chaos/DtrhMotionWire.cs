@@ -25,10 +25,15 @@ public static class DtrhMotionWire
         _ => Full,
     };
 
-    /// <summary>The word for the current settings; "full" when settings are not loaded yet.</summary>
+    /// <summary>The word for the current settings; "full" when settings are not loaded yet. While Gentle Visuals
+    /// is on, Full reads as "reduced" (B31, <see cref="HostedPageMotion.ForPage"/>); still never the Windows flag.</summary>
     public static string Current()
     {
-        try { return For(CoreSettings.Current?.MotionLevel ?? MotionLevel.Full); }
+        try
+        {
+            var s = CoreSettings.Current;
+            return For(HostedPageMotion.ForPage(s?.MotionLevel ?? MotionLevel.Full, s?.GentleVisuals == true));
+        }
         catch { return Full; }
     }
 }

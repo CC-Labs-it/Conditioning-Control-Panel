@@ -97,6 +97,8 @@ public sealed partial class FlickerDeckOverlayTests
         (s.FlashShatterEnabled, s.FlashDraggable, s.CorruptionMode, s.FlashExitStyle) = (false, false, false, FlashExitStyle.None);
         (s.MotionLevel, s.GentleVisuals) = (MotionLevel.Off, gentle);
         var (w, attachPad) = TallNext();
+        // Recreate both ways a wide face receives a fixed image clip at spawn (#1936).
+        w.ApplyCorners(rounded: !gentle, owned: true, glow: gentle, width: 400, height: 300);
         Tick(clock, 0.02);
         w.MouseDown(new Point(w.Width / 2, w.Height / 2), MouseButton.Left);
         Tick(clock, 0.02);   // Off: the swap, at once
@@ -160,6 +162,7 @@ public sealed partial class FlickerDeckOverlayTests
             var band = (int)Math.Ceiling(DeckLooks.FrameBand(300, 400));
             Assert.Equal(0xFF0000FFu, PixelAt(end, pad + band + 6, pad + 200));
             Assert.Equal(0xFF0000FFu, PixelAt(end, pad + 150, pad + band + 6));
+            Assert.Equal(0xFF0000FFu, PixelAt(end, pad + 150, pad + 370)); // beyond the first face's 300 px clip
             Assert.Equal(0u, PixelAt(end, pad - 30, pad + 200) >> 24);
         }
     }

@@ -21,6 +21,18 @@ namespace CCP.Avalonia.Tests;
 /// small, non-activating window instead of full screen, with no attention checks; strict stays full screen.</summary>
 public sealed class MandatoryVideoFloatingTests
 {
+    [Theory]
+    [InlineData(1080, 1920)]
+    [InlineData(1920, 1080)]
+    [InlineData(1024, 1024)]
+    public void The_floating_window_fits_the_decoded_aspect_inside_its_size_budget(int width, int height)
+    {
+        var fit = MandatoryVideoOverlay.FloatingFrameSize(new Size(640, 360), new PixelSize(width, height));
+        Assert.InRange(fit.Width, 1, 640);
+        Assert.InRange(fit.Height, 1, 360);
+        Assert.Equal((double)width / height, fit.Width / fit.Height, 6);
+    }
+
     private static void EnsureApp()
     {
         if (Application.Current is null)

@@ -233,6 +233,7 @@ public static class PossessionAudio
 
         try
         {
+            if (!CoreSettings.Current.AudioDuckingEnabled) return;
             var lease = CoreAudio.AcquireDuck(DipDuckStrength);
 
             // Fire-and-forget with its own guard: the un-duck must run even if the UI thread is busy

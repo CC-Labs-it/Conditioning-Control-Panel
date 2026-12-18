@@ -140,9 +140,9 @@ public sealed class WindowDropTests
     public Task VideoImportRestartsThePackCycleWithoutDeletingThePlayingDecrypt() => Run(async (shell, root, assets) =>
     {
         var packRoot = Path.Combine(root, "pack-root");
-        var packDir = Path.Combine(packRoot, ".packs", "guid");
+        var packDir = Path.Combine(packRoot, ".packs", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         Directory.CreateDirectory(Path.Combine(packDir, "content"));
-        var manifest = new InstalledPackManifest { PackId = "p1", PackGuid = "guid", PackName = "One" };
+        var manifest = new InstalledPackManifest { PackId = "p1", PackGuid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", PackName = "One" };
         for (var i = 0; i < 3; i++)
         {
             var name = $"{i}.enc";

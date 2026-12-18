@@ -39,7 +39,7 @@ internal sealed class RainLookSync
     public const string Route = "/v2/equip";
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(12);
 
-    private static readonly HttpClient SharedHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient SharedHttp = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
 
     internal sealed class Hooks
     {

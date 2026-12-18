@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -12,6 +13,7 @@ using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Content;
 using ConditioningControlPanel.Services.Radio;
+using ConditioningControlPanel.Services.Tc;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -72,11 +74,12 @@ public sealed class RadioServiceTests : IDisposable
     private static string Sha256Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
     private RadioService CreateService(FakePlayer player, AppSettings settings, Func<bool>? session = null,
-        Func<string, Task<string?>>? fetchText = null, Func<string, Stream, Task<bool>>? downloadTo = null, Action? save = null)
+        Func<string, Task<string?>>? fetchText = null, Func<string, Stream, Task<bool>>? downloadTo = null, Action? save = null,
+        Func<DateTime>? utcNow = null)
     {
         var svc = new RadioService(player, () => settings, save ?? (() => { }), session ?? (() => false), () => _userData, _baseDir,
             fetchText ?? (_ => Task.FromResult<string?>(null)), downloadTo ?? ((_, _) => Task.FromResult(false)),
-            postUi: a => a(), randomNext: _ => 0, useTimer: false);
+            postUi: a => a(), randomNext: _ => 0, useTimer: false, utcNow: utcNow);
         _created.Add(svc);
         return svc;
     }
@@ -107,7 +110,7 @@ public sealed class RadioServiceTests : IDisposable
     {
         WriteShipped(("bambi-1", "Bambi One", "bimbo"), ("drone-1", "Drone One", "drone"));
         var manifest = "{\"winter\":{\"on\":true,\"from\":\"2026-12-15\",\"to\":\"2027-01-06\"},\"tracks\":["
-                     + "{\"id\":\"snow-1\",\"title\":\"Snow One\",\"playlist\":\"winter\",\"duration\":150,\"url\":\"" + MediaHost.RadioSongs + "snow-1.mp3\"}]}";
+                     + "{\"id\":\"snow-1\",\"title\":\"Snow One\",\"playlist\":\"winter\",\"duration\":150,\"url\":\"" + MediaHost.RadioSongs + "snow-1.mp3\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
         var settings = new AppSettings { ActiveModId = BuiltInMods.DronificationId, RadioAutoStart = false };
         var saves = 0;
         var svc = CreateService(new FakePlayer(), settings, fetchText: _ => Task.FromResult<string?>(manifest), save: () => saves++);
@@ -157,7 +160,7 @@ public sealed class RadioServiceTests : IDisposable
         var manifest = "{\"tracks\":["
                      + "{\"id\":\"good-song\",\"title\":\"Good\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "good-song.mp3\",\"sha256\":\"" + goodSha + "\"},"
                      + "{\"id\":\"bad-song\",\"title\":\"Bad\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "bad-song.mp3\",\"sha256\":\"" + goodSha + "\"},"
-                     + "{\"id\":\"fail-song\",\"title\":\"Fail\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "fail-song.mp3\"}]}";
+                     + "{\"id\":\"fail-song\",\"title\":\"Fail\",\"playlist\":\"trance\",\"duration\":120,\"url\":\"" + MediaHost.RadioSongs + "fail-song.mp3\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}";
         var fetches = new Dictionary<string, int>();
         Stream? failedDst = null;
         var player = new FakePlayer();
@@ -220,7 +223,7 @@ public sealed class RadioServiceTests : IDisposable
         var cachedFile = Path.Combine(cacheDir, "cached-1.mp3");
         File.WriteAllBytes(cachedFile, cachedBytes);
         File.WriteAllText(Path.Combine(_userData, "radio", "radio.json"),
-            "{\"tracks\":[{\"id\":\"uncached-1\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "uncached-1.mp3\"},"
+            "{\"tracks\":[{\"id\":\"uncached-1\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "uncached-1.mp3\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},"
           + "{\"id\":\"cached-1\",\"playlist\":\"trance\",\"url\":\"" + MediaHost.RadioSongs + "cached-1.mp3\",\"sha256\":\"" + Sha256Hex(cachedBytes) + "\"}]}");
 
         int net = 0;
@@ -276,6 +279,42 @@ public sealed class RadioServiceTests : IDisposable
             Assert.Contains(("tc-2", (string?)null), seen);
         }
         finally { global::ConditioningControlPanel.Services.Season.SeasonCues.TrackChanged -= onTrack; }
+    }
+
+    [Fact]
+    public void Tc_holds_music_until_all_windows_and_sessions_end_and_respects_pause_and_panic()
+    {
+        WriteShipped(("s-1", "S1", "drone"));
+        bool session = false;
+        var player = new FakePlayer();
+        var svc = CreateService(player, new AppSettings { RadioPlaylist = "drone" }, session: () => session);
+        svc.Play();
+        var first = svc.HoldForTc();
+        Assert.True(player.IsPaused);
+        var second = svc.HoldForTc();
+        first.Dispose();
+        first.Dispose();
+        svc.Play();
+        svc.Next();
+        svc.CheckSession();
+        Assert.True(player.IsPaused);
+        session = true;
+        second.Dispose();
+        svc.CheckSession();
+        Assert.True(player.IsPaused);
+        session = false;
+        svc.CheckSession();
+        Assert.True(svc.IsPlaying);
+
+        using (svc.HoldForTc()) svc.Pause();
+        svc.CheckSession();
+        Assert.True(player.IsPaused);
+        svc.Play();
+        using (svc.HoldForTc()) { }
+        Assert.False(svc.IsPlaying);
+        svc.Panic();
+        svc.CheckSession();
+        Assert.False(svc.IsPlaying);
     }
 
     [Fact]
@@ -353,6 +392,24 @@ public sealed class RadioServiceTests : IDisposable
         Assert.False(svc.IsPlaying);
     }
 
+    /// <summary>Row B88: the panic fallback's radio step mutes the player and nothing else (the stop posts to the
+    /// window's thread, so it stays with the panic pass).</summary>
+    [Fact]
+    public void The_panic_fallback_mutes_the_radio_without_the_stop()
+    {
+        WriteShipped(("f-1", "F1", "drone"));
+        var player = new FakePlayer();
+        var svc = CreateService(player, new AppSettings { RadioPlaylist = "drone" });   // its UI post runs inline
+        using var _ = RadioService.UseInstanceForTests(svc);
+
+        svc.Play();
+        var stopsBefore = player.StopCount;
+        RadioService.MuteForPanic();
+        Assert.True(player.Muted);
+        Assert.Equal(stopsBefore, player.StopCount);   // no Stop: nothing went through the UI post
+        Assert.True(svc.IsPlaying);
+    }
+
     [Fact]
     public void App_exit_stops_and_disposes_radio_before_libvlc_shutdown()
     {
@@ -371,5 +428,132 @@ public sealed class RadioServiceTests : IDisposable
         var radioIdx = exitBody.IndexOf("StopRadioOnExit()", StringComparison.Ordinal);
         var vlcIdx = exitBody.IndexOf("Platform.LibVlcAudio.Instance?.Shutdown()", StringComparison.Ordinal);
         Assert.True(radioIdx > 0 && radioIdx < vlcIdx, "OnDesktopExit must call StopRadioOnExit() before LibVlcAudio shutdown");
+    }
+
+    // 7.4.10: the T&C Christmas switch rides on the same manifest, apart from the winter block.
+
+    [Fact]
+    public async Task The_wired_radio_hands_the_tc_block_to_its_own_sink_cached_first_then_fresh()
+    {
+        WriteShipped(("bambi-1", "Bambi One", "bimbo"));
+        Directory.CreateDirectory(Path.Combine(_userData, "radio"));
+        File.WriteAllText(Path.Combine(_userData, "radio", "radio.json"), "{\"tc\":{\"christmas\":\"off\"},\"tracks\":[]}");
+        var fresh = "{\"winter\":{\"on\":true,\"from\":\"2026-12-15\",\"to\":\"2027-01-06\"},\"tc\":{\"christmas\":\"on\"},\"tracks\":[]}";
+        var seen = new List<TcChristmas>();
+        var winter = new List<(bool On, DateTime? From, DateTime? To)>();
+
+        var svc = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false }, fetchText: _ => Task.FromResult<string?>(fresh));
+        RadioService.WireTcSeason(svc, seen.Add);
+        RadioService.WireSeason(svc, (on, from, to) => winter.Add((on, from, to)));
+        svc.EnsureStarted();
+        await svc.WaitForPendingWorkAsync();
+
+        Assert.Equal(new[] { TcChristmas.Off, TcChristmas.On }, seen);
+        Assert.Equal(TcChristmas.On, svc.TcChristmas);
+        // the winter block reads as before and is not moved by the tc block
+        Assert.Equal((true, (DateTime?)new DateTime(2026, 12, 15), (DateTime?)new DateTime(2027, 1, 6)), Assert.Single(winter));
+
+        // wired late: the word already held is replayed at once
+        var late = new List<TcChristmas>();
+        RadioService.WireTcSeason(svc, late.Add);
+        Assert.Equal(TcChristmas.On, Assert.Single(late));
+    }
+
+    [Fact]
+    public async Task A_fresh_manifest_without_the_block_hands_the_dates_back_to_the_game()
+    {
+        Directory.CreateDirectory(Path.Combine(_userData, "radio"));
+        File.WriteAllText(Path.Combine(_userData, "radio", "radio.json"), "{\"tc\":{\"christmas\":\"on\"},\"tracks\":[]}");
+        var svc = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false },
+            fetchText: _ => Task.FromResult<string?>("{\"winter\":{\"on\":true}}"));
+        var seen = new List<TcChristmas>();
+        RadioService.WireTcSeason(svc, seen.Add);
+        svc.EnsureStarted();
+        await svc.WaitForPendingWorkAsync();
+        Assert.Equal(new[] { TcChristmas.On, TcChristmas.Unset }, seen);
+    }
+
+    [Fact]
+    public async Task A_manifest_with_only_the_tc_block_is_dropped_like_any_file_without_tracks_or_winter()
+    {
+        // The T&C block rides the full manifest. A file that carries nothing else is an upload slip: keeping it would
+        // write it over the cached good copy and lose the radio's remote tracks and the winter block at the next start.
+        var svc = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false },
+            fetchText: _ => Task.FromResult<string?>("{\"tc\":{\"christmas\":\"off\"}}"));
+        svc.EnsureStarted();
+        await svc.WaitForPendingWorkAsync();
+        Assert.Equal(TcChristmas.Unset, svc.TcChristmas);
+        Assert.False(File.Exists(Path.Combine(_userData, "radio", "radio.json")));
+        Assert.Null(svc.Winter);
+    }
+
+    [Fact]
+    public async Task No_network_offline_or_junk_leaves_the_tc_word_unset()
+    {
+        var failing = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false },
+            fetchText: _ => throw new HttpRequestException("refused"));
+        var seen = new List<TcChristmas>();
+        RadioService.WireTcSeason(failing, seen.Add);
+        failing.EnsureStarted();
+        await failing.WaitForPendingWorkAsync();
+        Assert.Equal(TcChristmas.Unset, failing.TcChristmas);
+        Assert.All(seen, v => Assert.Equal(TcChristmas.Unset, v));
+
+        var asked = 0;
+        var offline = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false, OfflineMode = true },
+            fetchText: _ => { asked++; return Task.FromResult<string?>("{\"tc\":{\"christmas\":\"on\"}}"); });
+        offline.EnsureStarted();
+        await offline.WaitForPendingWorkAsync();
+        offline.RefreshManifestIfStale();
+        Assert.Equal(0, asked);
+        Assert.Equal(TcChristmas.Unset, offline.TcChristmas);
+
+        var junk = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false },
+            fetchText: _ => Task.FromResult<string?>("<html>502</html>"));
+        junk.EnsureStarted();
+        await junk.WaitForPendingWorkAsync();
+        Assert.Equal(TcChristmas.Unset, junk.TcChristmas);
+        Assert.False(File.Exists(Path.Combine(_userData, "radio", "radio.json")));
+    }
+
+    [Fact]
+    public async Task The_tc_open_asks_the_same_fetch_again_at_most_every_30_minutes()
+    {
+        var now = new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc);
+        var asked = 0;
+        const string winter = "\"winter\":{\"on\":true,\"from\":\"2026-12-15\",\"to\":\"2027-01-06\"},";
+        var answer = "{" + winter + "\"tc\":{\"christmas\":\"on\"}}";
+        var svc = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false },
+            fetchText: url => { asked++; Assert.Equal(RadioCatalog.ManifestUrl, url); return Task.FromResult<string?>(answer); },
+            utcNow: () => now);
+
+        svc.RefreshManifestIfStale();   // never before the title bar started the radio
+        Assert.Equal(0, asked);
+
+        svc.EnsureStarted();
+        await svc.WaitForPendingWorkAsync();
+        Assert.Equal(1, asked);
+        Assert.Equal(TcChristmas.On, svc.TcChristmas);
+
+        now = now.AddMinutes(29);
+        svc.RefreshManifestIfStale();
+        await svc.WaitForPendingWorkAsync();
+        Assert.Equal(1, asked);
+
+        answer = "{" + winter + "\"tc\":{\"christmas\":\"off\"}}";
+        now = now.AddMinutes(1);
+        svc.RefreshManifestIfStale();
+        await svc.WaitForPendingWorkAsync();
+        Assert.Equal(2, asked);
+        Assert.Equal(TcChristmas.Off, svc.TcChristmas);
+
+        // the static door only reaches a radio that exists
+        using (RadioService.UseInstanceForTests(svc))
+        {
+            now = now.AddMinutes(31);
+            RadioService.RefreshManifestIfCreated();
+            await svc.WaitForPendingWorkAsync();
+            Assert.Equal(3, asked);
+        }
     }
 }

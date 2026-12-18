@@ -296,6 +296,7 @@ public sealed class PanicSurfacesTests
         "winter",
         "emergency-exit",
         "wake-calibration",
+        "announcement",
         "promo-card",
         "dares-cards",
         "dares",

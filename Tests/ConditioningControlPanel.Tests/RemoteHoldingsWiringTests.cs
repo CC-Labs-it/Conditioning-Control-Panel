@@ -27,7 +27,7 @@ public class RemoteHoldingsWiringTests
             Assert.DoesNotContain("PanicKeyEnabled = true", CodeOnly(Body(src, sig)));
         Assert.Contains("ReleaseRemoteSafetyState();", Body(Source("Remote/RemoteControlService.V2.cs"), "public void ReleaseHoldingsForExit()"));
         var ld = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Core", "Services", "Haptics", "LockdownService.cs"));
-        Assert.Contains("DisabledPanicKey = settings.LockdownDisablePanicKey;", Body(ld, "public void Activate(TimeSpan duration)"));
+        Assert.Contains("DisabledPanicKey = recorded && settings.LockdownDisablePanicKey;", Body(ld, "public void Activate(TimeSpan duration)"));
     }
     // ---- wiring ------------------------------------------------------------------------------------
 
@@ -104,7 +104,7 @@ public class RemoteHoldingsWiringTests
     {
         var root = Path.Combine(RepoRoot(), "ConditioningControlPanel");
         var ld = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Core", "Services", "Haptics", "LockdownService.cs"));
-        Assert.Contains("ForcedStrictLock = settings.LockdownForceStrictLock;", Body(ld, "public void Activate(TimeSpan duration)"));
+        Assert.Contains("ForcedStrictLock = recorded && settings.LockdownForceStrictLock;", Body(ld, "public void Activate(TimeSpan duration)"));
         var correct = Body(ld, "public void CorrectRecordedStrictLock(bool wearersOwn)");
         Assert.Contains("if (!_isActive", correct);
         Assert.Contains("WriteRecoveryFile(", correct);

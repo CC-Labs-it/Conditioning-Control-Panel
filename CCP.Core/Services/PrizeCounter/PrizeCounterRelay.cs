@@ -36,7 +36,7 @@ public sealed class PrizeCounterRelay
     /// <summary>Under the page's own 15 s wait (host.js), so the page always hears our answer.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(12);
 
-    private static readonly HttpClient SharedHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient SharedHttp = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
 
     private readonly HttpClient _http;
     private readonly Func<(string UnifiedId, string Token)?> _identity;

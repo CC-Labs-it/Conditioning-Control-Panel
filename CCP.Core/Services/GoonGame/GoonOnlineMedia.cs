@@ -232,6 +232,8 @@ namespace ConditioningControlPanel.Services.GoonGame
         private readonly string? _prefix;
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<string>> _namedChannels
             = new(StringComparer.Ordinal);
+        // T&C uses standalone photos for its paper screens. The other games use GIF posters.
+        private FeedMediaKind StillKind => _prefix == "tc" ? FeedMediaKind.Image : FeedMediaKind.GifStill;
         private string StillTenant => _prefix != null ? _prefix + "-stills" : _noiseSet != null ? "goon-noise-" + _noiseSet : _peer ? PeerStillTenant : OwnStillTenant;
         private string ClipTenant => _prefix != null ? _prefix + "-clips" : _noiseSet != null ? "goon-noise-clips-" + _noiseSet : _peer ? PeerClipTenant : OwnClipTenant;
         private IReadOnlyList<string> _channels
@@ -334,19 +336,24 @@ namespace ConditioningControlPanel.Services.GoonGame
         }
 
         /// <summary>Start (or restart) a wave for these niches. Same list while a wave holds
-        /// pictures = the current snapshot again, no refetch.</summary>
+        /// pictures reuses the current snapshot, with a photo retry for a clips-only T&amp;C pool.</summary>
         public void Start(IReadOnlyList<string> subs)
         {
             var clean = GoonOnlineMediaRules.CleanSubs(subs, _channelCap);
             List<Item>? drop = null;
             Snapshot? same = null;
+            bool keepClips = false;
             int gen = 0;
             CancellationToken ct = default;
             lock (_gate)
             {
                 if (_disposed) return;
-                if (clean.SequenceEqual(_subs, StringComparer.OrdinalIgnoreCase)
-                    && (_running || _images.Count + _videos.Count > 0))
+                bool sameSubs = clean.SequenceEqual(_subs, StringComparer.OrdinalIgnoreCase);
+                // A failed photo request can leave T&C with playable clips alone. On retry
+                // keep those files and spend no more of the daily share on motion.
+                keepClips = sameSubs && !_running && StillKind == FeedMediaKind.Image
+                    && _images.Count == 0 && _videos.Count > 0;
+                if (sameSubs && !keepClips && (_running || _images.Count + _videos.Count > 0))
                 {
                     same = SnapshotLocked();
                 }
@@ -354,24 +361,24 @@ namespace ConditioningControlPanel.Services.GoonGame
                 {
                     gen = ++_gen;
                     CancelLocked();
-                    drop = TakeFilesLocked();
+                    if (!keepClips) drop = TakeFilesLocked();
                     _subs = clean;
                     _failed = false;
                     _running = clean.Count > 0;
                     _stillAdded = 0;
-                    _clipAdded = 0;
+                    _clipAdded = keepClips ? _clipTarget : 0;
                     _seenIds.Clear();
                     _cts = new CancellationTokenSource();
                     ct = _cts.Token;
                 }
             }
             if (same != null) { Raise(same); return; }
-            Release(drop!);
+            if (drop != null) Release(drop);
             _channels = clean;
             try
             {
-                FypOnlineCoordinator.For(StillTenant, Channels, FeedMediaKind.GifStill).ResetChannels();
-                FypOnlineCoordinator.For(ClipTenant, Channels, FeedMediaKind.GifClip).ResetChannels();
+                FypOnlineCoordinator.For(StillTenant, Channels, StillKind).ResetChannels();
+                if (!keepClips) FypOnlineCoordinator.For(ClipTenant, Channels, FeedMediaKind.GifClip).ResetChannels();
             }
             catch (Exception ex) { Log.Debug("GoonOnlineMedia: reset channels: {E}", ex.Message); }
 
@@ -411,7 +418,7 @@ namespace ConditioningControlPanel.Services.GoonGame
                 try
                 {
                     var stills = _stillTarget > 0
-                        ? FillAsync(gen, StillTenant, FeedMediaKind.GifStill, FeedMediaKind.Image,
+                        ? FillAsync(gen, StillTenant, StillKind, FeedMediaKind.Image,
                             _stillTarget, isImage: true, ct)
                         : Task.CompletedTask;
                     var clips = _clipTarget > 0

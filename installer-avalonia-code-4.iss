@@ -23,6 +23,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   UserDataPath: String;
 begin
+  if CurUninstallStep = usUninstall then CloseOcrHelper();
   if CurUninstallStep = usPostUninstall then
   begin
     UserDataPath := ExpandConstant('{localappdata}\ConditioningControlPanel');

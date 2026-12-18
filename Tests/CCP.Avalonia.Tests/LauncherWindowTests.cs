@@ -1487,6 +1487,42 @@ public sealed class LauncherWindowTests
         ld.Deactivate();
     });
 
+    // Row B257: under a Lockdown a second launch naming a game only shows the panel: the game is not opened, and a
+    // refused or unknown game no longer falls back to the launcher over the Lockdown.
+    [Fact]
+    public void SecondInstance_UnderLockdown_AGameHandoffOnlyShowsThePanel() => Run(shell =>
+    {
+        CoreAccount.IsLoggedInProvider = () => true;
+        CoreEntitlement.HasLabProvider = () => true;
+        var s = CoreSettings.Current;
+        var oldLock = (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys);
+        s.LockdownDoseKeeperEnabled = s.LockdownPossessionEnabled = false;
+        s.LockdownForceStrictLock = s.LockdownDisablePanicKey = s.LockdownBlockSystemKeys = false;
+        var ld = LockdownService.Current = new LockdownService();
+        try
+        {
+            shell.ShowFromTray();
+            Dispatcher.UIThread.RunJobs();
+            var tab = shell.CurrentTab;
+            Assert.NotEqual("gradedintake", tab);
+            ld.Activate(TimeSpan.FromMinutes(30));
+            foreach (var payload in new[] { "game:intake", "game:nope" })
+            {
+                LauncherWindow.RouteHandoff(shell, payload);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(shell.IsVisible);
+                Assert.Equal(tab, shell.CurrentTab);                              // the game's destination never opened
+                Assert.False(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsAnyOpen());                       // no game window
+                Assert.False(LauncherWindow.Instance?.IsVisible == true, payload); // no launcher window
+            }
+        }
+        finally
+        {
+            if (ld.IsActive) ld.Deactivate();
+            (s.LockdownDoseKeeperEnabled, s.LockdownPossessionEnabled, s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownBlockSystemKeys) = oldLock;
+        }
+    });
+
     private static NativeMenuItem BackRow(MainShellWindow shell) => shell.BuildTrayMenu().Items.OfType<NativeMenuItem>()
         .Single(i => i.Header == Loc.Get("launcher_back_to_client"));
 

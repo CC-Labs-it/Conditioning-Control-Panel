@@ -190,6 +190,15 @@ public static class CircesTab
 
     public const string JackpotEventId = "jackpot";
 
+    // Clock corrections of a day or two must not grant a fresh daily allowance.
+    // Treat wildly future dates as invalid so a broken clock cannot freeze a streak.
+    internal static bool SameBudgetDay(string? stored, string today) =>
+        stored == today || (CircesMisses.TryDay(stored, out var saved) &&
+            CircesMisses.TryDay(today, out var now) && (saved - now).Days is 1 or 2);
+
+    internal static bool LaterThan(string? stored, DateTime local) =>
+        CircesMisses.TryDay(stored, out var saved) && saved > local.Date;
+
     public static string DayKey(DateTime localNow) =>
         localNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
@@ -495,7 +504,7 @@ public static class CircesTab
 
     /// <summary>How many times <paramref name="eventId"/> booked on this local day.</summary>
     public static int UsesToday(TabState state, string eventId, DateTime localNow) =>
-        state.UsesDay == DayKey(localNow) && state.Uses != null && state.Uses.TryGetValue(eventId, out var n) ? Math.Max(0, n) : 0;
+        SameBudgetDay(state.UsesDay, DayKey(localNow)) && state.Uses != null && state.Uses.TryGetValue(eventId, out var n) ? Math.Max(0, n) : 0;
 
     /// <summary>Whether a row with a daily use cap may book once more today. Rows with no cap always may.</summary>
     public static bool UseLeft(TabState state, string eventId, DateTime localNow) =>
@@ -506,17 +515,17 @@ public static class CircesTab
     {
         if (TabPrices.DailyMaxUses(eventId) == null) return;
         var today = DayKey(localNow);
-        if (state.UsesDay != today || state.Uses == null) { state.UsesDay = today; state.Uses = new Dictionary<string, int>(StringComparer.Ordinal); }
+        if (!SameBudgetDay(state.UsesDay, today) || state.Uses == null) { state.UsesDay = today; state.Uses = new Dictionary<string, int>(StringComparer.Ordinal); }
         state.Uses[eventId] = UsesToday(state, eventId, localNow) + 1;
     }
 
     /// <summary>What went to the lock on this local day, landed or in doubt.</summary>
     public static int PushedToday(TabState state, DateTime localNow) =>
-        state.PushDay == DayKey(localNow) ? Math.Max(0, state.PushDaySeconds) : 0;
+        SameBudgetDay(state.PushDay, DayKey(localNow)) ? Math.Max(0, state.PushDaySeconds) : 0;
 
     private static void NotePushed(TabState state, string day, int seconds)
     {
-        if (state.PushDay != day) { state.PushDay = day; state.PushDaySeconds = 0; }
+        if (!SameBudgetDay(state.PushDay, day)) { state.PushDay = day; state.PushDaySeconds = 0; }
         state.PushDaySeconds += Math.Max(0, seconds);
     }
 
@@ -570,7 +579,7 @@ public static class CircesTab
     private static void RollDay(TabState state, DateTime localNow)
     {
         var today = DayKey(localNow);
-        if (state.Day == today) return;
+        if (SameBudgetDay(state.Day, today)) return;
         state.Day = today;
         state.DayAddedSeconds = 0;
         state.DayCreditSeconds = 0;

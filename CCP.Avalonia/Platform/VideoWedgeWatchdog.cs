@@ -19,7 +19,7 @@ internal sealed class VideoWedgeWatchdog : IDisposable
     private readonly Action<IntPtr, OverlayBackend> _hide;
     private readonly Func<bool>? _cleaning;
     private readonly Action<VideoWedgeLadder.WedgeAction>? _rescue;
-    private long _lastBeat = Stopwatch.GetTimestamp();
+    private long _lastBeat = WatchdogClock.AwakeMs();
     private int _stallSeen, _rung, _live, _disposed;
 
     /// <param name="cleaning">Teardown owns the players: escape hatch only (WPF _isCleaningUp).</param>
@@ -31,7 +31,7 @@ internal sealed class VideoWedgeWatchdog : IDisposable
         _cleaning = cleaning;
         _rescue = rescue;
         _heartbeat = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
-        _heartbeat.Tick += (_, _) => Interlocked.Exchange(ref _lastBeat, Stopwatch.GetTimestamp());
+        _heartbeat.Tick += (_, _) => Interlocked.Exchange(ref _lastBeat, WatchdogClock.AwakeMs());
         _heartbeat.Start();
         _poll = new Timer(_ => Poll(), null, 1000, 1000);
     }
@@ -43,7 +43,7 @@ internal sealed class VideoWedgeWatchdog : IDisposable
     /// pre-roll stall no longer counts.</summary>
     internal void ArmPlayback()
     {
-        Interlocked.Exchange(ref _lastBeat, Stopwatch.GetTimestamp());
+        Interlocked.Exchange(ref _lastBeat, WatchdogClock.AwakeMs());
         Volatile.Write(ref _stallSeen, 0);
         Volatile.Write(ref _rung, 0);
         Volatile.Write(ref _live, 1);
@@ -58,7 +58,7 @@ internal sealed class VideoWedgeWatchdog : IDisposable
     private void Poll()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        var ms = (long)Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastBeat)).TotalMilliseconds;
+        var ms = WatchdogClock.AwakeMs() - Interlocked.Read(ref _lastBeat);
         if (ms < VideoWedgeLadder.StallMs) return;
         Volatile.Write(ref _stallSeen, 1);
         var done = Volatile.Read(ref _rung);

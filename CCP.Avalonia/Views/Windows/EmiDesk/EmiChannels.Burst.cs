@@ -20,6 +20,9 @@ public partial class EmiDeskWindow
 
         private BurstPainter(double w, double h, List<Bitmap> bitmaps) { _w = w; _h = h; _bitmaps = bitmaps; }
 
+        internal static BurstPainter? FromDecoded(double w, double h, List<Bitmap> bitmaps)
+            => bitmaps.Count == 0 ? null : new BurstPainter(w, h, bitmaps);
+
         internal static BurstPainter? TryBuild(double w, double h)
         {
             var bitmaps = new List<Bitmap>(4);

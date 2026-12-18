@@ -31,7 +31,7 @@ public sealed class InviteApi : IInviteApi
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(8);
 
-    private static readonly HttpClient SharedHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient SharedHttp = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
 
     private readonly HttpClient _http;
     private readonly Func<(string UnifiedId, string Token)?> _identity;

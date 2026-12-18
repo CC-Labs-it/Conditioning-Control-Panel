@@ -23,6 +23,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private static int _configured;
         private static long _lastTrimTick = long.MinValue;
+        private static long _lastWorkingSetTick = long.MinValue;
 
         internal static bool BypassDebounceForTests;
 
@@ -66,6 +67,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }
 
+        // Startup and video completion return to a live panel. Evicting its code and bitmaps
+        // blocks the UI and forces the next frames to fault those pages back in.
+        internal static bool ClaimWorkingSetTrim(string reason, ref long last, long now) =>
+            reason is not ("startup-finish" or "video-end") && Claim(ref last, now);
+
+        private static bool Claim(ref long last, long now)
+        {
+            if (BypassDebounceForTests) { Interlocked.Exchange(ref last, now); return true; }
+            var prev = Interlocked.Read(ref last);
+            return (prev == long.MinValue || now - prev >= MinIntervalMs)
+                && Interlocked.CompareExchange(ref last, now, prev) == prev;
+        }
+
         /// <summary>
         /// Purges transient caches, Skia caches, and returns freed native heap pages to the OS.
         /// Debounced to avoid back-to-back trims during panic chains.
@@ -73,17 +87,30 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static void Trim(string reason, bool compactLoh = false)
         {
             var now = Environment.TickCount64;
-            if (!BypassDebounceForTests)
+            // Closing the video is also the first step of engine stop and panic. A cache
+            // purge there must not consume the cooldown for reclaiming the working set.
+            var purge = Claim(ref _lastTrimTick, now);
+            var empty = OperatingSystem.IsWindows() && ClaimWorkingSetTrim(reason, ref _lastWorkingSetTick, now);
+            if (!purge && !empty) return;
+            if (purge) PurgeCaches(compactLoh);
+            if (empty)
             {
-                var prev = Interlocked.Read(ref _lastTrimTick);
-                if (prev != long.MinValue && now - prev < MinIntervalMs) return;
-                if (Interlocked.CompareExchange(ref _lastTrimTick, now, prev) != prev) return;
-            }
-            else
-            {
-                Interlocked.Exchange(ref _lastTrimTick, now);
+                try
+                {
+                    using var proc = Process.GetCurrentProcess();
+                    SetProcessWorkingSetSize(proc.Handle, (IntPtr)(-1), (IntPtr)(-1));
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug("[MemoryTrim] working set trim skipped: {E}", ex.Message);
+                }
             }
 
+            Log.Debug("[MemoryTrim] {Reason} (compactLoh={Compact})", reason, compactLoh);
+        }
+
+        private static void PurgeCaches(bool compactLoh)
+        {
             if (Trimming is { } handlers)
             {
                 foreach (Action<bool> handler in handlers.GetInvocationList())
@@ -114,20 +141,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 try { MallocTrim(UIntPtr.Zero); }
                 catch (Exception ex) { Log.Debug("[MemoryTrim] malloc_trim skipped: {E}", ex.Message); }
             }
-            else if (OperatingSystem.IsWindows())
-            {
-                try
-                {
-                    using var proc = Process.GetCurrentProcess();
-                    SetProcessWorkingSetSize(proc.Handle, (IntPtr)(-1), (IntPtr)(-1));
-                }
-                catch (Exception ex)
-                {
-                    Log.Debug("[MemoryTrim] working set trim skipped: {E}", ex.Message);
-                }
-            }
-
-            Log.Debug("[MemoryTrim] {Reason} (compactLoh={Compact})", reason, compactLoh);
         }
     }
 }

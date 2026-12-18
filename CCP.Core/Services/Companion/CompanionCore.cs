@@ -95,6 +95,7 @@ namespace ConditioningControlPanel.Services.Companion
             var finalAmount = baseAmount * modifier;
             Log.Debug("Companion XP: {Companion} +{Amount:F1} (base: {Base}, modifier: {Modifier:F2}x, source: {Source})",
                 id, finalAmount, baseAmount, modifier, source);
+            int beforeLevel = progress.Level;
             Credit(progress, finalAmount, level =>
             {
                 Log.Information("Companion {Companion} leveled up to {Level}!", ActiveDef.Name, level);
@@ -102,7 +103,7 @@ namespace ConditioningControlPanel.Services.Companion
                 _ = CoreHaptics.Service?.LevelUpPatternAsync();
             });
             try { XPAwarded?.Invoke(id, finalAmount, modifier); } catch (Exception ex) { Log.Debug("CompanionXPAwarded handler: {E}", ex.Message); }
-            CoreSettings.Save();
+            CoreSettings.Service?.ScheduleXpSave(progress.Level > beforeLevel);
         }
 
         /// <summary>WPF MainWindow.Companion: only decades and the maximum celebrate.</summary>

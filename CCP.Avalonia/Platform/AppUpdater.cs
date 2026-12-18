@@ -248,14 +248,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _ = QueueBrowserResetNoticeAsync(shell, () => closed);
                 _ = QueueHomeProfileNoticeAsync(shell, () => closed);
 
-                var info = await CheckAsync(force: false);
-                if (info?.IsNewer != true) return;
-                shell.ShowUpdatePill(info.Version);
-
-                // Stricter than WPF (App.xaml.cs:5627 queues at once): held while the age gate is unanswered. Not held
-                // for a hidden panel: WPF's ladder reads IsLoaded, so a tray start gets the offer (ShowDialogSafe).
                 while (!closed && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
+                if (closed) return;
+                var info = await CheckAsync(force: false);
+                if (closed || info?.IsNewer != true) return;
+                shell.ShowUpdatePill(info.Version);
                 if (!closed) StartupLadder.EnqueueModal("update-available", 80, async () =>
                 {
                     if (CoreSettings.Current.HasAcceptedAgeVerification && !_busy && !_offered)
@@ -401,6 +399,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static async Task OfferAsync(Window owner, UpdateInfo info)
         {
             if (_busy) return;
+            // Row B254: the update is a door out of a Lockdown (its installer hides every window and exits past the
+            // exit's Lockdown refusal), so under a Lockdown no offer opens; nothing is marked offered or skipped, and
+            // the pill and the next start offer it again once the Lockdown is over.
+            if (MainShellWindow.LockdownActive) { Log.Information("Update offer held: a Lockdown is running"); return; }
             _offered = true;
             _busy = _offering = true;
             try
@@ -538,17 +540,24 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private static async Task DownloadAndRunAsync(Window owner, UpdateInfo info)
         {
+            // Row C74: a Lockdown that started behind an open offer: the Install hides no window and downloads nothing.
+            if (MainShellWindow.LockdownActive) { Log.Information("Update download held: a Lockdown is running"); return; }
             var progress = new UpdateProgressDialog { Topmost = true };
             // WPF :5071-5085 hides the main window and the avatar tube while it downloads; the
             // progress dialog stays up and owns the confirm (ShowDialog needs a visible owner).
-            var hidden = ((Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows
-                ?? Array.Empty<Window>()).Where(w => w.IsVisible).ToList();
+            var hidden = OpenWindows().Where(w => w.IsVisible).ToList();
             void Restore() { foreach (var w in hidden) try { w.Show(); } catch { } }
+            // Row C82: a Lockdown that starts during the download shows the hidden windows back at once; the install
+            // itself stays held by row B254 below.
+            var lockdown = LockdownService.Current;
+            void LockdownStarted() => Dispatcher.UIThread.Post(Restore);
             try
             {
                 var api = ApiBase() ?? throw new InvalidOperationException("No release feed in a sandboxed profile");
                 progress.Show();
                 foreach (var w in hidden) w.Hide();
+                if (lockdown != null) lockdown.LockdownActivated += LockdownStarted;
+                if (MainShellWindow.LockdownActive) Restore();
                 var fill = progress.FindControl<Border>("ProgressFill");
                 var installer = await DownloadInstallerAsync(api, info.Version, p => Dispatcher.UIThread.Post(() =>
                     progress.SetProgress(p / 100.0, (fill?.Parent as Control)?.Bounds.Width ?? 0)));
@@ -556,6 +565,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var go = await MessageDialog.AskYesNoAsync(progress, Loc.Get("title_ready_to_update"), Loc.Get("msg_ready_to_update"), MessageIcon.Question);
                 progress.Close();
                 if (!go) { Restore(); return; }
+                // Row B254: a Lockdown started while the installer downloaded keeps the installer from running.
+                if (MainShellWindow.LockdownActive) { Log.Information("Update install held: a Lockdown is running"); Restore(); return; }
                 if (!RunInstallerSilentlyAndExit(installer, info.Version))
                 {
                     Restore();
@@ -569,7 +580,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 Restore();
                 UpdateFailedDialog.ShowFor(owner, Loc.Get("title_update_failed"), Loc.Get("msg_update_download_failed"), ex.Message);
             }
+            finally { if (lockdown != null) lockdown.LockdownActivated -= LockdownStarted; }
         }
+
+        /// <summary>Row C88, a test seam no product code assigns: the open windows the download hides, the app's own
+        /// list of windows.</summary>
+        internal static Func<System.Collections.Generic.IReadOnlyList<Window>> OpenWindows = () =>
+            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows ?? Array.Empty<Window>();
 
         /// <summary>Per-read stall window and retry backoff; tests shrink both.</summary>
         internal static TimeSpan StallTimeout = ReleaseFeed.DownloadStallTimeout;
@@ -645,7 +662,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             File.WriteAllText(helper, ReleaseFeed.BuildUpdateHelperScript(installerPath, installPath, Environment.ProcessId,
                 appExe, logPath, ReleaseFeed.AttemptResultFilePath(UserData), elevate), new UTF8Encoding(false));
 
-            var start = new ProcessStartInfo("cmd.exe", $"/c \"{helper}\"") { WindowStyle = ProcessWindowStyle.Hidden };
+            var start = new ProcessStartInfo(WindowsPrograms.Cmd, $"/d /c \"{helper}\"") { WindowStyle = ProcessWindowStyle.Hidden };
             if (elevate) { start.UseShellExecute = true; start.Verb = "runas"; }
             else { start.UseShellExecute = false; start.CreateNoWindow = true; }
 

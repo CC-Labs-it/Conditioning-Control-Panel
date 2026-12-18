@@ -55,6 +55,23 @@ namespace ConditioningControlPanel.Services
         internal static IReadOnlyList<string> Delete(string dir, Action<string, string?>? log = null)
         {
             var failed = new List<string>();
+            // Only incomplete copies. A retired folder may be the last good copy after a failed rollback.
+            foreach (var root in new[] { Path.Combine(dir, "mods-staging"), Path.Combine(dir, "mods", ".ccp-staging") })
+            {
+                try
+                {
+                    if (!Directory.Exists(root) || (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) continue;
+                    foreach (var staging in Directory.GetDirectories(root, "*.new"))
+                    {
+                        var parts = Path.GetFileName(staging).Split('.');
+                        if (parts.Length < 3 || parts[^2].Length != 8 || !Array.TrueForAll(parts[^2].ToCharArray(), Uri.IsHexDigit)
+                            || !LocalFileSafety.IsPlainChild(root, staging)) continue;
+                        try { Directory.Delete(staging, recursive: true); }
+                        catch (Exception ex) { failed.Add(staging); log?.Invoke(staging, ex.Message); }
+                    }
+                }
+                catch (Exception ex) { log?.Invoke(root, ex.Message); }
+            }
             foreach (var path in Leftovers(dir))
             {
                 try { File.Delete(path); log?.Invoke(path, null); }

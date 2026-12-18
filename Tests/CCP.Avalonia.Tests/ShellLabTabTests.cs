@@ -113,6 +113,8 @@ public sealed class ShellLabTabTests
         var second = Display(template, 2, new PixelRect(-2560, 0, 2560, 1440), false);
         Screen[] screens = { second, first };
         Assert.Same(first, WebcamScreens.Resolve(screens, "Primary"));
+        Assert.Same(second, WebcamScreens.Resolve(screens, @"\\.\DISPLAY2",
+            screen => ReferenceEquals(screen, second) ? @"\\.\display2" : @"\\.\DISPLAY1"));
         Assert.Same(first, WebcamScreens.Resolve(screens, "unplugged-display"));
         Assert.Same(second, WebcamScreens.Resolve(screens, WebcamScreens.Name(second)));
         Assert.Null(WebcamScreens.Resolve(Array.Empty<Screen>(), "Primary"));

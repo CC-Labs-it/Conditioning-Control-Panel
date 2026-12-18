@@ -93,7 +93,7 @@ internal static class Win32Input
             VideoDiag.Log("PANIC", "Escape left to the surface with the keyboard (it drops an edit or closes a popup) - not a panic press");
             return;
         }
-        Log.Information("Panic trigger: WH_KEYBOARD_LL key press");
+        VideoDiag.Log("PANIC", "Panic trigger: WH_KEYBOARD_LL key press");
         // WPF MainWindow.xaml.cs:992-994: received, then queued; "handling" missing after them = a wedged UI thread.
         VideoDiag.Log("PANIC", $"panic key '{s.PanicKey}' RECEIVED by the global hook - queueing handler");
         PanicWatchdog.QueueWatched(onPanicPress);   // #919b: torn down off-thread if the UI never runs it

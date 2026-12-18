@@ -106,6 +106,199 @@ public sealed class MainShellChromeC5Tests
         Assert.Equal(Loc.Get("label_start"), label.Text);
     });
 
+    /// <summary>Row B157: after a stop with a step that threw, the engine reads stopped but the Start button keeps
+    /// offering Stop (a press then runs the stop again, never a start); a clean stop gives Start back.</summary>
+    [Fact]
+    public Task AStopThatDidNotFinishKeepsTheButtonOnStop() => Run(shell =>
+    {
+        var icon = shell.FindControl<TextBlock>("TxtStartIcon")!;
+        var label = shell.FindControl<TextBlock>("TxtStartLabel")!;
+        try
+        {
+            Assert.False(CoreEngine.IsRunning);
+            CoreEngine.MarkStopIncomplete();
+            shell.UpdateStartButton(force: true);
+            Assert.Equal("■", icon.Text);
+            Assert.Equal(Loc.Get("label_stop"), label.Text);
+
+            CoreEngine.Stop();   // clean: the mark goes and the hook repaints Start
+            Assert.False(CoreEngine.StopIncomplete);
+            shell.UpdateStartButton(force: true);
+            Assert.Equal("▶", icon.Text);
+        }
+        finally { if (CoreEngine.StopIncomplete) CoreEngine.Stop(); }
+    });
+
+    /// <summary>Rows C53 and C56: a step of the stopped hook that throws on every stop. The stopped event's subscribers
+    /// already see the mark (C56); a press from the marked state runs the stop once more and gives Start back, so the
+    /// member is never stuck with Stop (C53).</summary>
+    [Fact]
+    public Task AStopThatFailsEveryTime_IsRunOnceMoreThenStartIsOffered() => Run(shell =>
+    {
+        var icon = shell.FindControl<TextBlock>("TxtStartIcon")!;
+        int stops = 0;
+        var markSeenByEvent = false;
+        Action thrower = () => throw new InvalidOperationException("a hook step that always throws");
+        EventHandler counter = (_, _) => { stops++; markSeenByEvent = CoreEngine.StopIncomplete; };
+        var oldHook = CoreEngine.StoppedHook;
+        CoreEngine.StoppedHook = shell.OnEngineStopped;   // the app wires this at start-up
+        global::ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.AudioSettingsBinder.Changed += thrower;
+        shell.EngineStopped += counter;
+        try
+        {
+            Assert.False(CoreEngine.IsRunning);
+            CoreEngine.Stop();
+            Assert.Equal(1, stops);
+            Assert.True(CoreEngine.StopIncomplete);
+            Assert.True(markSeenByEvent);   // C56: marked inside the step's catch, before the stopped event
+
+            shell.FindControl<Button>("BtnStart")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, stops);                    // the stop ran once more
+            Assert.False(CoreEngine.StopIncomplete);   // and the mark is gone whatever its result
+            Assert.False(CoreEngine.IsRunning);
+            Assert.Equal("▶", icon.Text);              // the next press starts
+        }
+        finally
+        {
+            global::ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.AudioSettingsBinder.Changed -= thrower;
+            shell.EngineStopped -= counter;
+            if (CoreEngine.StopIncomplete) CoreEngine.Stop();
+            CoreEngine.StoppedHook = oldHook;
+        }
+    });
+
+    /// <summary>Row C64: the scheduler's window end stopped the engine and kept the session running, and a step of that
+    /// stop failed. The member's press on Start runs the engine's stop once more and never pauses the session: no
+    /// pause is counted and the session runs on.</summary>
+    [Fact]
+    public Task TheRepeatedStop_NeverPausesARunningSession() => Run(shell =>
+    {
+        var oldSessions = global::ConditioningControlPanel.Avalonia.App.Sessions;
+        var oldHook = CoreEngine.StoppedHook;
+        var (oldRunningProvider, oldPausedProvider) = (CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider);
+        var runner = new SessionRunner(new SessionLogService());
+        var isRunning = typeof(SessionRunner).GetProperty(nameof(SessionRunner.IsRunning))!;
+        isRunning.SetValue(runner, true);   // a session running, not paused; its timeline never started
+        typeof(SessionRunner).GetProperty(nameof(SessionRunner.CurrentSession))!.SetValue(runner, new Session { Name = "c64", DurationMinutes = 10 });
+        try
+        {
+            global::ConditioningControlPanel.Avalonia.App.Sessions = runner;
+            CoreEngine.StoppedHook = shell.OnEngineStopped;   // the app wires this at start-up
+            Assert.False(CoreEngine.IsRunning);
+            CoreEngine.MarkStopIncomplete();
+            shell.FindControl<Button>("BtnStart")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(CoreEngine.StopIncomplete);   // the stop ran once more and the mark is gone
+            Assert.Equal(0, runner.PauseCount);
+            Assert.False(runner.IsPaused);
+            Assert.True(runner.IsRunning);
+        }
+        finally
+        {
+            CoreEngine.StoppedHook = oldHook;
+            isRunning.SetValue(runner, false);
+            global::ConditioningControlPanel.Avalonia.App.Sessions = oldSessions;
+            (CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider) = (oldRunningProvider, oldPausedProvider);
+            if (CoreEngine.StopIncomplete) CoreEngine.Stop();
+        }
+    });
+
+    /// <summary>Row C65: the scheduler's window-end stop (it keeps the session) with a Dare interrupt that throws; the
+    /// engine's own stop still runs.</summary>
+    [Fact]
+    public Task AKeepingSessionStopWhoseDareInterruptThrows_StillStopsTheEngine() => Run(_ =>
+    {
+        var oldInterrupt = MainShellWindow.KeepingSessionDareInterrupt;
+        var running = typeof(CoreEngine).GetField("_running", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        try
+        {
+            MainShellWindow.KeepingSessionDareInterrupt = () => throw new InvalidOperationException("a stand-in interrupt that throws");
+            running.SetValue(null, true);
+            try { MainShellWindow.StopEngineKeepingSession(); } catch (InvalidOperationException) { }
+            Assert.False(CoreEngine.IsRunning);   // the engine's stop ran
+        }
+        finally
+        {
+            MainShellWindow.KeepingSessionDareInterrupt = oldInterrupt;
+            running.SetValue(null, false);
+            if (CoreEngine.StopIncomplete) CoreEngine.Stop();
+        }
+    });
+
+    /// <summary>Row C55: the session's pause throws inside StopEngine (a stand-in Brain Drain stop, which the pause
+    /// calls bare); the engine's own stop still runs.</summary>
+    [Fact]
+    public Task AStopWhoseSessionPauseThrows_StillStopsTheEngine() => Run(_ =>
+    {
+        var oldSessions = global::ConditioningControlPanel.Avalonia.App.Sessions;
+        // Row C66: the runner's constructor points the two shared session providers at itself; put back below.
+        var (oldRunningProvider, oldPausedProvider) = (CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider);
+        var oldDrain = CoreEngine.StopBrainDrain;
+        var running = typeof(CoreEngine).GetField("_running", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var runner = new SessionRunner(new SessionLogService());
+        var isRunning = typeof(SessionRunner).GetProperty(nameof(SessionRunner.IsRunning))!;
+        isRunning.SetValue(runner, true);   // a session running, not paused; its timeline never started
+        typeof(SessionRunner).GetProperty(nameof(SessionRunner.CurrentSession))!.SetValue(runner, new Session { Name = "c55", DurationMinutes = 10 });
+        try
+        {
+            global::ConditioningControlPanel.Avalonia.App.Sessions = runner;
+            CoreEngine.StopBrainDrain = () => throw new InvalidOperationException("a stand-in stop that throws");
+            running.SetValue(null, true);
+            MainShellWindow.StopEngine();
+            Assert.True(runner.IsPaused);         // the pause ran up to its throw
+            Assert.False(CoreEngine.IsRunning);   // and the engine's stop still ran
+        }
+        finally
+        {
+            CoreEngine.StopBrainDrain = oldDrain;
+            running.SetValue(null, false);
+            isRunning.SetValue(runner, false);
+            global::ConditioningControlPanel.Avalonia.App.Sessions = oldSessions;
+            (CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider) = (oldRunningProvider, oldPausedProvider);
+            if (CoreEngine.StopIncomplete) CoreEngine.Stop();
+        }
+    });
+
+    /// <summary>Row C53: under a Lockdown, a press from the marked state with nothing running is no escape attempt (the
+    /// refusal is for a running engine); the stop runs once more and Start comes back.</summary>
+    [Fact]
+    public Task UnderLockdown_APressFromTheMarkedStateIsNoEscapeAttempt() => Run(shell =>
+    {
+        var s = CoreSettings.Current;
+        var oldPath = LockdownService.RecoveryPathForTests;
+        var prev = LockdownService.Current;
+        var tmp = System.IO.Directory.CreateTempSubdirectory("ccp-c53-").FullName;
+        var ld = new LockdownService();
+        var attempts = 0;
+        Action<global::ConditioningControlPanel.Services.Possession.EscapeAttempt> noted = _ => attempts++;
+        try
+        {
+            LockdownService.RecoveryPathForTests = System.IO.Path.Combine(tmp, "lockdown_recovery.json");
+            (s.LockdownForceStrictLock, s.LockdownDisablePanicKey, s.LockdownTripwiresEnabled) = (false, false, true);
+            LockdownService.Current = ld;
+            ld.EscapeAttempted += noted;
+            ld.Activate(TimeSpan.FromMinutes(30));
+            Assert.True(ld.IsActive);
+            Assert.False(CoreEngine.IsRunning);
+            CoreEngine.MarkStopIncomplete();
+
+            shell.FindControl<Button>("BtnStart")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, attempts);
+            Assert.False(CoreEngine.StopIncomplete);
+        }
+        finally
+        {
+            ld.EscapeAttempted -= noted;
+            ld.Deactivate();
+            ld.Dispose();
+            LockdownService.Current = prev;
+            LockdownService.RecoveryPathForTests = oldPath;
+            if (CoreEngine.StopIncomplete) CoreEngine.Stop();
+            try { System.IO.Directory.Delete(tmp, true); } catch { }
+        }
+    });
+
     /// <summary>Item 8: WPF WindowChrome.cs:45-52 (Left = x - Width/2, Top = y - 15), in device pixels.</summary>
     [Theory]
     [InlineData(1.0, 400, -5)]    // 100 %: exactly WPF's numbers

@@ -16,6 +16,28 @@ public sealed class ScreenOcrServiceTests
         Task.FromResult<IReadOnlyList<ScreenOcrService.Word>>(words);
 
     [Fact]
+    public async Task HungWindowsReadsCancelTheHelperCountAsFailuresAndReleaseTheScanner()
+    {
+        int calls = 0, delivered = 0;
+        var cancellations = new List<CancellationToken>();
+        using var service = new ScreenOcrService(token =>
+            WindowsOcrSource.ScanWithDeadline(token, lifetime =>
+            {
+                if (++calls > 3) return Task.FromResult("[]");
+                cancellations.Add(lifetime);
+                return new TaskCompletionSource<string>().Task; // a helper ignoring cancellation
+            }, TimeSpan.FromMilliseconds(20)),
+            () => true, (_, _) => { delivered++; return Task.FromResult(false); });
+        service.Sync(true, true, 60000);
+        for (var i = 0; i < 3; i++) await service.TickAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(3, service.ConsecutiveFailures);
+        Assert.All(cancellations, token => Assert.True(token.IsCancellationRequested));
+        await service.TickAsync();
+        Assert.Equal(1, delivered);
+        Assert.Equal(0, service.ConsecutiveFailures);
+    }
+
+    [Fact]
     public async Task SwitchesAccessAndInterval()
     {
         var access = true;

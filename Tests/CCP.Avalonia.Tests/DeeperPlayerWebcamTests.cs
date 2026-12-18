@@ -133,7 +133,12 @@ public sealed class DeeperPlayerWebcamTests
             Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("deeper_player_btn_eye_tracking_stop"), stopLabel.Source);
             Assert.IsType<IconGlyph>(stopLabel.Children[0]);
             player.Close();
-            await Task.Delay(300);
+            await Until(() => !WebcamTracker.Instance.IsRunning && !WebcamTracker.Instance.IsStarting);
+            // A new camera run started outside this player survives the next player's close.
+            Assert.True(await WebcamTracker.Instance.StartAsync());
+            var dare = new AvaloniaDareCameraProbe();
+            Assert.False(dare.TryStart());
+            dare.Stop();
             Assert.True(WebcamTracker.Instance.IsRunning);
             var second = new EnhancementPlayerWindow(WebcamEnhancement(), null);
             try
@@ -201,7 +206,7 @@ public sealed class DeeperPlayerWebcamTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task CloseDuringStartRespectsOrigin(bool fromBanner) => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task CloseDuringStartReleasesEitherOwnedCamera(bool fromBanner) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         Setup();
         var settings = CoreSettings.Current;
@@ -231,12 +236,7 @@ public sealed class DeeperPlayerWebcamTests
             await Until(() => source.Opens > 0);
             player.Close();
             release.Set();
-            if (fromBanner)
-            {
-                await Until(() => !WebcamTracker.Instance.IsStarting);
-                Assert.False(WebcamTracker.Instance.IsRunning);
-            }
-            else await Until(() => WebcamTracker.Instance.IsRunning && !WebcamTracker.Instance.IsStarting);
+            await Until(() => !WebcamTracker.Instance.IsRunning && !WebcamTracker.Instance.IsStarting);
         }
         finally
         {
@@ -292,9 +292,9 @@ public sealed class DeeperPlayerWebcamTests
             Assert.Null(EnhancementHostService.WebcamProvider);
             await FailedStartReportsError();
             Assert.Null(EnhancementHostService.WebcamProvider);
-            await CloseDuringStartRespectsOrigin(false);
+            await CloseDuringStartReleasesEitherOwnedCamera(false);
             Assert.Null(EnhancementHostService.WebcamProvider);
-            await CloseDuringStartRespectsOrigin(true);
+            await CloseDuringStartReleasesEitherOwnedCamera(true);
             Assert.Null(EnhancementHostService.WebcamProvider);
             await BannerIsOfferedOnlyOnceAndButtonRequiresWebcam();
             Assert.Null(EnhancementHostService.WebcamProvider);
@@ -373,7 +373,7 @@ public sealed class DeeperPlayerWebcamTests
             banner.IsVisible = false;
             player.PlayerKey(Key.Space); // pause
             typeof(EnhancementPlayerWindow).GetMethod("UpdateHostUi", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object?[] { WebcamEnhancement(), null });
-            typeof(EnhancementPlayerWindow).GetMethod("OnVideoWebMessage", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object?[] { "ccp_key:Space:0:0" });
+            typeof(EnhancementPlayerWindow).GetMethod("OnVideoWebMessage", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object?[] { player.VideoKeyPrefix + "ccp_key:Space:0:0" });
             Assert.True(banner.IsVisible);
             typeof(EnhancementPlayerWindow).GetMethod("UpdateHostUi", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object?[] { new Enhancement(), null });
             Tick(player);

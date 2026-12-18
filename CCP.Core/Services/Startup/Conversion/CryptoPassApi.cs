@@ -25,7 +25,7 @@ namespace ConditioningControlPanel.Services.Startup.Conversion
     public static class CryptoPassApi
     {
         public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(8);
-        private static readonly HttpClient Http = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        private static readonly HttpClient Http = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
 
         private static readonly Regex Shape = new(
             "^CCP-(BASIC|PRIME)-[1-9][0-9]{0,2}[MD](-[2-9A-HJ-NP-Z]{4}){4}$", RegexOptions.CultureInvariant);

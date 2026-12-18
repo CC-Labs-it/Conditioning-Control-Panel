@@ -445,13 +445,14 @@ namespace ConditioningControlPanel.Services
             // rest of the session. Going through the shell drops it back to the logged-on user's
             // medium-integrity token, which is what every other launch of the app uses.
             var relaunch = elevated
-                ? "start \"\" explorer.exe \"%APPEXE%\""
+                ? $"start \"\" \"{WindowsPrograms.Explorer}\" \"%APPEXE%\""
                 : "start \"\" \"%APPEXE%\"";
 
             var lines = new[]
             {
                 "@echo off",
                 "setlocal enableextensions",
+                WindowsPrograms.UseSystemDirectory,
                 $"set \"LOG={logPath}\"",
                 $"set \"APPEXE={appExe}\"",
                 $"set \"INSTALLER={installerPath}\"",
@@ -462,14 +463,14 @@ namespace ConditioningControlPanel.Services
                 // iterations (~1min) so a reused PID can never hang this forever.
                 "set /a tries=0",
                 ":waitloop",
-                $"tasklist /FI \"PID eq {pid}\" /NH 2>nul | find \"{pid}\" >nul",
+                WindowsPrograms.WaitForPid(pid),
                 "if errorlevel 1 goto gone",
                 "set /a tries+=1",
                 "if %tries% GEQ 30 (",
                 "  echo [update-helper] wait timed out, proceeding anyway >> \"%LOG%\"",
                 "  goto gone",
                 ")",
-                "ping 127.0.0.1 -n 2 >nul",
+                WindowsPrograms.Delay,
                 "goto waitloop",
                 ":gone",
                 "echo [update-helper] old app exited (tries=%tries%), running installer >> \"%LOG%\"",

@@ -467,6 +467,7 @@ internal static partial class FriendsLanding
         try
         {
             var s = CoreSettings.Current;
+            if (incoming && ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return;
             // WPF Services/Friends/FriendsSfx.cs:47-51: silence under output suppression, video or Emi hold.
             if (s.MasterVolume <= 0 || CoreAudio.IsOutputSuppressed || CoreEngine.Video?.IsPlaying == true
                 || ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.Instance.HoldActive) return;

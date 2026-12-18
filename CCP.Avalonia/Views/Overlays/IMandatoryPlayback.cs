@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia.Threading;
 using LibVLCSharp.Shared;
 using Serilog;
@@ -25,11 +27,26 @@ internal sealed class NativeMandatoryPlayback : IMandatoryPlayback
 {
     private readonly MediaPlayer player;
     private readonly AudioTrackFocus _audio;
-    private bool _disposed;
+    private volatile bool _disposed, _playing, _seekable, _hasVideo;
+    private long _time, _length;
+    private readonly object _seekGate = new();
+    private int _seekGeneration;
 
     public NativeMandatoryPlayback(MediaPlayer player)
     {
         this.player = player;
+        // The 250 ms UI watch and floating windows sample these values. No decoder round
+        // trip on that thread, and no LibVLC calls inside LibVLC's own event callbacks.
+        player.TimeChanged += (_, e) => Interlocked.Exchange(ref _time, e.Time);
+        player.LengthChanged += (_, e) => Interlocked.Exchange(ref _length, e.Length);
+        player.Playing += (_, _) => _playing = true;
+        player.Paused += (_, _) => _playing = false;
+        player.EndReached += (_, _) => _playing = false;
+        player.Stopped += (_, _) => _playing = false;
+        player.EncounteredError += (_, _) => _playing = false;
+        player.SeekableChanged += (_, e) => _seekable = e.Seekable != 0;
+        player.ESAdded += (_, e) => { if (e.Type == TrackType.Video) _hasVideo = true; };
+        player.Vout += (_, e) => { if (e.Count > 0) _hasVideo = true; };
         _audio = new(() => player.AudioTrack, player.SetAudioTrack, () => player.AudioTrackDescription.Select(d => d.Id));
         // LibVLC picks the track after Play: a silenced player deselects it as it is chosen, not at the next watch tick.
         player.ESSelected += (_, e) =>
@@ -42,16 +59,38 @@ internal sealed class NativeMandatoryPlayback : IMandatoryPlayback
         };
     }
 
-    public long Time { get => player.Time; set => player.Time = value; }
-    public long Length => player.Length;
-    public bool IsPlaying => player.IsPlaying;
-    public bool IsSeekable => player.IsSeekable;
-    public bool HasVideo => player.VideoTrackCount != 0;
+    public long Time
+    {
+        get => Interlocked.Read(ref _time);
+        set
+        {
+            var generation = Interlocked.Increment(ref _seekGeneration);
+            _ = Task.Run(() =>
+            {
+                lock (_seekGate)
+                {
+                    if (_disposed || generation != Volatile.Read(ref _seekGeneration)) return;
+                    try { player.Time = value; }
+                    catch (Exception ex) { Log.Debug(ex, "VideoService: native seek failed"); }
+                }
+            });
+        }
+    }
+    public long Length => Interlocked.Read(ref _length);
+    public bool IsPlaying => _playing;
+    public bool IsSeekable => _seekable;
+    public bool HasVideo => _hasVideo;
     public void SetPause(bool paused) => player.SetPause(paused);
     public void SetAudioOff(bool off) => _audio.Set(off);
     internal void PrepareForTeardown() => _disposed = true;
     public void Stop() => player.Stop();
-    public void Dispose() { _disposed = true; player.Dispose(); }
+    public void Dispose()
+    {
+        _disposed = true;
+        // Stop is allowed to break a wedged seek. Native disposal runs only on the
+        // retirement worker and must not free a player still in use by that seek.
+        lock (_seekGate) player.Dispose();
+    }
 }
 
 /// <summary>WPF ApplyPrimaryAudioTrack (VideoService.FloatingInstances.cs:378-401): silence ONE player through its own

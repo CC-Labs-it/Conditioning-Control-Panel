@@ -14,14 +14,22 @@ namespace ConditioningControlPanel.Avalonia.Platform
     {
         private const string FileName = "conditioning-control-panel.desktop";
 
-        /// <summary>Test seam: the autostart folder. Null means the XDG location.</summary>
+        /// <summary>Test seam: the autostart folder. Null means a CCP_USERDATA_DIR sandbox's own folder, else the
+        /// XDG location.</summary>
         internal static string? DirectoryOverride { get; set; }
 
+        /// <summary>Row B258 c: a sandboxed run (kc, tests, probes, desk runs) never rewrites or deletes the member's
+        /// real autostart entry, the rule its Windows twin (WindowsStartupShortcut.StartupFolder) already has.</summary>
         internal static string EntryPath
         {
             get
             {
-                var dir = DirectoryOverride;
+                // Row C76: only a value the profile resolver takes as a sandbox (rooted) redirects the entry; a blank or
+                // relative one is the real profile there, so the member's own entry stays where it is.
+                var dir = DirectoryOverride
+                    ?? (Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is { Length: > 0 } root && CorePaths.UserDataFor(root) == root
+                        ? Path.Combine(root, "shortcuts", "autostart")
+                        : null);
                 if (dir is null)
                 {
                     var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");

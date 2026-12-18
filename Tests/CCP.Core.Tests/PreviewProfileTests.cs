@@ -40,7 +40,9 @@ public class PreviewProfileTests : IDisposable
         // This test host has no marker: every head keeps WPF's folder.
         Assert.False(PreviewProfile.IsActive);
         Assert.Equal(CorePaths.WpfUserData, CorePaths.UserDataFor(null));
-        Assert.Equal(CorePaths.WpfRoamingData, CorePaths.LegacyRoamingData);
+        Assert.Equal(CorePaths.RoamingData, CorePaths.LegacyRoamingData);
+        if (CorePaths.UserData != CorePaths.WpfUserData)
+            Assert.NotEqual(CorePaths.WpfRoamingData, CorePaths.LegacyRoamingData);
     }
 
     [Fact]
@@ -172,7 +174,7 @@ public class InstallerPreviewContractTests
         Assert.Contains("RestartApplications=no", own);
     }
 
-    // Owner, 2026-12-14: the replacing Setup takes the Preview install and its profile copy away, and nothing else.
+    // The replacing Setup keeps the Preview profile as a local backup.
     [Fact]
     public void TheReplacingSetupRemovesThePreviewAndOnlyThePreview()
     {
@@ -185,8 +187,10 @@ public class InstallerPreviewContractTests
         Assert.Contains(Directive(pv, "AppId").Substring(1) + "_is1", body);
         Assert.Contains(@"{localappdata}\" + Define(pv, "PreviewDataFolder") + "'", body);
         Assert.Contains("/VERYSILENT /SUPPRESSMSGBOXES /NORESTART", body);
-        // One folder is deleted, and it is never the normal profile; no question is asked.
-        Assert.Equal(1, Regex.Matches(body, "DelTree\\(").Count);
+        Assert.DoesNotContain("DelTree(", body);
+        Assert.Contains("RenameFile(PreviewData, BackupPath)", body);
+        Assert.Contains("GetDateTimeString('yyyymmdd-hhnnss'", body);
+        Assert.Contains("while DirExists(BackupPath) or FileExists(BackupPath)", body);
         Assert.DoesNotContain(@"\ConditioningControlPanel'", body);
         Assert.DoesNotContain("MsgBox", body);
         // It runs in the post-install step of the same Setup.

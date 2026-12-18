@@ -276,44 +276,100 @@ namespace ConditioningControlPanel.Services.Moderation
         }
 
         /// <summary>
+        /// Row B76: 7.4.9 kept this file in the local folder and 5a6f9880e4 moved it back to the roaming folder where
+        /// the old app kept it, so a member's strikes and a running cooldown from a 7.4.9 run sit in the local file.
+        /// Call once after <see cref="LoadFromDisk"/> with that other file: its state is merged in (each hit counted
+        /// as often as the file that has it more often, so a second adoption adds nothing; the later cooldown wins),
+        /// saved here at once, and the other file deleted only after that save. A file that cannot be read is left
+        /// for the next launch; a broken one is deleted. Returns true when it adopted a file.
+        /// </summary>
+        public bool AdoptOnce(string otherPath)
+        {
+            try
+            {
+                if (string.Equals(Path.GetFullPath(otherPath), Path.GetFullPath(_persistencePath), StringComparison.OrdinalIgnoreCase)
+                    || !File.Exists(otherPath)) return false;
+                string json;
+                try { json = File.ReadAllText(otherPath); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+                ModerationCounterPersistedState? other = null;
+                try { if (!string.IsNullOrWhiteSpace(json)) other = JsonConvert.DeserializeObject<ModerationCounterPersistedState>(json); }
+                catch (JsonException) { }
+                if (other != null)
+                {
+                    lock (_lock)
+                    {
+                        var cutoff = DateTime.UtcNow.AddMinutes(-WindowMinutes);
+                        var theirs = new Dictionary<DateTime, int>();
+                        foreach (var s in other.Hits ?? new List<string>())
+                            if (DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.RoundtripKind, out var ts)
+                                && ts.ToUniversalTime() is var utc && utc >= cutoff)
+                                theirs[utc] = theirs.TryGetValue(utc, out var c) ? c + 1 : 1;
+                        foreach (var (at, count) in theirs)
+                        {
+                            var mine = 0;
+                            foreach (var h in _hits) if (h == at) mine++;
+                            for (var i = mine; i < count; i++) _hits.Add(at);
+                        }
+                        _hits.Sort();
+                        if (!string.IsNullOrEmpty(other.CooldownEndsAt)
+                            && DateTime.TryParse(other.CooldownEndsAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var endsAt)
+                            && endsAt.ToUniversalTime() is var end && end > DateTime.UtcNow
+                            && (_cooldownEndsAt == null || end > _cooldownEndsAt.Value))
+                            _cooldownEndsAt = end;
+                        _warningShown = _hits.Count >= WarningThreshold || _cooldownEndsAt != null;
+                    }
+                    if (!WriteNow(_persistencePath, Snapshot())) return false;   // keep the other file for the next launch
+                }
+                try { File.Delete(otherPath); } catch { }
+                return other != null;
+            }
+            catch { return false; }
+        }
+
+        private ModerationCounterPersistedState Snapshot()
+        {
+            lock (_lock)
+            {
+                var hits = new List<string>(_hits.Count);
+                foreach (var t in _hits) hits.Add(t.ToUniversalTime().ToString("o"));
+                return new ModerationCounterPersistedState
+                {
+                    Hits = hits,
+                    CooldownEndsAt = _cooldownEndsAt?.ToUniversalTime().ToString("o"),
+                };
+            }
+        }
+
+        private static bool WriteNow(string path, ModerationCounterPersistedState payload)
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+                var json = JsonConvert.SerializeObject(payload, Formatting.Indented);
+                File.WriteAllText(path, json);
+                return true;
+            }
+            catch
+            {
+                // Best-effort, same as ModerationLog.
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Snapshots current state under the lock then writes it on a thread-pool
         /// task. Best-effort; swallows IO errors.
         /// </summary>
         private void SaveToDiskAsync()
         {
-            List<string> hits;
-            string? cooldownIso;
-            lock (_lock)
-            {
-                hits = new List<string>(_hits.Count);
-                foreach (var t in _hits) hits.Add(t.ToUniversalTime().ToString("o"));
-                cooldownIso = _cooldownEndsAt?.ToUniversalTime().ToString("o");
-            }
-
-            var payload = new ModerationCounterPersistedState
-            {
-                Hits = hits,
-                CooldownEndsAt = cooldownIso,
-            };
+            var payload = Snapshot();
             var path = _persistencePath;
-
-            _ = Task.Run(() =>
-            {
-                try
-                {
-                    var dir = Path.GetDirectoryName(path);
-                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                    {
-                        Directory.CreateDirectory(dir);
-                    }
-                    var json = JsonConvert.SerializeObject(payload, Formatting.Indented);
-                    File.WriteAllText(path, json);
-                }
-                catch
-                {
-                    // Best-effort, same as ModerationLog.
-                }
-            });
+            _ = Task.Run(() => WriteNow(path, payload));
         }
     }
 }

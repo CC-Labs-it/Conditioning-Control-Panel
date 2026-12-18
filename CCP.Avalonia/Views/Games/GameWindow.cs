@@ -744,7 +744,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     });
                     break;
                 case "boot-error":
-                    Log.Warning("[Game] {Id}: page boot-error: {Msg}", Spec.Id, (string?)o["msg"]);
+                    Log.Warning("[Game] {Id}: page boot-error: {Msg}", Spec.Id, Controls.WebHost.CutPageLog((string?)o["msg"]));
                     if (Spec.Id == "arcademy") ArcademyBootFailed((string?)o["msg"]);
                     else Close();
                     break;
@@ -802,7 +802,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var frame = JObject.FromObject(init);
             // WPF BackRoomHostService.cs:684-686: the end card reads the current plan list.
             frame["plans"] = ConditioningControlPanel.Services.Vault.PlanCatalog.ToWire(ConditioningControlPanel.Services.Vault.PlanCatalog.Current);
-            var motion = CoreSettings.Current.MotionLevel;
+            // B31: the member's Motion setting, Full read as Reduced while Gentle Visuals is on (never the Windows flag).
+            var motion = ConditioningControlPanel.Services.Chaos.HostedPageMotion.ForPage(CoreSettings.Current.MotionLevel, CoreSettings.Current.GentleVisuals);
             frame["motion"] = motion.ToString().ToLowerInvariant();
             frame["reduced"] = motion != ConditioningControlPanel.Models.MotionLevel.Full;
             var settings = CoreSettings.Current;
@@ -904,6 +905,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             bool removed;
             lock (Open) removed = Open.Remove(w);
             if (removed) RaiseOpenStateChanged();
+            // Row C75: a mod pack that arrived while the Descent or the Arcademy was open waits for that window (B260 a);
+            // it is tried again as the window goes, and held again if something else still holds it.
+            if (removed && (w.IsDtrh || w.Spec.Id.Equals("arcademy", StringComparison.OrdinalIgnoreCase)))
+                try { Windows.MainShellWindow.RetryHeldPackArrivedChoice(); }
+                catch (Exception ex) { Log.Warning(ex, "[Game] held mod switch retry failed"); }
         }
 
         internal static bool IsAnyOpen() { lock (Open) return Open.Count > 0; }
@@ -920,6 +926,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         internal static void CloseAllForPanic()
         {
+            Platform.TcLegacySaveReader.Interrupt();
             ConditioningControlPanel.Services.Haptics.JustDropHapticDirector.Stop();
             _goonPanicEpoch++;
             ClearGoonPendingForPanic();

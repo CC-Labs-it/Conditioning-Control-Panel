@@ -65,7 +65,7 @@ namespace ConditioningControlPanel.Services.Packs
 
         private static HttpClient NewHttp()
         {
-            var h = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+            var h = new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromMinutes(30) };
             try
             {
                 h.DefaultRequestHeaders.Add("X-Client-Version", CoreReleaseContent.AppVersion);
@@ -444,7 +444,7 @@ namespace ConditioningControlPanel.Services.Packs
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
                 var err = TryRead<PackDownloadErrorResponse>(json);
-                var reset = DateTime.TryParse(err?.ResetTime, null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
+                var reset = DateTime.TryParse(err?.ResetTime, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
                     ? parsed : DateTime.UtcNow.AddHours(24);
                 throw new PackRateLimitException(err?.Message ?? "Download limit exceeded. Try again later.", reset);
             }

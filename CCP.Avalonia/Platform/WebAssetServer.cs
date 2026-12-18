@@ -153,7 +153,11 @@ public sealed class WebAssetServer : IDisposable
         _ = Task.Run(() => Loop(_relayListener, relay: true));
     }
 
-    static int Bind(ref HttpListener listener, int preferred = 0)
+    /// <summary>How many fresh ports the fallback tries before it gives up (row B71).</summary>
+    internal const int FallbackAttempts = 5;
+
+    /// <param name="probe">Test seam: names a free port (default: the loopback probe below).</param>
+    internal static int Bind(ref HttpListener listener, int preferred = 0, Func<int>? probe = null)
     {
         if (preferred is > 0 and <= 65535)
         {
@@ -167,14 +171,33 @@ public sealed class WebAssetServer : IDisposable
                 System.Threading.Thread.Sleep(250);
             }
         }
-        // ponytail: probe-then-bind can lose the port to another process in between; retry if that ever shows up.
+        // Row B71 (E5): probe-then-bind can lose the port to another process in between, and then every local page was
+        // dead for the run. A fresh probe and bind is tried up to five times; the last failure still throws, as before.
+        // Which port is preferred is unchanged: the saved one above first, a fresh one only after it.
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var port = (probe ?? ProbeFreePort)();
+                listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+                listener.Start();
+                return port;
+            }
+            catch (Exception ex) when (attempt < FallbackAttempts && ex is HttpListenerException or SocketException)
+            {
+                Log.Warning("Local page server: a fresh port could not be bound ({Error}); trying another", ex.Message);
+                listener.Close();
+                listener = new HttpListener();
+            }
+        }
+    }
+
+    static int ProbeFreePort()
+    {
         var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
-        return port;
+        try { return ((IPEndPoint)probe.LocalEndpoint).Port; }
+        finally { probe.Stop(); }
     }
 
     /// <summary>The relay url for one Scrolller media url (what a host frame carries after the rewrite), or null.</summary>
@@ -253,7 +276,19 @@ public sealed class WebAssetServer : IDisposable
         bool held = false;
         try
         {
-            if (relay) AddRelayCors(ctx.Response);   // a page on the other port reads every answer, the 503 included
+            string? relayPath = null;
+            if (relay)
+            {
+                relayPath = AdmitRelay(ctx);
+                if (relayPath == null) return;
+                AddRelayCors(ctx.Response);
+            }
+            else if (ctx.Request.HttpMethod == "OPTIONS")
+            {
+                Serve(ctx);
+                return;
+            }
+            else if (!Admit(ctx, out _)) return;
             held = relay ? slots.Wait(0) : await slots.WaitAsync(SlotWait, _closing.Token).ConfigureAwait(false);
             if (!held)
             {
@@ -261,7 +296,7 @@ public sealed class WebAssetServer : IDisposable
                 ctx.Response.Headers.Add("Retry-After", "2");
                 return;
             }
-            if (relay) await ServeRelayAsync(ctx).ConfigureAwait(false); else Serve(ctx);
+            if (relay) await ServeRelayAsync(ctx, relayPath!).ConfigureAwait(false); else Serve(ctx);
         }
         catch (Exception ex) { Log.Debug(ex, "WebAssetServer: request failed"); }
         finally
@@ -342,7 +377,7 @@ public sealed class WebAssetServer : IDisposable
                 res.Headers.Add("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
             }
         }
-        if (!Admit(ctx, out _)) return;
+        if (req.HttpMethod == "OPTIONS") { res.StatusCode = 403; return; }
         if (TryServeAvatar3d(ctx)) return;
         var path = ResolveFile(req.Url!.AbsolutePath, req.QueryString[PresetQuery]);
         if (path == null) { res.StatusCode = 404; return; }
@@ -379,15 +414,17 @@ public sealed class WebAssetServer : IDisposable
         var res = ctx.Response;
         if (!string.Equals(req.UserHostName, $"127.0.0.1:{RelayPort}", StringComparison.OrdinalIgnoreCase)) { res.StatusCode = 404; return null; }
         if (!IPAddress.IsLoopback(req.RemoteEndPoint.Address)) { res.StatusCode = 403; return null; }
+        var path = ScrolllerRelay.TakeToken(req.RawUrl, out var token);
+        if (path == null || !IsToken(token)) { res.StatusCode = 403; return null; }
         if (req.HttpMethod == "OPTIONS")
         {
+            AddRelayCors(res);
             res.StatusCode = 204;
             res.Headers.Add("Access-Control-Allow-Methods", "GET, HEAD");
             res.Headers.Add("Access-Control-Allow-Headers", "Range");
             return null;
         }
-        var path = ScrolllerRelay.TakeToken(req.RawUrl, out var token);
-        if ((req.HttpMethod != "GET" && req.HttpMethod != "HEAD") || path == null || !IsToken(token)) { res.StatusCode = 403; return null; }
+        if (req.HttpMethod != "GET" && req.HttpMethod != "HEAD") { res.StatusCode = 403; return null; }
         return path;
     }
 
@@ -417,9 +454,8 @@ public sealed class WebAssetServer : IDisposable
     /// is not Scrolller media (never an open proxy); 403 while the switch is off or when nothing is cached and no fresh
     /// fetch is allowed; otherwise the device cache's copy, with Range, always no-store.
     /// </summary>
-    async Task ServeRelayAsync(HttpListenerContext ctx)
+    async Task ServeRelayAsync(HttpListenerContext ctx, string relayPath)
     {
-        if (AdmitRelay(ctx) is not { } relayPath) return;
         var res = ctx.Response;
         var url = ScrolllerRelay.FromRelayPath(relayPath);
         var cached = url == null || !ScrolllerPolicy.Enabled ? null : ScrolllerCached(url);
@@ -935,6 +971,7 @@ public sealed class WebAssetServer : IDisposable
             res.StatusCode = 403;
             return;
         }
+        if (req.HttpMethod != "OPTIONS" && !Admit(ctx, out _)) return;
         AddRaceAtlasCors(req, res, Port);
         if (req.HttpMethod == "OPTIONS")
         {
@@ -943,7 +980,6 @@ public sealed class WebAssetServer : IDisposable
             res.StatusCode = 204;
             return;
         }
-        if (!Admit(ctx, out _)) return;
 
         var pxRaw = req.QueryString["px"];
         int tilePx;

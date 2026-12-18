@@ -47,7 +47,7 @@ public sealed class ChasterBillTests
     }
 
     /// <summary>A linked service, the tab on with prices, and a shown shell.</summary>
-    internal static async Task Run(Func<ChasterService, MainShellWindow, Task> body)
+    internal static async Task Run(Func<ChasterService, MainShellWindow, Task> body, bool launchShell = false)
     {
         AmbientBeatLoopsTests.Setup();
         var service = new SettingsService();
@@ -68,16 +68,31 @@ public sealed class ChasterBillTests
             () => new ChasterOptions(CoreSettings.Current.ChasterTabEnabled, CoreSettings.Current.ChasterLockId,
                 new HashSet<string>(CoreSettings.Current.ChasterPrices ?? new List<string>()), Paused: CoreSettings.Current.ChasterPaused));
         ChasterHead.Service = chaster;
-        var shell = new MainShellWindow();
+        var oldStartup = OperatingSystem.IsWindows() ? WindowsStartupShortcut.DirectoryOverride : XdgAutostart.DirectoryOverride;
+        var (oldRun, oldAuto) = (s.RunOnStartup, s.AutoStartEngine);
+        MainShellWindow? shell = null;
         try
         {
+            if (launchShell)
+            {
+                if (OperatingSystem.IsWindows()) WindowsStartupShortcut.DirectoryOverride = dir;
+                else XdgAutostart.DirectoryOverride = dir;
+                s.RunOnStartup = s.AutoStartEngine = false;
+            }
+            shell = launchShell ? MainShellWindow.CreateForLaunch() : new MainShellWindow();
             shell.Show();
             Dispatcher.UIThread.RunJobs();
             await body(chaster, shell);
         }
         finally
         {
-            shell.Close();
+            shell?.Close();
+            if (launchShell)
+            {
+                if (OperatingSystem.IsWindows()) WindowsStartupShortcut.DirectoryOverride = oldStartup;
+                else XdgAutostart.DirectoryOverride = oldStartup;
+                (s.RunOnStartup, s.AutoStartEngine) = (oldRun, oldAuto);
+            }
             ChasterHead.Service = null;
             chaster.Dispose();
             new SecretChasterTokenStore().Clear();

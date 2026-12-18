@@ -37,7 +37,7 @@ public class SparklesClaimServiceTests
         public Rig()
         {
             Service = new SparklesClaimService(new HttpClient(Handler), () => Identity, "http://127.0.0.1:9",
-                (a, sp) => Adopted.Add((a, sp)), (t, _) => { Waits.Add(t); return Task.CompletedTask; });
+                (a, sp) => Adopted.Add((a, sp)), (t, _) => { Waits.Add(t); return Task.CompletedTask; }, () => 1793283204000L);
         }
     }
     private static SparklesClaim Claim(string mode = "solo") => new(
@@ -223,9 +223,26 @@ public class SparklesClaimServiceTests
         Assert.Equal(SparklesClaimService.MaxAttempts, rig.Handler.Seen.Count);
         Assert.Single(rig.Handler.Seen.Select(s => (string?)JObject.Parse(s.Body)["claimId"]).Distinct());
         Assert.Equal(SparklesClaimService.MaxAttempts - 1, rig.Waits.Count);
-        Assert.All(rig.Waits, w => Assert.Equal(TimeSpan.FromMilliseconds(1500), w));
+        Assert.Equal(TimeSpan.FromSeconds(1.5), rig.Waits.First());
+        Assert.Equal(TimeSpan.FromSeconds(30), rig.Waits.Last());
         Assert.Empty(rig.Adopted);
     }
+    [Fact]
+    public async Task OutageAndRateLimitRecoverBeforeTheClaimExpires()
+    {
+        var rig = new Rig();
+        for (int i = 0; i < 6; i++)
+            rig.Handler.Replies.Enqueue((HttpStatusCode.ServiceUnavailable, "{}"));
+        rig.Handler.Replies.Enqueue((HttpStatusCode.TooManyRequests, """{"reason":"too_fast"}"""));
+        rig.Handler.Replies.Enqueue((HttpStatusCode.OK, FullReceipt));
+        Assert.True((await rig.Service.ClaimAsync(Claim())).Ok);
+        Assert.Single(rig.Adopted);
+        Assert.Single(rig.Handler.Seen.Select(s => s.Body).Distinct());
+        var stale = new Rig();
+        Assert.False((await stale.Service.ClaimAsync(Claim() with { EndedAt = 1793283204000L - 660000 })).Ok);
+        Assert.Empty(stale.Handler.Seen);
+    }
+
     [Fact]
     public async Task PendingThenAReceiptPaysOnce()
     {
@@ -262,9 +279,9 @@ public class SparklesClaimServiceTests
         var outcome = await rig.Service.ClaimAsync(Claim());
         Assert.Equal("unreachable", outcome.Reason);
         Assert.False(outcome.Ok || outcome.Adopted);
-        Assert.Equal(4, rig.Handler.Seen.Count);
+        Assert.Equal(SparklesClaimService.MaxAttempts, rig.Handler.Seen.Count);
         Assert.Single(rig.Handler.Seen.Select(s => s.Body).Distinct());
-        Assert.Equal(3, rig.Waits.Count);
+        Assert.Equal(SparklesClaimService.MaxAttempts - 1, rig.Waits.Count);
         Assert.Empty(rig.Adopted);
     }
     [Fact]

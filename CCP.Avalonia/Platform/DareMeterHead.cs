@@ -19,21 +19,36 @@ internal sealed class AvaloniaDareCameraProbe : IDareCameraProbe
     public bool FaceSeen => WebcamTracker.Instance.State == WebcamTrackingState.Tracking;
     public bool HeldOff => CoreSettings.Current?.CameraHeldOff == true;
 
+    private Task<bool>? _start;
+    private object? _owner;
+    internal bool StartFailed => _start is { IsCompleted: true } task && (!task.IsCompletedSuccessfully || !task.Result);
+
     public bool TryStart()
     {
         var cam = WebcamTracker.Instance;
-        if (cam.IsRunning) return true;
-        if (!WebcamConsent.IsCurrent(CoreSettings.Current)) return false;
-        // StartAsync reads the stop generation now, so a panic/Lockdown stop queued behind it wins.
-        _ = cam.StartAsync().ContinueWith(t => Log.Debug("Dares camera start failed: {E}", t.Exception?.GetBaseException().Message),
+        if (cam.IsRunning || cam.IsStarting || HeldOff || !WebcamConsent.IsCurrent(CoreSettings.Current)) return false;
+        _owner = new object();
+        _start = cam.StartOwnedAsync(_owner);
+        _ = _start.ContinueWith(t => Log.Debug("Dares camera start failed: {E}", t.Exception?.GetBaseException().Message),
             TaskContinuationOptions.OnlyOnFaulted);
         return true;
     }
 
     public void Stop()
     {
-        if (CoreSettings.Current?.FocusGazeEnabled == true) return;
-        _ = WebcamTracker.Instance.StopAsync();
+        if (_owner != null && _start != null) _ = ReleaseAsync(_owner, _start);
+        _owner = null;
+        _start = null;
+    }
+
+    private static async Task ReleaseAsync(object owner, Task<bool> start)
+    {
+        try
+        {
+            if (await start && CoreSettings.Current?.FocusGazeEnabled != true)
+                await WebcamTracker.Instance.StopOwnedAsync(owner);
+        }
+        catch (Exception ex) { Log.Debug(ex, "Dares camera release failed"); }
     }
 }
 
@@ -44,7 +59,12 @@ internal static class DareMeterHead
 
     internal static DareMeter? Meter { get; private set; }
     internal static DareMeterHooks? Hooks { get; private set; }
-    internal static DareCameraState CameraState => Hooks?.CameraState ?? DareCameraState.Idle;
+    private static AvaloniaDareCameraProbe? _probe;
+    internal static DareCameraState CameraState => Hooks?.CameraState switch
+    {
+        DareCameraState.Watching when _probe is { StartFailed: true, Running: false } => DareCameraState.Unavailable,
+        var state => state ?? DareCameraState.Idle
+    };
 
     internal static DareLive AppLive()
     {
@@ -63,7 +83,9 @@ internal static class DareMeterHead
     {
         Stop();
         Meter = meter ?? new DareMeter(new DareMeter.FileStore(Path.Combine(CorePaths.UserData, "dares_meter.json")));
-        Hooks = new DareMeterHooks(Meter, host ?? new AvaloniaHost(), camera ?? new AvaloniaDareCameraProbe(), now);
+        camera ??= new AvaloniaDareCameraProbe();
+        _probe = camera as AvaloniaDareCameraProbe;
+        Hooks = new DareMeterHooks(Meter, host ?? new AvaloniaHost(), camera, now);
         Hooks.Attach();
         _lockdown = LockdownService.Current;
         if (_lockdown != null) _lockdown.LockdownDeactivated += OnLockdownDeactivated;
@@ -93,6 +115,7 @@ internal static class DareMeterHead
         if (_lockdown != null) { _lockdown.LockdownDeactivated -= OnLockdownDeactivated; _lockdown = null; }
         try { Hooks?.Dispose(); } catch (Exception ex) { Log.Debug("Dares meter hooks dispose failed: {E}", ex.Message); }
         Hooks = null;
+        _probe = null;
         Meter = null;
     }
 

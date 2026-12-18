@@ -347,7 +347,8 @@ internal sealed partial class GameWindow
     internal static JObject RoomInitWire(AppSettings s, bool fullBreakout, string lang, IDictionary<string, string> lex,
         JToken? plans, string bubbleSkin, int[] racingTracks)
     {
-        var motion = s.MotionLevel;
+        // B31: the member's Motion setting, Full read as Reduced while Gentle Visuals is on (never the Windows flag).
+        var motion = ConditioningControlPanel.Services.Chaos.HostedPageMotion.ForPage(s.MotionLevel, s.GentleVisuals);
         return JObject.FromObject(new
         {
             type = "init",
@@ -379,7 +380,7 @@ internal sealed partial class GameWindow
     /// <summary>WPF SettingsMessage (:700-714), field for field.</summary>
     internal static JObject RoomSettingsWire(string type, AppSettings s, bool fullBreakout, string bubbleSkin)
     {
-        var motion = s.MotionLevel;
+        var motion = ConditioningControlPanel.Services.Chaos.HostedPageMotion.ForPage(s.MotionLevel, s.GentleVisuals);   // B31
         return JObject.FromObject(new
         {
             type, motion = motion.ToString().ToLowerInvariant(), intensity = BackRoomWire.IntensityWire(s, motion),

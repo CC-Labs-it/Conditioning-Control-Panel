@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 26 50" width="26" height="50">
+  <!-- Christmas dressing (ui/season-dress.js): a candy cane in the clip art's hand (assets/clipart/*.webp): dark ink outline,
+       flat fills, an opaque grey shadow down and right, one highlight. The hook curls to the right; the module mirrors it. -->
+  <defs>
+    <path id="cane" d="M7 46V13.5C7 6.6 19 6.6 19 13.5V16.5"/>
+    <pattern id="stripes" patternUnits="userSpaceOnUse" width="5.2" height="5.2" patternTransform="rotate(38)">
+      <rect width="5.2" height="5.2" fill="#fbf7ef"/>
+      <rect width="2.5" height="5.2" fill="#d92b45"/>
+    </pattern>
+  </defs>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <use xlink:href="#cane" href="#cane" transform="translate(1.7 1.7)" stroke="#c9c9c9" stroke-width="7.4"/>
+    <use xlink:href="#cane" href="#cane" stroke="#28232b" stroke-width="7.4"/>
+    <use xlink:href="#cane" href="#cane" stroke="url(#stripes)" stroke-width="4.4"/>
+    <path d="M5.6 43V14.2C5.8 10.6 8 8.6 10.6 8.2" stroke="#ffffff" stroke-opacity=".75" stroke-width="1"/>
+  </g>
+</svg>

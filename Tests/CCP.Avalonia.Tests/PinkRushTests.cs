@@ -163,4 +163,13 @@ public sealed class PinkRushTests
             return Task.CompletedTask;
         });
     }
+
+    // B32 (review G3): with Gentle Visuals off the wash is unchanged (peak at once, 500 ms out); under the switch it
+    // starts at nothing and rises over the switch's 300 ms rise floor before the same fade-out.
+    [Fact]
+    public void TheWashRisesFromNothingUnderGentleVisuals()
+    {
+        Assert.Equal((0.6, 0, 500), PinkRushHost.WashPlan(gentle: false));
+        Assert.Equal((0.0, ConditioningControlPanel.Services.Safety.GentleVisuals.RiseFloorMs, 500), PinkRushHost.WashPlan(gentle: true));
+    }
 }

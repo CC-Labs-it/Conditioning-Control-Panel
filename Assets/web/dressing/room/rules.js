@@ -97,6 +97,22 @@ export function putOnWorn(pieces, id, cat, rule) {
   return keepWearable(putOnPieces(pieces, id, cat), cat, rule);
 }
 
+// Only an explicit removal changes the fallback. Trying on a different item must leave it intact.
+export function removeWorn(look, previous, remove) {
+  look.pieces = look.pieces.filter((id) => !remove(id));
+  if (previous) previous.pieces = previous.pieces.filter((id) => !remove(id));
+}
+
+// A partial purchase leaves some pieces on trial. Restore the last outfit under the pieces she can now keep,
+// so a successful purchase wins over an older item in the same slot or one the wear index excludes.
+export function keptPieces(pieces, previous, mayKeep, cat, rule) {
+  const current = pieces.filter(mayKeep);
+  if (!previous || current.length === pieces.length) return current;
+  let kept = previous.filter(mayKeep);
+  for (const id of current) if (!kept.includes(id)) kept = putOnWorn(kept, id, cat, rule);
+  return kept;
+}
+
 /** What putting `id` on takes off of `pieces` (room ids, in the order she wears them): the room's slot rules first,
  * then the wear index's. Empty when `id` is worn already, unknown or a base piece. `cat` maps a room id to
  * { slot, base, clears, src, wid }; `rule(wid)` is the wear index entry of a wear piece. */

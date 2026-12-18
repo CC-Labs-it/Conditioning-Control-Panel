@@ -402,6 +402,7 @@ namespace ConditioningControlPanel.Services
             _serverAchievements = null;
             _pendingCosmeticsClear = false;   // never carry one account's unequip into the next
             LastSyncTime = null;
+            LastConfirmedPoints = null;
         }
 
         private static bool SignedIn(AppSettings s) => !s.OfflineMode && !string.IsNullOrEmpty(s.UnifiedId) && CoreAccount.IsLoggedIn;
@@ -473,7 +474,11 @@ namespace ConditioningControlPanel.Services
         // WPF Login.cs:175-181: only the post-login fallback can try without a profile read.
         internal Task<bool> PushAfterFailedReadAsync() => PushCoreAsync("after login", false, true);
 
-        private async Task<bool> PushCoreAsync(string reason, bool waitForGate, bool allowUnread)
+        internal Func<Func<bool>, Task<bool>>? ApplyOnUi { get; set; }
+        internal int? LastConfirmedPoints { get; private set; }
+        internal Task<bool> PushOnExitAsync() => PushCoreAsync("shutdown", false, false, shutdown: true);
+
+        private async Task<bool> PushCoreAsync(string reason, bool waitForGate, bool allowUnread, bool shutdown = false)
         {
             var s = CoreSettings.Current;
             var session = Volatile.Read(ref _sessionVersion);
@@ -482,6 +487,8 @@ namespace ConditioningControlPanel.Services
             var id = s.UnifiedId!;
             try
             {
+                if (session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || !SignedIn(s) || (!Loaded && !allowUnread)) return false;
                 if (LastSyncTime is { } last && UtcNow() - last < Cooldown) { Log.Debug("Profile sync skipped - cooldown active"); return false; }
                 if (SyncFailureBackoff.ShouldSkip(UtcNow(), _blockedUntilUtc, _backoffToken, s.AuthToken, _backoffOffset, ServerClock.Offset))
                 {
@@ -616,86 +623,98 @@ namespace ConditioningControlPanel.Services
                     if ((int)response.StatusCode is >= 400 and < 500) QueueStreakResolve(s, id, session);
                     return false;
                 }
-                LastSyncTime = UtcNow();
-                Interlocked.Increment(ref _syncSuccesses);
-                (_backoffFailures, _blockedUntilUtc) = (0, null);
-                _hasSyncError = false;
-                if (ConsecutiveSyncFailures > 0)
+                // The exit caller waits on the dispatcher. It only needs delivery, never a late profile mutation.
+                if (shutdown) return true;
+                bool ApplySuccess()
                 {
-                    ConsecutiveSyncFailures = 0;
-                    SyncHealthChanged?.Invoke(this, 0);
-                }
-                // The clear has reached the server; an empty loadout goes back to meaning "no change" (WPF).
-                if (clearing && cosmetics?.IsEmpty == true) _pendingCosmeticsClear = false;
-                Log.Information("V2 Profile synced successfully ({Bytes} bytes)", json.Length);
-                int? stageDue = null;
-                var countdownApplied = false;
-                var replyStartLevel = s.PlayerLevel;
-                var replyStartXp = s.PlayerXP;
-                try
-                {
-                    var reply = JObject.Parse(json);
-                    // WPF ProfileSyncService.cs:1874: ownership precedes other response flags.
+                    if ((!Loaded && !allowUnread) || !SignedIn(s) || !ReferenceEquals(s, CoreSettings.Current)
+                        || session != Volatile.Read(ref _sessionVersion) || s.UnifiedId != id) return false;
+                    LastConfirmedPoints = null;
+                    LastSyncTime = UtcNow();
+                    (_backoffFailures, _blockedUntilUtc) = (0, null);
+                    _hasSyncError = false;
+                    if (ConsecutiveSyncFailures > 0)
+                    {
+                        ConsecutiveSyncFailures = 0;
+                        SyncHealthChanged?.Invoke(this, 0);
+                    }
+                    // The clear has reached the server; an empty loadout goes back to meaning "no change" (WPF).
+                    if (clearing && cosmetics?.IsEmpty == true) _pendingCosmeticsClear = false;
+                    Log.Information("V2 Profile synced successfully ({Bytes} bytes)", json.Length);
+                    int? stageDue = null;
+                    var countdownApplied = false;
+                    var replyStartLevel = s.PlayerLevel;
+                    var replyStartXp = s.PlayerXP;
                     try
                     {
-                        Prizes?.Apply(id, id, reply["prizes"]?.ToObject<PrizesBlock>(), "V2 sync");
-                        // #4811: Rain's look may also pull here, once a current-account snapshot is held (WPF pulls only after a validate).
-                        ReceiptReceived?.Invoke(id);
+                        var reply = JObject.Parse(json);
+                        if (reply["skill_points"] is { Type: JTokenType.Integer } points
+                            && int.TryParse(points.ToString(), out var confirmed) && confirmed >= 0)
+                            LastConfirmedPoints = confirmed;
+                        // WPF ProfileSyncService.cs:1874: ownership precedes other response flags.
+                        try
+                        {
+                            Prizes?.Apply(id, id, reply["prizes"]?.ToObject<PrizesBlock>(), "V2 sync");
+                            // #4811: Rain's look may also pull here, once a current-account snapshot is held (WPF pulls only after a validate).
+                            ReceiptReceived?.Invoke(id);
+                        }
+                        catch (Exception ex) { Log.Debug("V2 Sync: prize receipt failed: {Error}", ex.Message); }
+                        if (reply["user"] is JObject user && user["achievements"] is JArray achievements
+                            && achievements.All(a => a.Type == JTokenType.String))
+                            RestoreCloudAchievements(s, achievements.Values<string>().Select(a => a!), session, id);
+                        AdoptMobileQuestTotals(s, reply);
+                        if (AdoptFromResponse(s, reply, id, sentSp)) _adopted = true;
+                        // WPF ProfileSyncService.cs:1932-2015, ahead of the season adopt in ApplyReplyAck below.
+                        AdoptAccountFields(s, reply, UtcNow());
+                        // #3898: the loadout fill has run for this account (an answer that carries cosmetics, even null).
+                        if (_sanitizeCosmetics != null
+                            && (reply["cosmetics"] is JObject || reply["cosmetics"]?.Type == JTokenType.Null) && CosmeticsAccount != id)
+                        {
+                            CosmeticsAccount = id;
+                            try { CosmeticsReady?.Invoke(); } catch (Exception ex) { Log.Debug("V2 Sync: CosmeticsReady handler threw: {Error}", ex.Message); }
+                        }
+                        ClaimWebXp(s, reply, allowUnread, session, id);
+                        ApplyQuestResets(s, id, session, reply, unread);
+                        ApplyWhitelist(s, id, session, reply, allowUnread);
+                        ApplyStats(s, id, session, reply, allowUnread);
+                        // WPF ProfileSyncService.cs:2130-2135 runs ack, offer (deferred via PostApply), then countdown.
+                        // Read the reply's ceremony_at before ReceiveMigrationOffer so inline handling sees its fuse state.
+                        ApplyReplyAck(s, reply, UtcNow());
+                        if (s.DescentMigrationCompleted) ClearHeldMigrationOffer();
+                        string? ceremonyAt = null;
+                        var countdownRead = Countdown != null && Descent.DescentCountdownService.TryReadCeremonyAt(json, out ceremonyAt);
+                        if (ReceiveMigrationOffer(s, reply, id, session, countdownRead, ceremonyAt))
+                            Nudge("descent migration");
+                        if (countdownRead) { countdownApplied = true; Countdown!.ApplyCeremonyAt(ceremonyAt); }
+                        // WPF ProfileSyncService.cs:1915 -> DescentMigrationService.TickStageDrip (:390-412).
+                        stageDue = Descent.DescentMigration.ReleaseStageCeremony(s, DateTime.Now);
                     }
-                    catch (Exception ex) { Log.Debug("V2 Sync: prize receipt failed: {Error}", ex.Message); }
-                    if (reply["user"] is JObject user && user["achievements"] is JArray achievements
-                        && achievements.All(a => a.Type == JTokenType.String))
-                        RestoreCloudAchievements(s, achievements.Values<string>().Select(a => a!), session, id);
-                    AdoptMobileQuestTotals(s, reply);
-                    if (AdoptFromResponse(s, reply, id, sentSp)) _adopted = true;
-                    // WPF ProfileSyncService.cs:1932-2015, ahead of the season adopt in ApplyReplyAck below.
-                    AdoptAccountFields(s, reply, UtcNow());
-                    // #3898: the loadout fill has run for this account (an answer that carries cosmetics, even null).
-                    if (_sanitizeCosmetics != null
-                        && (reply["cosmetics"] is JObject || reply["cosmetics"]?.Type == JTokenType.Null) && CosmeticsAccount != id)
+                    catch (Exception ex) { Log.Debug("V2 Sync: Could not parse server flags: {Error}", ex.Message); }
+                    // WPF ProfileSyncService.cs:2284,2621-2634: an accepted reply settles a deferred streak break, after the stats merge.
+                    QueueStreakResolve(s, id, session);
+                    // WPF ProfileSyncService.cs:2597: repaint even if later reply processing failed.
+                    if (s.PlayerLevel != replyStartLevel || Math.Abs(s.PlayerXP - replyStartXp) >= 0.01)
+                        CoreDispatch.Post(() =>
+                        {
+                            if (session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                                || !SignedIn(s) || s.UnifiedId != id) return;
+                            try { SyncProgressionChanged?.Invoke(); }
+                            catch (Exception ex) { Log.Warning(ex, "Sync progression notification failed"); }
+                        });
+                    // THE FUSE's cache, off the RAW body (WPF ProfileSyncService.HandleDescentCountdown).
+                    if (!countdownApplied && Countdown != null && Descent.DescentCountdownService.TryReadCeremonyAt(json, out var fallbackCeremonyAt))
+                        Countdown.ApplyCeremonyAt(fallbackCeremonyAt);
+                    if (DescentReader?.HasSeenBlock == true) DescentReader.RequestRefresh("profile synced");
+                    CoreSettings.Save();
+                    if (stageDue is { } due && StageCeremonyDue is { } speak)
                     {
-                        CosmeticsAccount = id;
-                        try { CosmeticsReady?.Invoke(); } catch (Exception ex) { Log.Debug("V2 Sync: CosmeticsReady handler threw: {Error}", ex.Message); }
+                        Log.Information("[Descent] Stage {Stage} ceremony released ({Left} still queued).", due, s.DescentPendingStageCeremonies.Count);
+                        CoreDispatch.Post(() => { try { speak(due); } catch (Exception ex) { Log.Debug("[Descent] StageCeremonyDue handler threw: {Error}", ex.Message); } });
                     }
-                    ClaimWebXp(s, reply, allowUnread, session, id);
-                    ApplyQuestResets(s, id, session, reply, unread);
-                    ApplyWhitelist(s, id, session, reply, allowUnread);
-                    ApplyStats(s, id, session, reply, allowUnread);
-                    // WPF ProfileSyncService.cs:2130-2135 runs ack, offer (deferred via PostApply), then countdown.
-                    // Read the reply's ceremony_at before ReceiveMigrationOffer so inline handling sees its fuse state.
-                    ApplyReplyAck(s, reply, UtcNow());
-                    if (s.DescentMigrationCompleted) ClearHeldMigrationOffer();
-                    string? ceremonyAt = null;
-                    var countdownRead = Countdown != null && Descent.DescentCountdownService.TryReadCeremonyAt(json, out ceremonyAt);
-                    if (ReceiveMigrationOffer(s, reply, id, session, countdownRead, ceremonyAt))
-                        Nudge("descent migration");
-                    if (countdownRead) { countdownApplied = true; Countdown!.ApplyCeremonyAt(ceremonyAt); }
-                    // WPF ProfileSyncService.cs:1915 -> DescentMigrationService.TickStageDrip (:390-412).
-                    stageDue = Descent.DescentMigration.ReleaseStageCeremony(s, DateTime.Now);
+                    Interlocked.Increment(ref _syncSuccesses);
+                    return true;
                 }
-                catch (Exception ex) { Log.Debug("V2 Sync: Could not parse server flags: {Error}", ex.Message); }
-                // WPF ProfileSyncService.cs:2284,2621-2634: an accepted reply settles a deferred streak break, after the stats merge.
-                QueueStreakResolve(s, id, session);
-                // WPF ProfileSyncService.cs:2597: repaint even if later reply processing failed.
-                if (s.PlayerLevel != replyStartLevel || Math.Abs(s.PlayerXP - replyStartXp) >= 0.01)
-                    CoreDispatch.Post(() =>
-                    {
-                        if (session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
-                            || !SignedIn(s) || s.UnifiedId != id) return;
-                        try { SyncProgressionChanged?.Invoke(); }
-                        catch (Exception ex) { Log.Warning(ex, "Sync progression notification failed"); }
-                    });
-                // THE FUSE's cache, off the RAW body (WPF ProfileSyncService.HandleDescentCountdown).
-                if (!countdownApplied && Countdown != null && Descent.DescentCountdownService.TryReadCeremonyAt(json, out var fallbackCeremonyAt))
-                    Countdown.ApplyCeremonyAt(fallbackCeremonyAt);
-                if (DescentReader?.HasSeenBlock == true) DescentReader.RequestRefresh("profile synced");
-                CoreSettings.Save();
-                if (stageDue is { } due && StageCeremonyDue is { } speak)
-                {
-                    Log.Information("[Descent] Stage {Stage} ceremony released ({Left} still queued).", due, s.DescentPendingStageCeremonies.Count);
-                    CoreDispatch.Post(() => { try { speak(due); } catch (Exception ex) { Log.Debug("[Descent] StageCeremonyDue handler threw: {Error}", ex.Message); } });
-                }
-                return true;
+                return ApplyOnUi is { } dispatch ? await dispatch(ApplySuccess) : ApplySuccess();
             }
             catch (Exception ex)
             {

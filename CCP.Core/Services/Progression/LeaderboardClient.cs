@@ -28,7 +28,7 @@ public sealed class LeaderboardClient
     public async Task<(LeaderboardPage<T>? page, string? error)> FetchAsync<T>(string mode, string? unifiedId, DateTime utcNow)
         where T : LeaderboardEntryData
     {
-        var season = mode == "all-time" ? "all-time" : utcNow.ToString("yyyy-MM");
+        var season = mode == "all-time" ? "all-time" : utcNow.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
         var url = $"{ProxyBaseUrl}/v3/leaderboard?season={season}&limit={FetchLimit}";
         if (!string.IsNullOrEmpty(unifiedId))
             url += $"&unified_id={Uri.EscapeDataString(unifiedId)}";

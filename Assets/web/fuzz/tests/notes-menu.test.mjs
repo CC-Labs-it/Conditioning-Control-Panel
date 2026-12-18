@@ -139,7 +139,8 @@ test('a phone gets the bottom sheet; the stale row reloads', () => {
 test('the menu draws the notepad: pad, rings, dot, version chip, and its box in the fit list', () => {
   const src = read('ui/main-menu.js');
   for (const bit of ["mk('div', 'mm-note', root)", "mk('button', 'mm-pad', note)", "mk('i', 'mm-ring', paper)", "mk('span', 'mm-dot', pad)", "'v' + notepad.version"]) assert.ok(src.includes(bit), bit);
-  assert.ok(src.includes('const boxes = (narrow ? [note] : [img, tag, list, note]).filter(Boolean)'), 'side stickers under the pad are left out, on a phone too');
+  /* the menu radio's corner joined the list (tests/menu-radio.test.mjs) */
+  assert.ok(src.includes('const boxes = (narrow ? [note, radioSlot] : [logoBox, tag, list, note, radioSlot]).filter(Boolean)'),'side stickers under the pad are left out, on a phone too');
   assert.ok(src.includes("note.classList.toggle('unread', dot)"));
   assert.ok(/paintNotepad\(\);\s*\n\s*drawSides\(\);/.test(src), 'every draw repaints the dot');
   /* the dot hops about every 1.8 s with a squash on landing, and holds still in Gentle and reduced motion */

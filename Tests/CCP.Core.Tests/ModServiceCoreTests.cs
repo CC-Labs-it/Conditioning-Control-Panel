@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -66,7 +67,7 @@ public sealed class ModServiceCoreTests
             try { File.Delete(f); }
             catch (IOException) when (f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) { }
         }
-        foreach (var dir in new[] { "mods", "builtin_mods", "content" })
+        foreach (var dir in new[] { "mods", "mods-staging", "builtin_mods", "content" })
             if (Directory.Exists(Path.Combine(Root, dir))) Directory.Delete(Path.Combine(Root, dir), recursive: true);
     }
 
@@ -345,6 +346,128 @@ public sealed class ModServiceCoreTests
         Assert.Equal(installs, Directory.Exists(Path.Combine(Root, "mods", "versioned-mod")));
     });
 
+    // Row B52 (FL3): a reinstall over an existing id is staged and swapped. A file of the old folder held open (a mod
+    // sound playing) used to make the delete-first throw halfway and leave the member's mod half gone.
+    [Fact]
+    public void A_reinstall_that_cannot_replace_the_old_folder_leaves_it_whole() => WithModService((mods, scratch) =>
+    {
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "a.txt", "b.txt"))
+            .GetAwaiter().GetResult().Success);
+        var dir = Path.Combine(Root, "mods", "swap-mod");
+        var r = default(ModInstallResult);
+        using (new FileStream(Path.Combine(dir, "b.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            r = mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "c.txt")).GetAwaiter().GetResult();
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows refuses to move a folder with a file open in it: the install fails and the old folder is whole.
+            Assert.False(r!.Success);
+            Assert.True(File.Exists(Path.Combine(dir, "mod.json")));
+            Assert.True(File.Exists(Path.Combine(dir, "a.txt")));
+            Assert.True(File.Exists(Path.Combine(dir, "b.txt")));
+            Assert.False(File.Exists(Path.Combine(dir, "c.txt")));
+        }
+        else Assert.True(r!.Success);   // Linux renames under an open file; the swap goes through
+        Assert.Equal(new[] { "swap-mod" }, Directory.GetDirectories(Path.Combine(Root, "mods")).Select(Path.GetFileName));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_failed_stage_rename_copies_or_restores_the_original(bool copyFails) => WithModService((mods, scratch) =>
+    {
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "old.txt")).GetAwaiter().GetResult().Success);
+        mods.MoveStaged = (_, _) => throw new IOException("rename refused");
+        if (copyFails) mods.CopyStaged = (_, dest) =>
+        {
+            Directory.CreateDirectory(dest);
+            File.WriteAllText(Path.Combine(dest, "partial.txt"), "partial");
+            throw new IOException("copy refused");
+        };
+        var result = mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "new.txt")).GetAwaiter().GetResult();
+        Assert.Equal(!copyFails, result.Success);
+        var dir = Path.Combine(Root, "mods", "swap-mod");
+        Assert.Equal(copyFails, File.Exists(Path.Combine(dir, "old.txt")));
+        Assert.Equal(!copyFails, File.Exists(Path.Combine(dir, "new.txt")));
+        Assert.False(File.Exists(Path.Combine(dir, "partial.txt")));
+    });
+
+    [Fact]
+    public void A_reinstall_swaps_the_whole_folder_and_leaves_nothing_beside_it() => WithModService((mods, scratch) =>
+    {
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "a.txt")).GetAwaiter().GetResult().Success);
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("swap-mod"), "c.txt")).GetAwaiter().GetResult().Success);
+        var dir = Path.Combine(Root, "mods", "swap-mod");
+        Assert.False(File.Exists(Path.Combine(dir, "a.txt")));
+        Assert.True(File.Exists(Path.Combine(dir, "c.txt")));
+        Assert.True(mods.InstalledMods.ContainsKey("swap-mod"));
+        Assert.Equal(new[] { "swap-mod" }, Directory.GetDirectories(Path.Combine(Root, "mods")).Select(Path.GetFileName));
+        var staging = Path.Combine(Root, "mods-staging");
+        Assert.True(!Directory.Exists(staging) || Directory.GetFileSystemEntries(staging).Length == 0);
+    });
+
+    /// <summary>Row B259: a mod-changed listener that throws never keeps the next one from running, neither in the mod
+    /// service's own raise at an activate (where the throw used to escape after the active mod had moved) nor in the
+    /// CoreMods forward every view subscribes to.</summary>
+    [Fact]
+    public void AListenerThatThrowsNeverKeepsTheNextFromRunning() => WithModService((mods, scratch) =>
+    {
+        var seen = 0;
+        mods.ModChanged += (_, _) => throw new InvalidOperationException("first listener");
+        mods.ModChanged += (_, _) => seen++;
+        var target = mods.InstalledMods.Keys.First(id => !string.Equals(id, mods.ActiveModId, StringComparison.OrdinalIgnoreCase));
+        mods.ActivateMod(target);
+        Assert.Equal(target, mods.ActiveModId);
+        Assert.Equal(1, seen);
+
+        var forwarded = 0;
+        EventHandler<ModPackage> boom = (_, _) => throw new InvalidOperationException("first view");
+        EventHandler<ModPackage> count = (_, _) => forwarded++;
+        CoreMods.ModChanged += boom;
+        CoreMods.ModChanged += count;
+        try { CoreMods.RaiseModChanged(mods, mods.ActiveMod); }
+        finally { CoreMods.ModChanged -= boom; CoreMods.ModChanged -= count; }
+        Assert.Equal(1, forwarded);
+    });
+
+    // Row B265 b: a folder an uninstall marked (it could not be moved away) is never loaded again, and the loader
+    // removes it.
+    [Fact]
+    public void A_marked_mod_folder_is_not_loaded_and_is_removed() => WithModService((mods, scratch) =>
+    {
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("marked-mod"), "a.txt")).GetAwaiter().GetResult().Success);
+        var dir = Path.Combine(Root, "mods", "marked-mod");
+        File.WriteAllText(Path.Combine(dir, ".ccp-uninstalled"), "marked-mod");
+        var next = new ModService();
+        Assert.False(next.InstalledMods.ContainsKey("marked-mod"));
+        Assert.False(Directory.Exists(dir));
+    });
+
+    // Row B265 b: uninstalling the active mod while one of its files is held (its sound playing) used to stop the delete
+    // halfway and leave half a folder that loaded again. On Windows the folder now stays whole and marked, and the next
+    // start removes it instead of loading it; Linux moves the folder away under an open file.
+    [Fact]
+    public void An_uninstall_that_meets_a_held_file_leaves_no_half_mod() => WithModService((mods, scratch) =>
+    {
+        Assert.True(mods.InstallModAsync(BuildCcpmod(scratch, Manifest("held-mod"), "a.txt", "b.txt", "c.txt"))
+            .GetAwaiter().GetResult().Success);
+        var dir = Path.Combine(Root, "mods", "held-mod");
+        mods.ActivateMod("held-mod");
+        using (new FileStream(Path.Combine(dir, "b.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.True(mods.UninstallMod("held-mod"));
+            Assert.Equal(BuiltInMods.CCPDefaultId, mods.ActiveModId);
+            Assert.False(mods.InstalledMods.ContainsKey("held-mod"));
+            if (OperatingSystem.IsWindows())
+            {
+                foreach (var name in new[] { "mod.json", "a.txt", "b.txt", "c.txt", ".ccp-uninstalled" })
+                    Assert.True(File.Exists(Path.Combine(dir, name)), name);
+            }
+            else Assert.False(Directory.Exists(dir));
+        }
+        Assert.False(new ModService().InstalledMods.ContainsKey("held-mod"));
+        Assert.False(Directory.Exists(dir));
+    });
+
     [Fact]
     public void UninstallDeletesOnlyItsOwnFolder() => WithModService((mods, scratch) =>
     {
@@ -354,7 +477,11 @@ public sealed class ModServiceCoreTests
         File.WriteAllText(sentinel, "stay");
         mods.ActivateMod("gone-mod");
 
+        var caller = Environment.CurrentManagedThreadId;
+        var activation = 0;
+        mods.ModChanged += (_, _) => activation = Environment.CurrentManagedThreadId;
         Assert.True(mods.UninstallMod("gone-mod"));
+        Assert.Equal(caller, activation);
 
         Assert.False(Directory.Exists(Path.Combine(Root, "mods", "gone-mod")));
         Assert.True(File.Exists(Path.Combine(Root, "mods", "kept-mod", "mod.json")));

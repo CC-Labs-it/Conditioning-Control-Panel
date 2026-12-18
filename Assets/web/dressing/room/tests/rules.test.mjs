@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SLOT, putOnPieces, takesOff, takesOffLine, wearKept, masterGain, cheapestOf, lookStep, putSlot, SLOTS_BASIC, SLOTS_PRIME,
-  withAppExcludes, putOnWorn, keepWearable, setWearable } from '../rules.js';
+  withAppExcludes, putOnWorn, keptPieces, removeWorn, keepWearable, setWearable } from '../rules.js';
 
 test('round 3 (Mort): saved outfit slots, 3 for Basic and 6 for Prime, kept as the shortest list', () => {
   assert.equal(SLOTS_BASIC, 3);
@@ -51,6 +51,48 @@ const SLOTS = { bottom: 'bottom', top: 'top', feet: 'shoes', full: 'full' };
 const cat = new Map(WEAR.map((w) => ['w:' + w.id, { id: 'w:' + w.id, wid: w.id, src: 'wear', label: w.label, slot: SLOTS[w.slot], clears: [] }]));
 cat.set('base_bra', { id: 'base_bra', src: 'builtin', slot: 'utop', base: true });
 const rule = (wid) => WEAR.find((w) => w.id === wid) || null;
+
+test('a partial purchase keeps the new boots and restores compatible clothes when a Prime suit comes off', () => {
+  const previous = ['w:naomi_top', 'w:boots_kiera'];
+  const trial = ['w:leather_catsuit', 'w:boots_maddy'];
+  const owned = new Set(previous);
+  const save = () => keptPieces(trial, previous, (id) => owned.has(id), cat, rule);
+  assert.deepEqual(save(), previous);
+  owned.add('w:boots_maddy');
+  assert.deepEqual(save(), ['w:naomi_top', 'w:boots_maddy']);
+  owned.add('w:leather_catsuit');
+  assert.deepEqual(save(), trial);
+});
+
+test('a partial purchase becomes the fallback for a second locked preview before close', () => {
+  const owned = new Set(['w:naomi_top']);
+  let previous = [...owned];
+  const note = (boots) => {
+    previous = keptPieces(['w:leather_catsuit', boots], previous, (id) => owned.has(id), cat, rule);
+  };
+  note('w:boots_maddy');
+  owned.add('w:boots_maddy');
+  note('w:boots_maddy');
+  note('w:boots_shay');
+  assert.deepEqual(previous, ['w:naomi_top', 'w:boots_maddy']);
+});
+
+test('taking off owned boots during an unrelated trial does not restore them on close', () => {
+  const look = { pieces: ['w:leather_catsuit', 'w:boots_maddy'] };
+  const saved = { pieces: ['w:naomi_top', 'w:boots_maddy'] };
+  removeWorn(look, saved, (id) => id === 'w:boots_maddy');
+  assert.deepEqual(look.pieces, ['w:leather_catsuit']);
+  assert.deepEqual(keptPieces(look.pieces, saved.pieces, (id) => id !== 'w:leather_catsuit', cat, rule), ['w:naomi_top']);
+});
+
+test('a partial purchase respects wear exclusions and rechecks ownership of the previous outfit', () => {
+  const previous = ['w:naomi_top', 'w:naomi_jeans', 'w:boots_maddy'];
+  const trial = ['w:boots_kiera', 'w:harness_collar'];
+  const keep = (id) => id !== 'w:harness_collar' && id !== 'w:naomi_top';
+  assert.deepEqual(keptPieces(trial, previous, keep, cat, rule), ['w:boots_kiera']);
+  assert.deepEqual(keptPieces(trial, null, keep, cat, rule), ['w:boots_kiera']);
+  assert.deepEqual(keptPieces([], previous, keep, cat, rule), []);
+});
 
 test('bug 28 (owner pick): the harness collar and the leather catsuit are never worn together, and the card says so first', () => {
   const app = (wid) => withAppExcludes(rule(wid));

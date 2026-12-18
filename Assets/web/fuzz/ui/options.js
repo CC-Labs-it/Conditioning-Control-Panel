@@ -82,6 +82,15 @@ export function mountOptions({ doc, win = doc?.defaultView, caps = {}, hosted = 
   fullRow.hidden = !route;
   if (route === 'host') {
     full.checked = caps.window.fullscreen;
+    if (caps.window.f11 === true) {
+      fullRow.append(' (F11)');
+      full.setAttribute('aria-keyshortcuts', 'F11');
+      win.addEventListener('keydown', (event) => {
+        if (event.key !== 'F11' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        if (!event.repeat) full.click();
+      }, true);
+    }
     full.addEventListener('change', () => send('set-setting', { key: FULLSCREEN_KEY, value: full.checked }));
     on('setting', (f) => { if (f?.key === FULLSCREEN_KEY) full.checked = !!f.value; });
   } else if (route === 'page') {

@@ -88,7 +88,12 @@ public sealed partial class ChasterService
             if (old is { RefreshToken.Length: > 0 } && old.RefreshToken != tokens.Value.RefreshToken)
                 _ = _client.RevokeAsync(old.RefreshToken);
             // Being away only counts from the day the account was linked.
-            lock (_gate) { _tab.LastSeenDay = CircesTab.DayKey(_localNow()); SaveTab(); }
+            lock (_gate)
+            {
+                var local = _localNow();
+                if (!CircesTab.LaterThan(_tab.LastSeenDay, local)) _tab.LastSeenDay = CircesTab.DayKey(local);
+                SaveTab();
+            }
             Serilog.Log.Information("[Chaster] linked (offline token: {Offline})", tokens.Value.RefreshExpiresIn == 0);
             ForgetProfile();
             LinkChanged?.Invoke();

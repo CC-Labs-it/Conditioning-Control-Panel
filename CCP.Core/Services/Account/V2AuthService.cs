@@ -24,7 +24,7 @@ namespace ConditioningControlPanel.Services
     {
         // One shared client per process, as before; configured on first use rather than at type
         // init so the head has seeded CoreReleaseContent.AppVersion by then.
-        private static readonly Lazy<HttpClient> Shared = new(() => Configure(new HttpClient()));
+        private static readonly Lazy<HttpClient> Shared = new(() => Configure(new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport())));
         private readonly HttpClient _http;
         private readonly Func<AppSettings?> _settings;
         private const string SERVER_URL = "https://codebambi-proxy.vercel.app";
@@ -895,6 +895,9 @@ namespace ConditioningControlPanel.Services
                 request.Headers.Add("X-Auth-Token", token);
         }
 
+        /// <summary>Offline Mode is on: the three config getters below answer as if the server were unreachable.</summary>
+        private bool IsOffline => _settings()?.OfflineMode == true;
+
         /// <summary>The server-triggered announcement, as <c>GET /config/announcement</c> serves it (WPF MainWindow.Marquee.cs AnnouncementResponse).</summary>
         public class ServerAnnouncement
         {
@@ -917,6 +920,7 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public async Task<ServerAnnouncement?> GetAnnouncementAsync(string? unifiedId)
         {
+            if (IsOffline) return null;   // Offline Mode cuts every connection (review PV2): as if unreachable
             try
             {
                 var url = $"{SERVER_URL}/config/announcement";
@@ -957,6 +961,7 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public async Task<ServerUpdateBanner?> GetUpdateBannerAsync(Version current)
         {
+            if (IsOffline) return null;
             try
             {
                 using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));   // WPF's 10 s client
@@ -976,6 +981,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>WPF MainWindow.RefreshMarqueeFromSettings (Marquee.cs:740): the server's marquee line, or null. Never throws.</summary>
         public async Task<string?> GetMarqueeMessageAsync(Action<string>? onBody = null)
         {
+            if (IsOffline) return null;
             try
             {
                 using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));

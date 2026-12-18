@@ -47,6 +47,7 @@ public sealed class V2PurchaseService
     private readonly Func<string, bool> _owned;
     private readonly Func<int> _sp;
     private readonly Action<string, bool, int>? _adoptSp;
+    private readonly Func<string, int, int, Task>? _balanceRefused;
 
     private readonly object _gate = new();
     private readonly Dictionary<string, Row> _rows = new(StringComparer.Ordinal);
@@ -76,14 +77,17 @@ public sealed class V2PurchaseService
     /// service does the adopting itself instead of letting <see cref="BackRoomApi"/> do it blindly,
     /// because only here is it known WHICH op answered - and a state read must never lower a wallet
     /// that a local level-up has already credited. See <see cref="V2WalletAdoption"/>.</param>
+    /// <param name="balanceRefused">Reconcile one insufficient-funds reply without resending the buy.</param>
     public V2PurchaseService(IBackRoomRelay relay, Func<string?> account, Func<string, bool> owned,
-        Func<int> sp, Action<string, bool, int>? adoptSp = null)
+        Func<int> sp, Action<string, bool, int>? adoptSp = null,
+        Func<string, int, int, Task>? balanceRefused = null)
     {
         _relay = relay ?? throw new ArgumentNullException(nameof(relay));
         _account = account ?? throw new ArgumentNullException(nameof(account));
         _owned = owned ?? throw new ArgumentNullException(nameof(owned));
         _sp = sp ?? throw new ArgumentNullException(nameof(sp));
         _adoptSp = adoptSp;
+        _balanceRefused = balanceRefused;
     }
 
     /// <summary>Hand a reply's balance on, never letting a broken listener break a purchase.</summary>
@@ -227,6 +231,7 @@ public sealed class V2PurchaseService
             }
 
             var body = new JObject { ["prizeId"] = prizeId, ["catalogVersion"] = version };
+            var beforeBuy = _sp();
             var res = await _relay.RelayAsync("counter", "buy", idem, body).ConfigureAwait(false);
             // The relay applied the reply's prizes block; the balance is this service's to hand on.
             var failure = V2PurchaseRule.FailureKeyFor(res.Ok, res.Reason);
@@ -238,7 +243,16 @@ public sealed class V2PurchaseService
             // any state read and may be behind a local level-up credit, so it may only raise.
             // `owned` is a refusal AND it only fires when no receipt exists for this idem, so it is
             // never our settlement; it carries no sp today either.
-            AdoptSp(sentFor, fromBuy: res.Ok, (res.Body as JObject)?["sp"]);
+            var balance = (res.Body as JObject)?["sp"];
+            AdoptSp(sentFor, fromBuy: res.Ok, balance);
+            if (!res.Ok && res.Reason == "insufficient" && _balanceRefused != null
+                && !string.IsNullOrEmpty(sentFor) && sentFor == AccountSafe() && beforeBuy >= confirmedPriceSp
+                && balance is { Type: JTokenType.Integer } && int.TryParse(balance.ToString(), out var refused)
+                && refused >= 0 && refused < confirmedPriceSp)
+            {
+                try { await _balanceRefused(sentFor, confirmedPriceSp, beforeBuy).ConfigureAwait(false); }
+                catch (Exception ex) { Log.Debug(ex, "[Prizes] refusal sync failed"); }
+            }
             lock (_gate)
             {
                 if (failure != null) _failures[prizeId] = failure;

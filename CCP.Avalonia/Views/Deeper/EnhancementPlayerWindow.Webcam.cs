@@ -20,7 +20,8 @@ public partial class EnhancementPlayerWindow
     // Preview bugs 12 and 27: the banner memory, which also owes one more offer after the camera stops.
     private readonly DeeperCameraOffer _cameraOffer = new();
     private bool _webcamWasOn, _webcamStoppedHere, _webcamStopInFlight;
-    private bool _playerStartedWebcam, _webcamClosed, _webcamStarting, _webcamBannerStarting;
+    private bool _playerStartedWebcam, _webcamClosed, _webcamStarting;
+    private readonly object _cameraOwner = new();
     private Button EyeButton => this.FindControl<Button>("BtnEyeTracking")!;
     private Border CameraBanner => this.FindControl<Border>("WebcamBanner")!;
     private Button CameraEnable => this.FindControl<Button>("WebcamEnable")!;
@@ -47,7 +48,7 @@ public partial class EnhancementPlayerWindow
         _webcamClosed = true;
         WebcamTracker.Instance.StateChanged -= WebcamStateChanged;
         if (_uiTimer != null) _uiTimer.Tick -= WebcamTick;
-        if (_playerStartedWebcam || _webcamBannerStarting) _ = WebcamTracker.Instance.StopAsync();
+        if (_playerStartedWebcam || _webcamStarting) _ = WebcamTracker.Instance.StopOwnedAsync(_cameraOwner);
         base.OnClosed(e);
     }
 
@@ -57,6 +58,7 @@ public partial class EnhancementPlayerWindow
         EyeButton.Content = IconLabel.ForKey(on ? "deeper_player_btn_eye_tracking_stop" : "deeper_player_btn_eye_tracking_start");
         // Whatever stopped the camera (the panic key, an error, the hotkey), the next start may ask again;
         // the player's own eye tracking button is the user's choice and does not.
+        if (!on) _playerStartedWebcam = false;
         if (_webcamWasOn && !on)
         {
             _cameraOffer.CameraStopped(byThisPlayer: _webcamStoppedHere);
@@ -114,6 +116,7 @@ public partial class EnhancementPlayerWindow
         var tracker = WebcamTracker.Instance;
         if (tracker.IsRunning || tracker.IsStarting)
         {
+            _playerStartedWebcam = false;
             _webcamStoppedHere = true;
             _webcamStopInFlight = true;
             try { await tracker.StopAsync(); }
@@ -129,7 +132,7 @@ public partial class EnhancementPlayerWindow
         if (!await MessageDialog.AskConsentAsync(this, title, Loc.Get("deeper_player_eye_tracking_confirm_start"), MessageIcon.Question)) return;
         if (_webcamClosed) return;
         // WPF EnhancementPlayerWindow.xaml.cs:910 (and the banner :807) name the tracker state in the failure line.
-        if (!await StartPlayerWebcam(fromBanner: false))
+        if (!await StartPlayerWebcam() && !_webcamClosed)
             await MessageDialog.ShowAsync(this, title, string.Format(Loc.Get("deeper_player_eye_tracking_start_failed_fmt"), tracker.State), MessageIcon.Warning);
     }
 
@@ -145,24 +148,23 @@ public partial class EnhancementPlayerWindow
         CameraEnable.IsEnabled = false;
         try
         {
-            if (await StartPlayerWebcam(fromBanner: true)) CameraBanner.IsVisible = false;
+            if (await StartPlayerWebcam()) CameraBanner.IsVisible = false;
             else CameraText.Text = string.Format(Loc.Get("deeper_player_eye_tracking_start_failed_fmt"), WebcamTracker.Instance.State);
         }
         finally { CameraEnable.IsEnabled = true; }
     }
 
-    private async Task<bool> StartPlayerWebcam(bool fromBanner)
+    private async Task<bool> StartPlayerWebcam()
     {
         if (_webcamStarting || WebcamTracker.Instance.IsRunning) return false;
         _webcamStarting = true;
-        _webcamBannerStarting = fromBanner;
         try
         {
-            bool started = await WebcamTracker.Instance.StartAsync();
-            if (started && fromBanner && _webcamClosed) { await WebcamTracker.Instance.StopAsync(); return false; }
-            if (started && fromBanner) _playerStartedWebcam = true;
+            bool started = await WebcamTracker.Instance.StartOwnedAsync(_cameraOwner);
+            if (started && _webcamClosed) { await WebcamTracker.Instance.StopOwnedAsync(_cameraOwner); return false; }
+            if (started) _playerStartedWebcam = true;
             return started;
         }
-        finally { _webcamStarting = false; _webcamBannerStarting = false; }
+        finally { _webcamStarting = false; }
     }
 }

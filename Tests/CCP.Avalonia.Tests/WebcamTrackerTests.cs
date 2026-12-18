@@ -152,8 +152,11 @@ public sealed class WebcamTrackerTests
                 t.SetCalibrationLive(new WebcamCalibrationData());
                 drift.Refresh();
                 Assert.Equal(1, installs);
-                for (int i = 0; i < 5; i++) t.EmitProjectedGaze(100, 100, DateTime.UtcNow);
-                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                for (int i = 0; i < 5; i++)
+                {
+                    t.EmitProjectedGaze(100, 100, DateTime.UtcNow);
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
                 if (native)
                 {
                     var display = XOpenDisplay(IntPtr.Zero);

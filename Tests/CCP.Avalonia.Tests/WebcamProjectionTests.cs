@@ -14,6 +14,25 @@ namespace CCP.Avalonia.Tests;
 public sealed class WebcamProjectionTests
 {
     [Fact]
+    public void StalledDispatcherKeepsEveryBlinkAndFaceTransitionButOnlyTheLatestPosition()
+    {
+        var posted = new List<Action>();
+        var seen = new List<int>();
+        var queue = new WebcamFrameQueue(posted.Add);
+        for (int i = 0; i < 100; i++)
+        {
+            int frame = i;
+            queue.BeginFrame();
+            queue.Enqueue(() => seen.Add(frame), "position");
+            if (i < 6) queue.Enqueue(() => seen.Add(frame));
+            if (i == 30 || i == 31) queue.Enqueue(() => seen.Add(frame));
+            queue.EndFrame();
+        }
+        Assert.Single(posted)();
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 30, 31, 99 }, seen);
+    }
+
+    [Fact]
     public void TargetLockContractsBeforeFollower_AndPreLockSnapshotIsUnflattered() => AvaloniaTestDispatcher.Run(() =>
     {
         var tracker = new WebcamTracker();

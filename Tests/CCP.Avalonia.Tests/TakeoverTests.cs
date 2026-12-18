@@ -18,6 +18,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
+using DndGuard = ConditioningControlPanel.Services.UI.DndGuard;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -331,6 +332,35 @@ public sealed class TakeoverTests
         {
             (s.MindWipeEnabled, s.AutonomyCanTriggerMindWipe) = saved;
             CoreMindWipe.TriggerOnceProvider = provider;
+        }
+    });
+
+    [Fact]
+    public Task DoNotDisturbChecksEachMediaSwitchAtPerformTime() => WithArmedShell((shell, _) =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (DndGuard.ForegroundProcess, CoreFlash.ShowProvider, s.DndProcessList, s.DndSuppressFlashes, s.DndSuppressVideos);
+        var (flashes, videos) = (0, 0);
+        try
+        {
+            DndGuard.ForegroundProcess = () => "player.exe";
+            DndGuard.ResetCacheForTests();
+            s.DndProcessList = new() { "player" };
+            CoreFlash.ShowProvider = () => flashes++;
+            shell.TriggerTakeoverVideo = () => videos++;
+            (s.DndSuppressFlashes, s.DndSuppressVideos) = (true, false);
+            shell.PerformAutonomy(AutonomyActionType.Flash);
+            shell.PerformAutonomy(AutonomyActionType.Video);
+            Assert.Equal((0, 1), (flashes, videos));
+            (s.DndSuppressFlashes, s.DndSuppressVideos) = (false, true);
+            shell.PerformAutonomy(AutonomyActionType.Flash);
+            shell.PerformAutonomy(AutonomyActionType.Video);
+            Assert.Equal((1, 1), (flashes, videos));
+        }
+        finally
+        {
+            (DndGuard.ForegroundProcess, CoreFlash.ShowProvider, s.DndProcessList, s.DndSuppressFlashes, s.DndSuppressVideos) = saved;
+            DndGuard.ResetCacheForTests();
         }
     });
 

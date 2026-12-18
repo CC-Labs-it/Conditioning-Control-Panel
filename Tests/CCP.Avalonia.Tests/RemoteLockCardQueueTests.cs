@@ -12,6 +12,8 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+// The shared queue and scheduler overrides stay installed while the dispatcher timer runs.
+[Collection(RunsAloneCollection.Name)]
 public sealed class RemoteLockCardQueueTests
 {
     private sealed class VideoHost : IMandatoryVideoHost
@@ -168,6 +170,7 @@ public sealed class RemoteLockCardQueueTests
         }
         finally
         {
+            InteractionQueueCoordinator.Shared.ForceReset();
             LockCardWindow.ForceCloseAll();
             video.Stop();
             bubbles.ForceCleanup();

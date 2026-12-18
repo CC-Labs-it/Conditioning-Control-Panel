@@ -290,6 +290,8 @@ public sealed class DesktopFramesTests
             source.IsPending = false; source.IsUsable = false;
             Assert.False(DesktopFrames.Pending());
             Assert.False(DesktopFrames.Available);          // cancelled: the drain falls back (KWin's blur or the toast)
+            Assert.Null(BrainDrainOverlay.CreatePump(new PixelRect(0, 0, 800, 600),
+                TimeSpan.FromMilliseconds(30), new BrainDrainOverlay.PumpLook(4, false)));
             Assert.False(BrainDrainOverlay.FramesAvailable());
             Assert.False(UndertowOverlay.HostedHere);
         });

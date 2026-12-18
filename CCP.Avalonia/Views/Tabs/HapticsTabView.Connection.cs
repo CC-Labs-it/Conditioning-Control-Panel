@@ -223,8 +223,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // WPF MainWindow.Haptics.cs:747: close Goon cues first so no cue races PanicStop.
             try { ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close(); }
             catch (Exception ex) { Log.Warning(ex, "Goon toy cues close failed"); }
-            try { Haptics?.PanicStop(); }
-            catch (Exception ex) { Log.Warning(ex, "Haptics panic stop failed"); }
+            // Review Y4 (row B24): the mixer's stop alone mutes for 0.4 s, and audio sync, a script or a remote loop
+            // drive the toy again after it. The panic pass's toy rows end those sources too (audio sync, the funscript
+            // with the mixer stop, the remote loop); the video, the session and the engine are left alone.
+            // Row C47: the mixer's immediate stop first, as the shipped button did, ahead of the audio-sync row's wait.
+            Windows.PanicSurfaces.StopToysFirst();
+            Windows.PanicSurfaces.StopToys(TopLevel.GetTopLevel(this) as Windows.MainShellWindow);
             SetKey(TxtHapticActivity, "haptics_panic_done");
         }
 

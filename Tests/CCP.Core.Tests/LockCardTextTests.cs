@@ -34,6 +34,18 @@ public class LockCardTextTests
         Assert.True(LockCardText.Matches("good girls don't think...", phrase));
     }
 
+    // Row B47: an input method in full-width mode types full-width letters and an ideographic space; they fold
+    // to the plain phrase (compatibility forms, as the Lockdown exit phrase does), while a wrong word stays wrong.
+    [Fact]
+    public void Full_width_letters_from_an_input_method_pass_the_plain_phrase()
+    {
+        const string fullWidth = "\uFF47\uFF4F\uFF4F\uFF44\u3000\uFF47\uFF49\uFF52\uFF4C";   // "good girl" in full width
+        Assert.True(LockCardText.Matches(fullWidth, "good girl"));
+        Assert.True(LockCardText.IsPrefixOf("\uFF47\uFF4F\uFF4F", "good girl"));
+        Assert.False(LockCardText.Matches("\uFF42\uFF41\uFF44\u3000\uFF47\uFF49\uFF52\uFF4C", "good girl"));
+        Assert.Equal(9, LockCardText.TypedLength("good girl"));
+    }
+
     [Fact]
     public void Typed_ellipsis_passes_a_phrase_written_with_three_dots()
     {

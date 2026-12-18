@@ -157,6 +157,20 @@ namespace ConditioningControlPanel.Services
             if (IsRunning) throw new InvalidOperationException("A session is already running. Stop it first.");
             if ((_snapshot != null || _custody != null) && !RestoreSettings())
                 throw new InvalidOperationException(Loc.Get("session_settings_recovery_failed"));
+            // Row B218 (part 10): after the two guards above, so a second start never stops the running session. A start
+            // that throws half way is stopped (no completion, no abandon) and its values restored, then the throw goes on.
+            try { StartCore(session); }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Session start failed half way: stopping it and restoring the settings");
+                try { Stop(completed: false, suppressAbandonTracking: true); }
+                catch (Exception stopEx) { Log.Warning(stopEx, "Session start failed: the stop after it failed too"); }
+                throw;
+            }
+        }
+
+        private void StartCore(Session session)
+        {
             _stepFailures.Clear();
             if (!CoreEngine.IsRunning)
             {
@@ -197,7 +211,9 @@ namespace ConditioningControlPanel.Services
             // or the snapshot keeps them and the restore makes them the user's for good.
             try { SettleBeforeSnapshot?.Invoke(); }
             catch (Exception ex) { Log.Debug(ex, "[Session] Takeover pulse settle failed"); }
-            _snapshot = SessionSettingsSnapshot.Capture(s);
+            // A field a remote controller holds is snapshotted as the wearer's own (review HB4); the crash journal
+            // below is built from the same snapshot, so it carries the same values.
+            _snapshot = SessionSettingsSnapshot.Capture(s, Remote.RemoteWearer.OwnValue);
             StartStrictLock = s.StrictLockEnabled;
             StartPanicKey = s.PanicKeyEnabled;
             _custody = PhrasePoolCustody.Begin(s, session.Settings, CoreMods.ActiveModId, session);
@@ -735,7 +751,7 @@ namespace ConditioningControlPanel.Services
             if (!settingsRestored || !poolsRestored) return false;
             _snapshot = null;
             _custody = null;
-            if (JournalDir is { } dir) RunStep("stop:journal", () => SessionSettingsJournal.Clear(dir));
+            if (JournalDir is { } dir) RunStep("stop:journal", () => SessionSettingsJournal.FinishRestore(dir));
             return true;
         }
 
@@ -748,7 +764,12 @@ namespace ConditioningControlPanel.Services
             if (!IsRunning || session == null) return;
             Diagnostics.CoreHangContext.Leave("session:" + (session.Name ?? "?"));   // WPF SessionEngine.cs:337
             IsRunning = IsPaused = false;
-            void Step(string name, Action step) => RunStep("stop:" + name, step);
+            var trace = Diagnostics.CoreStopTrace.Begin("session end");
+            void Step(string name, Action step)
+            {
+                RunStep("stop:" + name, step);
+                trace.Mark(name);
+            }
             Step("release-pools", () => _custody?.Release());
             _stopwatch.Stop();
             _timer?.Dispose();
@@ -776,7 +797,8 @@ namespace ConditioningControlPanel.Services
             {
                 Step("award", () =>
                 {
-                    var award = SessionXp.Compute(session.BonusXP, PauseCount, s.PlayerLevel, elapsed);
+                    var award = SessionXp.Compute(session.BonusXP, PauseCount, s.PlayerLevel,
+                        SessionXp.AwardedDuration(elapsed, session.DurationMinutes));
                     StoppedXpAward = award;
                     xp = award;
                     var before = ProfileAdopt.TotalXp(s);
@@ -785,6 +807,7 @@ namespace ConditioningControlPanel.Services
                     Log.Information("Session completed: {Name}, XP: {XP} (banked {Banked}, paused {PauseCount}x, penalty: -{Penalty})",
                         session.Name, award, banked, PauseCount, XPPenalty);
                 });
+                Step("save-award", () => CoreSettings.Service?.FlushXp());
                 // Dares: a finished session of a difficulty (CONTRACT "Counting", session).
                 Step("dares-session", () => Dares.DareTaps.RaiseSessionFinished(session.Difficulty));
             }
@@ -804,8 +827,16 @@ namespace ConditioningControlPanel.Services
             }
             StoppedElapsed = elapsed;
             // WPF SessionEngine.SessionStopped + SessionCompleted, as one call (ProgramEngineBridge).
-            try { Stopped?.Invoke(session, completed); }
-            catch (Exception ex) { Log.Warning(ex, "SessionRunner.Stopped handler failed"); }
+            // Row B219: each subscriber in its own try (thirteen of them, the Lockdown dose's give-back among them), as
+            // LockdownService.RaiseEach does, so one that throws never skips a later one.
+            if (Stopped is { } stopped)
+                foreach (var handler in stopped.GetInvocationList())
+                {
+                    try { ((Action<Session, bool>)handler)(session, completed); }
+                    catch (Exception ex) { Log.Warning(ex, "SessionRunner.Stopped handler failed"); }
+                    trace.Mark(Diagnostics.CoreStopTrace.HandlerName(handler));
+                }
+            trace.Finish();
         }
     }
 }

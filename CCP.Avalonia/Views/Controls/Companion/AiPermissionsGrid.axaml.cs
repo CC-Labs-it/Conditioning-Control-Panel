@@ -293,7 +293,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 case "Overlay":     if (p.AllowAiOverlay == on) return; p.AllowAiOverlay = on; break;
                 case "LockCard":    if (p.AllowAiLockCard == on) return; p.AllowAiLockCard = on; break;
                 case "Bounce":      if (p.AllowAiBounce == on) return; p.AllowAiBounce = on; break;
-                case "Haptic":      if (p.AllowAiHaptic == on) return; p.AllowAiHaptic = on; break;
+                case "Haptic":
+                    if (p.AllowAiHaptic == on) return;
+                    p.AllowAiHaptic = on;
+                    if (!on) ConditioningControlPanel.Services.Commands.AiCommandService.CancelAll();
+                    break;
                 case "GetBackToMe": if (p.AllowAiGetBackToMe == on) return; p.AllowAiGetBackToMe = on; break;
                 default: return;
             }

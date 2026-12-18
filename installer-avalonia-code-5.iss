@@ -19,7 +19,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 
 ; Allow user to change install directory
-DisableDirPage=no
+DisableDirPage=auto
 DirExistsWarning=auto
 
 ; An upgrade must never move an existing install. Both of these are already Inno's defaults,

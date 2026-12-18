@@ -130,7 +130,8 @@ public sealed class GeneralDisplayStartupTests
     public void AutostartEntryOutsideATestResolvesUnderTheTestSandbox()
     {
         Assert.Null(XdgAutostart.DirectoryOverride);
-        Assert.StartsWith(Path.GetFullPath(TestXdgConfigSandbox.Root) + Path.DirectorySeparatorChar,
+        // Row B258 c: a CCP_USERDATA_DIR sandbox keeps the Linux autostart entry in its own profile, as on Windows.
+        Assert.StartsWith(Path.GetFullPath(GeneralSettingsTestProfile.Root) + Path.DirectorySeparatorChar,
             Path.GetFullPath(XdgAutostart.EntryPath));
     }
 

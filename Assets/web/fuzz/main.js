@@ -15,7 +15,7 @@ import { CHAIN as EMI_UPGRADES } from './sim/takeover.js';  // featured after th
 import { MOODS, hasMoodRing, rollMoods } from './sim/moods.js';
 import { moodPickSpec } from './ui/mood-pick.js';
 import { renewNudge } from './ui/renewal-nudge.js';   // the Renewal nudge (owner 2026-12-01)   // the Mood Ring's start card (owner 2026-12-01)
-import { createLife, forget, load, parse, serialize, store, JOURNEY_PREVIEW, PLAYER_PREVIEW, SAVE_KEY, sleepingSky, saveSleepDue } from './sim/save.js';
+import { createLife, patchMenuSave, forget, load, parse, serialize, store, JOURNEY_PREVIEW, PLAYER_PREVIEW, SAVE_KEY, sleepingSky, saveSleepDue } from './sim/save.js';
 import { mountSaveSleep, openSkyAsleep } from './ui/save-sleep.js';   // small: the save-sleep note and the asleep Sky card
 import { createUi } from './ui/app.js';
 import { isKineticWave } from './ui/kinetic-waves.js';
@@ -38,12 +38,14 @@ import { mountLlamaPen, herdOf } from './ui/llama-pen.js';
 import { findLlama, mountShopLlama } from './ui/llama-drops.js';
 import { mountTransmission } from './ui/transmission.js';
 import { endingNudge } from './ui/nudges.js';
+import { endAnswerHook } from './ui/recap/ask.js';   // lane S, Christmas update item 7: the one optional question on the recap
 import { mountLockedTile, doorOpener } from './ui/shop-locked.js';
 import { runLinks } from './ui/run-links.js';   // small: one outside link a run, ads and doors together (lane D)   // small: one greyed tile at the end of the shop   // small: the ending and pause doors to the full game   // the transmission card, the pen sign and the llama-8 card
 import { mountHomeTip } from './ui/phone.js';
 import { previewBarAllowed, devConsoleAllowed, devChord } from './ui/preview-bar-model.js';
 import { menuDue, menuRows, MENU_REUSED, MENU_SOUNDS, menuSoundFile, sideStickers, llamaReached } from './ui/menu-model.js';   // the main menu, from the second launch on
 import { openMainMenu } from './ui/main-menu.js';
+import { menuRadio, MENU_RADIO_KEY } from './ui/menu-radio.js';   // the lo-fi radio on the menu (owner 2026-12-17), all year
 import { BOOK_EVENT, stickerArt } from './ui/sticker-book.js';
 import { STICKER_BY_ID } from './data/content/stickers.js';
 import { herdRoster, llamaPortrait } from './data/content/llamas.js';
@@ -56,6 +58,9 @@ import { GAME_VERSION, NOTES_COPY } from './data/content/changelog.js';   // the
 import { createNotesDesk } from './ui/notes-card.js';
 import { startStaleCheck } from './ui/stale-check.js';
 import { BUILD_TREE } from './data/build-stamp.js';
+import { isChristmas } from './sim/season.js';   // lane X (Christmas): the one season switch
+import { setHostSeason } from './sim/season.js';   // the host's caps.season, latched once in onInit (CONTRACT.md 3.1)
+import { keepSeasonUps, markSeasonUp, seasonMarks } from './sim/season.js';   // lane UPGRADES (Christmas): the lifetime mark of a bought Christmas look
 
 const qs = new URLSearchParams(location.search);
 /* Dev doors (jumps, granted items, cheat wallets, the age-gate skip they carry) open only on a local preview.
@@ -111,6 +116,7 @@ bridge.on('expo-ready', (frame) => { expoArrived(frame?.base); });
 bridge.boot({ onInit: (init) => {
   /* Small or full (ui/edition.js): read once here, before anything draws. */
   const ed = setEdition(init, { hostname: location.hostname, search: location.search, hosted: bridge.isHosted, origin: location.origin });
+  setHostSeason(init?.caps?.season);   // once, before anything seasonal asks: one answer for the whole page load
   if (!sealedFor(init, Date.now(), location.hostname, qs.get('seal') === '1', ed)) return start(init);
   /* Sealed: only the notice. In the app its one button asks the host for the plan card, and the window still closes
    * cleanly (the game never started, so nothing else answers the host's close). */
@@ -202,7 +208,10 @@ function start(init) {
   const saveLife = () => {
     if (leaving) return;
     if (accepted || menuVisit) { persist(); return; }
-    if (saved) store(storage, saved.run ? run : null, life, extras);
+    if (saved) patchMenuSave(storage, 'life', 'notesRead', life.notesRead);
+  };
+  const saveRadio = () => {
+    if (!leaving && saved) patchMenuSave(storage, 'extras', MENU_RADIO_KEY, extras[MENU_RADIO_KEY]);
   };
   let menuNow = null;   // the main menu while it shows (showMenu below): the notepad's dot is repainted on it
   const notes = createNotesDesk({
@@ -327,6 +336,7 @@ function start(init) {
     newRun,
     renew: renewal ? renew : null,                          // small: no Renewal, the ending leads to New run
     nudge: isSmall(ed) ? endingNudge({ win: window, send: bridge.send, ed }) : null,   // small: the ending's nudge (ui/nudges.js)
+    endAnswer: endAnswerHook({ caps: init.caps, hosted: bridge.isHosted, send: bridge.send, extras, save: persist, runNo: () => life.runs }),   // lane S: only a host that counts it (caps.endAnswer)
     keepPlaying: renewal ? keepPlaying : null,                                          // Endless (onemore): the credits card's Keep playing
     canKeepPlaying: () => renewal && keepPlayingOk(life, run),
     renewCurrency: SKY_CURRENCY,
@@ -511,11 +521,17 @@ function start(init) {
     playing = true;
     if (run.ended) { engine.end(run.ended.id, { restored: true }); ui.start(); return; }
     syncMedia();
+    /* Buy once, keep forever, without waiting on ui/season-ups.js (review correction 2026-12-17): what the player bought in a
+       season is this run's before the first unlock mounts, and a Bauble bought in the Button Shop writes its lifetime mark at
+       the moment of the buy. Both run all year; the later keepSeasonUps inside ui/season-ups.js then changes nothing. */
+    if (keepSeasonUps(run, life)) persist();
+    engine.subscribe('season-up-bought', ({ id } = {}) => { if (markSeasonUp(life, id)) persist(); });
     engine.mountAll(!!saved?.run);
     mountSaveCarry({ doc: document, win: window, cards: ui.cards, on: bridge.on, send: bridge.send, slot: saveSlotOn(ed), small: isSmall(ed), exportSave: () => serialize(run, life, extras), accept: acceptCarried, ed });
     if (isSmall(ed)) mountLockedTile({ doc: document, win: window, send: bridge.send, ed, links: doorLinks, gentle: doorGentle });   // small: the one locked tile, late, opening the door card
     /* small: the pause card's nudge line (ui/nudges.js mountPauseNudge) is no longer mounted (lane D, owner 2026-11-24). */
     pen();   // the herd, top left, from the first second
+    if (isChristmas()) import('./ui/season-snow.js').then((m) => m.mountSeasonSnow({ doc: document, win: window, gentle: ui.gentle, frozen: () => engine.paused || engine.suspended || engine.stopped })).catch((err) => console.error('snow:', err));   // lane S: settled snow on the counter and the shop tiles
     /* The transmission (CONTRACT.md 6.5): at 4 llamas the card, then the pen sign; in small the nudge and the llama-8 card.
        The pen is read live: a llama found mid-run remounts it. */
     mountTransmission({ doc: document, win: window, cards: ui.cards, on: bridge.on, send: bridge.send, llamas: () => run.herd, clock: () => run.clock, extras, save: persist, pen: () => document.getElementById('llama-pen') });
@@ -524,6 +540,9 @@ function start(init) {
     const llamaFound = (herd) => { if (herd > 0) { persist(); pen(); } };
     engine.subscribe('golden-llama', () => llamaFound(findLlama(life)));
     mountShopLlama({ doc: document, life, onFind: llamaFound, gentle: ui.gentle });
+    if (isChristmas()) import('./ui/season-antler.js').then((m) => m.mountAntler({ engine })).catch((err) => console.error('antler llama:', err));   // lane X (Christmas): the antler llama, fetched in season only
+    if (isChristmas()) import('./ui/season-dress.js').then((m) => m.mountSeasonDress({ doc: document, win: window, gentle: ui.gentle })).catch((err) => console.error('dress:', err));   // lane DRESS (Christmas round 2): candy canes on the counter, mistletoe over the button
+    if (isChristmas() || seasonMarks(life).length) import('./ui/season-ups.js').then((m) => m.mountSeasonUps({ engine })).catch((err) => console.error('season ups:', err));   // lane UPGRADES (Christmas): Snow Shovel and Fairy Lights, in season or for a player who bought one in a season
     mountHomeTip({ doc: document, win: window, storage: fresh ? memoryStorage() : preferenceStorage });   // iPhone Safari, once
     engine.syncQuiet();
     ui.drawPhrase();
@@ -631,6 +650,9 @@ function start(init) {
       /* The changelog notepad bottom-left (ui/notes-card.js): its dot while there are notes to read, a tap opens them. */
       notepad: { version: GAME_VERSION, dot: notes.dot, open: () => notes.openNotes(), phone: PHONE_SHELL,
         label: (dot) => (dot ? NOTES_COPY.padUnread : NOTES_COPY.pad) },
+      /* The lo-fi radio bottom-right (ui/menu-radio.js): the run's own radio player on the game's kit, the saved run's
+         theme first. A play or pause press changes only the menu preference on the newest save. */
+      radio: menuRadio({ audio, caps: init.caps || {}, niche: saved?.run?.picks?.f5 || null, showLevel: E.has(run, 'lofi_radio'), extras, save: saveRadio }),
       actions: {
         continue: () => { menu.leave('continue').then(leave).then(proceed); },
         /* A live run: the pause card's own two taps. An ended run starts over at once; no run goes on into the contract. */
@@ -678,6 +700,7 @@ function start(init) {
       },
     });
     menuNow = menu;
+    if (isChristmas()) import('./ui/season-menu.js').then((m) => m.dressMenu({ menu, doc: document, win: window, gentle: ui.gentle })).catch((err) => console.error('menu dress:', err));   // lane TC-MENU (Christmas): falling snow and the logo's canes and mistletoe, in season only
     /* A returning player's "What changed" card (ui/notes-card.js), once: after the entrance, with nothing over the menu.
        It waits through a visit and gives up when the menu leaves for a run, so it never shows during one. */
     notes.welcomeWhen({

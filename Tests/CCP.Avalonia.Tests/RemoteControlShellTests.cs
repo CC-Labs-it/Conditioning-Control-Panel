@@ -216,6 +216,18 @@ public sealed class RemoteControlShellTests
             Assert.True(s.AutonomyModeEnabled);
             ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
 
+            // Row B46: after a panic a controller's start is refused; the member's own start lifts the hold.
+            Assert.Equal(RemoteCommands.AutonomyOff, RemoteCommands.Execute("start_autonomy", null));
+            Assert.False(shell.Autonomy.IsEnabled);
+            Assert.True(shell.AutonomyStoppedForPanic);
+            Assert.True(shell.SetAutonomyEnabled(true));
+            Assert.True(shell.Autonomy.IsEnabled);
+            Assert.False(shell.AutonomyStoppedForPanic);
+            Assert.Null(RemoteCommands.Execute("stop_autonomy", null));
+            Assert.Null(RemoteCommands.Execute("start_autonomy", null));
+            Assert.True(shell.Autonomy.IsEnabled);
+            Assert.Null(RemoteCommands.Execute("stop_autonomy", null));
+
             (s.LockCardPhrases, s.LockCardStrict) = (new Dictionary<string, bool> { ["GOOD GIRL"] = true }, false);
             (CoreLockCard.ShowHandler, CoreLockCard.CloseAllHandler) = (LockCardWindow.PostNext, LockCardWindow.ForceCloseAll);
             Assert.Null(RemoteCommands.Execute("trigger_lock_card", null));

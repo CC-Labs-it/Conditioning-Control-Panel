@@ -189,7 +189,9 @@ internal sealed class LeashPunishWindow : Window
         if (!CreateWeb) return;
         try
         {
-            _web = new WebHost { AllowNavigation = Allowed };
+            // Row B48: on Linux only the top document of a site's page may end the video (never an iframe on it); our own
+            // local page has no frame, and its early 'leash-error' must not wait for the top-frame token.
+            _web = new WebHost { AllowNavigation = Allowed, TrustTopFrameOnly = !page.IsFile };
             Grid.SetRow(_web, 1);
             _root.Children.Add(_web);
             if (!_web.HasEngine) { Fail("no web engine"); return; }
@@ -219,8 +221,10 @@ internal sealed class LeashPunishWindow : Window
         try { if (_web is { } w && !_allowClose) await w.InvokeScriptAsync(CageScript); }
         catch { }
     }
-    /// <summary>The first load goes through; after it, only the same page (a reload) may load.</summary>
-    internal bool Allowed(Uri target) => _pageUrl == null || SamePage(_pageUrl, target.AbsoluteUri);
+    /// <summary>The first load goes through; after it, only the same page (a reload) may load, or for a HypnoTube
+    /// video the site's own hops to that same video (<see cref="LeashPageRule.HypnoTubeHop"/>, ccp-bugs #1891).</summary>
+    internal bool Allowed(Uri target) => _pageUrl == null || SamePage(_pageUrl, target.AbsoluteUri)
+        || LeashPageRule.HypnoTubeHop(_pageUrl, target);
     /// <summary>WPF AppLeashTaskHost.SamePage: same host (www. ignored) and path, query ignored.</summary>
     internal static bool SamePage(string? pageUrl, string? targetUrl)
     {
@@ -364,4 +368,30 @@ internal sealed class LeashPunishWindow : Window
     private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+}
+
+/// <summary>
+/// ccp-bugs #1891: a HypnoTube watch opens the short address (/video/video-&lt;id&gt;.html), which the site answers with
+/// a redirect to the full address or to its age gate (/age-gate?return=...), and the task window cancelled both, so
+/// the video stayed black. This window is a locked task surface, so the rule is as narrow as it can be: an https
+/// address on hypnotube.com or www.hypnotube.com, default port, that is either the SAME video id as the page the task
+/// opened, or the age-gate page. Anything else (another video, another host, a look-alike host, http) stays refused.
+/// </summary>
+internal static class LeashPageRule
+{
+    internal const string AgeGatePath = "/age-gate";
+
+    internal static bool HypnoTubeHop(string? pageUrl, Uri? target)
+    {
+        if (target is null || !SiteAddress(target)) return false;
+        if (!Uri.TryCreate(pageUrl, UriKind.Absolute, out var page) || !SiteAddress(page)) return false;
+        if (ConditioningControlPanel.Helpers.HtUrlHelper.TryExtractHtVideoId(page.AbsoluteUri) is not { } id) return false;
+        if (string.Equals(target.AbsolutePath.TrimEnd('/'), AgeGatePath, StringComparison.OrdinalIgnoreCase)) return true;
+        return ConditioningControlPanel.Helpers.HtUrlHelper.TryExtractHtVideoId(target.AbsoluteUri) == id;
+    }
+
+    private static bool SiteAddress(Uri u) =>
+        u.Scheme == Uri.UriSchemeHttps && u.IsDefaultPort && string.IsNullOrEmpty(u.UserInfo)
+        && (string.Equals(u.Host, "hypnotube.com", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(u.Host, "www.hypnotube.com", StringComparison.OrdinalIgnoreCase));
 }

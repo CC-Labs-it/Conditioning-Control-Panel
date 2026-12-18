@@ -33,7 +33,7 @@ namespace ConditioningControlPanel.Services.Commands
                 AICommandType.spiral => new SpiralCommand((SpiralPinkFiler)commandData.Data),
                 AICommandType.subliminal => new SubliminalCommand((Subliminal)commandData.Data),
                 AICommandType.bounce => new BounceCommand((Bounce)commandData.Data),
-                AICommandType.haptic => new HapticCommand((HapticCommandData)commandData.Data),
+                AICommandType.haptic => new HapticCommand((HapticCommandData)commandData.Data, cancellationToken),
                 _ => null
             };
         }

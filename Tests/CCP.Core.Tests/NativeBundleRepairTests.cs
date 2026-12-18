@@ -25,7 +25,7 @@ public sealed class NativeBundleRepairTests
     }
 
     [Fact]
-    public void HelperScriptMatchesPreMoveBytes()
+    public void HelperScriptPreservesTheOriginalContractWithTrustedSystemPaths()
     {
         var golden = File.ReadAllBytes(Fixture("native_repair_spaces_premove.cmd.txt"));
         Assert.Contains("\r\n", Encoding.UTF8.GetString(golden));   // a checkout that ate the CRLFs fails loudly
@@ -33,7 +33,13 @@ public sealed class NativeBundleRepairTests
             @"C:\Users\a b\AppData\Local\Temp\.net\ConditioningControlPanel",
             @"C:\Users\a b\AppData\Local\Programs\Conditioning Control Panel\ConditioningControlPanel.exe",
             @"C:\Users\a b\AppData\Local\ConditioningControlPanel\logs\native-repair.log", 4242);
-        Assert.Equal(golden, new UTF8Encoding(false).GetBytes(script));
+        var expected = Encoding.UTF8.GetString(golden)
+            .Replace("setlocal enableextensions\r\n", $"setlocal enableextensions\r\ncd /d \"{WindowsPrograms.SystemDir}\" || exit /b 1\r\n")
+            .Replace("tasklist /FI", $"\"{WindowsPrograms.SystemDir}\\tasklist.exe\" /FI")
+            .Replace("| find ", $"| \"{WindowsPrograms.SystemDir}\\find.exe\" ")
+            .Replace("ping 127.", $"\"{WindowsPrograms.SystemDir}\\ping.exe\" 127.")
+            .Replace(" explorer.exe ", $" \"{WindowsPrograms.Windows}\\explorer.exe\" ");
+        Assert.Equal(expected, script);
     }
 
     [Fact]

@@ -100,6 +100,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         public string? WindowsBrowserArguments { get; set; }
         public string? WindowsUserDataFolder { get; set; }
 
+        /// <summary>A host name this engine answers from a folder on disk (WebView2 SetVirtualHostNameToFolderMapping, set by
+        /// the caller in <see cref="ConfigureNative"/>): a CCP_USERDATA_DIR sandbox may load <c>https://</c> that host, as it
+        /// may load loopback pages. Windows only; the caller's <see cref="AllowNavigation"/> must still admit the URL, and must
+        /// refuse it until the mapping is in place (the T&amp;C save import, Platform/TcLegacySaveReader).</summary>
+        internal string? DiskMappedHost { get; set; }
+
+        internal bool SandboxAllows(Uri? url) =>
+            SandboxAllows(url, ConditioningControlPanel.Services.SandboxNet.Active, DiskMappedHost, OperatingSystem.IsWindows());
+
+        internal static bool SandboxAllows(Uri? url, bool sandboxed, string? diskMappedHost, bool windows) =>
+            ConditioningControlPanel.Services.SandboxNet.Allows(url, sandboxed)
+            || (windows && diskMappedHost is { Length: > 0 } host && url is { IsAbsoluteUri: true } u
+                && u.Scheme == Uri.UriSchemeHttps && string.Equals(u.Host, host, StringComparison.OrdinalIgnoreCase));
+
         /// <summary>Optional persistent profile for this host, set before attachment. The caller owns
         /// the directory. Separate profiles keep site cookies and storage apart from other hosts.</summary>
         internal string? PersistentUserDataFolder { get; set; }
@@ -347,6 +361,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         /// <summary>WPF ChaosWebViewHost.cs:1686-1697, 1721-1732: consume page logs before
         /// dispatching game messages. Missing and unknown levels are debug; failures stay visible.</summary>
+        internal const int PageLogMaxChars = 2048;
         internal static bool HandlePageLog(Newtonsoft.Json.Linq.JObject message, string tag)
         {
             if ((string?)message["type"] != "log") return false;
@@ -357,9 +372,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 "info" or "information" => Serilog.Events.LogEventLevel.Information,
                 _ => Serilog.Events.LogEventLevel.Debug,
             };
-            Log.Write(level, "{Tag}[page]: {Msg}", tag, (string?)message["msg"]);
+            Log.Write(level, "{Tag}[page]: {Msg}", tag, CutPageLog((string?)message["msg"]));   // row B50: a page's line is cut at 2 KB
             return true;
         }
+
+        /// <summary>Rows B50 and C17: page text written into the app log is cut at <see cref="PageLogMaxChars"/>.
+        /// For the LOG argument only: a dialog that shows the page's words keeps them whole.</summary>
+        internal static string? CutPageLog(string? msg) => msg is { Length: > PageLogMaxChars } ? msg[..PageLogMaxChars] : msg;
 
         /// <summary>
         /// WPF BrowserService.cs:479-488 forwards a subframe message only when BrowserFrameRules allows it.
@@ -368,6 +387,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// Windows keeps WebView2's own per-frame channel, so the gate is off there.
         /// </summary>
         internal bool TrustTopFrameOnly { get; set; }
+        // The Deeper player posts keys through its document-start native carrier, before
+        // the navigation-completed wrapper exists. Only the authenticated key forms pass.
+        internal string? TrustedKeyPrefix { get; set; }
         internal string? TopFrameToken { get; private set; }
         // No native view means no frames to gate; headless tests that exercise the gate opt in here.
         internal bool TopFrameGateWithoutEngine { get; set; }
@@ -398,6 +420,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                         && m.ValueKind == System.Text.Json.JsonValueKind.String ? m.GetString() : null;
             }
             catch (System.Text.Json.JsonException) { }
+            if (TrustedKeyPrefix is { Length: > 0 } prefix && text.StartsWith(prefix, StringComparison.Ordinal)
+                && (text.StartsWith(prefix + "ccp_key:", StringComparison.Ordinal) || text == prefix + "ccp_keyup:Escape"))
+                return text;
             return ConditioningControlPanel.Services.Browser.BrowserFrameRules.IsAllowedFromFrame(text) ? body : null;
         }
 
@@ -863,7 +888,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _scrolllerPanicTarget = target;
             if (RefusesScrolller(target)) { e.Cancel = true; return; }
             // A CCP_USERDATA_DIR sandbox never loads a real site, whatever the caller's gate says.
-            if (!ConditioningControlPanel.Services.SandboxNet.Allows(target)) { e.Cancel = true; return; }
+            if (!SandboxAllows(target)) { e.Cancel = true; return; }
             // No Scrolller gate on this engine (yet, or at all): nothing but this head's own pages loads.
             // WPF never gates the Home browser (BrowserService.cs:126-187 has no ScrolllerWebGate), so a failed gate cannot blank it;
             // until the report its ad filter may not be on yet (WPF adds it at core init, BrowserService.cs:523-539).
@@ -930,7 +955,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             // Refused or engine-less requests stay named on the fallback panel; the caller learns nothing loaded.
             if (RefusesScrolller(url)) { RefusedNavigations++; ClearActiveNavigation(); return false; }
             // A sandbox never loads a real site (as ApplySource): the panel may name it, the engine never gets it.
-            if (!ConditioningControlPanel.Services.SandboxNet.Allows(url)) { RefusedNavigations++; ClearActiveNavigation(); return false; }
+            if (!SandboxAllows(url)) { RefusedNavigations++; ClearActiveNavigation(); return false; }
             // WPF MainWindow.Browser.cs:48, :297: a failed adapter construction is retried on the next navigation.
             if (RetryFailedConstruction && _web is null && NavigationInvoker is null && (IsAvailable || NativeViewFactory != null))
                 CreateNativeView();
@@ -1022,6 +1047,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         // Top-frame document-start hook: WebView2, and WebKitGTK through the carrier's user-script seam
         // (WPE and macOS get none). Callers keep their own after-load fallback for a failed install.
         internal string? WindowsDocumentStartScript { get; set; }
+        /// <summary>Awaited (at most <see cref="BeforeDocumentStartLimit"/>) before <see cref="WindowsDocumentStartScript"/> is
+        /// read, on every engine: a caller may still set the script there. The first navigation waits for it (T&amp;C's save import).</summary>
+        internal Func<Task>? BeforeDocumentStart { get; set; }
+        internal TimeSpan BeforeDocumentStartLimit { get; set; } = TimeSpan.FromSeconds(6);
         internal bool HostedPageMotion { get; set; }
         // WebKitGTK has no --force-prefers-reduced-motion (WPF ChaosWebViewHost.cs:1440): every
         // prefers-reduced-motion feature in matchMedia and in style sheets (rules, @import, link/style
@@ -1079,6 +1108,12 @@ document.addEventListener('DOMContentLoaded',scan);})();";
             if (SinkInstall() is { } sink)
             {
                 await BoundedNativeStep(sink, "sink routing install");
+                if (Stale()) return;
+            }
+            if (BeforeDocumentStart is { } before)
+            {
+                try { await before().WaitAsync(BeforeDocumentStartLimit); }
+                catch (Exception ex) { Log.Debug("WebHost: before document start: {E}", ex.Message); }
                 if (Stale()) return;
             }
             if (WindowsDocumentStartScript is { } script && (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || DocumentStartInstaller != null))
@@ -1224,7 +1259,7 @@ document.addEventListener('DOMContentLoaded',scan);})();";
             if (!gated && BlockAds) Log.Warning("WebHost: the ad filter could not be installed; this browser loads without it");
             _pendingNavigation?.TrySetResult(gated);
             var src = Source;
-            if (ReloadAfterGate(_web?.Source, src, _loadedOnThisEngine) && ConditioningControlPanel.Services.SandboxNet.Allows(src))
+            if (ReloadAfterGate(_web?.Source, src, _loadedOnThisEngine) && SandboxAllows(src))
             {
                 try { _web!.Navigate(src!); }
                 catch (Exception ex) { Log.Debug("WebHost: Navigate failed: {Error}", ex.Message); }
@@ -1267,7 +1302,7 @@ document.addEventListener('DOMContentLoaded',scan);})();";
             {
                 if (_scrolllerGate is null) return;   // held until the Scrolller gate reports (OnScrolllerGate)
                 if (!_explicitNavigate)
-                    _web.Source = ConditioningControlPanel.Services.SandboxNet.Allows(src) && !RefusesScrolller(src) ? src! : null!;
+                    _web.Source = SandboxAllows(src) && !RefusesScrolller(src) ? src! : null!;
                 return;
             }
             // No engine: the panel at least names the page that was meant to load.

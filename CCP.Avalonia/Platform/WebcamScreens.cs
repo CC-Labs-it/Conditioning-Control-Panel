@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Platform;
 using ConditioningControlPanel.Services;
@@ -20,9 +21,24 @@ internal static class WebcamScreens
     internal static string Name(Screen screen) => string.IsNullOrEmpty(screen.DisplayName)
         ? $"{screen.Bounds.X},{screen.Bounds.Y}" : screen.DisplayName;
 
-    internal static Screen? Resolve(IReadOnlyList<Screen> screens, string? saved)
+    // WinForms OCR uses MONITORINFOEX.szDevice; Avalonia's DisplayName may be a friendly name.
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern bool GetMonitorInfoW(IntPtr monitor, IntPtr info);
+    internal static string? DeviceName(Screen screen)
     {
-        var names = screens.Select(Name).ToArray();
+        if (!OperatingSystem.IsWindows() || screen.TryGetPlatformHandle() is not { } handle) return screen.DisplayName;
+        var info = Marshal.AllocHGlobal(104); // MONITORINFOEXW: 40-byte header, 32 UTF-16 chars.
+        try { Marshal.WriteInt32(info, 104); return GetMonitorInfoW(handle.Handle, info) ? Marshal.PtrToStringUni(info + 40) : screen.DisplayName; }
+        finally { Marshal.FreeHGlobal(info); }
+    }
+
+    internal static bool Matches(Screen screen, string? saved, Func<Screen, string?>? deviceName = null)
+        => string.Equals(Name(screen), saved, StringComparison.OrdinalIgnoreCase)
+            || (saved?.StartsWith(@"\\.\DISPLAY", StringComparison.OrdinalIgnoreCase) == true
+                && string.Equals((deviceName ?? DeviceName)(screen), saved, StringComparison.OrdinalIgnoreCase));
+
+    internal static Screen? Resolve(IReadOnlyList<Screen> screens, string? saved, Func<Screen, string?>? deviceName = null)
+    {
+        var names = screens.Select(s => Matches(s, saved, deviceName) ? saved! : Name(s)).ToArray();
         var primary = -1;
         for (int i = 0; i < screens.Count; i++) if (screens[i].IsPrimary) { primary = i; break; }
         var choice = WebcamMonitorRule.Select(saved, names, primary);

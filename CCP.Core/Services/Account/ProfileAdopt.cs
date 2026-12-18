@@ -27,6 +27,17 @@ namespace ConditioningControlPanel.Services
         /// <summary>WPF App.Progression.GetTotalXP(PlayerLevel, PlayerXP).</summary>
         public static double TotalXp(AppSettings s) => XpCurve.GetTotalXP(s.PlayerLevel, s.PlayerXP, Epoch(s));
 
+        internal static void RecordProgress(AppSettings s, string? account, string reason,
+            int? serverLevel = null, double? serverTotal = null)
+        {
+            if (string.IsNullOrEmpty(account) || (s.PlayerLevel <= 1 && s.PlayerXP <= 0)) return;
+            var total = TotalXp(s);
+            if (serverLevel >= s.PlayerLevel && serverTotal >= total) return;
+            var entries = (s.ProgressHistory ?? new List<AppSettings.ProgressSnapshot>()).TakeLast(4).ToList();
+            entries.Add(new(DateTime.UtcNow, account, reason, s.PlayerLevel, s.PlayerXP, total, serverLevel, serverTotal));
+            s.ProgressHistory = entries;
+        }
+
         /// <summary>The (account, season)-scoped watermark that applies, or 0. V2 identities only.</summary>
         public static double ActiveXpWatermark(AppSettings settings)
         {
@@ -241,6 +252,7 @@ namespace ConditioningControlPanel.Services
                         settings.PlayerLevel, user.Level, user.Xp);
                 else
                 {
+                    RecordProgress(settings, settings.UnifiedId, "level reset", user.Level, user.Xp);
                     ClearXpWatermark(settings, "admin level_reset");
                     Log.Information("V2 Sync: Level reset by admin — forcing Level {Level}, XP {Xp}", user.Level, user.Xp);
                     settings.PlayerLevel = user.Level;
@@ -270,8 +282,9 @@ namespace ConditioningControlPanel.Services
                 // WPF ProfileSyncService.cs:2314-2357: level 1 is too empty to trust, even with XP.
                 else if (localTotalXp > user.Xp + 75000 && user.Level > 1)
                 {
-                    Log.Warning("[Anti-cheat] V2 Sync: Server clamped XP to Level {Level}, XP {Xp} (local {Local})",
-                        user.Level, user.Xp, localTotalXp);
+                    RecordProgress(settings, settings.UnifiedId, "server lower", user.Level, user.Xp);
+                    Log.Warning("[Anti-cheat] V2 Sync: Server clamped XP to Level {Level}, XP {Xp} (local level {LocalLevel}, total {Local})",
+                        user.Level, user.Xp, settings.PlayerLevel, localTotalXp);
                     settings.PlayerLevel = user.Level;
                     settings.PlayerXP = XpCurve.GetCurrentLevelXP(user.Level, user.Xp, Epoch(settings));
                 }

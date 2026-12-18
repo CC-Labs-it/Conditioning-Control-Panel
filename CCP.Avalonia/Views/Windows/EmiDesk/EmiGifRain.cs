@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
 using Serilog;
 
@@ -13,27 +14,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 /// <summary>WPF EmiGifRain and the local-image half of EmiOffers.</summary>
 internal static class EmiGifRain
 {
-    private static readonly string[] Extensions = { ".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp" };
+    internal static readonly string[] Extensions = { ".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp" };
     private static int _generation;
     private static bool _pending;
     private static long _ownedRun;
     internal static Task? LastPick { get; private set; }
 
-    internal static List<string> Images()
+    internal static List<string> Images(int limit = 4000)
     {
-        try
-        {
-            var dir = Path.Combine(CorePaths.EffectiveAssets, "images");
-            return Directory.Exists(dir) ? Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories)
-                .Where(f => Extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
-                .Take(4000).ToList() : new();
-        }
-        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] image scan failed"); return new(); }
+        var root = CorePaths.EffectiveAssets;
+        return EmiDeskMedia.Scan(root, "images", Extensions, AssetFolderExclusion.EnabledPredicate(root, CoreSettings.Current), limit);
     }
 
     internal static bool Start(EmiDeskWindow? owner)
     {
-        if (_pending || ChaosGifCascadeOverlay.IsRaining || Images().Count == 0) return false;
+        if (_pending || ChaosGifCascadeOverlay.IsRaining || !EmiOffers.HasImages()) return false;
         _pending = true;
         int generation = ++_generation;
         long cascadeVersion = ChaosGifCascadeOverlay.RunId;

@@ -755,7 +755,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var count = Math.Max(1, codec.FrameCount);
                 var info = codec.FrameInfo;
                 var plan = SpiralFrames.Plan(codec.Info.Width, codec.Info.Height, count,
-                    codec.FrameCount > 0 ? codec.FrameInfo[0].Duration : 100);
+                    info.Length > 0 ? info[0].Duration : 100);
                 var decodeCount = count;
                 if (flash)
                 {
@@ -775,7 +775,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     // Cascade frames are budgeted at their displayed size, not their source size.
                     plan = SpiralFrames.Plan(plan.Width, plan.Height, count,
-                        codec.FrameCount > 0 ? codec.FrameInfo[0].Duration : 100);
+                        info.Length > 0 ? info[0].Duration : 100);
                     long bytesPerFrame = (long)plan.Width * plan.Height * 4;
                     int memoryFrames = (int)Math.Max(10, maxMemoryBytes / Math.Max(1, bytesPerFrame));
                     maxFrames = maxFrames > 0 ? Math.Min(maxFrames, memoryFrames) : memoryFrames;
@@ -788,7 +788,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 var full = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
                 using var canvas = new SKBitmap(full);
-                using var scaled = new SKBitmap(new SKImageInfo(plan.Width, plan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+                // Bitmap takes its own copy. At native size the decoder canvas is already in
+                // the requested format, so it can supply that copy directly for every frame.
+                using var scaled = plan.Width == full.Width && plan.Height == full.Height ? null :
+                    new SKBitmap(new SKImageInfo(plan.Width, plan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+                var pixels = scaled ?? canvas;
                 long keptMs = 0;
                 var keptTimed = 0;
                 long visitedMs = 0;
@@ -815,9 +819,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     }
                     if (i % plan.Step != 0) continue;
                     if (i < info.Length && info[i].Duration > 0) { keptMs += info[i].Duration; keptTimed++; }
-                    canvas.ScalePixels(scaled, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
-                    frames.Add(new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, scaled.GetPixels(),
-                        new PixelSize(plan.Width, plan.Height), new Vector(96, 96), scaled.RowBytes));
+                    if (scaled != null) canvas.ScalePixels(scaled, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+                    frames.Add(new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, pixels.GetPixels(),
+                        new PixelSize(plan.Width, plan.Height), new Vector(96, 96), pixels.RowBytes));
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 Log.Information("Spiral: decoded {Count} frames ({W}x{H}) from {Path}", frames.Count, plan.Width, plan.Height, CornerGifPlanner.LogWhere(path));

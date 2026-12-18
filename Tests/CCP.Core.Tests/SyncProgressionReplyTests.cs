@@ -28,6 +28,15 @@ public class SyncProgressionReplyTests
         var reply = JObject.Parse($"{{\"user\":{{\"level\":{serverLevel},\"xp\":{serverXp},\"current_season\":\"2025-01\"}}}}");
         ProfileAdopt.ApplySyncResponse(s, reply, new DateTime(2025, 1, 1));
         Assert.Equal(clamp ? serverLevel : 80, s.PlayerLevel);
+        if (clamp)
+        {
+            var entry = Assert.Single(s.ProgressHistory);
+            Assert.Equal(80, entry.Level);
+            Assert.Equal(before, entry.Total);
+            Assert.Equal(serverLevel, entry.ServerLevel);
+            Assert.Equal((double)serverXp, entry.ServerTotal);
+        }
+        else Assert.Empty(s.ProgressHistory);
         Assert.Equal(clamp ? serverXp : before, ProfileAdopt.TotalXp(s));
         Assert.Equal(clamp ? serverXp : before, ProfileAdopt.ActiveXpWatermark(s));
     }
@@ -150,6 +159,49 @@ public class SyncProgressionReplyTests
             sync.Reset(); settings.SealForReset();
             CoreSettings.ServiceProvider = oldSettings; CoreAccount.IsLoggedInProvider = oldLogin; CoreDispatch.PostProvider = oldPost;
             System.IO.Directory.Delete(System.IO.Path.GetDirectoryName(path)!, true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PurchaseSyncWaitsForAccountCheckedUiAdoption(bool switched)
+    {
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldLogin = CoreAccount.IsLoggedInProvider;
+        var settings = new SettingsService { SaveDebounceDueTimeMilliseconds = Timeout.Infinite };
+        var s = settings.Current;
+        s.UnifiedId = "profile"; s.AuthToken = "fixture"; s.OfflineMode = false;
+        s.PlayerLevel = 10; s.PlayerXP = 0; s.LastConfirmedServerXp = 0;
+        s.SkillPoints = 2; s.PendingDescentMigrationChoice = null;
+        CoreSettings.ServiceProvider = () => settings;
+        CoreAccount.IsLoggedInProvider = () => true;
+        var sync = new SyncPush(() => Array.Empty<string>(), () => false, new Reply("""{"skill_points":21}"""));
+        var apply = new TaskCompletionSource<Func<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sync.ApplyOnUi = action => { apply.TrySetResult(action); return completion.Task; };
+        sync.MarkLoaded(null);
+        try
+        {
+            var push = sync.PushAsync("purchase-retry");
+            var action = await apply.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(push.IsCompleted);
+            Assert.Equal(2, s.SkillPoints);
+            if (switched) sync.Reset();
+            s.PlayerXP += 9;
+            completion.SetResult(action());
+            Assert.Equal(!switched, await push);
+            Assert.Equal(switched ? 2 : 21, s.SkillPoints);
+            Assert.Equal(9d, s.PlayerXP);
+            if (switched) Assert.Null(sync.LastConfirmedPoints);
+            else Assert.Equal(21, sync.LastConfirmedPoints);
+        }
+        finally
+        {
+            completion.TrySetResult(false);
+            sync.Reset(); settings.SealForReset();
+            CoreSettings.ServiceProvider = oldSettings;
+            CoreAccount.IsLoggedInProvider = oldLogin;
         }
     }
 

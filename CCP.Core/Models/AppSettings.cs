@@ -391,6 +391,13 @@ namespace ConditioningControlPanel.Models
 
         #region Player Progress
 
+        // Machine-local support history. It is never consulted when calculating progression.
+        public sealed record ProgressSnapshot(DateTime Utc, string Account, string Reason,
+            int Level, double Xp, double Total, int? ServerLevel, double? ServerTotal);
+
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        public List<ProgressSnapshot> ProgressHistory { get; set; } = new();
+
         private int _playerLevel = 1;
         public int PlayerLevel
         {
@@ -402,7 +409,7 @@ namespace ConditioningControlPanel.Models
         public double PlayerXP
         {
             get => _playerXP;
-            set { _playerXP = value; OnPropertyChanged(); }
+            set { if (!double.IsFinite(value)) return; _playerXP = Math.Max(0, value); OnPropertyChanged(); }
         }
 
         private int _selectedAvatarSet = 0; // 0 = auto (use max unlocked)
@@ -4245,7 +4252,7 @@ namespace ConditioningControlPanel.Models
         public List<string> BubbleTriggerVariants
         {
             get => _bubbleTriggerVariants;
-            set { _bubbleTriggerVariants = value ?? new List<string>(); OnPropertyChanged(); }
+            set { _bubbleTriggerVariants = Services.BubbleTriggerVariantList.Distinct(value); OnPropertyChanged(); }
         }
         // Bubbles v2 (wave 2): the Brain Drain bubble in the trigger pool. Default ON so a bought
         // prize shows up without a second opt-in; ownership itself is never read from here (that is

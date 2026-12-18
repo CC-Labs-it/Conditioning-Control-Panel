@@ -33,6 +33,20 @@ public sealed class SessionRulesTests
     public void Compute_MatchesWpfFormula(int bonus, int pauses, int level, double minutes, int expected) =>
         Assert.Equal(expected, SessionXp.Compute(bonus, pauses, level, TimeSpan.FromMinutes(minutes)));
 
+    // Review finding TM6 (row B39): the duration bonus pays at most the session's set length.
+    [Theory]
+    [InlineData(390.0, 30, 30.0)]   // slept through: pays what 30 minutes pays
+    [InlineData(12.0, 30, 12.0)]    // ended early: pays what 12 minutes pays
+    [InlineData(30.0, 30, 30.0)]
+    [InlineData(90.0, 0, 90.0)]     // no set length: never clamped to zero
+    [InlineData(90.0, -5, 90.0)]
+    public void AwardedDuration_NeverPaysPastTheSetLength(double elapsed, int length, double paid)
+    {
+        Assert.Equal(TimeSpan.FromMinutes(paid), SessionXp.AwardedDuration(TimeSpan.FromMinutes(elapsed), length));
+        Assert.Equal(SessionXp.Compute(500, 0, 50, TimeSpan.FromMinutes(paid)),
+            SessionXp.Compute(500, 0, 50, SessionXp.AwardedDuration(TimeSpan.FromMinutes(elapsed), length)));
+    }
+
     private static readonly DateTime T0 = new(2026, 1, 1, 12, 0, 0);
 
     [Fact]

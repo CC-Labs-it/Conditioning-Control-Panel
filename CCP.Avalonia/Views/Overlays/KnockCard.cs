@@ -181,8 +181,17 @@ internal sealed class KnockCard : Window
     }
 
     /// <summary>Fetches a proxy picture's bytes; tests swap it (no network).</summary>
-    internal static Func<string, Task<byte[]>> FetchPicture { get; set; } = url => Http.GetByteArrayAsync(url);
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private static readonly Func<string, Task<byte[]>> DefaultFetch = path =>
+        FriendAvatar.FetchAsync(path, Platform.FriendsHead.PictureBase, Platform.FriendsHead.Identity);
+    internal static Func<string, Task<byte[]>> FetchPicture { get; set; } = DefaultFetch;
+
+    internal static Task<byte[]> LoadPicture(string path)
+    {
+        var fetch = FetchPicture;
+        // The existing test seam records the resolved address. Production must know whether
+        // the caller actually supplied a relative path, even when an absolute URL has the same host.
+        return fetch(fetch != DefaultFetch && path.StartsWith('/') ? ProviderSubscription.ProxyBaseUrl + path : path);
+    }
 
     /// <summary>The proxy picture laid over the initials once it loads; null while it has not (or never will).</summary>
     internal Ellipse? AvatarFace { get; private set; }
@@ -196,7 +205,7 @@ internal sealed class KnockCard : Window
         if (string.IsNullOrEmpty(avatarPath) || !avatarPath.StartsWith('/')) return grid;
         var face = new Ellipse { Width = size, Height = size, Opacity = 0 };
         grid.Children.Add(face);
-        _ = LoadFace(face, ProviderSubscription.ProxyBaseUrl + avatarPath, (int)Math.Ceiling(size * 2), loaded);
+        _ = LoadFace(face, avatarPath, (int)Math.Ceiling(size * 2), loaded);
         return grid;
     }
 
@@ -204,7 +213,9 @@ internal sealed class KnockCard : Window
     {
         try
         {
-            var bytes = await FetchPicture(url);
+            var viewer = Platform.FriendsHead.Identity()?.UnifiedId;
+            var bytes = await LoadPicture(url);
+            if (viewer != Platform.FriendsHead.Identity()?.UnifiedId) return;
             using var ms = new System.IO.MemoryStream(bytes);
             face.Fill = new ImageBrush(Bitmap.DecodeToWidth(ms, width)) { Stretch = Stretch.UniformToFill };
             face.Opacity = 1;

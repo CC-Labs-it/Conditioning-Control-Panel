@@ -36,8 +36,8 @@ namespace ConditioningControlPanel
         public static string WpfRoamingData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), PreviewProfile.WpfFolderName);
 
         /// <summary>The roaming folder the older services name by hand (custom presets, custom sessions, moderation counter):
-        /// WPF's for every head as before, the preview's own copy when <see cref="PreviewProfile.IsActive"/>.</summary>
-        public static string LegacyRoamingData => PreviewProfile.IsActive ? RoamingData : WpfRoamingData;
+        /// follows the active profile, including test sandboxes.</summary>
+        public static string LegacyRoamingData => RoamingData;
 
         private static string ResolveUserData()
         {
@@ -61,12 +61,16 @@ namespace ConditioningControlPanel
             return root;
         }
 
-        /// <summary>The user data root for a given CCP_USERDATA_DIR value (null, blank or relative = not set).</summary>
-        public static string UserDataFor(string? overrideDir) =>
-            !string.IsNullOrWhiteSpace(overrideDir) && Path.IsPathRooted(overrideDir)
-                ? overrideDir
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        /// <summary>Never silently turn an invalid sandbox into a real profile.</summary>
+        public static string UserDataFor(string? overrideDir)
+        {
+            if (string.IsNullOrEmpty(overrideDir))
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     PreviewProfile.IsActive ? PreviewProfile.FolderName : PreviewProfile.WpfFolderName);
+            if (!Path.IsPathFullyQualified(overrideDir) || Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(overrideDir))) == null)
+                throw new ArgumentException("CCP_USERDATA_DIR must be an absolute directory below a filesystem root.", nameof(overrideDir));
+            return overrideDir;
+        }
 
         /// <summary>
         /// Supplied by the host head. Invoked on every <see cref="EffectiveAssets"/> read on purpose:

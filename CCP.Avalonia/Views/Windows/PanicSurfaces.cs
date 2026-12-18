@@ -41,7 +41,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("chaster-hold", _ => ConditioningControlPanel.Services.Safety.PanicChasterHold.Open("panic")),
             // WPF LeashOnPanicPress, the first thing a panic press does: the leash task parks (kept pending), its
             // video window closes, the gate stands back ten minutes.
-            new("leash-task", sh => { Platform.LeashSound.StopRefusal(); Controls.FriendLeashOffer.StopForPanic(); Platform.LeashTaskHost.OnPanicPress(sh); }),
+            // Row B219: each call in its own try, so a throw never skips the task's own park.
+            new("leash-task", sh => { Each("leash-task", () => Platform.LeashSound.StopRefusal(), () => Controls.FriendLeashOffer.StopForPanic(), () => Platform.LeashTaskHost.OnPanicPress(sh)); }),
             // Stricter than WPF: panic must not leave this modal or its delete confirmation open.
             new("personality-studio", _ => Dialogs.PersonalityStudio.CloseForPanic()),
             new("deeper-editor-error", _ => MainShellWindow.CloseDeeperEditorErrors()),
@@ -60,7 +61,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF GameSurfaces.cs:53-55 backroom/breakout: every web game window (Views/Games/GameWindow).
             new("rain-wardrobe", _ => Platform.RainWardrobeHost.Active?.Dispose(), () => Platform.RainWardrobeHost.Active != null),
             new("sparkle-flight", _ => Games.SparkleFlightDirector.Stop()),   // WPF MainWindow.xaml.cs:1683: stars and bells stop now, nothing stays owed
-            new("games", _ => { Platform.RaceEngineDownload.Cancel(); Games.PrizeSheetHost.CloseForPanic(); Games.GameWindow.CloseAllForPanic(); },
+            // Row B219: each call in its own try, so the prize sheet's close never keeps a game window (a Descent, Goon) open.
+            new("games", _ => { Each("games", () => Platform.RaceEngineDownload.Cancel(), () => Games.PrizeSheetHost.CloseForPanic(), () => Games.GameWindow.CloseAllForPanic()); },
                 () => Games.GameWindow.IsAnyOpen() || Games.PrizeSheetHost.IsOpen),   // the counter sheet too (WPF GameSurfaces.cs:66)
             // WPF GameSurfaces.cs "vr" (7.4.7): the player's headset. Up while its heartbeat says it is inside a session; the stop
             // tells it to leave (POST /api/vr/stop, reason panic) on a worker, so a panic press never waits on the network, and the
@@ -92,6 +94,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("blink-trainer", _ => Overlays.BlinkTrainerSession.Stop()),
             new("gaze-minigame", _ => Lab.GazeMinigame.GazeMinigameWindow.CloseAllForPanic(), Lab.GazeMinigame.GazeMinigameWindow.IsAnyRunning),   // ends before the camera stop below
             new("quiz", _ => QuizWindow.ForceCloseAll()), // WPF MainWindow.xaml.cs:2080
+            new("announcement", _ =>
+            {
+                try { Platform.StartupLadder.CancelDeferred(); }
+                finally { AnnouncementPopup.CloseForPanic(); }
+            }),
             new("promo-card", _ => PromoCardWindow.CloseForPanic()), // tray and voice; the key closes it first (PanicKey.cs), a controller trigger_panic in App.RemoteQuests.cs
             // WPF MainWindow/MainWindow.xaml.cs:2104 KillAllAudio: stop level-up audio, plus interaction flashes.
             new("shell-hero", sh => sh?.StopHeroForPanic()),   // also the companion milestone sound: one WPF PlayLevelUpSound handle
@@ -174,7 +181,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // all precede StopEngine. WPF MainWindow.Leash.cs LeashOnPanicPress is the first thing a panic press does,
             // so the leash task parks before StopEngine and before its lock card closes.
             // WPF MainWindow.xaml.cs:1900-1902: panic is a manual stop for this schedule.
-            new("scheduler", sh => sh?.Scheduler.NoteManualStop(CoreSettings.Current, sh.SchedulerNow())),
+            new("scheduler", sh => sh?.Scheduler.NotePanic(CoreSettings.Current, sh.SchedulerNow())),
             new("event-fx", sh => sh?.StopEventFx()), // release transient celebration surfaces
             new("engine", _ => MainShellWindow.StopEngine(),
                 After: ["lights-down", "companion-audio", "audio-playlist", "radio", "ai-followups", "blink-trainer", "gaze-minigame", "chaos", "mantra", "haptics", "remote-haptics", "takeover", "leash-task", "browser-media", "deeper-player", "mandatory-video", "scheduler"]),
@@ -257,6 +264,54 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("camera", _ => MainShellWindow.StopCameraForPanic(), After: ["gaze-minigame", "webcam-calibration"]),   // decision C: last, fire-and-forget; gaze reads it
         };
 
+        /// <summary>The rows whose only job is to stop a toy (review Y4, Y5; rows B23, B24). The six-blink stop runs
+        /// them (hard rule 6: never more permissive than the panic key). A new row that only stops a toy goes here
+        /// too (BlinkStopTests).</summary>
+        internal static readonly string[] ToyStopIds = { "goon-toys", "audio-sync", "haptics", "remote-haptics" };
+
+        /// <summary>Row C47: the mixer's immediate stop (the "haptics" row's own <c>PanicStop</c>: every layer zeroed
+        /// under the mixer's lock, a 400 ms mute, the providers' all-stop started and left to run on its own), called
+        /// FIRST by <see cref="StopAll"/>, the six-blink stop and the Haptics page's PANIC STOP, so the toys go quiet
+        /// before the window-thread rows and the audio-sync row's wait of up to 1 s. It never waits on this thread.
+        /// The registry's toy rows still run afterwards and send the stop again. Tests swap it.</summary>
+        internal static Action ToysOffFirst { get; set; } = () => CoreHaptics.Service?.PanicStop();
+
+        /// <summary>Row B219: the calls of one row, each in its own try with a warning, so one that throws never skips
+        /// the next call of the same row.</summary>
+        private static void Each(string row, params Action[] calls)
+        {
+            foreach (var call in calls)
+            {
+                try { call(); }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "Panic: a step of the {Id} row failed", row);
+                    // Row C66: the trace line the pass wrote for a failing row before B219 guarded its calls.
+                    try { Platform.VideoDiag.Log("PANIC", $"stop-all step '{row}' failed: {ex.Message}"); } catch { }
+                }
+            }
+        }
+
+        /// <summary>Runs <see cref="ToysOffFirst"/>. Never throws.</summary>
+        internal static void StopToysFirst()
+        {
+            try { ToysOffFirst(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Toy stop first failed"); }
+        }
+
+        /// <summary>The toy rows of the registry, in registry order, and nothing else (row B24, the Haptics page's
+        /// PANIC STOP): no quiet aftermath, no Chaster hold, no video, session or engine stop. A toy stop, not a
+        /// panic. One failing row never skips the rest. Never throws.</summary>
+        internal static void StopToys(MainShellWindow? shell = null)
+        {
+            foreach (var s in All)
+            {
+                if (Array.IndexOf(ToyStopIds, s.Id) < 0) continue;
+                try { s.Stop(shell); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Toy stop: {Id} failed", s.Id); }
+            }
+        }
+
         /// <summary>WPF AnyGameSurfaceOwnsTheScreen. Sample BEFORE <see cref="StopAll"/>.</summary>
         internal static bool AnyOwnsTheScreen()
         {
@@ -283,6 +338,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Stops every surface in order. One failing stop never skips the rest. Never throws.</summary>
         internal static void StopAll(string reason, MainShellWindow? shell = null, bool aftermathArmed = false)
         {
+            StopToysFirst();   // row C47: the toys before every other row; the "haptics" row stops them again below
             // WPF MainWindow.xaml.cs:1670: quiet precedes teardown. The key already armed it.
             if (!aftermathArmed) ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
             Serilog.Log.Information("Panic: stopping every surface ({Reason})", reason);

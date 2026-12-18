@@ -421,7 +421,7 @@ internal sealed partial class GameWindow
     private void OnGoonBootError(string? msg)
     {
         if (_closing) return;
-        Log.Warning("GoonHostService: page boot-error: {Msg}", msg);
+        Log.Warning("GoonHostService: page boot-error: {Msg}", Controls.WebHost.CutPageLog(msg));
         GoonBootFailedThisSession = true;
         var epoch = _goonPanicEpoch;
         Close();
@@ -604,7 +604,7 @@ internal sealed partial class GameWindow
         return null;
     }
 
-    private static readonly System.Net.Http.HttpClient GoonPeerCardHttp = new();
+    private static readonly System.Net.Http.HttpClient GoonPeerCardHttp = new(new global::ConditioningControlPanel.Services.AccountTransport());
 
     // WPF GoonHostService.cs:1724-1731: the snowflake must not outlive the window it was fetched for.
     private void ResetGoonPeerCard()

@@ -61,7 +61,8 @@ public sealed class SpiralGentleWindowFadeTests
             {
                 Assert.Equal(0, window.Opacity);
                 var transition = Assert.IsType<DoubleTransition>(Assert.Single(window.Transitions!));
-                Assert.Equal(TimeSpan.FromSeconds(0.25), transition.Duration);
+                // B33: the stored 0.25 s choice is handed out at the switch's 300 ms rise floor.
+                Assert.Equal(TimeSpan.FromMilliseconds(ConditioningControlPanel.Services.Safety.GentleVisuals.RiseFloorMs), transition.Duration);
             }
             else Assert.Equal(1, window.Opacity);
             s.SpiralEnabled = false;
@@ -82,7 +83,7 @@ public sealed class SpiralGentleWindowFadeTests
                 callbacks[1](nextFrame);
                 Assert.Same(firstFrame, window.Spiral.Source);
                 Assert.Same(nextFrame, replacement.Spiral.Source);
-                await Task.Delay(350);
+                await SpiralSharedStageTests.UntilAsync(() => !window.IsVisible);   // row C28: the fade's end, 3 s cap
                 Assert.False(window.IsVisible);
                 Assert.True(replacement.IsVisible);
                 Assert.True(SpiralOverlay.IsShowing);
@@ -90,7 +91,7 @@ public sealed class SpiralGentleWindowFadeTests
                 Assert.Equal(1, stopped);
                 s.SpiralEnabled = false;
                 SpiralOverlay.Refresh(host);
-                await Task.Delay(350);
+                await SpiralSharedStageTests.UntilAsync(() => !SpiralOverlay.IsShowing && !replacement.IsVisible);   // row C28
                 Assert.False(SpiralOverlay.IsShowing);
                 Assert.False(replacement.IsVisible);
                 Assert.Equal(2, stopped);

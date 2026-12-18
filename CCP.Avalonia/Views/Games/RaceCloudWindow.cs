@@ -34,7 +34,8 @@ internal sealed class RaceCloudWindow : IDisposable
         if (!_isSite(startUrl)) throw new ArgumentException("Start URL must be on the site", nameof(startUrl));
         var folder = Path.Combine(CorePaths.UserData, "browser_data_bambicloud");
         Directory.CreateDirectory(folder);
-        _web = new WebHost { PersistentUserDataFolder = folder, InjectCarrier = true,
+        // Row B48: TrustTopFrameOnly, so on Linux an iframe on the site cannot post the cloud-* envelope (the watcher runs in the top frame).
+        _web = new WebHost { PersistentUserDataFolder = folder, InjectCarrier = true, TrustTopFrameOnly = true,
             WindowsBrowserArguments = "--autoplay-policy=no-user-gesture-required",
             WindowsDocumentStartScript = WatcherScript };
         _web.AllowNavigation = AllowNavigation;

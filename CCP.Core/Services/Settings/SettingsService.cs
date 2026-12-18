@@ -17,6 +17,37 @@ namespace ConditioningControlPanel.Services
         private long _lastBackupAttemptTicks = 0;
         private System.Threading.Timer? _saveDebounceTimer;
         private volatile bool _savePending;
+        private System.Threading.Timer? _xpDeadline;
+        internal bool HasPendingXp { get { lock (_timerLock) return _xpDeadline != null; } }
+        internal int XpDeadlineMs { get; set; } = 30_000;
+
+        // Plain player and companion XP share a deadline. An ordinary save covers both and
+        // cancels this timer. A long burst of awards can never postpone the first deadline.
+        internal void ScheduleXpSave(bool levelGained)
+        {
+            if (levelGained) { Save(); return; }
+            lock (_timerLock)
+            {
+                if (_sealed || _xpDeadline != null) return;
+                _xpDeadline = new System.Threading.Timer(state =>
+                {
+                    Interlocked.Increment(ref _debouncedSavesInFlight);
+                    try { FlushXp(); }
+                    catch (Exception ex) { Log.Warning(ex, "XP checkpoint failed"); }
+                    finally { Interlocked.Decrement(ref _debouncedSavesInFlight); }
+                }, null, XpDeadlineMs, Timeout.Infinite);
+                Armed[this] = 0;
+            }
+        }
+
+        internal void FlushXp()
+        {
+            lock (_timerLock)
+            {
+                if (_sealed || _xpDeadline == null) return;
+            }
+            SaveImmediate(_suppressCloudBackupPending);
+        }
         private volatile bool _suppressCloudBackupPending;
         // One-way kill switch, set by SealForReset() just before the factory reset moves
         // settings.json aside. See that method for why nothing may write after it.
@@ -65,6 +96,9 @@ namespace ConditioningControlPanel.Services
                     var done = new ManualResetEvent(false);
                     if (s._saveDebounceTimer?.Dispose(done) == true) fired.Add(done); else done.Dispose();
                     s._saveDebounceTimer = null;
+                    var xpDone = new ManualResetEvent(false);
+                    if (s._xpDeadline?.Dispose(xpDone) == true) fired.Add(xpDone); else xpDone.Dispose();
+                    s._xpDeadline = null;
                     Armed.TryRemove(s, out _);
                 }
             }
@@ -74,6 +108,26 @@ namespace ConditioningControlPanel.Services
         private long _saveSequence;
         private long _lastWrittenSaveSequence;
         internal long LastWrittenSaveSequence => Interlocked.Read(ref _lastWrittenSaveSequence);
+
+        /// <summary>The number ISSUED to the most recent save when it started (row B144). A save that starts after
+        /// this is read gets a higher number, so it serialises whatever is in memory now; an older save still in
+        /// flight carries a lower or equal number whatever order it lands in. Read it right after a value is put back.</summary>
+        internal long IssuedSaveSequence => Interlocked.Read(ref _saveSequence);
+
+        /// <summary>Raised after a save reached disk, with the number issued to it when it started (row B144). Raised
+        /// outside the write lock, each subscriber on its own: one that throws never turns a written save into a
+        /// failed one. A save dropped because a newer one already landed never raises it.</summary>
+        public event Action<long>? SaveReachedDisk;
+
+        private void RaiseSaveReachedDisk(long sequence)
+        {
+            if (SaveReachedDisk is not { } handlers) return;
+            foreach (var d in handlers.GetInvocationList())
+            {
+                try { ((Action<long>)d)(sequence); }
+                catch (Exception ex) { Log.Warning("Settings: a save-reached-disk listener failed: {Error}", ex.Message); }
+            }
+        }
 
         // Bounded wait for the UI-thread re-serialize retry; a busy (or wedged) UI thread must
         // never stall the save path indefinitely.
@@ -926,6 +980,8 @@ namespace ConditioningControlPanel.Services
             {
                 _saveDebounceTimer?.Dispose();
                 _saveDebounceTimer = null;
+                _xpDeadline?.Dispose();
+                _xpDeadline = null;
                 Armed.TryRemove(this, out _);
             }
             // A save that passed its seal check before the flag was set may still be writing. Wait
@@ -965,6 +1021,8 @@ namespace ConditioningControlPanel.Services
             {
                 _saveDebounceTimer?.Dispose();
                 _saveDebounceTimer = null;
+                _xpDeadline?.Dispose();
+                _xpDeadline = null;
                 Armed.TryRemove(this, out _);
             }
 
@@ -973,8 +1031,9 @@ namespace ConditioningControlPanel.Services
                 // Debug-level: this fires every time settings change during normal play (XP
                 // ticks, achievement progress, etc.) and at Information level it floods
                 // bug-report activity logs with hundreds of identical lines per minute.
-                Log.Debug("Settings.Save: ActivePackIds BEFORE serialize: [{Ids}]",
-                    string.Join(", ", Current.ActivePackIds ?? new List<string>()));
+                if (Log.IsEnabled(Serilog.Events.LogEventLevel.Debug))
+                    Log.Debug("Settings.Save: ActivePackIds BEFORE serialize: [{Ids}]",
+                        string.Join(", ", Current.ActivePackIds ?? new List<string>()));
 
                 // Serialized OUTSIDE _saveLock: the snapshot can hop to the UI thread, and holding
                 // the write lock across that hop deadlocks against a UI-thread SaveImmediate.
@@ -1035,6 +1094,8 @@ namespace ConditioningControlPanel.Services
 
                     Interlocked.Exchange(ref _lastWrittenSaveSequence, sequence);
                 }
+                // Outside _saveLock (row B144): a listener may delete a crash record, and never holds up the next save.
+                RaiseSaveReachedDisk(sequence);
 
                 Log.Debug("Settings saved to {Path} (Triggers: {TriggerCount}, ActivePacks: {PackCount})",
                     _settingsPath, Current.CustomTriggers?.Count ?? 0, Current.ActivePackIds?.Count ?? 0);

@@ -255,6 +255,7 @@ public class OverlayZOrderTests
             OverlayZOrder.NeedsTopmostPin = lostViaTick.Contains;
             OverlayZOrder.RaiseEffect = w => { tickRaised.Add(w); lostViaTick.Remove(w); };
 
+            OverlayZOrder.Stop(); // Start these two ordinary ticks outside the periodic forced pass.
             OverlayZOrder.Start();
             Assert.True(OverlayZOrder.Running);
             OverlayZOrder.Tick();

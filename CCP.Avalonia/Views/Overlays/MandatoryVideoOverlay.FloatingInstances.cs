@@ -61,6 +61,8 @@ internal sealed partial class MandatoryVideoOverlay
     internal int VanishingCount => _vanishing.Count;
 
     internal IReadOnlyList<FloatingInstance> Floaters => _floaters;
+    /// <summary>The Media Log and the session log for a joined window's clip (test seam).</summary>
+    internal Action<string> RecordJoinedClip { get; set; } = clip => App.RecordStartedVideo(clip, App.MediaHistory, App.Sessions?.SessionLog);
     private IEnumerable<Surface> AllSurfaces => _surfaces.Concat(_floaters.Select(f => f.Surface));
 
     /// <summary>WPF FloatingLimit (:86-87): "Most at once", whichever route the run's clip took. WPF caps a run whose
@@ -203,7 +205,12 @@ internal sealed partial class MandatoryVideoOverlay
                     ApplyInstanceVolume(f);
                 }));
                 Media? sinkMedia = null;
-                f.Sink = new VlcFrameSink(player, () => sinkMedia, bmp => f.Surface.Video.Source = bmp, () =>
+                f.Sink = new VlcFrameSink(player, () => sinkMedia, bmp =>
+                {
+                    if (f.Closed) return;
+                    FitFloatingFrame(f.Surface.Window, bmp.PixelSize);
+                    f.Surface.Video.Source = bmp;
+                }, () =>
                 {
                     f.FrameSeen = true;
                     if (f.Sink?.Bitmap is { } frame) UpdateFloatingFill(f, frame, s.VideoBlurredBackgroundEnabled);
@@ -315,6 +322,10 @@ internal sealed partial class MandatoryVideoOverlay
     {
         if (f.Closed || f.Revealed) return;
         f.Revealed = true;
+        // ccp-bugs #1587: a joined window records its clip at its first frame; the run's own clip is not a
+        // FloatingInstance and is recorded once by the scheduler's VideoStarted (App.RecordStartedVideo).
+        try { RecordJoinedClip(f.Clip); }
+        catch (Exception ex) { Log.Debug("VideoService: floating media log failed - {Error}", ex.Message); }
         // WPF :613: focus first, so a window that does not take the sound is never heard when the reveal lifts its hold.
         _audioFocus.Join(f.Window, CoreSettings.Current.MandatoryVideoFloatingKeepSound);
         ApplyAudioFocus();

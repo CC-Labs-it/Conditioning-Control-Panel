@@ -64,17 +64,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static readonly List<HostedFlash> Hosted = new();
         internal static int OnScreen => Active.Count + Hosted.Count;
 
+        // A native card lives through its exit. Keep it in the window budget and under any
+        // video or held round until it actually closes, including after it has left Active.
+        internal static readonly HashSet<FlashOverlayWindow> DesktopDrags = new();
+        internal static bool AnchorAboveFlashes => !SharedOverlayHost.DeeperOverlayBandActive
+            && (CoreEngine.Video?.IsPlaying == true || SharedOverlayHost.Anchors().Count > 0);
+
         // WPF FlashService.cs:342-375: lift visible non-fading flash windows, then each visible shared stage once
         // for non-fading hosted flashes (skipping unified stages while a mandatory video is playing, #497).
         internal static void RaiseAll(Action<Window> raise)
         {
-            var videoPlaying = CoreEngine.Video?.IsPlaying == true || SharedOverlayHost.LiveVideos().Count > 0;
+            var videoPlaying = AnchorAboveFlashes;
             HashSet<Window>? stages = null;
             // A staged flash has no window of its own (WPF UsesLayer): its stage is raised once, never over a video (:364).
             foreach (var (window, _) in Active)
             {
                 if (!window.IsVisible || window.IsFadingOut) continue;
-                if (!window.Staged) raise(window);
+                if (!window.Staged)
+                {
+                    if (!videoPlaying || !DesktopDrags.Contains(window)) raise(window);
+                }
                 else if (!(videoPlaying && CoreSettings.Current.UnifiedOverlayHost) && window.StageWindow is { IsVisible: true } st
                     && (stages ??= new()).Add(st)) raise(st);
             }
@@ -181,7 +190,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static async void TriggerOwned(Visual host, int? amount, int? durationMs, int? size, bool ambient, CancellationTokenSource? owner, bool suppressHaptic = false, Delivered? delivery = null, BurstLook? look = null)
         {
-            if (owner?.IsCancellationRequested == true || IsBusy || Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) return;
+            if (owner?.IsCancellationRequested == true) { Log.Debug("Flash burst skipped: owner cancelled"); return; }
+            if (IsBusy) { Log.Debug("Flash burst skipped: previous burst busy"); return; }
+            if (Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) { Log.Debug("Flash burst skipped: display change"); return; }
             if (!OverlaysAvailable())
             {
                 if (!_warnedUnavailable) Log.Warning("Flash: this platform cannot show click-through overlays, so flashes are skipped");
@@ -190,10 +201,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
 
             var screens = ScreenList.Enumerate(host);
-            if (screens.Count == 0) return;
+            if (screens.Count == 0) { Log.Debug("Flash burst skipped: no screens"); return; }
             // WPF FlashService.cs:843-847: the bubble's monitor, or no flash.
             var leadScreen = delivery is { } at ? screens.FirstOrDefault(x => x.Bounds.Contains(new PixelPoint((int)at.X, (int)at.Y))) : null;
-            if (delivery != null && leadScreen == null) return;
+            if (delivery != null && leadScreen == null) { Log.Debug("Flash burst skipped: bubble off screen"); return; }
             var generation = BeginBurst();
             lock (BurstGate) _burstOwner = owner;
             var scheduled = false;
@@ -210,7 +221,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (delivery != null) burstCount = Math.Clamp(burstCount, 1, 20);   // WPF FlashService.cs:856: the lead plus the rest
                 // Test seam: a replaced loader both selects and decodes. A bubble's picture always decodes its own face.
                 var customLoad = delivery == null && !ReferenceEquals(LoadPicturesAsync, DefaultLoadPicturesAsync);
-                var selection = customLoad || delivery != null ? default : await Task.Run(() => look != null ? (Files: FlashFiles(s), Picks: DistinctPicks(burstCount, s)) : SelectPictures(burstCount, s));
+                var selection = customLoad || delivery != null ? default : await Task.Run(() => look != null ? (Files: new List<string>(), Picks: DistinctPicks(burstCount, s)) : SelectPictures(burstCount, s));
                 if (generation != _generation || _closed || owner?.IsCancellationRequested == true) return;
                 if (delivery == null && !customLoad && (selection.Picks.Count == 0 || targets.Length == 0))
                 {
@@ -257,7 +268,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     await VoiceAfterLead(s, generation, durationChanged: durationChanged, owner: owner, prepare: Decode);
                 }
                 if (_closed || generation != _generation || owner?.IsCancellationRequested == true) { foreach (var f in flashes) Drop(f.Bitmap); return; }
-                if (flashes.Count == 0) return;
+                if (flashes.Count == 0) { Log.Debug("Flash burst skipped: no pictures decoded"); return; }
                 var clickable = s.FlashClickable;
                 var lifetime = timing.Current;
                 var fade = TimeSpan.FromSeconds(s.FadeDuration * FlashPlacement.FadeSecondsPerPercent);
@@ -297,25 +308,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         // WPF FlashService.GetNextSound/BuildVoiceLinePool (4410-4465): enabled library
         // files plus recursively scanned active-mod files, deduplicated by filename.
-        internal static List<string> VoicePool(AppSettings s)
+        private sealed record VoiceScan(List<string> Catalogue, string[] Custom, List<string> Recursive);
+
+        // Only paths cross to the worker. Migration, saving and the live muted/removed sets stay on the UI thread.
+        private static VoiceScan ScanVoices((string Absolute, string? Relative) folder, string[] custom)
         {
-            // The shared catalogue (active mod rows plus enabled custom clips), then the folder scan below.
-            var files = CompanionVoiceLines.GetEnabledFiles(s);
-            var seen = new HashSet<string>(files.Select(Path.GetFileName)!, StringComparer.OrdinalIgnoreCase);
-            var folder = CompanionVoiceLines.ResolveFolder().Absolute;
+            var catalogue = CompanionVoiceLines.GetFiles(folder);
+            var recursive = new List<string>();
             try
             {
-                if (Directory.Exists(folder))
-                    foreach (var path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                if (Directory.Exists(folder.Absolute))
+                    foreach (var path in Directory.EnumerateFiles(folder.Absolute, "*", SearchOption.AllDirectories))
                     {
                         var ext = Path.GetExtension(path);
-                        if (!new[] { ".mp3", ".wav", ".ogg" }.Contains(ext, StringComparer.OrdinalIgnoreCase)) continue;
-                        if (!seen.Add(Path.GetFileName(path))) continue;
-                        var id = CompanionPhraseIds.VoiceLineId(path);
-                        if (!s.DisabledPhraseIds.Contains(id) && !s.RemovedPhraseIds.Contains(id)) files.Add(path);
+                        if (ext.Equals(".mp3", StringComparison.OrdinalIgnoreCase) || ext.Equals(".wav", StringComparison.OrdinalIgnoreCase)
+                            || ext.Equals(".ogg", StringComparison.OrdinalIgnoreCase)) recursive.Add(path);
                     }
             }
             catch (Exception ex) { Log.Debug("Flash: voice scan failed: {Error}", ex.Message); }
+            return new VoiceScan(catalogue, custom.Where(File.Exists).ToArray(), recursive);
+        }
+
+        internal static List<string> VoicePool(AppSettings s) =>
+            VoicePool(s, ScanVoices(CompanionVoiceLines.ResolveFolder(), CompanionVoiceLines.CustomVoicePaths(s).ToArray()));
+
+        private static List<string> VoicePool(AppSettings s, VoiceScan scan)
+        {
+            var files = CompanionVoiceLines.GetRows(s, scan.Catalogue).Where(row => row.IsEnabled)
+                .Select(row => row.AudioFilePath!).ToList();
+            var allowedCustom = CompanionVoiceLines.CustomVoicePaths(s).ToHashSet(StringComparer.Ordinal);
+            files.AddRange(scan.Custom.Where(allowedCustom.Contains));
+            var seen = new HashSet<string>(files.Select(Path.GetFileName)!, StringComparer.OrdinalIgnoreCase);
+            foreach (var path in scan.Recursive)
+            {
+                if (!seen.Add(Path.GetFileName(path))) continue;
+                var id = CompanionPhraseIds.VoiceLineId(path);
+                if (!s.DisabledPhraseIds.Contains(id) && !s.RemovedPhraseIds.Contains(id)) files.Add(path);
+            }
             return files;
         }
 
@@ -327,9 +356,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Func<Task> VoiceLead = () => Task.Delay(1000);
         internal static TimeProvider VoiceClock = TimeProvider.System;
         internal static Action<int, Action> AfterVoice = (ms, action) => _ = Task.Delay(ms).ContinueWith(_ => action());
-        internal static string? NextVoice(AppSettings s)
+        internal static string? NextVoice(AppSettings s) => NextVoice(VoicePool(s));
+
+        private static string? NextVoice(List<string> enabled)
         {
-            var enabled = VoicePool(s);
             var allowed = new HashSet<string>(enabled, StringComparer.OrdinalIgnoreCase);
             lock (VoiceQueue)
             {
@@ -353,7 +383,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// clip length for images, and return the generation-guarded duck 1.5 s after its duration.</summary>
         internal static async Task<double?> PlayFlashVoice(AppSettings s, string? path = null, int? generation = null, Action<double>? durationChanged = null, CancellationTokenSource? owner = null)
         {
-            path ??= NextVoice(s);
+            if (path == null)
+            {
+                if (!s.FlashAudioEnabled || s.MasterVolume <= 0 || s.AvatarMuted || s.CompanionVoiceLinesMuted) return null;
+                var folder = CompanionVoiceLines.ResolveFolder();
+                var mod = CoreMods.ActiveModId;
+                var custom = CompanionVoiceLines.CustomVoicePaths(s).ToArray();
+                var scan = await Task.Run(() => ScanVoices(folder, custom));
+                if ((generation.HasValue && (generation.Value != Volatile.Read(ref _generation) || _closed))
+                    || owner?.IsCancellationRequested == true || mod != CoreMods.ActiveModId
+                    || folder != CompanionVoiceLines.ResolveFolder()) return null;
+                path = NextVoice(VoicePool(s, scan));
+            }
             if (!s.FlashAudioEnabled || s.MasterVolume <= 0 || s.AvatarMuted || s.CompanionVoiceLinesMuted
                 || string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
             if ((generation.HasValue && generation.Value != Volatile.Read(ref _generation)) || !s.FlashAudioEnabled
@@ -817,12 +858,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static bool Spawn(FlashOverlayWindow w, PixelRect rect, PixelRect screen, double scaling, FlashGlowLook glow,
             double alpha, TimeSpan fade, TimeSpan lifetime, bool clickable)
         {
-            // WPF FlashService.cs:1702-1773: with the compositor on, EVERY flash (clickable, glowing, gazed, moving, a
-            // card) is a layer item on the monitor's one host, and its FlashWindow is a state bag never shown. Staged
-            // first, so the click and deck handlers below attach to the stage slot. Refused: the classic window.
+            // #1953: a stage clips at the monitor edge. A draggable picture that can cross that edge needs
+            // its own window from the start, so the pointer stays captured and the Deck tree stays attached.
+            // Choose the host before connecting the click and Deck handlers to their target.
             var s0 = CoreSettings.Current;
-            var staged = (s0.UnifiedOverlayHost || s0.FlashSolidMode) && SharedOverlayHost.CanUseHost
+            // Stay mode permits 40 cards on a host, but only ten independent layered windows.
+            // Keep overflow and priority-layer cards on their stage, still clickable and flippable.
+            var multiDrag = s0.UnifiedOverlayHost && clickable && w.CanDrag && ScreenList.Enumerate(w).Count > 1;
+            var desktopDrag = multiDrag && DesktopDrags.Count < MaxConcurrentWindows && !AnchorAboveFlashes;
+            var staged = !desktopDrag && (s0.UnifiedOverlayHost || s0.FlashSolidMode) && SharedOverlayHost.CanUseHost
                 && w.TryStage(screen, scaling, rect, s0.UnifiedOverlayHost);
+            if (multiDrag && !desktopDrag && !staged) { w.Close(); return false; }
             var effectiveScaling = staged && w.DesktopScaling > 0 ? w.DesktopScaling : (scaling > 0 ? scaling : 1);
             var pad = w.ApplyGlow(glow, effectiveScaling);
             w.ApplyCorners(FlashCorners.Resolve(CoreSettings.Current.FlashRoundedCorners, PrizeOwnership.OwnsFlashV2(), glow.HasGlow,
@@ -849,6 +895,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // A card's grown margin stays click-through: only the picture and its glow take the mouse.
             // Windows: polled by the deck tick (DeckInput). Staged: the stage's input takes the card rect.
             if (!staged && w.DeckInputPx is { } input) X11Overlay.SetInputRect(w, input[0]);
+            if (desktopDrag)
+            {
+                DesktopDrags.Add(w);
+                w.Closed += (_, _) => DesktopDrags.Remove(w);
+            }
             var entry = (w, rect);
             w.Closed += (_, _) => { Active.RemoveAll(e => e.Window == w); if (w.Staged) RefreshStageInput(); };
             Active.Add(entry);
@@ -963,17 +1014,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (w is not FlashOverlayWindow { Exit: not null } && w is not FlashOverlayWindow { Shatter: not null }
                     && w is not FlashOverlayWindow { DeckShatter: not null }
                     && FlashMotion.Step(m, dt))   // a leaving flash holds still
-                {
-                    var p = new PixelPoint((int)Math.Round(m.X), (int)Math.Round(m.Y));
-                    var pad = (w as FlashOverlayWindow)?.GlowPadPx ?? 0;   // the glow card sits round the picture
-                    if (w is FlashOverlayWindow flash && m.Style == FlashMotionStyle.Pendulum) flash.ApplyMotion(m);
-                    else if (w is FlashOverlayWindow moved) moved.Position = new PixelPoint(p.X - pad, p.Y - pad);   // staged: the slot moves
-                    else w.Position = new PixelPoint(p.X - pad, p.Y - pad);
-                    // The overlap check of later bursts reads the LIVE rect, as WPF reads MotionState X/Y.
-                    for (var i = 0; i < Active.Count; i++)   // a loop, not FindIndex: no closure per frame
-                        if (Active[i].Window == w) Active[i] = (Active[i].Window, new PixelRect(p, new PixelSize((int)Math.Ceiling(m.W), (int)Math.Ceiling(m.H))));
-                }
+                    PositionMotion(w, m);
             }
+        }
+
+        internal static void PositionMotion(Window w, FlashMotionState m)
+        {
+            var p = new PixelPoint((int)Math.Round(m.X), (int)Math.Round(m.Y));
+            var pad = (w as FlashOverlayWindow)?.GlowPadPx ?? 0;   // the glow card sits round the picture
+            if (w is FlashOverlayWindow flash && m.Style == FlashMotionStyle.Pendulum) flash.ApplyMotion(m);
+            else if (w is FlashOverlayWindow moved) moved.Position = new PixelPoint(p.X - pad, p.Y - pad);   // staged: the slot moves
+            else w.Position = new PixelPoint(p.X - pad, p.Y - pad);
+            // The overlap check of later bursts reads the LIVE rect, as WPF reads MotionState X/Y.
+            for (var i = 0; i < Active.Count; i++)   // a loop, not FindIndex: no closure per frame
+                if (Active[i].Window == w) Active[i] = (Active[i].Window, new PixelRect(p, new PixelSize((int)Math.Ceiling(m.W), (int)Math.Ceiling(m.H))));
         }
 
         /// <summary>Close every flash on screen and drop the spawns still queued. <paramref name="final"/>
@@ -1273,7 +1327,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var result = new List<(Bitmap, PixelRect, string, Screen)>(count);
             var leadTried = false;
             if (targets.Length == 0 || cancellationToken.IsCancellationRequested) return result;
-            files ??= FlashFiles(s);
             // Pre-announce picks decode first; unreadable ones are replaced as in WPF LoadImagesUntilAsync.
             var pending = new Queue<(string Path, RemoteFlashItem? Remote)>(picks ?? new());
 
@@ -1291,7 +1344,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     var leadClip = leadParts is { Length: > 2 } ? leadParts[2] : null;
                     var leadUrl = leadParts is { Length: > 3 } ? leadParts[3] : null;
                     (string Path, RemoteFlashItem? Remote)? candidate = leadParts != null ? (leadParts[Math.Min(1, leadParts.Length - 1)], null)
-                        : pending.Count > 0 ? pending.Dequeue() : fixedPool ? null : DrawPicture(files, s);   // an authored burst is never topped up (WPF :1125)
+                        : pending.Count > 0 ? pending.Dequeue() : fixedPool ? null : DrawPicture(files ??= FlashFiles(s), s);   // an authored burst is never topped up (WPF :1125)
                     if (candidate is not { } chosen) break;
                     var (path, remote) = chosen;
                     try

@@ -83,7 +83,7 @@ internal static class ArcademyWalletSyncService
 
     /// <summary>The launch pull can take its time (nobody is watching it); the two page-facing
     /// calls carry their own shorter cancellation instead.</summary>
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private static readonly HttpClient Http = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromSeconds(20) };
 
     static ArcademyWalletSyncService()
     {

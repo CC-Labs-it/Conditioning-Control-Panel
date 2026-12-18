@@ -27,7 +27,7 @@ internal sealed class BubbleCountWedgeWatchdog
 
     internal BubbleCountWedgeWatchdog(Func<long>? clock = null, Action<IntPtr[]>? release = null, Action? stop = null)
     {
-        _clock = clock ?? (() => Environment.TickCount64);
+        _clock = clock ?? WatchdogClock.AwakeMs;
         _release = release ?? Release;
         _stop = stop ?? BubbleCountWindow.StopForWedge;
     }

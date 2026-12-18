@@ -29,7 +29,7 @@ namespace ConditioningControlPanel.Services
     {
         private const string ProxyBaseUrl = "https://codebambi-proxy.vercel.app";
         // One client for the process: the section builds a CloudSettingsBackup on every refresh.
-        private static readonly Lazy<HttpClient> Shared = new(() => V2AuthService.Configure(new HttpClient()));
+        private static readonly Lazy<HttpClient> Shared = new(() => V2AuthService.Configure(new HttpClient(new global::ConditioningControlPanel.Services.AccountTransport())));
         private readonly HttpClient _http;
 
         /// <param name="handler">Tests only; null is the real network.</param>
@@ -85,6 +85,7 @@ namespace ConditioningControlPanel.Services
             nameof(AppSettings.OpenRouterApiKey),
             nameof(AppSettings.PlayerLevel),
             nameof(AppSettings.PlayerXP),
+            nameof(AppSettings.ProgressHistory),
             nameof(AppSettings.SkillPoints),
             nameof(AppSettings.UnlockedSkills),
             nameof(AppSettings.HighestLevelEver),
@@ -192,6 +193,7 @@ namespace ConditioningControlPanel.Services
         internal static void PreserveLocalOnlyFields(AppSettings current, AppSettings restored)
         {
             if (current == null || restored == null) return;
+            restored.ProgressHistory = current.ProgressHistory;
             restored.CustomAssetsPath = current.CustomAssetsPath;
             restored.DiscordWebhookUrl = current.DiscordWebhookUrl;
             restored.LastSeenUtc = current.LastSeenUtc;
@@ -304,7 +306,7 @@ namespace ConditioningControlPanel.Services
 
 
         // OS-independent: a Windows drive or rooted backslash is local even on Linux.
-        private static bool IsRootedPath(string? path) => !string.IsNullOrEmpty(path)
+        internal static bool IsRootedPath(string? path) => !string.IsNullOrEmpty(path)
             && (path[0] is '/' or '\\' || (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':'));
 
         /// <summary>A drive (<c>C:</c>) or backslash-rooted (UNC) path: one only Windows can open.</summary>
@@ -466,6 +468,8 @@ namespace ConditioningControlPanel.Services
                 if (!(bool)p.GetValue(current)! && (bool)p.GetValue(restored)!) p.SetValue(restored, false);
             }
             if (current.PanicKeyEnabled) restored.PanicKeyEnabled = true;
+            if (current.MercySystemEnabled) restored.MercySystemEnabled = true;
+            restored.MercyAfterFails = Math.Min(current.MercyAfterFails, restored.MercyAfterFails);
             if (!current.ScreenOcrEnabled)
             {
                 restored.ScreenOcrEnabled = false;
@@ -574,7 +578,8 @@ namespace ConditioningControlPanel.Services
             {
                 var backup = await FetchAsync(settings);
                 if (backup == null) return null;
-                return (DateTime.TryParse((string?)backup["backed_up_at"], out var dt) ? dt : null, (string?)backup["app_version"]);
+                return (DateTime.TryParse((string?)backup["backed_up_at"], System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var dt) ? dt : null, (string?)backup["app_version"]);
             }
             catch (Exception ex)
             {

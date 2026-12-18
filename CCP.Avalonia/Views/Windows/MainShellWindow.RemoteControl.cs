@@ -7,6 +7,7 @@
 // WPF's MinimizeToTrayForRemote (MainWindow.RemoteControl.cs:1537) has no caller there, so it has no twin here.
 
 using System;
+using ConditioningControlPanel.Services.Program;
 using System.Linq;
 using Avalonia.Animation;
 using Avalonia.Controls;
@@ -104,9 +105,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (asksStrict && !lockdown && !full) Serilog.Log.Information("Remote start_session: strict_lock dropped on tier {Tier}", relay.Tier);
             if (asksStrict && !lockdown && full && verdict != ConditioningControlPanel.Services.Leash.LeashRemoteVerdict.StripStrict)
             {
-                ConditioningControlPanel.Services.Remote.RemoteWearer.NoteWrite(ConditioningControlPanel.Services.Remote.RemoteHeld.StrictLock, 1);
-                s.StrictLockEnabled = true;
-                CoreSettings.Save();
+                // Row B146: Strict Lock goes on only when the hand-back record reached disk; the session runs either way.
+                if (ConditioningControlPanel.Services.Remote.RemoteWearer.NoteWrite(ConditioningControlPanel.Services.Remote.RemoteHeld.StrictLock, 1))
+                {
+                    s.StrictLockEnabled = true;
+                    CoreSettings.Save();
+                }
+                else Serilog.Log.Information("Remote start_session: strict_lock dropped, the hand-back record is not on disk");
             }
             return null;
         }
@@ -282,6 +287,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             UpdateStartButtonForRemoteControl(false);
             Platform.FriendsHead.Service?.LeaveActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Remote);   // WPF RemoteControlService.cs:410
             ShowFromTray();
+            RetryHeldPackArrivedChoice();   // Row B260 a: a mod pack that arrived during the remote session applies now
         }
 
         /// <summary>WPF OnRemoteCommandReceived (:1091): quiet verbs make no toast.</summary>
@@ -383,7 +389,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var session = s.CurrentSession!;
             if (Named<TextBlock>("TxtRemoteSessionName") is { } name) name.Text = $"{session.Icon} {session.GetModeAwareName()}";
             var total = TimeSpan.FromMinutes(session.DurationMinutes);
-            if (Named<TextBlock>("TxtRemoteSessionTime") is { } time) time.Text = $"{s.Elapsed:mm\\:ss} / {total:mm\\:ss}{(s.IsPaused ? $"  ⏸ {Loc.Get("label_paused")}" : "")}";
+            if (Named<TextBlock>("TxtRemoteSessionTime") is { } time) time.Text = $"{ProgramSessionProgress.Clock(s.Elapsed)} / {ProgramSessionProgress.Clock(total)}{(s.IsPaused ? $"  ⏸ {Loc.Get("label_paused")}" : "")}";
             var i = s.CurrentPhaseIndex;
             if (Named<TextBlock>("TxtRemoteSessionPhase") is { } phase)
                 phase.Text = session.Phases != null && i >= 0 && i < session.Phases.Count ? session.GetModeAwarePhaseName(session.Phases[i]) : "";

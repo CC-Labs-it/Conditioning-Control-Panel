@@ -162,8 +162,8 @@ internal sealed partial class EmiDeskService
     {
         if (!IsOut) return;
         var now = ClockLocal();
-        var night = now.AddHours(-6).ToString("yyyy-MM-dd");
-        var day = now.ToString("yyyy-MM-dd");
+        var night = now.AddHours(-6).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);   // row B235
+        var day = now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         if (_clockDay == null) _clockDay = day;
         else if (_clockDay != day) { _clockDay = day; Moment("dayTurned"); }
         if (now.Hour < 3 && _lateNightNight != night)

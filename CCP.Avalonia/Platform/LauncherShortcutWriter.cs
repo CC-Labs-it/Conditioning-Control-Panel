@@ -54,9 +54,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }
 
-        /// <summary>A sandboxed run (CCP_USERDATA_DIR) keeps its shortcuts inside the sandbox.</summary>
+        /// <summary>A sandboxed run (CCP_USERDATA_DIR) keeps its shortcuts inside the sandbox. Row C76: only a value the
+        /// profile resolver takes as a sandbox (rooted); a blank or relative one is the real profile.</summary>
         private static string? Sandbox(string leaf) =>
-            Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is { Length: > 0 } root
+            Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") is { Length: > 0 } root && CorePaths.UserDataFor(root) == root
                 ? Path.Combine(root, "shortcuts", leaf) : null;
 
         private static string DesktopFolder() => DesktopOverride ?? Sandbox("Desktop")
@@ -97,6 +98,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static bool WriteLnk(string? gameId, string? title, string exe, string dir, string? icon)
         {
             var (fileName, arguments) = LauncherShortcuts.Describe(gameId, title);
+            if (PreviewProfile.IsActive && fileName == LauncherShortcuts.PanelFileName)
+                fileName = "Conditioning Control Panel Preview.lnk";
             var desktop = DesktopFolder();
             if (string.IsNullOrEmpty(desktop)) { Log.Warning("[Launcher] no desktop folder"); return false; }
             var path = Path.Combine(desktop, fileName);

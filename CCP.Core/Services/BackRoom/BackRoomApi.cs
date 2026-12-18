@@ -89,7 +89,7 @@ public sealed class BackRoomApi : IBackRoomRelay
     /// (WPF: <c>App.Ownership.ApplySnapshot</c>). Null = dropped.</summary>
     public static Action<string, long, string[]>? DefaultApplyPrizes;
 
-    private static readonly HttpClient SharedHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient SharedHttp = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
 
     private readonly HttpClient _http;
     private readonly Func<(string UnifiedId, string Token)?> _identity;

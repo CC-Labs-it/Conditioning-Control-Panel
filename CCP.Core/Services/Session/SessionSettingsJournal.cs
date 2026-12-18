@@ -132,16 +132,33 @@ namespace ConditioningControlPanel.Services
         public static void WriteRamp(string dir, string json) => WriteFile(dir, RampFileName, json);
         public static void ClearRamp(string dir) => ClearFile(dir, RampFileName);
 
+        public static void FinishRestore(string dir, bool ramp = false)
+        {
+            var name = ramp ? RampFileName : FileName;
+            if (CoreSettings.Service is not { } settings) { ClearFile(dir, name); return; }
+            var path = Path.Combine(dir, name);
+            if (!File.Exists(path)) return;
+            KeptRecord.RemoveAfterSave(path, settings, settings.IssuedSaveSequence);
+            if (!settings.TrySaveImmediate())
+                Log.Warning("[Session] Restored settings have not reached disk, keeping {Journal}", name);
+        }
+
         private static void WriteFile(string dir, string name, string json)
         {
-            try
+            var path = Path.Combine(dir, name);
+            // Under the record lock, and a write that landed moves the journal's generation (row B144), so a launch
+            // heal's removal still armed for an older journal never deletes this one.
+            KeptRecord.Write(path, () =>
             {
-                var path = Path.Combine(dir, name);
-                var tmp = path + ".tmp";
-                File.WriteAllText(tmp, json);
-                File.Move(tmp, path, overwrite: true);
-            }
-            catch (Exception ex) { Log.Warning(ex, "[Session] Could not write {Journal}", name); }
+                try
+                {
+                    var tmp = path + ".tmp";
+                    File.WriteAllText(tmp, json);
+                    File.Move(tmp, path, overwrite: true);
+                    return true;
+                }
+                catch (Exception ex) { Log.Warning(ex, "[Session] Could not write {Journal}", name); return false; }
+            });
         }
 
         private static void ClearFile(string dir, string name)
@@ -210,8 +227,18 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>Launch: a journal left behind means a session or a ramp never stopped cleanly.
         /// Put the user's own values back, newest journal first, and delete them. True when
-        /// anything was healed.</summary>
-        public static bool HealOnLaunch(string dir, AppSettings? current)
+        /// anything was healed. With no settings service to save through (the old head, which saves after this),
+        /// the journals go at once, as before.</summary>
+        public static bool HealOnLaunch(string dir, AppSettings? current) => Heal(dir, current, null);
+
+        /// <summary><see cref="HealOnLaunch(string, AppSettings?)"/> against a settings service (the new app). Row
+        /// B144: the healed values are put back in memory, the journals are handed to <see cref="KeptRecord"/> and the
+        /// save is tried; they go with the first save issued after the heal that reaches disk, never on a timer, so a
+        /// kept journal is never applied again over values chosen since (any choice that reached disk is such a save).
+        /// An unreadable journal survives for the next launch. Only a malformed record is discarded.</summary>
+        public static bool HealOnLaunch(string dir, SettingsService settings) => Heal(dir, settings.Current, settings);
+
+        private static bool Heal(string dir, AppSettings? current, SettingsService? settings)
         {
             if (current == null) return false;
             var found = new List<(string Name, JObject Json, long At)>();
@@ -219,13 +246,29 @@ namespace ConditioningControlPanel.Services
             {
                 var path = Path.Combine(dir, name);
                 if (!File.Exists(path)) continue;
+                string? text = null;
+                for (int attempt = 1; attempt <= 3; attempt++)
+                {
+                    try { text = File.ReadAllText(path); break; }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        if (attempt == 3) Log.Warning(ex, "[Session] {Journal} unreadable, keeping for next launch", name);
+                        else System.Threading.Thread.Sleep(25);
+                    }
+                }
+                if (text == null) continue;
                 try
                 {
-                    var o = JObject.Parse(File.ReadAllText(path));
+                    var o = JObject.Parse(text);
                     found.Add((name, o, (long?)o["at"] ?? 0));
                 }
-                catch (Exception ex) { Log.Warning(ex, "[Session] {Journal} could not be read; left as is", name); }
-                finally { ClearFile(dir, name); }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "[Session] {Journal} invalid, discarding", name);
+                    ClearFile(dir, name);
+                    continue;
+                }
+                if (settings == null) ClearFile(dir, name);
             }
 
             var healed = 0;
@@ -240,6 +283,18 @@ namespace ConditioningControlPanel.Services
                     Log.Information("[Session] {Journal}: the last run did not stop cleanly; restored {Count} of the user's settings", j.Name, n);
                 }
                 catch (Exception ex) { Log.Warning(ex, "[Session] {Journal} could not be applied", j.Name); }
+            }
+            if (settings != null)
+            {
+                if (healed > 0)
+                {
+                    // Armed before the save is tried (row B144), with the number issued once the values are back.
+                    var after = settings.IssuedSaveSequence;
+                    foreach (var j in found) KeptRecord.RemoveAfterSave(Path.Combine(dir, j.Name), settings, after);
+                    if (!settings.TrySaveImmediate())
+                        Log.Warning("[Session] The healed settings did not reach disk; the journals are kept until a save does");
+                }
+                else foreach (var j in found) ClearFile(dir, j.Name);
             }
             return healed > 0;
         }

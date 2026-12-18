@@ -105,6 +105,7 @@ namespace ConditioningControlPanel.Models
 
         public static readonly string[] Screens =
         {
+            nameof(AppSettings.DualMonitorEnabled),
             nameof(AppSettings.GlobalTargetMonitor),
             nameof(AppSettings.SpiralTargetMonitor),
             nameof(AppSettings.PinkFilterTargetMonitor),

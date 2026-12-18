@@ -156,7 +156,8 @@ namespace ConditioningControlPanel.Models
         public bool BrainDrainHighRefresh { get; set; } = false;
 
         // System Settings
-        public bool DualMonitorEnabled { get; set; } = true;
+        // Absent in a built-in or field-less preset. Older personal presets may carry the direct flag.
+        public bool? DualMonitorEnabled { get; set; }
         public bool PanicKeyEnabled { get; set; } = true;
 
         /// <summary>
@@ -451,7 +452,8 @@ namespace ConditioningControlPanel.Models
             settings.BrainDrainHighRefresh = BrainDrainHighRefresh;
 
             // System
-            settings.DualMonitorEnabled = DualMonitorEnabled;
+            if (DualMonitorEnabled is bool all && Carried?.ContainsKey(nameof(AppSettings.DualMonitorEnabled)) != true)
+                settings.DualMonitorEnabled = all;
             settings.PanicKeyEnabled = PanicKeyEnabled;
 
             // V2 switches: every effect, classic where the preset names none (ccp-bugs #1696);
@@ -471,6 +473,7 @@ namespace ConditioningControlPanel.Models
         /// </summary>
         public static Preset FromSettings(AppSettings settings, string name, string description = "")
         {
+            var (ownStrict, ownPanic) = OwnSafetyValues(settings);
             return new Preset
             {
                 Id = Guid.NewGuid().ToString(),
@@ -494,7 +497,7 @@ namespace ConditioningControlPanel.Models
                 // Video
                 MandatoryVideosEnabled = settings.MandatoryVideosEnabled,
                 VideosPerHour = settings.VideosPerHour,
-                StrictLockEnabled = settings.StrictLockEnabled,
+                StrictLockEnabled = ownStrict,
                 VideoMinDurationSeconds = settings.VideoMinDurationSeconds,
                 VideoMaxDurationSeconds = settings.VideoMaxDurationSeconds,
                 VideoCutRandomStart = settings.VideoCutRandomStart,
@@ -578,12 +581,30 @@ namespace ConditioningControlPanel.Models
 
                 // System
                 DualMonitorEnabled = settings.DualMonitorEnabled,
-                PanicKeyEnabled = settings.PanicKeyEnabled,
+                PanicKeyEnabled = ownPanic,
 
                 // V2 switches
                 SuperModes = SnapshotSuperModes(settings.SuperModes),
                 Carried = PresetCarry.Snapshot(settings)
             };
+        }
+
+        /// <summary>
+        /// The Strict Lock and panic key a saved preset records (review finding HB1): the member's own, never a
+        /// value a running Lockdown or a remote controller borrowed. While a Lockdown runs, the values it recorded
+        /// before it started; while a controller holds Strict Lock, the wearer's own. Otherwise the settings as
+        /// they stand.
+        /// </summary>
+        internal static (bool Strict, bool Panic) OwnSafetyValues(AppSettings settings)
+        {
+            var lockdown = Services.LockdownService.Current;
+            var inLockdown = lockdown?.IsActive == true;
+            // Row B145 (C9): the recorded value only for what the Lockdown really forced; a value it left alone is the
+            // settings as they stand (a choice made during the Lockdown is the member's own).
+            var strict = inLockdown && lockdown!.ForcedStrictLock ? lockdown.RecordedStrictLock : settings.StrictLockEnabled;
+            var panic = inLockdown && lockdown!.DisabledPanicKey ? lockdown.RecordedPanicKey : settings.PanicKeyEnabled;
+            strict = Services.Remote.RemoteWearer.OwnValue(Services.Remote.RemoteHeld.StrictLock, strict ? 1 : 0) != 0;
+            return (strict, panic);
         }
 
         /// <summary>Every effect's V2 switch as the player has it now (absent = the default, written out).</summary>
