@@ -278,6 +278,17 @@ test('the score paints in its own space as the card moves, while other piles sta
   assert.deepEqual(calls[2], calls[0]);
 });
 
+test('gentle mode attaches the score snow before its opening fade', () => {
+  const p = fakePage();
+  const counter = p.doc.createElement('div');
+  p.doc.getElementById = id => id === 'counter' ? counter : null;
+  const api = mountSeasonSnow({ doc: p.doc, win: p.win, gentle: () => true });
+  assert.equal(counter.children.length, 1);
+  assert.equal(counter.children[0].className, 'tc-score-snow tc-snow-off');
+  assert.equal(counter.children[0].getAttribute('aria-hidden'), 'true');
+  api.stop();
+});
+
 test('the transparent prize wheel has no rectangular snow ledge', () => {
   const p = fakePage();
   const body = { querySelector: (sel) => sel === '.tc-prize-wheel' ? {} : null,

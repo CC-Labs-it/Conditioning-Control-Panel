@@ -135,9 +135,11 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
   world.insertBefore(canvas, doc.getElementById('l-fx') || null);
   const g = canvas.getContext('2d');
   const score = doc.createElement('canvas');
-  score.className = 'tc-score-snow';
+  score.className = 'tc-score-snow tc-snow-off';
   score.setAttribute('aria-hidden', 'true');
   score.setAttribute('data-seat-free', '');
+  // Attach before the first style pass so even a prefilled calm pile gets the page's fade.
+  doc.getElementById('counter')?.appendChild(score);
   const scorePen = score.getContext('2d');
   function fade(out) {
     canvas.classList.toggle('tc-snow-off', out);
