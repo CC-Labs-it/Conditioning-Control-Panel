@@ -591,7 +591,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             // WPF ChaosGifCascadeOverlay.cs:368-398: poster first; a failed start gives its slot back.
             if (decoded.Frames.Count > 0 && CoreSettings.Current.MotionLevel != MotionLevel.Off)
                 clip.Player = FlashClipPlayer.TryStart(clipPath, px, 1,
-                    frame => { if (_clips.ContainsKey(f) && CoreSettings.Current.MotionLevel != MotionLevel.Off) clip.Image.Source = frame; },
+                    frame => { if (_clips.ContainsKey(f) && CoreSettings.Current.MotionLevel != MotionLevel.Off) { clip.Image.Source = frame; clip.Image.InvalidateVisual(); } },
                     () => Dispatcher.UIThread.Post(() => ReleaseRemote(f, clip)), out _);
             if (clip.Player == null) f.Animated = false;
         }

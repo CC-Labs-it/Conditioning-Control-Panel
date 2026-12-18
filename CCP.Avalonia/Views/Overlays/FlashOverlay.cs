@@ -572,7 +572,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // A lit Whirlpool drags every still flash (FlashOverlay.Stage rides the windows): those stay windows too.
             // A picture flying out of its bubble moves its window, so it never rides the shared stage.
             // A remix's copies share one decode, which only windows know how to release.
-            if (owner == null && delivery == null && look == null && remix == null && !PoolOn() && CanHost(s, clickable, glow.HasGlow, inheritMotion, path, GazeFocus.Instance.IsActive) && !GifFrames.TryGetValue(bmp, out _)
+            if (owner == null && delivery == null && look == null && remix == null && !PoolOn() && CanHost(s, clickable, glow.HasGlow, inheritMotion, path, GazeFocus.Instance.IsActive) && !GifFrames.TryGetValue(bmp, out _) && !ClipPaths.TryGetValue(bmp, out _)
                 && ShowHosted(bmp, rect, screen, lifetime, timing))
             {
                 if (!suppressHaptic)

@@ -20,9 +20,10 @@ internal sealed class FlashClipPlayer : IDisposable
     private static readonly SemaphoreSlim TeardownSlots = new(MaxTearingDown);
     internal static int TearingDown => Volatile.Read(ref _tearingDown);
     internal static bool CanStartFlash => TearingDown < MaxTearingDown && Budget.CanAcquireFor(true);
-    internal static Func<string, int, double, Action<Bitmap>, IDisposable> Create =
+    internal static readonly Func<string, int, double, Action<Bitmap>, IDisposable> DefaultCreate =
         (path, width, speed, show) => new NativePlayer(
             LibVlcAudio.Shared ?? throw new InvalidOperationException("LibVLC unavailable"), path, width, speed, show);
+    internal static Func<string, int, double, Action<Bitmap>, IDisposable> Create = DefaultCreate;
 
     private readonly ClipSlotBudget.Lease _lease;
     private IDisposable? _native;
@@ -38,6 +39,13 @@ internal sealed class FlashClipPlayer : IDisposable
         atCap = false;
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
         if (TearingDown >= MaxTearingDown) { atCap = true; return null; }
+        // A retired shared LibVLC rebuilds asynchronously; retry on a later beat instead of giving up permanently.
+        if (ReferenceEquals(Create, DefaultCreate) && LibVlcAudio.IsRebuildPending)
+        {
+            _ = LibVlcAudio.Shared;
+            atCap = true;
+            return null;
+        }
         FlashClipPlayer? result = null;
         var lease = Budget.TryAcquire(() => { try { evicted(); } finally { result?.Dispose(); } }, out _, reserved: flash);
         if (lease == null) { atCap = true; return null; }

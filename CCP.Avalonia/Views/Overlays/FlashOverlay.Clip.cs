@@ -69,7 +69,11 @@ internal static partial class FlashOverlay
     {
         _clipOwner = owner;
         var first = true; // Start invokes the callback synchronously, even during CloseAll.
-        _clipLoop = new BeatLoop(owner, _ => { if (first) first = false; else ClipTick(); }, TimeSpan.FromMilliseconds(50));
+        // A staged flash window is never shown (its picture rides StageWindow), and overlay windows are
+        // ShowActivated=false, so bind the beat to the visible host with pauseWhenInactive: false.
+        _clipLoop = new BeatLoop((global::Avalonia.Visual?)owner.StageWindow ?? owner,
+            _ => { if (first) first = false; else ClipTick(); },
+            TimeSpan.FromMilliseconds(50), pauseWhenInactive: false);
         _clipLoop.Start();
     }
 
