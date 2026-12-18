@@ -337,6 +337,9 @@ export function openMailbox(o) {
   const list = el('div', 'arc-mail-list');
   attr(list, 'role', 'list');
   const stage = el('div', 'arc-mail-paper');
+  /* The open letter is read, so EMI keeps off it on a phone (the shell's
+   * keep-off list takes an open dialog's controls and these marks). */
+  attr(stage, 'data-emi-keepoff', '');
   bodyRow.appendChild(list);
   bodyRow.appendChild(stage);
   box.appendChild(bodyRow);

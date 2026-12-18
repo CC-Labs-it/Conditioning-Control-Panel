@@ -112,10 +112,11 @@ ok(/min-width:\s*0/.test(body('html.arc-hostpill .g-dt-krow:last-child .g-dt-key
 const MAIL_BOTTOM = 14, MAIL_H = 44;
 const q = css.indexOf('@media (max-width: 760px), (max-height: 600px) {\r\n  html.arc-hostpill');
 ok(q >= 0, 'the dock and postbox rules ride the postbox\'s own breakpoint');
-const dock = px(body('  html .arc-emi .emi-dock'), 'bottom');
+const dock = px(body('  html.arc-mailcorner .arc-emi .emi-dock'), 'bottom');
 ge(dock, MAIL_BOTTOM + MAIL_H + GAP, 'a phone dock stands above the postbox');
-const dockPill = (body('  html.arc-hostpill .arc-emi .emi-dock') || '').match(/calc\(var\(--arc-pill-clear\)\s*\+\s*(\d+)px\)/);
+const dockPill = (body('  html.arc-mailcorner.arc-hostpill .arc-emi .emi-dock') || '').match(/calc\(var\(--arc-pill-clear\)\s*\+\s*(\d+)px\)/);
 ge(dockPill ? Number(dockPill[1]) : NaN, MAIL_H + GAP, 'under the pill, the dock stands above the lifted postbox');
+ok(!/html \.arc-emi \.emi-dock\s*\{/.test(css), 'the dock is only lifted over the postbox where the postbox is (html.arc-mailcorner), not on every small screen');
 
 /* ============================== 4. EMI KEEPS OFF THE SCREEN ============== */
 const keep = await load('shell/emikeepoff.js');
@@ -129,7 +130,7 @@ if (typeof keep.screenControlRects === 'function') {
   const none = node({ left: 10, top: 10, right: 50, bottom: 50, width: 40, height: 40 }, { __style: { display: 'none' } });
   const hers = node({ left: 340, top: 700, right: 368, bottom: 728, width: 28, height: 28 }, { closest: (s) => (s === '.arc-emi' ? {} : null) });
   let asked = '';
-  const screen = { querySelectorAll: (s) => { asked = s; return [back, next, gone, hid, none, hers]; } };
+  const screen = { querySelectorAll: (s) => { if (s === keep.KEEP_OFF_REGION) return []; asked = s; return [back, next, gone, hid, none, hers]; } };
   const pill = { left: 318, top: 790, right: 380, bottom: 834, width: 62, height: 44 };
   const got = keep.screenControlRects([screen, null], { extra: pill, win: globalThis.window });
   ok(/button/.test(asked) && /\[role="button"\]/.test(asked), 'it asks for buttons and button-roles');
@@ -173,7 +174,7 @@ if (typeof keep.screenControlRects === 'function') {
   const n = (left, top, w, h) => ({ getBoundingClientRect: () => ({ left, top, right: left + w, bottom: top + h, width: w, height: h }), closest: () => null });
   const wall = []; for (let i = 0; i < 300; i++) wall.push(n(10, 900 + i * 60, 50, 50));
   const peek = n(150, 780, 90, 44);
-  const scr = { querySelectorAll: () => wall.concat([n(10, 100, 50, 50), peek]) };
+  const scr = { querySelectorAll: (s) => (s === keep.KEEP_OFF_REGION ? [] : wall.concat([n(10, 100, 50, 50), peek])) };
   const got = keep.screenControlRects([scr], { win: { innerWidth: 390, innerHeight: 844 } });
   ok(got.length === 2 && got[1].left === 150, 'off-glass tiles are skipped, so Peek after 300 of them still counts');
 }
@@ -182,7 +183,7 @@ ok(/const board = el\('div', 'g-dt-board'\);[\s\S]{0,200}board\.setAttribute\('d
 /* (d) no way out: on a phone she takes the spot that covers the least. Driven
    for real: the two helpers are lifted out of the widget and run on a wall. */
 const lc = widget.match(/  function coverArea\([\s\S]*?\r?\n  \}\r?\n  function leastCovered\([\s\S]*?\r?\n  \}\r?\n/);
-ok(!!lc && /return best \|\| leastCovered\(box, boxes, m, hiX, hiY\);/.test(widget), 'keepOff falls back to the least-covered spot when no slide clears');
+ok(!!lc && /best = leastCovered\(box, boxes, m, hiX, hiY\);/.test(widget), 'keepOff falls back to the least-covered spot when no slide clears');
 if (lc) {
   ok(!/fx0|fy0/.test(lc[0]), 'the fallback never writes her stored spot');
   const make = (mobile) => new Function('isMobile', lc[0] + '\nreturn leastCovered;')(() => mobile);
@@ -196,8 +197,8 @@ if (lc) {
 }
 
 /* (e) what moves without a press: a scroll, and a card that arrives later. */
-ok(/new MutationObserver\(nudgeEmiKeepOff\)/.test(shell) && /observe\(dom\.screen, \{ childList: true, subtree: true \}\)/.test(shell), 'a node added to the screen re-places her (the Sort deal\'s Begin)');
-ok(/addEventListener\('scroll', nudgeEmiKeepOff, true\)/.test(shell), 'a scroll re-places her (Deal me in at the end of the door)');
+ok(/new MutationObserver\(onEmiKeepMutations\)/.test(shell) && /function onEmiKeepMutations\(records\) \{ if \(mutationsMatter\(records\)\) nudgeEmiKeepOff\(\); \}/.test(shell) && /observe\(dom\.screen, \{ childList: true, subtree: true \}\)/.test(shell), 'a control added to the screen re-places her (the Sort deal\'s Begin) - through the filter');
+ok(/addEventListener\('scroll', onEmiKeepScroll, true\)/.test(shell) && /emiKeepScrollEnd = setTimeout\(/.test(shell), 'a scroll re-places her once, when it ends (Deal me in at the end of the door)');
 ok(/if \(!emiKeepArmed \|\| destroyed \|\| emiKeepNudge \|\| !emiKeepScreens\(\)\) return;/.test(shell), 'throttled, and phones and the pill only');
 ok(/destroyed = true;\r?\n\s*unwatchEmiKeepOff\(\);/.test(shell), 'the watch ends with the shell');
 
@@ -223,7 +224,7 @@ if (cellM) {
 /* (b) Lost & Found: the wall steps out of the pill's way. */
 ok(/right:\s*var\(--arc-pill-reach\)/.test(body('html.arc-hostpill[data-arc-orient="landscape"] .g-lf-view') || ''), 'sideways, the tile wall ends left of the pill');
 const lfUp = body('html.arc-hostpill[data-arc-orient="portrait"] .g-lf-view') || '';
-ok(/bottom:\s*var\(--arc-pill-clear\)/.test(lfUp) && /100dvh - var\(--g-lf-top\) - var\(--arc-pill-clear\)/.test(lfUp), 'upright, the wall ends above it and its rows are sized for the shorter frame');
+ok(/bottom:\s*var\(--arc-pill-clear\)/.test(lfUp) && /100dvh - var\(--arc-mobile-chrome-h, 0px\) - var\(--g-lf-top\) - var\(--arc-pill-clear\)/.test(lfUp) && /100vh - var\(--arc-mobile-chrome-h, 0px\) - var\(--g-lf-top\) - var\(--arc-pill-clear\)/.test(lfUp), 'upright, the wall ends above it and its rows are sized for the shorter frame, chrome strip kept');
 ok(/right:\s*var\(--arc-pill-reach\)/.test(body('html.arc-hostpill .g-lf-foot') || ''), 'the foot (and its hint line) stops short of the pill');
 /* (c) the sideways room bar: Back reads in full at 740. */
 ok(/width:\s*clamp\(140px, 26vw, 240px\)/.test(rule('.arm-hero')) && /min-width:\s*96px/.test(rule('.arm-hero')) && /flex:\s*0 1 auto/.test(rule('.arm-hero-group')) && /min-width:\s*0/.test(rule('.arm-hero-group')), 'the verb\'s slab takes the squeeze, down to 96px');
@@ -239,5 +240,82 @@ const sq = sortCss.indexOf('@media (max-width:480px){');
 const sortNarrow = sq < 0 ? '' : sortCss.slice(sq, sortCss.indexOf('\n}', sq));
 ok(/\.g-sort-hud\{flex-wrap:wrap/.test(sortNarrow) && /\.g-sort-ladder\{order:5;flex:1 0 100%/.test(sortNarrow) && /\.g-sort-chip\{white-space:nowrap\}/.test(sortNarrow), 'Sort\'s clock chip fits a 390px screen: the ladder wraps under the chips');
 
+/* ============================== 7. ROUND FIVE ============================ */
+/* (a) The observer filter, driven for real on MutationRecord doubles. */
+ok(typeof keep.mutationsMatter === 'function', 'emikeepoff answers whether a batch of mutations matters');
+if (typeof keep.mutationsMatter === 'function') {
+  const elNode = (o) => Object.assign({ nodeType: 1, matches: () => false, querySelector: () => null, closest: () => null }, o || {});
+  const text = { nodeType: 3 };
+  const target = elNode();
+  const rec = (added, removed, t) => ({ type: 'childList', target: t || target, addedNodes: added || [], removedNodes: removed || [] });
+  const button = elNode({ matches: () => true });
+  const cardWithBegin = elNode({ querySelector: () => ({}) });
+  const spark = elNode();
+  const inWall = elNode({ closest: (sel) => (sel === keep.KEEP_OFF_REGION ? {} : null) });
+  ok(!keep.mutationsMatter([rec([text], [text])]), 'a clock tick or a typed letter (text nodes) does not re-place her');
+  ok(!keep.mutationsMatter([{ type: 'attributes', target, addedNodes: [], removedNodes: [] }]), 'attribute churn does not');
+  ok(!keep.mutationsMatter([rec([spark])]), 'a decoration with no control in it does not');
+  ok(!keep.mutationsMatter([rec([button], [], inWall)]), 'a tile recycled inside the drifting wall does not');
+  ok(keep.mutationsMatter([rec([cardWithBegin])]), 'a card that arrives holding a button (the Sort deal\'s Begin) does');
+  ok(keep.mutationsMatter([rec([], [button])]), 'a control taken away does');
+}
+/* (b) A moving board is ONE box, and nothing inside it is measured. */
+if (typeof keep.screenControlRects === 'function') {
+  const wallRect = { left: 0, top: 94, right: 390, bottom: 780, width: 390, height: 686 };
+  const wall = { getBoundingClientRect: () => wallRect, closest: () => null };
+  const tile = { getBoundingClientRect: () => ({ left: 5, top: 100, right: 95, bottom: 200, width: 90, height: 100 }), closest: (sel) => (sel === keep.KEEP_OFF_REGION ? wall : null) };
+  const chip = { getBoundingClientRect: () => ({ left: 180, top: 50, right: 235, bottom: 90, width: 55, height: 40 }), closest: () => null };
+  const scr = { querySelectorAll: (sel) => (sel === keep.KEEP_OFF_REGION ? [wall] : [tile, tile, chip]) };
+  const got = keep.screenControlRects([scr], { win: { innerWidth: 390, innerHeight: 844 } });
+  ok(got.length === 2 && got[0] === wallRect && got[1].left === 180, 'the drifting wall is one box; its tiles are not measured; the clock chip still is');
+}
+const lfHud5 = readFileSync(join(ROOT, 'games', 'lost-and-found', 'hud.js'), 'utf8');
+ok(/view\.setAttribute\('data-emi-keepoff-region', ''\)/.test(lfHud5), 'Lost & Found marks its wall as one region');
+/* (c) Hysteresis, driven for real: the widget's own keepOff, lifted out. */
+const ko = widget.match(/  \/\*\* Do these two boxes share any glass at all\? \*\/[\s\S]*?(?=  \/\*\* THE KEEP-OFF SEAM\.)/);
+ok(!!ko, 'the widget\'s keepOff block is where the smoke expects it');
+if (ko) try {
+  let rects = [];
+  const api = new Function('KEEP_GAP', 'KEEP_STEPS', 'keepBoxes', 'clamp', 'isMobile',
+    ko[0] + '\nreturn { keepOff, spot: () => keepSpot };')(8, 8, () => rects.slice(), (v, a, b) => Math.min(b, Math.max(a, v)), () => true);
+  const S = { w: 100, h: 130 }, M = 8, vp = { w: 390, h: 844 }, hiX = 390 - 100 - 8, hiY = 844 - 130 - 8;
+  const pill = { left: 318, top: 790, right: 380, bottom: 834 };
+  const wallBox = { left: 0, top: 94, right: 390, bottom: 780 };
+  const back = { left: 10, top: 2, right: 54, bottom: 46 };
+  rects = [wallBox, pill, back];
+  const home = [140, 400];
+  const first = api.keepOff(home[0], home[1], S, M, hiX, hiY, vp);
+  ok(!!first && first.top === M, 'no clear spot: she leaves the wall for the top strip (top ' + (first && first.top) + ')');
+  /* the wall shifts by a few px (a resize, a chrome bar): a spot that is only
+     a little better must not pull her across */
+  rects = [{ left: 0, top: 96, right: 390, bottom: 780 }, pill, back, { left: 140, top: 60, right: 150, bottom: 70 }];
+  const second = api.keepOff(home[0], home[1], S, M, hiX, hiY, vp);
+  ok(!!second && Math.round(second.left) === Math.round(first.left) && Math.round(second.top) === Math.round(first.top), 'a marginally better spot elsewhere does not move her (hysteresis)');
+  const moves = [];
+  for (let i = 0; i < 10; i++) { rects = [{ left: 0, top: 94 + (i % 3), right: 390, bottom: 780 }, pill, back]; const g = api.keepOff(home[0], home[1], S, M, hiX, hiY, vp); moves.push(g ? Math.round(g.left) + ',' + Math.round(g.top) : 'home'); }
+  ok(new Set(moves).size === 1, 'ten re-asks on a jittering wall: one spot (' + moves[0] + ')');
+  /* a button lands on her (the Sort deal's Begin): she must get off it */
+  const sp = api.spot();
+  const at = { left: sp.x * vp.w, top: sp.y * vp.h };
+  rects = [wallBox, pill, back, { left: at.left - 10, top: at.top, right: at.left + 110, bottom: at.top + 120 }];
+  const third = api.keepOff(home[0], home[1], S, M, hiX, hiY, vp);
+  ok(!!third && (Math.round(third.left) !== Math.round(at.left) || Math.round(third.top) !== Math.round(at.top)), 'a button that appears on her spot moves her off it');
+  /* home clear again: she goes home and the session spot is dropped */
+  rects = [{ left: 0, top: 0, right: 50, bottom: 50 }];
+  ok(api.keepOff(home[0], home[1], S, M, hiX, hiY, vp) === null && api.spot() === null, 'home clear again: she goes home, the session spot is dropped');
+  /* a clear session spot is kept even when the home is covered */
+  rects = [{ left: 100, top: 380, right: 300, bottom: 600 }];
+  const a1 = api.keepOff(home[0], home[1], S, M, hiX, hiY, vp);
+  const a2 = api.keepOff(home[0], home[1], S, M, hiX, hiY, vp);
+  ok(!!a1 && !!a2 && Math.round(a1.left) === Math.round(a2.left) && Math.round(a1.top) === Math.round(a2.top), 'a clear session spot holds across re-asks');
+  ok(!/\bf[xy]0\s*=[^=]/.test(ko[0]), 'none of it writes her stored spot');
+} catch (e) { ok(false, 'the hysteresis run threw: ' + ((e && e.message) || e)); }
+/* (d) Teardown takes everything back. */
+ok(/function onEmiKeepPress\(\)/.test(shell) && /document\.removeEventListener\('click', onEmiKeepPress, true\)/.test(shell), 'destroy removes the capture click listener');
+ok(/for \(const id of emiKeepTimers\) clearTimeout\(id\);\r?\n\s*emiKeepTimers = \[\];\r?\n\s*emiKeepWatch = null;/.test(shell), 'destroy clears the re-arm timers');
+ok(/classList\.toggle\('arc-mailcorner', !!\(chip && !chip\.hidden\)\)/.test(shell) && /screen === 'board'/.test(shell), 'the postbox corner is marked only while the campus postbox is up');
+
+ok(/querySelectorAll\('\[role="dialog"\]'\)/.test(shell) && /if \(dialogs\.length\) return screenControlRects\(dialogs, \{ extra: pill \}\);/.test(shell), 'an open overlay (noticeboard, mailbox) is what she keeps off on a phone');
+ok(/attr\(stage, 'data-emi-keepoff', ''\)/.test(readFileSync(join(ROOT, 'shell', 'mailbox.js'), 'utf8')), 'the open letter in the mailbox is marked keep-off');
 console.log(fails ? '\n' + fails + ' FAILED' : '\nall green');
 process.exit(fails ? 1 : 0);

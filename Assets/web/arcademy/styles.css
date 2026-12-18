@@ -6191,8 +6191,10 @@ html.arc-hostpill .g-dt-krow:last-child .g-dt-key.wide { flex: 0 1 52px; }
 html.arc-hostpill[data-arc-orient="landscape"] .g-lf-view { right: var(--arc-pill-reach); }
 html.arc-hostpill[data-arc-orient="portrait"] .g-lf-view {
   bottom: var(--arc-pill-clear);
-  --g-lf-th: calc((100vh - var(--g-lf-top) - var(--arc-pill-clear) - (var(--g-lf-rows,4) + 1) * var(--g-lf-gap)) / var(--g-lf-rows,4));
-  --g-lf-th: calc((100dvh - var(--g-lf-top) - var(--arc-pill-clear) - (var(--g-lf-rows,4) + 1) * var(--g-lf-gap)) / var(--g-lf-rows,4));
+  /* games/lost-and-found/styles.js's phone row math, minus the pill strip: the
+     shell's chrome term stays (round 5 - without it the tiles came out ~8% wide). */
+  --g-lf-th: calc((100vh - var(--arc-mobile-chrome-h, 0px) - var(--g-lf-top) - var(--arc-pill-clear) - (var(--g-lf-rows,4) + 1) * var(--g-lf-gap)) / var(--g-lf-rows,4));
+  --g-lf-th: calc((100dvh - var(--arc-mobile-chrome-h, 0px) - var(--g-lf-top) - var(--arc-pill-clear) - (var(--g-lf-rows,4) + 1) * var(--g-lf-gap)) / var(--g-lf-rows,4));
 }
 html.arc-hostpill .g-lf-foot { right: var(--arc-pill-reach); }
 /* Sideways the foot row runs under the wall's last tiles, so the thumb Peek
@@ -6208,6 +6210,9 @@ html.arc-hostpill .arc-emi .emi-dock { bottom: var(--arc-pill-clear); }
   /* EMI's dock (a dismissed EMI, 28px, right 14 bottom 14) sat square on the
      postbox chip this same query moves into the corner (shell/mail.css), on every
      phone, and took its taps. The dock stands on the chip's column, 8px above it. */
-  html .arc-emi .emi-dock { bottom: 66px; }   /* html: widget.css loads after this sheet */
-  html.arc-hostpill .arc-emi .emi-dock { bottom: calc(var(--arc-pill-clear) + 52px); }
+  /* Only where the chip IS in that corner: the shell paints html.arc-mailcorner
+     while the campus postbox is up (round 5); every other screen, and a small
+     desktop window off the campus, keeps the dock in its own corner. */
+  html.arc-mailcorner .arc-emi .emi-dock { bottom: 66px; }   /* html: widget.css loads after this sheet */
+  html.arc-mailcorner.arc-hostpill .arc-emi .emi-dock { bottom: calc(var(--arc-pill-clear) + 52px); }
 }

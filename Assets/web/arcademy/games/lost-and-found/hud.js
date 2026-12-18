@@ -89,6 +89,8 @@ export function createHud(o) {
   // shove the mosaic sideways on every find.
   const stampAnchor = el('div', 'g-lf-stamp');
   if (view) { view.appendChild(dim); view.appendChild(stampAnchor); }
+  // The wall drifts: EMI keeps off it as ONE box (shell/emikeepoff.js KEEP_OFF_REGION, round 5).
+  try { if (view) view.setAttribute('data-emi-keepoff-region', ''); } catch (e) { /* the DOM double may not carry attributes */ }
 
   /* --------------------------------- FOOT --------------------------------- */
   const foot = el('div', 'g-lf-foot');

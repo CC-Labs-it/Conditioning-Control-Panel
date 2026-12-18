@@ -49,7 +49,7 @@ import { createPeek } from './peek.js';
 import { createKeybinds } from './keybinds.js';
 import { campusPill, createConfirm, exitBar, sign as signExit } from './exits.js';
 import { installDeviceClass, isMobile, installHostPill, hostPillRect } from '../core/device.js';
-import { screenControlRects } from './emikeepoff.js';
+import { screenControlRects, mutationsMatter } from './emikeepoff.js';
 import { requireOrientation, clearOrientation } from './orientgate.js';
 import { createEnrollmentIntro, createPunchCeremony } from './enrollment.js';
 /* FIRST BELL - the once-ever opening (vn/). It mints its own layer, owns its own
@@ -855,6 +855,20 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
   const emiKeepScreens = () => onPhone() || !!hostPillRect();
   function emiKeepOffRects() {
     const pill = hostPillRect();
+    /* AN OPEN OVERLAY IS THE SCREEN (round 5). The noticeboard and the mailbox
+     * open over the campus as dialogs, outside #arc-screen, and she stood on the
+     * right end of their Back / Close bar - the campus list only knew the doors
+     * behind them. While a dialog is up (phones and the pill only), its controls
+     * are what she keeps off. */
+    if (onPhone() || pill) {
+      let dialogs = [];
+      try { dialogs = [...document.querySelectorAll('[role="dialog"]')].filter((d) => {
+        if (d.hidden || (d.closest && d.closest('.arc-emi'))) return false;
+        const r = d.getBoundingClientRect ? d.getBoundingClientRect() : null;
+        return !!(r && r.width > 0 && r.height > 0);
+      }); } catch (e) { dialogs = []; }
+      if (dialogs.length) return screenControlRects(dialogs, { extra: pill });
+    }
     if (screen === 'board') {
       const out = campusDoorRects();
       if (pill) out.push(pill);
@@ -864,6 +878,7 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
     return screenControlRects([dom && dom.screen, dom && dom.topbar], { extra: pill });
   }
   function rearmEmiKeepOff(delays) {
+    markMailCorner();
     if (!emiKeepScreens()) return;
     watchEmiKeepOff();
     for (const id of emiKeepTimers) clearTimeout(id);
@@ -871,9 +886,26 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
       if (!destroyed) keepEmiOffTheDoors(true);
     }, ms));
   }
+  /* `click`, capture: a tap, a keyboard Enter and a scripted press all land here.
+   * Named, so destroy() can take it back off the document (round 5). */
+  function onEmiKeepPress() { if (emiKeepArmed && !destroyed) rearmEmiKeepOff([150]); }
   if (typeof document !== 'undefined' && document.addEventListener) {
-    /* `click`, capture: a tap, a keyboard Enter and a scripted press all land here. */
-    document.addEventListener('click', () => { if (emiKeepArmed && !destroyed) rearmEmiKeepOff([150]); }, true);
+    document.addEventListener('click', onEmiKeepPress, true);
+  }
+  /* THE POSTBOX CORNER (round 5). EMI's dock steps up over the campus postbox
+   * chip where shell/mail.css moves that chip into the bottom-right corner; the
+   * class says the chip is actually there, so on every other screen (and on a
+   * small desktop window with no campus up) the dock keeps its own corner. */
+  function markMailCorner() {
+    const apply = () => {
+      try {
+        const html = document.documentElement;
+        const chip = screen === 'board' && !destroyed ? document.querySelector('.campus-topright .arc-mailchip') : null;
+        if (html && html.classList) html.classList.toggle('arc-mailcorner', !!(chip && !chip.hidden));
+      } catch (e) { /* noop */ }
+    };
+    apply();
+    setTimeout(() => { if (!destroyed) apply(); }, 700);
   }
   /* ...AND AFTER WHAT MOVES WITHOUT A PRESS (ccp-bugs #1956 sweep, round 3).
    * A scroll slides the controls under her (the Sort door's last step put Deal me
@@ -881,8 +913,13 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
    * Begin, nine seconds on) was not there when the press re-placed her. So a
    * scroll anywhere and a node added or removed in the screen ask again - once
    * per half second at most, phones and the pill only, never on desktop. */
+  /* Round 5: the observer used to fire on every clock tick and typed letter
+   * (text nodes), so she was re-placed about once a second. Only a control (or a
+   * marked area) added or removed outside a moving board counts now
+   * (emikeepoff.js mutationsMatter), and a scroll counts once, when it ENDS. */
   let emiKeepNudge = null;
   let emiKeepWatch = null;
+  let emiKeepScrollEnd = null;
   function nudgeEmiKeepOff() {
     if (!emiKeepArmed || destroyed || emiKeepNudge || !emiKeepScreens()) return;
     emiKeepNudge = setTimeout(() => {
@@ -890,19 +927,32 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
       if (emiKeepArmed && !destroyed) keepEmiOffTheDoors(true);
     }, 500);
   }
+  function onEmiKeepMutations(records) { if (mutationsMatter(records)) nudgeEmiKeepOff(); }
+  function onEmiKeepScroll() {
+    if (!emiKeepArmed || destroyed || !emiKeepScreens()) return;
+    if (emiKeepScrollEnd) clearTimeout(emiKeepScrollEnd);
+    emiKeepScrollEnd = setTimeout(() => {
+      emiKeepScrollEnd = null;
+      if (emiKeepArmed && !destroyed) keepEmiOffTheDoors(true);
+    }, 200);
+  }
   function watchEmiKeepOff() {
     if (emiKeepWatch || destroyed || typeof MutationObserver !== 'function' || !(dom && dom.screen)) return;
     try {
-      emiKeepWatch = new MutationObserver(nudgeEmiKeepOff);
+      emiKeepWatch = new MutationObserver(onEmiKeepMutations);
       emiKeepWatch.observe(dom.screen, { childList: true, subtree: true });
-      document.addEventListener('scroll', nudgeEmiKeepOff, true);
+      document.addEventListener('scroll', onEmiKeepScroll, true);
     } catch (e) { emiKeepWatch = null; }
   }
   function unwatchEmiKeepOff() {
     try { if (emiKeepWatch) emiKeepWatch.disconnect(); } catch (e) { /* noop */ }
-    try { document.removeEventListener('scroll', nudgeEmiKeepOff, true); } catch (e) { /* noop */ }
+    try { document.removeEventListener('scroll', onEmiKeepScroll, true); } catch (e) { /* noop */ }
+    try { document.removeEventListener('click', onEmiKeepPress, true); } catch (e) { /* noop */ }
     if (emiKeepNudge) clearTimeout(emiKeepNudge);
-    emiKeepWatch = null; emiKeepNudge = null;
+    if (emiKeepScrollEnd) clearTimeout(emiKeepScrollEnd);
+    for (const id of emiKeepTimers) clearTimeout(id);
+    emiKeepTimers = [];
+    emiKeepWatch = null; emiKeepNudge = null; emiKeepScrollEnd = null;
   }
 
   /** Repaint the campus post furniture after an overlay closes (fresh dots,
@@ -7199,6 +7249,7 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
       if (destroyed) return;
       destroyed = true;
       unwatchEmiKeepOff();
+      try { document.documentElement.classList.remove('arc-mailcorner'); } catch (e) { /* noop */ }
       dismissEndCard();
       dismissPunchStage();
       dismissAnnexStage();

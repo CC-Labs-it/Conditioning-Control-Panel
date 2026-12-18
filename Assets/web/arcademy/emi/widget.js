@@ -1676,13 +1676,33 @@ export function createWidget({ root, face, chains, fx, vox: vox0, store, toast, 
   }
 
   /** The session nudge: her spot moved clear of the doors, or null for stay. */
-  function keepOff(left, top, s, m, hiX, hiY) {
+  /* SHE STAYS WHERE THE RULE LAST PUT HER (ccp-bugs #1956 sweep, round 5). The
+   * shell now asks again after a scroll and after a control arrives, and every
+   * ask used to start over from the stored spot - with no clear spot (Lost &
+   * Found upright) the least-covered answer changed as the wall moved and she
+   * hopped. `keepSpot` is the session spot of the last move (viewport
+   * fractions, never written to fx0/fy0): while it is clear she keeps it; once it
+   * is covered she moves, but off a no-clear-spot screen only for a spot that
+   * covers less by more than KEEP_HYST of her own area. Home being clear again,
+   * the rule standing down, or the player's hand all drop it. */
+  const KEEP_HYST = 0.15;
+  let keepSpot = null;
+  function hitsAny(b, boxes) {
+    for (const r of boxes) { if (boxHits(b, r)) return true; }
+    return false;
+  }
+  function keepOff(left, top, s, m, hiX, hiY, vp) {
     const boxes = keepBoxes();
-    if (!boxes) return null;
+    if (!boxes) { keepSpot = null; return null; }
     const box = { left, top, right: left + s.w, bottom: top + s.h };
-    let any = false;
-    for (const r of boxes) { if (boxHits(box, r)) { any = true; break; } }
-    if (!any) return null;
+    if (!hitsAny(box, boxes)) { keepSpot = null; return null; }
+    let cur = null;
+    if (keepSpot && vp && vp.w > 0 && vp.h > 0) {
+      const l = clamp(keepSpot.x * vp.w, m, hiX);
+      const t = clamp(keepSpot.y * vp.h, m, hiY);
+      cur = { left: l, top: t, right: l + s.w, bottom: t + s.h };
+      if (!hitsAny(cur, boxes)) return { left: l, top: t };
+    }
     let best = null;
     // The order IS the tie-break: left, then up, then right, then down.
     const dirs = ['left', 'up', 'right', 'down'];
@@ -1690,7 +1710,16 @@ export function createWidget({ root, face, chains, fx, vox: vox0, store, toast, 
       const got = slideOut(box, boxes, dir, m, hiX, hiY);
       if (got && (!best || got.dist < best.dist)) best = got;
     }
-    return best || leastCovered(box, boxes, m, hiX, hiY);
+    if (!best) {
+      best = leastCovered(box, boxes, m, hiX, hiY);
+      if (cur) {
+        const curArea = coverArea(cur.left, cur.top, s.w, s.h, boxes);
+        const newArea = best ? best.area : coverArea(box.left, box.top, s.w, s.h, boxes);
+        if (newArea > curArea - KEEP_HYST * s.w * s.h) best = { left: cur.left, top: cur.top, dist: 0, area: curArea };
+      }
+    }
+    if (best && vp && vp.w > 0 && vp.h > 0) keepSpot = { x: best.left / vp.w, y: best.top / vp.h };
+    return best;
   }
 
   /* NO WAY OUT, ON A PHONE (ccp-bugs #1956 sweep). A Lost & Found wall is tiles
@@ -1779,7 +1808,7 @@ export function createWidget({ root, face, chains, fx, vox: vox0, store, toast, 
     /* EMI KEEPS OFF THE ALLEY (see the block above). A session slide off the
      * doors, taken AFTER the stored spot has been read and clamped and without
      * writing a thing back - those fractions are the player's, not ours. */
-    const off = keepOff(left, top, s, m, maxX, maxY);
+    const off = keepOff(left, top, s, m, maxX, maxY, vp);
     if (off) { left = off.left; top = off.top; }
     el.style.width = s.w + 'px';
     el.style.left = Math.round(left) + 'px';
