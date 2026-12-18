@@ -327,8 +327,9 @@ ok(/attr\(stage, 'data-emi-keepoff', ''\)/.test(readFileSync(join(ROOT, 'shell',
 ok(/bubbleOnKept\(er, w\)/.test(widget) && /function bubbleOnKept\(er, w\)/.test(widget), 'her bubble flips ears off a kept-clear control (the postbox)');
 const P = 'html.arc-mobile[data-arc-orient="portrait"] ';
 ok(css.includes(P + '.campus-hint { max-width:calc(32vw - 22px);'), 'upright, the hint wraps left of the Darkroom wing');
-ok(css.includes(P + '.campus-bellchip { padding-top:3px; padding-bottom:3px; }') && css.includes(P + '.campus-topright { row-gap:2px; }'), 'upright, the bell chip clears the TICKETS and LOCKER signs');
+ok(css.includes(P + '.campus-bellchip { padding-top:3px; padding-bottom:3px; }') && css.includes(P + '.campus-topright { top:8px; row-gap:2px; }') && css.indexOf(P + '.campus-bellchip { padding-top:3px;') > css.indexOf(P + '.campus-bellchip { order:9; padding:4px 10px; }'), 'upright, the bell chip clears the TICKETS and LOCKER signs');
 ok(css.includes(P + '.arc-boardprop-label,\n' + P + '.arc-bugleprop-label { letter-spacing:.04em; }'), 'upright, the two prop labels keep apart and on the glass');
+ok(/@media \(min-aspect-ratio: 1\/2\) \{\n  html\.arc-mobile\[data-arc-orient="portrait"\] svg\.campus-plan \{\n    top:78px;/.test(css), 'an upright frame at 1:2 or wider starts the plan under the top cluster');
 const vnCss = (await load('vn/style.js')).STYLE_TEXT || '';
 ok(/html\.arc-mobile\[data-arc-orient="portrait"\] \.arc-vn-skip \{ top:10px; bottom:auto; left:10px;/.test(vnCss), 'upright, HOLD TO SKIP rides the top-left sky, off the caption');
 console.log(fails ? '\n' + fails + ' FAILED' : '\nall green');

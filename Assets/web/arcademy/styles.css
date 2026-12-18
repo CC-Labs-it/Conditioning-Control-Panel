@@ -6030,12 +6030,10 @@ html.arc-mobile[data-arc-orient="portrait"] .campus-hint {
    width-limited upright, so the Darkroom wing starts at 32% of the width and its
    floor reaches the hint's line: STEP INSIDE ran under the wing's wall. The hint
    now wraps inside the strip left of the wing. The bell chip's second row sat 3px
-   over the TICKETS and LOCKER signs, so the row gap and the chip's padding shrink
-   to clear them, and THE NOTICEBOARD label (wider than its prop) ran off the left
+   over the TICKETS and LOCKER signs (the row was measured against the windows, the
+   signs hang above them): its rule sits after the post-row block below. THE NOTICEBOARD label (wider than its prop) ran off the left
    edge into THE PAPER: the two prop labels tighten their tracking upright. */
 html.arc-mobile[data-arc-orient="portrait"] .campus-hint { max-width:calc(32vw - 22px); line-height:1.45; }
-html.arc-mobile[data-arc-orient="portrait"] .campus-topright { row-gap:2px; }
-html.arc-mobile[data-arc-orient="portrait"] .campus-bellchip { padding-top:3px; padding-bottom:3px; }
 html.arc-mobile[data-arc-orient="portrait"] .arc-boardprop-label,
 html.arc-mobile[data-arc-orient="portrait"] .arc-bugleprop-label { letter-spacing:.04em; }
 
@@ -6092,8 +6090,28 @@ html.arc-mobile[data-arc-orient="portrait"] .campus-topright::after {
   content:''; display:block; flex:1 0 100%; height:0; order:5; pointer-events:none;
 }
 html.arc-mobile[data-arc-orient="portrait"] .campus-bellchip { order:9; padding:4px 10px; }
+/* THE SIGNS ABOVE THE WINDOWS (Android emulator, 412x839, 2026-12-18). The row
+   above was sized against the Records windows, but the TICKETS and LOCKER sign
+   plaques hang about 18px above them, and the chip's bottom (91-94) sat over the
+   plaques' top half. The cluster rises to 8px and the chip loses 2px: measured
+   over CDP, its bottom lands at 84 against plaques at 92 (412x839). Frames at
+   1:2 or wider move the plan down instead (the min-aspect-ratio rule below). */
+html.arc-mobile[data-arc-orient="portrait"] .campus-topright { top:8px; row-gap:2px; }
+html.arc-mobile[data-arc-orient="portrait"] .campus-bellchip { padding-top:3px; padding-bottom:3px; }
 html.arc-mobile[data-arc-orient="portrait"] .campus-postrow { gap:8px; }
 @media (max-height:700px) {
+  html.arc-mobile[data-arc-orient="portrait"] svg.campus-plan {
+    top:78px; height:calc(100% - 78px);
+  }
+}
+/* ...AND ANY UPRIGHT FRAME AT 1:2 OR WIDER (Android emulator, 2026-12-18). The
+   phone app's WebView loses the status and navigation bars, so a 360x780 phone
+   hands the campus 360x712: just over the 700 line above, yet its sky band is
+   only ~70px and the bell chip (bottom 84) covered the TICKETS and LOCKER plaques
+   (70). From 1:2 on the band is too short for the cluster at any height, so the
+   plan starts under it the same way: plaques at 111 against the chip's 84,
+   measured over CDP at 360x712. 412x839 (0.49) keeps its band and is unchanged. */
+@media (min-aspect-ratio: 1/2) {
   html.arc-mobile[data-arc-orient="portrait"] svg.campus-plan {
     top:78px; height:calc(100% - 78px);
   }
