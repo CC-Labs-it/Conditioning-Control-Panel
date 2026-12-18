@@ -30,7 +30,7 @@ public sealed class BrainDrainIntegrationTests
         var previous = global::ConditioningControlPanel.Avalonia.App.Notifications;
         global::ConditioningControlPanel.Avalonia.App.Notifications = new();
         Window? owner = null;
-        var platform = (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage);
+        var platform = (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage, BrainDrainOverlay.PrepareInput, BrainDrainOverlay.CreatePump);
         try { owner = Setup(supported); await test(owner); }
         finally
         {
@@ -38,7 +38,7 @@ public sealed class BrainDrainIntegrationTests
             finally
             {
                 global::ConditioningControlPanel.Avalonia.App.Notifications = previous;
-                (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage) = platform;
+                (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage, BrainDrainOverlay.PrepareInput, BrainDrainOverlay.CreatePump) = platform;
             }
         }
     });
@@ -60,7 +60,9 @@ public sealed class BrainDrainIntegrationTests
         // A desktop that gives frames, as on Windows: the stub pumps some tests hand in are frames, and a Linux runner
         // (no X11 composer, no portal) otherwise reads FramesAvailable false and every Reconcile tears those hosts down
         // (BrainDrainOverlay.cs:367); Unmanage would then ask an X server the runner does not have.
-        BrainDrainOverlay.FramesAvailable = () => true; BrainDrainOverlay.Unmanage = (_, _) => true;
+        BrainDrainOverlay.FramesAvailable = () => true;
+        BrainDrainOverlay.PrepareInput = _ => true;
+        BrainDrainOverlay.Unmanage = (_, _) => true;
         BrainDrainOverlay.Alpha = (w, a) => w.Opacity = a;
         BrainDrainOverlay.Screens = _ => new[] {
             (new PixelRect(0, 0, 800, 600), 1.0, true),
@@ -81,6 +83,7 @@ public sealed class BrainDrainIntegrationTests
         Assert.Equal(2, BrainDrainOverlay.Active.Count);
         Assert.True(BrainDrainOverlay.Polling);
         Assert.Equal(400, BrainDrainOverlay.Active[1].Width);
+        Assert.Equal(new PixelRect(800, 0, 800, 600), BrainDrainOverlay.TargetBounds(BrainDrainOverlay.Active[1]));
         Assert.Empty(moves);
         CoreSettings.Current.BrainDrainKeepPicturesClear = true; // immediate, no timer pump
         Assert.Equal(2, moves.Count);
@@ -126,6 +129,28 @@ public sealed class BrainDrainIntegrationTests
         CoreSession.IsEngineRunningProvider = () => false;
         BrainDrainOverlay.Start(owner); Assert.False(BrainDrainOverlay.Polling); return Task.CompletedTask;
     });
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ARefusedInputShapeNeverMapsTheDrainAndRetiresEarlierScreens(bool frames) => Run(owner =>
+    {
+        BrainDrainOverlay.FramesAvailable = () => frames;
+        BrainDrainOverlay.CreatePump = (_, _, _) => null;
+        var attempts = new List<bool>();
+        int opened = 0;
+        BrainDrainOverlay.PrepareInput = w =>
+        {
+            attempts.Add(w.IsVisible);
+            w.Opened += (_, _) => opened++;
+            return attempts.Count == 1;
+        };
+        BrainDrainOverlay.Start(owner);
+        Assert.Equal(new[] { false, false }, attempts);
+        Assert.Equal(1, opened);
+        Assert.Empty(BrainDrainOverlay.Active);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task RefusedCompositorLeavesNoHostAndDoesNotRetryEveryTick() => Run(owner =>
     {

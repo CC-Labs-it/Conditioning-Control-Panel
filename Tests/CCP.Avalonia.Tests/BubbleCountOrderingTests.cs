@@ -16,6 +16,32 @@ namespace CCP.Avalonia.Tests;
 public sealed class BubbleCountOrderingTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OnlyPassiveBubblesAreShown(bool accepted) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var owner = new Window();
+        try
+        {
+            var events = new List<string>();
+            using var bubble = new CountBubble(null, 120, 0, 0, new Random(1), null, owner, w =>
+            {
+                events.Add(w.IsVisible ? "already visible" : "prepare");
+                w.Opened += (_, _) => events.Add("open");
+                return accepted;
+            });
+            Assert.Equal(accepted ? new[] { "prepare", "open" } : new[] { "prepare" }, events);
+            Assert.Equal(!accepted, bubble.IsFinished);
+        }
+        finally { owner.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
@@ -39,8 +65,8 @@ public sealed class BubbleCountOrderingTests
                 CountBubble.Restack = (bubble, owner) => { Assert.Same(game, owner); calls.Add(bubble); };
                 var bubbles = (List<CountBubble>)typeof(BubbleCountWindow)
                     .GetField("_activeBubbles", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(game)!;
-                bubbles.Add(new CountBubble(null, 120, 0, 0, new Random(1), null, game));
-                bubbles.Add(new CountBubble(null, 120, 0, 0, new Random(2), null, game));
+                bubbles.Add(new CountBubble(null, 120, 0, 0, new Random(1), null, game, _ => true));
+                bubbles.Add(new CountBubble(null, 120, 0, 0, new Random(2), null, game, _ => true));
                 calls.Clear();
                 if (activate)
                     typeof(WindowBase).GetMethod("HandleActivated", BindingFlags.Instance | BindingFlags.NonPublic)!

@@ -126,8 +126,8 @@ public sealed class BubbleCountAudioRoutingTests
             Set(game, "_gameCompleted", false);
             CountBubble.Restack = (bubble, owner) => { Assert.Same(game, owner); calls.Add(bubble); };
             var bubbles = (List<CountBubble>)typeof(BubbleCountWindow).GetField("_activeBubbles", Instance)!.GetValue(game)!;
-            bubbles.Add(new CountBubble(null, 120, 0, 0, new Random(1), null, game));
-            bubbles.Add(new CountBubble(null, 120, 0, 0, new Random(2), null, game));
+            bubbles.Add(new CountBubble(null, 120, 0, 0, new Random(1), null, game, _ => true));
+            bubbles.Add(new CountBubble(null, 120, 0, 0, new Random(2), null, game, _ => true));
             calls.Clear();
             using var message = JsonDocument.Parse("{\"type\":\"click\"}");
             typeof(BubbleCountWindow).GetMethod("OnBrowserMessage", Instance)!.Invoke(game, new object[] { message.RootElement });

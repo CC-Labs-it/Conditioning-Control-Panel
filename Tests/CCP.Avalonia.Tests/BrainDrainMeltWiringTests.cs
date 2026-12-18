@@ -49,7 +49,7 @@ public sealed class BrainDrainMeltWiringTests
         var hooks = (BrainDrainOverlay.Prepare, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
             BrainDrainOverlay.CreatePump, BrainDrainOverlay.OwnWindows, BrainDrainOverlay.Raise, BrainDrainOverlay.Below, BrainDrainOverlay.Handle,
             BrainDrainOverlay.ReadBand, BrainDrainOverlay.InvalidateFrame);
-        var platform = (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage);
+        var platform = (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage, BrainDrainOverlay.PrepareInput);
         var owner = new Window();
         var pumps = new List<BrainDrainCapturePump>();
         try
@@ -71,6 +71,7 @@ public sealed class BrainDrainMeltWiringTests
             // runner (no X11 composer, no portal) reads FramesAvailable false and every Reconcile tore the hosts down as
             // after a cancelled share dialog (BrainDrainOverlay.cs:367), so each run bounced on the Linux shard only.
             BrainDrainOverlay.FramesAvailable = () => true;
+            BrainDrainOverlay.PrepareInput = _ => true;
             BrainDrainOverlay.Unmanage = (_, _) => true;   // no X server to take override-redirect on a runner
             BubblePayloadHost.HostProvider = () => owner;
             await test(owner, pumps);
@@ -86,7 +87,7 @@ public sealed class BrainDrainMeltWiringTests
             (BrainDrainOverlay.Prepare, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
                 BrainDrainOverlay.CreatePump, BrainDrainOverlay.OwnWindows, BrainDrainOverlay.Raise, BrainDrainOverlay.Below, BrainDrainOverlay.Handle,
                 BrainDrainOverlay.ReadBand, BrainDrainOverlay.InvalidateFrame) = hooks;
-            (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage) = platform;
+            (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage, BrainDrainOverlay.PrepareInput) = platform;
             foreach (var p in pumps) p.Shutdown();
             owner.Close();
             global::ConditioningControlPanel.Avalonia.App.Notifications = notifications;

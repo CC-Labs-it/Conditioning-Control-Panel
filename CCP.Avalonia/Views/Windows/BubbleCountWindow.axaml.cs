@@ -44,7 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///   <item><c>IsHitTestVisible=false</c> on a bubble window only stops Avalonia's own hit
     ///         testing, not the compositor's, so a bubble would still eat clicks meant for the
     ///         video. <see cref="X11Overlay.SetClickThrough"/> is the real equivalent of the
-    ///         original's implicit click-through and is applied after Show().</item>
+    ///         original's implicit click-through and must precede Show() on X11.</item>
     ///   <item><c>MonitorFromPoint</c> + <c>GetDpiForMonitor</c> (GetDpiForScreen) -> Avalonia's
     ///         <c>Screen.Scaling</c>. The division by DPI that the original does on Left/Top also
     ///         goes: WPF's Left/Top are DIPs, Avalonia's <c>Window.Position</c> is a PixelPoint in
@@ -122,7 +122,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private DispatcherTimer? _bubbleAnimTimer;
         private const double BubbleAnimTickMs = 30;
 
-        private int _bubbleCount = 0;
         private int _targetBubbleCount = 0;
         private double _videoDurationSeconds = 30;
         private int _maxSeconds;
@@ -931,8 +930,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void SpawnBubbleOnAllWindows()
         {
             if (_sharedBubbleCount >= _targetBubbleCount) return;
-            _sharedBubbleCount++;
-            _bubbleCount = _sharedBubbleCount;
 
             // Random position (relative 0-1)
             var relX = _random.NextDouble() * 0.7 + 0.15;
@@ -954,7 +951,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                if (_screen == null) return;
+                // A queued spawn can arrive after the answer window or another spawn.
+                // The primary may set the shared target after a secondary has already opened.
+                if (_screen == null || _closed || _isCleaningUp || _videoEnded || _gameCompleted ||
+                    _sharedBubbleCount >= _sharedTargetCount) return;
 
                 // Convert relative position to screen coordinates. WorkingArea excludes the panel,
                 // and it is in PHYSICAL pixels - as is Window.Position - so the WPF original's
@@ -970,6 +970,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Bubble is a separate window (doesn't block the video surface's rendering)
                 var bubble = new CountBubble(_bubbleImage, size, screenX, screenY, _random,
                     PlayPopSound, this);
+                if (bubble.IsFinished) return;
+                _sharedBubbleCount++;   // The answer counts only bubbles that reached the desktop.
                 _activeBubbles.Add(bubble);
                 EnsureBubbleAnimTimer();
             }
@@ -1261,7 +1263,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public bool IsFinished { get; private set; }
 
         public CountBubble(IImage? image, int size, int screenX, int screenY,
-            Random random, Action? playSound, Window owner)
+            Random random, Action? playSound, Window owner, Func<Window, bool>? prepareInput = null)
         {
             _playSound = playSound;
             _rotation = random.Next(360);
@@ -1323,14 +1325,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Content = _imageElement
             };
 
-            _window.Show();
-            BubbleCountWedgeWatchdog.Game.Register(_window);
-
-            // IsHitTestVisible only silences Avalonia's own hit testing; the compositor would still
-            // send the click here. This is the WS_EX_TRANSPARENT the original got implicitly.
-            X11Overlay.SetClickThrough(_window, true);
-            StackWindow(X11Overlay.BackendOf(_window.TryGetPlatformHandle()),
-                () => X11Overlay.Raise(_window), () => RestackAbove(owner));
+            // X11 needs the empty input shape before mapping. Keep Windows registration and
+            // style application in their original order after Show.
+            try
+            {
+                var backend = X11Overlay.BackendOf(_window.TryGetPlatformHandle());
+                if (backend != OverlayBackend.Win32 &&
+                    !(prepareInput?.Invoke(_window) ?? X11Overlay.SetClickThrough(_window, true)))
+                {
+                    IsFinished = true;
+                    Dispose();
+                    return;
+                }
+                _window.Show();
+                BubbleCountWedgeWatchdog.Game.Register(_window);
+                if (backend == OverlayBackend.Win32) X11Overlay.SetClickThrough(_window, true);
+                StackWindow(backend, () => X11Overlay.Raise(_window), () => RestackAbove(owner));
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
 
             // Lifespan - bubble stays for 1-1.5 seconds then pops. Driven by the owning
             // window's single shared animation timer (see BubbleCountWindow.AnimateAllCountBubbles)

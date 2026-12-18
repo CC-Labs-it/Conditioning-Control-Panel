@@ -69,11 +69,15 @@ internal sealed partial class MandatoryVideoOverlay
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent },
             Background = Brushes.Transparent, Content = new Border { Background = Brushes.Black },
         };
-        curtain.Show();
-        // An Avalonia hit-test flag does not pass native input to the desktop.
-        // Never retain a fade window on a backend that cannot make it click-through.
+        // Keep the Windows style change after Show. X11 needs the input shape before mapping.
         bool passive;
-        try { passive = MakeGentleClickThrough(curtain); }
+        try
+        {
+            var win32 = X11Overlay.BackendOf(curtain.TryGetPlatformHandle()) == OverlayBackend.Win32;
+            if (win32) curtain.Show();
+            passive = MakeGentleClickThrough(curtain);
+            if (passive && !win32) curtain.Show();
+        }
         catch { passive = false; }
         window.Close();
         if (!passive) { curtain.Close(); return; }

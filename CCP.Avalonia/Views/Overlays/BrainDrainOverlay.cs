@@ -74,6 +74,9 @@ internal static class BrainDrainOverlay
     private static readonly Func<Window, bool> DefaultPrepare = w => FramesAvailable()
         ? X11Overlay.SetClickThrough(w, true) && DesktopFrames.Adopt(w) : X11Overlay.EnableDesktopBlur(w);
     internal static Func<Window, bool> Prepare = DefaultPrepare;
+    // XWayland must see an empty input region on the first map, including KWin's managed blur.
+    // Keep the post-show checks for capture protection, transparency and frame adoption.
+    internal static Func<Window, bool> PrepareInput = w => DesktopFrames.OnWindows() || X11Overlay.SetClickThrough(w, true);
     internal static Func<bool> CanUseDesktopBlur = () => FramesAvailable() || X11Overlay.HasKwinBlur();
     /// <summary>Whether a drain can come up on this desktop at all (frames, or the desktop's own blur).</summary>
     internal static bool CanShow => !ReferenceEquals(Prepare, DefaultPrepare) || CanUseDesktopBlur();
@@ -119,6 +122,8 @@ internal static class BrainDrainOverlay
         (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows ?? Array.Empty<Window>();
     internal static Func<Window, IntPtr> Handle = w => w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
     internal static IReadOnlyList<Window> Active => Hosts;
+    internal static PixelRect TargetBounds(Window host) =>
+        host.Tag is (PixelRect bounds, double, bool) ? bounds : default;
     internal static bool Polling => Timer.IsEnabled;
 
     // ---- EMI Desk (WPF OverlayService.cs:2362-2363 brainDrainOn, :2672-2679 brainDrainOff) ----
@@ -424,7 +429,7 @@ internal static class BrainDrainOverlay
                     Tag = screen, Position = b.Position, Width = b.Width / scale, Height = b.Height / scale };
                 try
                 {
-                    if (Capture(w, affinity) && Unmanage(w, b))
+                    if (Capture(w, affinity) && PrepareInput(w) && Unmanage(w, b))
                     {
                         w.Show();
                         if (Capture(w, affinity) && Prepare(w))

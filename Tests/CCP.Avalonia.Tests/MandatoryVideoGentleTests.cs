@@ -149,10 +149,12 @@ public sealed class MandatoryVideoGentleTests
             var o = MandatoryVideoOverlay.Instance;
             var previous = o.MakeGentleClickThrough;
             Window? attempted = null;
+            bool opened = false;
             o.MakeGentleClickThrough = w =>
             {
                 attempted = w;
-                Assert.True(w.IsVisible); // the native handle is ready before the call
+                opened = w.IsVisible;
+                w.Opened += (_, _) => opened = true;
                 if (throws) throw new PlatformNotSupportedException();
                 return false;
             };
@@ -162,6 +164,7 @@ public sealed class MandatoryVideoGentleTests
             {
                 o.CloseGentleSurface(video, naturalEnd: true);
                 Assert.NotNull(attempted);
+                Assert.False(opened);
                 Assert.False(attempted!.IsVisible);
                 Assert.False(video.IsVisible);
                 Assert.Empty(o.ExitCurtains);

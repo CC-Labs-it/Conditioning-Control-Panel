@@ -149,7 +149,7 @@ internal static class OverlayZOrder
         if (DisplayChangeCoordinator.SpawnsSuppressed) return;
         var targets = PinkFilterOverlay.Shown.Select(w => ((Window)w, w.TargetPx))
             .Concat(SpiralOverlay.Shown.Select(w => ((Window)w, w.TargetPx)))
-            .Concat(BrainDrainOverlay.Active.Select(w => (w, w.Tag is global::Avalonia.Platform.Screen s ? s.Bounds : default(PixelRect))))
+            .Concat(BrainDrainOverlay.Active.Select(w => (w, BrainDrainOverlay.TargetBounds(w))))
             .Concat(SharedOverlayHost.ActiveStagesWithTarget());
         ReassertBounds(targets, ActualPx, TintOverlayWindow.RestoreBoundsAfterScaling);
     }

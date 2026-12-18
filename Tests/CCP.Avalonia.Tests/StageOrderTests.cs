@@ -343,7 +343,7 @@ public sealed class StageOrderTests
     {
         var s = CoreSettings.Current;
         var saved = (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainKeepPicturesClear, s.BrainDrainMeltEnabled);
-        var seams = (BrainDrainOverlay.Prepare, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
+        var seams = (BrainDrainOverlay.Prepare, BrainDrainOverlay.PrepareInput, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
             BrainDrainOverlay.CreatePump, BrainDrainOverlay.Raise, BrainDrainOverlay.Below, BrainDrainOverlay.UnderVideo,
             BrainDrainOverlay.ReadBand, BrainDrainOverlay.OwnWindows, BrainDrainOverlay.Handle, BrainDrainOverlay.InvalidateFrame);
         var events = new List<string>();
@@ -352,6 +352,7 @@ public sealed class StageOrderTests
             (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainKeepPicturesClear, s.BrainDrainMeltEnabled) = (true, 60, false, false);
             BrainDrainOverlay.CloseAll();
             BrainDrainOverlay.Prepare = _ => true;
+            BrainDrainOverlay.PrepareInput = _ => true;
             BrainDrainOverlay.Capture = (_, _) => true;
             BrainDrainOverlay.Alpha = (w, a) => w.Opacity = a;
             BrainDrainOverlay.Screens = _ => new[] { (ScreenBounds, 1.0, true) };
@@ -368,7 +369,7 @@ public sealed class StageOrderTests
         {
             BrainDrainOverlay.CloseAll();
             (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainKeepPicturesClear, s.BrainDrainMeltEnabled) = saved;
-            (BrainDrainOverlay.Prepare, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
+            (BrainDrainOverlay.Prepare, BrainDrainOverlay.PrepareInput, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
                 BrainDrainOverlay.CreatePump, BrainDrainOverlay.Raise, BrainDrainOverlay.Below, BrainDrainOverlay.UnderVideo,
                 BrainDrainOverlay.ReadBand, BrainDrainOverlay.OwnWindows, BrainDrainOverlay.Handle, BrainDrainOverlay.InvalidateFrame) = seams;
         }
