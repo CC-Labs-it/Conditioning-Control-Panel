@@ -48,7 +48,8 @@ import { createCeremonies } from './ceremonies.js';
 import { createPeek } from './peek.js';
 import { createKeybinds } from './keybinds.js';
 import { campusPill, createConfirm, exitBar, sign as signExit } from './exits.js';
-import { installDeviceClass, isMobile } from '../core/device.js';
+import { installDeviceClass, isMobile, installHostPill, hostPillRect } from '../core/device.js';
+import { screenControlRects } from './emikeepoff.js';
 import { requireOrientation, clearOrientation } from './orientgate.js';
 import { createEnrollmentIntro, createPunchCeremony } from './enrollment.js';
 /* FIRST BELL - the once-ever opening (vn/). It mints its own layer, owns its own
@@ -616,6 +617,9 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
    * it is idempotent, and a shell driven straight by a test harness needs its own
    * call rather than boot's. */
   installDeviceClass();
+  /* THE PHONE APP'S LEAVE PILL (ccp-bugs #1956): `html.arc-hostpill` when the
+   * host draws one (core/device.js), so the sheets lift what sat under it. */
+  installHostPill(src.platform);
 
   /* ---------------------- state ----------------------------------------- */
   /* THE GRADE EMI SPEAKS ABOUT. Set by finishClass, read once by showReport, so
@@ -829,12 +833,46 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
   }
   /** Arm the rule on the campus, drop it on the way out. A host whose mascot
    *  never built - or an older widget with no seam - simply never hears it. */
+  let emiKeepArmed = false;     // the rule is on (any screen); see below
+  let emiKeepTimers = [];
   function keepEmiOffTheDoors(on) {
+    emiKeepArmed = !!on;
     try {
       const emi = getEmi();
       if (!emi || typeof emi.keepClear !== 'function') return;
-      emi.keepClear(on ? campusDoorRects : null);
+      emi.keepClear(on ? emiKeepOffRects : null);
     } catch (e) { /* noop */ }
+  }
+  /* ...AND OFF EVERY OTHER SCREEN'S CONTROLS, ON A PHONE (ccp-bugs #1956 sweep).
+   * Off the campus she used to stand wherever she was left, and on a 390px glass
+   * that was the Sort door's Back button and five Daily Trigger keys. On a phone
+   * (or under the phone app's Leave pill) every screen hands her its visible
+   * controls plus the pill (shell/emikeepoff.js); the campus keeps its own list
+   * and gains only the pill. Desktop is exactly what it was: the doors on the
+   * board, nothing anywhere else. Re-armed after each screen is up and after a
+   * press (a door's step or a class's phase is a repaint, not a screen change),
+   * dropped on the way out by clearScreen() as before. Session only, as ever. */
+  const emiKeepScreens = () => onPhone() || !!hostPillRect();
+  function emiKeepOffRects() {
+    const pill = hostPillRect();
+    if (screen === 'board') {
+      const out = campusDoorRects();
+      if (pill) out.push(pill);
+      return out;
+    }
+    if (!onPhone()) return pill ? [pill] : [];
+    return screenControlRects([dom && dom.screen, dom && dom.topbar], { extra: pill });
+  }
+  function rearmEmiKeepOff(delays) {
+    if (!emiKeepScreens()) return;
+    for (const id of emiKeepTimers) clearTimeout(id);
+    emiKeepTimers = (delays || [0, 700]).map((ms) => setTimeout(() => {
+      if (!destroyed) keepEmiOffTheDoors(true);
+    }, ms));
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    /* `click`, capture: a tap, a keyboard Enter and a scripted press all land here. */
+    document.addEventListener('click', () => { if (emiKeepArmed && !destroyed) rearmEmiKeepOff([150]); }, true);
   }
 
   /** Repaint the campus post furniture after an overlay closes (fresh dots,
@@ -1549,6 +1587,7 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
     /* The doors go with the campus, so the keep-off rule goes with them: off
      * the quad she is back in the corner the player actually chose. */
     keepEmiOffTheDoors(false);
+    rearmEmiKeepOff();
     if (campus) {
       try { campus.destroy(); } catch (e) { /* noop */ }
       campus = null;

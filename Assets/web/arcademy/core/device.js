@@ -290,6 +290,51 @@ export function installDeviceClass() {
   return isMobile();
 }
 
+/* ----------------------------------------------------------------------------
+ * THE PHONE APP'S LEAVE PILL (ccp-bugs #1956).
+ * CCP-Mobile's ArcademyHost.tsx draws its own close pill over the WebView,
+ * outside this page: bottom-right, 10px in, 62x44, labelled Leave. Its own
+ * comment says the shell keeps that corner clear, and several screens did not
+ * (the Sort door's Next, the Daily Trigger backspace, the Lost & Found peek, the
+ * campus postbox, EMI's dock). Only the phone app says
+ * `platform.host` 'android' or 'ios'; desktop and the web host have no pill.
+ * `html.arc-hostpill` is the one switch the sheets key off, and the rect is
+ * what EMI steps off. The numbers are the host's: move them with it.
+ * -------------------------------------------------------------------------- */
+export const HOST_PILL_CLASS = 'arc-hostpill';
+export const HOST_PILL = Object.freeze({ right: 10, bottom: 10, w: 62, h: 44 });
+
+/** Does this host draw the pill? Read off `init.platform`. */
+export function hasHostPill(platform) {
+  const host = platform && platform.host;
+  return host === 'android' || host === 'ios';
+}
+
+/** Paint (or clear) `html.arc-hostpill` from `init.platform`. Idempotent. */
+export function installHostPill(platform) {
+  const on = hasHostPill(platform);
+  try {
+    const html = typeof document !== 'undefined' && document.documentElement;
+    if (html && html.classList) {
+      if (on) html.classList.add(HOST_PILL_CLASS);
+      else html.classList.remove(HOST_PILL_CLASS);
+    }
+  } catch (e) { /* the DOM double has no classList - never fatal */ }
+  return on;
+}
+
+/** The pill's box in viewport px, or null when this page has no pill. */
+export function hostPillRect() {
+  try {
+    const html = typeof document !== 'undefined' && document.documentElement;
+    if (!html || !html.classList || !html.classList.contains(HOST_PILL_CLASS)) return null;
+  } catch (e) { return null; }
+  const vp = viewportSize();
+  const right = vp.w - HOST_PILL.right;
+  const bottom = vp.h - HOST_PILL.bottom;
+  return { left: right - HOST_PILL.w, top: bottom - HOST_PILL.h, right, bottom, width: HOST_PILL.w, height: HOST_PILL.h };
+}
+
 /**
  * Subscribe to "the device state changed" (mobile flipped, or the phone turned).
  * Fires only on a real change, never on a resize that means nothing.
@@ -308,4 +353,5 @@ export default {
   MOBILE_CLASS, MOBILE_MAX_SHORT_SIDE, TOUCH_CLASS, TOUCH_GLOBAL_ATTR,
   isMobile, orientation, orientationOk, viewportSize,
   installDeviceClass, onDeviceChange,
+  HOST_PILL_CLASS, HOST_PILL, hasHostPill, installHostPill, hostPillRect,
 };

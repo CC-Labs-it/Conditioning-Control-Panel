@@ -6165,3 +6165,36 @@ html.ae-shm .arc-acct-btn {
   backdrop-filter:none;
   -webkit-backdrop-filter:none;
 }
+
+/* ===================== THE PHONE APP'S LEAVE PILL (ccp-bugs #1956) =====================
+   CCP-Mobile draws its own close pill over this page: bottom-right, 10px in,
+   62x44 (core/device.js HOST_PILL). `html.arc-hostpill` is painted only when
+   init.platform.host says 'android' or 'ios', so desktop and the web host never
+   see a pill rule below (the one plain-phone rule, EMI's dock, says so). Each
+   control that sat in that corner finishes above it:
+   10 + 44 + 10 = 64px off the bottom edge. The tester's report was the Sort
+   door - Next under the pill, and the tap left the campus. */
+html.arc-hostpill { --arc-pill-clear: 64px; --arc-pill-reach: 80px; }   /* 10 + 44 + 10 up, 10 + 62 + 8 in */
+html.arc-hostpill .g-sort-door .g-sort-foot { padding-bottom: var(--arc-pill-clear); }
+/* The Daily Trigger desk is full-height already (a taller desk buried COMMIT ROW),
+   so its bottom row steps LEFT of the pill instead: the row takes the desk's width,
+   stops 66px short of the right edge (12 + 66 > 10 + 62) and its keys share what is
+   left - about 26px each on a 360px phone, still 44px tall. */
+html.arc-hostpill .g-dt-krow:last-child { align-self: stretch; justify-content: center; padding-right: 66px; }
+html.arc-hostpill .g-dt-krow:last-child .g-dt-key { flex: 0 1 30px; min-width: 0; padding: 0; }
+html.arc-hostpill .g-dt-krow:last-child .g-dt-key.wide { flex: 0 1 52px; }
+html.arc-hostpill .g-lf-view .g-lf-thumbpeek { bottom: var(--arc-pill-clear); }
+/* A room's apron in landscape is one fixed row as tall as the pill, so its right
+   end (the class plate's last mode) steps in rather than up, and the way back
+   gives up its share of spare width so the plate does not slide under Begin. */
+html.arc-hostpill[data-arc-orient="landscape"] .arm-bar { padding-right: var(--arc-pill-reach); }
+html.arc-hostpill[data-arc-orient="landscape"] .arm-bar-left { flex: 0 0 auto; }
+html.arc-hostpill .arc-emi .emi-dock { bottom: var(--arc-pill-clear); }
+@media (max-width: 760px), (max-height: 600px) {
+  html.arc-hostpill .campus-topright .arc-mailchip { bottom: var(--arc-pill-clear); }
+  /* EMI's dock (a dismissed EMI, 28px, right 14 bottom 14) sat square on the
+     postbox chip this same query moves into the corner (shell/mail.css), on every
+     phone, and took its taps. The dock stands on the chip's column, 8px above it. */
+  html .arc-emi .emi-dock { bottom: 66px; }   /* html: widget.css loads after this sheet */
+  html.arc-hostpill .arc-emi .emi-dock { bottom: calc(var(--arc-pill-clear) + 52px); }
+}

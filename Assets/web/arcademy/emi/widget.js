@@ -1698,6 +1698,10 @@ export function createWidget({ root, face, chains, fx, vox: vox0, store, toast, 
    *  because the thing she is standing on is already up. */
   function keepClear(getRects) {
     keepRectsFn = typeof getRects === 'function' ? getRects : null;
+    /* Never mid-move: the shell now re-arms off the campus after a tap, and a
+     * place() while she is visiting, travelling or in the player's hand would
+     * yank her home. The next place() of that move reads the new rule. */
+    if (trip || cameo || dragging || pressing) return;
     if (built && !hidden && enabled) { try { place(); } catch (e) { /* noop */ } }
   }
 
