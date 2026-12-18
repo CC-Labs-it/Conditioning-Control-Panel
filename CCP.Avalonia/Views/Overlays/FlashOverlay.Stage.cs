@@ -81,7 +81,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (cx < left - r.Width * 0.25 || cx > right + r.Width * 0.25 || cy < top - r.Height * 0.25 || cy > bottom + r.Height * 0.25) continue;
                 if (w.LastKnockTick != 0 && Clock.GetElapsedTime(w.LastKnockTick, now).TotalSeconds < 1.6) continue;
                 w.LastKnockTick = now;
-                DeckPress(w);
+                DeckPress(w, knocked: true);
             }
         }
 
@@ -90,7 +90,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (w.Deck == null || w.PoolEaten || !Active.Any(e => e.Window == w)) return;
             w.LastKnockTick = Clock.GetTimestamp();
-            DeckPress(w);
+            DeckPress(w, knocked: true);
         }
 
         // ---- the Whirlpool's pull (WPF FlashLayer.StepPool :1019, FlashService.PoolAte :2829) ----

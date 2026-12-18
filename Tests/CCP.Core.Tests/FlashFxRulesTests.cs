@@ -80,6 +80,8 @@ public class FlashFxRulesTests
         Assert.Equal(2, FlashFxRules.HydraSpawnCount(true, 20, false, true, 0, 0));     // gaze: first hop only
         Assert.Equal(0, FlashFxRules.HydraSpawnCount(true, 20, false, true, 1, 0));
         Assert.Equal(0, FlashFxRules.HydraSpawnCount(true, 20, true, false, 0, 0));     // remix
+        Assert.Equal(0, FlashFxRules.HydraSpawnCount(true, 20, false, false, 0, 0, fromKnock: true));   // #1957: a knocked card
+        Assert.Equal(0, FlashFxRules.HydraSpawnCount(true, 20, false, false, 1, 0, fromKnock: true));
         Assert.Equal(1000, FlashFxRules.HydraChildLifetimeMs(true, 6000, 200));
         Assert.Equal(6000, FlashFxRules.HydraChildLifetimeMs(false, 6000, 200));
     }

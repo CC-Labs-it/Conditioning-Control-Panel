@@ -194,16 +194,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 (w.DeckPeekDx, w.DeckPeekDy) = FlickerDeck.PeekDirection(r.X + r.Width / 2.0, r.Y + r.Height / 2.0, sx / n, sy / n);
         }
 
-        /// <summary>WPF DeckPress (:2829): a left click on a card flips it, breaks it, or does nothing while it is busy.</summary>
-        internal static void DeckPress(FlashOverlayWindow w)
+        /// <summary>WPF DeckPress (:2829): a left click on a card flips it, breaks it, or does nothing while it is busy.
+        /// <paramref name="knocked"/>: the press came from a break ring or the bouncing word, not the player.</summary>
+        internal static void DeckPress(FlashOverlayWindow w, bool knocked = false)
         {
-            if (w.Deck is not { } deck) { Pop(w); return; }
+            if (w.Deck is not { } deck) { Pop(w, fromKnock: knocked); return; }
             if (w.IsFadingOut || w.Exit != null || w.DeckShatter != null) return;
             switch (FlickerDeck.Press(deck, FlashOverlayWindow.DeckLevel))
             {
                 case FlickerPress.Shatter:
                     w.DeckBreak = true;
-                    Pop(w);
+                    Pop(w, fromKnock: knocked);
                     break;
                 case FlickerPress.Flip:
                     // WPF :2853: keep the card alive through its lift and the longest edge-on wait.

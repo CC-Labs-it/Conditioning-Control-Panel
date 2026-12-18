@@ -139,6 +139,39 @@ public sealed partial class FlickerDeckOverlayTests
         Assert.True(FlashOverlay.DeckTickRunning);
     });
 
+    /// <summary>ccp-bugs #1957: with Hydra on, a card that a break ring or the bouncing word knocks down breaks
+    /// but spawns no children; only the player's own breaking click feeds the Hydra. Before, every knocked break
+    /// spawned two cards the next ring knocked, and the chain never ended.</summary>
+    [Fact]
+    public Task A_knocked_card_that_breaks_feeds_no_hydra_but_a_clicked_one_does() => OnUi((s, _) =>
+    {
+        var oldMultiply = FlashOverlay.Multiply;
+        var (oldLimit, oldClickable) = (s.HydraLimit, s.FlashClickable);
+        var spawned = new System.Collections.Generic.List<int>();
+        try
+        {
+            FlashOverlay.Multiply = (_, n, _, _) => spawned.Add(n);
+            s.CorruptionMode = true;
+            s.HydraLimit = 20;
+            var (knocked, _) = Card();
+            knocked.Deck!.BreakAt = 1;
+            FlashOverlay.DeckPress(knocked, knocked: true);
+            Assert.NotNull(knocked.DeckShatter);
+            Assert.Empty(spawned);
+
+            var (clicked, _) = Card();
+            clicked.Deck!.BreakAt = 1;
+            FlashOverlay.DeckPress(clicked);
+            Assert.NotNull(clicked.DeckShatter);
+            Assert.Equal(new[] { 2 }, spawned);
+        }
+        finally
+        {
+            FlashOverlay.Multiply = oldMultiply;
+            (s.HydraLimit, s.FlashClickable) = (oldLimit, oldClickable);
+        }
+    });
+
     [Fact]
     public Task The_flip_before_last_cracks_the_face_and_the_breaking_click_shatters_into_forty_triangles() => OnUi((_, clock) =>
     {

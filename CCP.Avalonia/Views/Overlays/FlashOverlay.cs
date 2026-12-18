@@ -1177,8 +1177,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             FlashStayRule.ScreenFull(Stays(s, ambient: true), OnScreen, Cap(s, ambient: true));
 
         /// <summary>WPF OnFlashClicked: off the active list (cap, overlap), then the leave animation
-        /// (BuildExit, FlashService.cs:2334) or the plain cut for None.</summary>
-        internal static void Pop(FlashOverlayWindow w, bool fromGaze = false)
+        /// (BuildExit, FlashService.cs:2334) or the plain cut for None. A card knocked by a break ring or the
+        /// bouncing word (<paramref name="fromKnock"/>) never feeds the Hydra (ccp-bugs #1957).</summary>
+        internal static void Pop(FlashOverlayWindow w, bool fromGaze = false, bool fromKnock = false)
         {
             if (w.IsFadingOut || w.Exit != null || w.Shatter != null || w.DeckShatter != null || !Active.Any(e => e.Window == w)) return;
             var rect = Active.Find(e => e.Window == w).Rect;
@@ -1186,7 +1187,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _ = CoreHaptics.Service?.FlashClickVibeAsync();   // WPF FlashService.cs:2945
             var s = CoreSettings.Current;
             // WPF OnFlashClicked hydra (FlashService.cs:2956-2970): Corruption mode, up to two more.
-            var n = FlashFxRules.HydraSpawnCount(s.CorruptionMode, s.HydraLimit, isRemix: w.IsRemix, fromGaze: fromGaze, w.HydraGeneration, OnScreen);
+            var n = FlashFxRules.HydraSpawnCount(s.CorruptionMode, s.HydraLimit, isRemix: w.IsRemix, fromGaze: fromGaze, w.HydraGeneration, OnScreen, fromKnock);
             if (n > 0) Multiply(w, n, ChildLifetime(w, s), w.HydraGeneration + 1);
             Clicked?.Invoke(); // WPF FlashService.cs:2986
             Leave(w, rect, s);

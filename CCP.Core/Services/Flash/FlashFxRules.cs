@@ -94,11 +94,14 @@ public static class FlashFxRules
     /// CorruptionMode only, never off a remix, a gaze pop multiplies only an original flash
     /// (#784), and only while active + 1 stays under min(HydraLimit, 20). <paramref name="activeAfterPop"/>
     /// is the on-screen count with the popped flash already removed.
+    /// <para>A Flicker Deck card knocked down by another card's break ring or by the bouncing word
+    /// (<paramref name="fromKnock"/>) multiplies nothing: its children would be knocked by the next ring, which
+    /// fed a chain that never ended (ccp-bugs #1957). Only the player's own press feeds the Hydra.</para>
     /// </summary>
     public static int HydraSpawnCount(bool corruptionMode, int hydraLimit, bool isRemix, bool fromGaze,
-        int hydraGeneration, int activeAfterPop)
+        int hydraGeneration, int activeAfterPop, bool fromKnock = false)
     {
-        if (!corruptionMode || isRemix) return 0;
+        if (!corruptionMode || isRemix || fromKnock) return 0;
         if (fromGaze && hydraGeneration != 0) return 0;
         var max = Math.Min(hydraLimit, HydraHardLimit);
         if (activeAfterPop + 1 >= max) return 0;
