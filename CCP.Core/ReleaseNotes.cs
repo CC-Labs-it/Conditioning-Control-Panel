@@ -4,11 +4,11 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
-            "v7.4.10 - The Naughty List\n" +
+            "v7.5.0 - The Naughty List\n" +
             "\n" +
             "this is the biggest change under the hood CCP has had, and your companion steps out of it in 3D. the new things come first, with 7.4.7 and 7.4.6 recapped under them.\n" +
             "\n" +
-            "FIXED IN 7.4.10\n" +
+            "FIXED IN 7.5.0\n" +
             "- if CCP stops answering, opening CCP again now closes the stuck copy and starts a fresh one, instead of leaving two copies open.\n" +
             "- if CCP crashes or is closed in the middle of a remote session or a Lockdown, your own Strict Lock and panic key settings are back at the next start.\n" +
             "- the panic key, the stop button and the end of a Lockdown now finish every one of their steps, even when one step hits an error.\n" +
