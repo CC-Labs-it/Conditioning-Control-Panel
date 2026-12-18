@@ -33,6 +33,91 @@ public sealed class RemoteLockCardQueueTests
         public bool DeferTrigger(Action trigger) => LockCardWindow.DeferBubble(trigger);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false, true)]
+    public Task AColdLibraryKeepsItsTurnUntilPlaybackOrReset(bool videoFirst, bool reset, bool cancelChaos = false) =>
+        AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var saved = (CoreEngine.Video, CoreEngine.BubbleCount, CoreDispatch.PostProvider);
+            var flashWasRunning = CoreFlash.IsRunning;
+            var video = new MandatoryVideoScheduler(new VideoHost()) { DeferTrigger = LockCardWindow.DeferVideo };
+            var bubbles = new BubbleCountScheduler(new BubbleHost());
+            var queue = InteractionQueueCoordinator.Shared;
+            var buffer = (videoFirst ? video.LibraryBuffer : bubbles.LibraryBuffer)!;
+            using var release = new System.Threading.ManualResetEventSlim();
+            var posted = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var nextRan = false;
+            try
+            {
+                LockCardWindow.SeedInteractionQueue();
+                queue.ForceReset();
+                (CoreEngine.Video, CoreEngine.BubbleCount) = (video, bubbles);
+                // Simulate an existing card, then request the cold item and another card.
+                var holds = queue.Holds!;
+                var cardOpen = true;
+                queue.Holds = type => type == InteractionQueueCoordinator.InteractionType.LockCard
+                    ? cardOpen : holds(type);
+                buffer.Warm(() =>
+                {
+                    release.Wait(TimeSpan.FromSeconds(10));
+                    // Stay above the prefetch threshold so no real media scan follows the test pick.
+                    return new VideoLibraryBuffer.Snapshot(4, new[] { "/a.mp4", "/b.mp4", "/c.mp4", "/d.mp4" });
+                });
+                var token = cancelChaos ? video.ClaimChaosVideoToken() : 0;
+                if (videoFirst) Assert.True(video.Trigger(chaosToken: token));
+                else bubbles.Trigger(forceTest: true);
+                Assert.False(buffer.HasPending);
+                Assert.Equal(1, queue.QueuedCount);
+                Assert.True(queue.Defer(InteractionQueueCoordinator.InteractionType.LockCard, () => nextRan = true));
+                cardOpen = false;
+                CoreDispatch.PostProvider = action => posted.TrySetResult(action);
+                queue.Pump();
+                Assert.True(buffer.HasPending);
+                queue.Pump();
+                Assert.False(nextRan);
+                if (cancelChaos)
+                {
+                    video.CancelChaosVideo(token);
+                    Assert.False(buffer.HasPending);
+                    queue.Pump();
+                    Assert.True(nextRan);
+                }
+                release.Set();
+                var finishScan = await posted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                CoreDispatch.PostProvider = saved.PostProvider;
+                if (reset) queue.ForceReset();
+                finishScan();
+                Assert.False(buffer.HasPending);
+                Assert.Equal(!reset && !cancelChaos && videoFirst, video.IsPlaying);
+                Assert.Equal(!reset && !videoFirst, bubbles.IsBusy);
+                queue.Pump();
+                Assert.Equal(cancelChaos, nextRan);
+                video.Stop();
+                bubbles.ForceCleanup();
+                queue.Pump();
+                Assert.Equal(!reset, nextRan);
+            }
+            finally
+            {
+                release.Set();
+                CoreDispatch.PostProvider = saved.PostProvider;
+                queue.ForceReset();
+                LockCardWindow.SeedInteractionQueue();
+                video.Stop();
+                bubbles.ForceCleanup();
+                if (flashWasRunning) CoreFlash.Start(); else CoreFlash.Stop();
+                (CoreEngine.Video, CoreEngine.BubbleCount) = (saved.Video, saved.BubbleCount);
+            }
+        });
+
     [Fact]
     public async Task QueueTestRestoresTheFlashScheduler()
     {
@@ -59,7 +144,7 @@ public sealed class RemoteLockCardQueueTests
         var flashWasRunning = CoreFlash.IsRunning;
         var video = new MandatoryVideoScheduler(new VideoHost(), library: () => new[] { "/test/clip.mp4" })
             { DeferTrigger = LockCardWindow.DeferVideo };
-        var bubbles = new BubbleCountScheduler(new BubbleHost());
+        var bubbles = new BubbleCountScheduler(new BubbleHost(), library: () => new[] { "/test/clip.mp4" });
         try
         {
             (s.LockCardPhrases, s.LockCardStrict) = (new Dictionary<string, bool> { ["GOOD GIRL"] = true }, false);

@@ -77,6 +77,7 @@ namespace ConditioningControlPanel.Services
         private readonly TimeProvider _time;
         private readonly Func<IReadOnlyList<string>> _library;
         private readonly VideoLibraryBuffer? _local;
+        internal VideoLibraryBuffer? LibraryBuffer => _local;
 
         private void WarmLibrary() => _local?.Warm(() =>
         {
@@ -232,12 +233,6 @@ namespace ConditioningControlPanel.Services
                 Log.Information("BubbleCountService: game dropped - bubble count is disabled in settings");
                 return;
             }
-            if (_queue.Count == 0 && _local != null)
-            {
-                WarmLibrary();
-                var generation = _generation;
-                if (_local.WaitIfCold(() => { if (_generation == generation) Trigger(forceTest); })) return;
-            }
             if (_host.FeedOwnsTheScreen)
             {
                 DeferPastFeed(forceTest);
@@ -250,6 +245,17 @@ namespace ConditioningControlPanel.Services
                 Log.Information("BubbleCountService: game queued behind another interaction");
                 QueueBehind(forceTest);
                 return;
+            }
+            // Only the admitted request may hold the screen during its first library scan.
+            if (_queue.Count == 0 && _local != null)
+            {
+                WarmLibrary();
+                var generation = _generation;
+                if (_local.WaitIfCold(() =>
+                {
+                    if (_generation != generation) return;
+                    InteractionQueueCoordinator.Shared.ResumeAdmitted(() => { Trigger(forceTest); return true; });
+                })) return;
             }
             IsBusy = true;
             ArmStuck(TimeSpan.FromMinutes(5));

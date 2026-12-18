@@ -186,6 +186,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>WPF VideoService.cs:241-262: identify a request through every deferred handoff.</summary>
         public int ClaimChaosVideoToken()
         {
+            _local?.CancelPending(_chaosToken);
             _chaosToken = ++_chaosGeneration;
             if (_chaosToken == 0) _chaosToken = ++_chaosGeneration;
             return _chaosToken;
@@ -196,6 +197,7 @@ namespace ConditioningControlPanel.Services
         {
             if (token == 0 || token != _chaosToken) return;
             _chaosToken = 0; bool retry = _retryChaosToken == token; _retryChaosToken = 0;
+            _local?.CancelPending(token);
             if (_cascadeChaosToken == token) DropDefer();
             if (_bubbleChaosToken == token) { Dispose(ref _bubbleWait); _bubbleChaosToken = 0; _waitEndsRun = false; }
             if (_playingChaosToken == token) ForceCleanup();
@@ -224,6 +226,7 @@ namespace ConditioningControlPanel.Services
         public bool IsRunning => _running;
         /// <summary>A video is in pre-roll or on screen (WPF <c>_videoPlaying</c>).</summary>
         public bool IsPlaying => _playing;
+        internal VideoLibraryBuffer? LibraryBuffer => _local;
         /// <summary>WPF VideoService.GetPrimaryDurationSeconds (:580): length of the active primary clip in seconds, or 0.</summary>
         public double GetPrimaryDurationSeconds() => _host?.GetPrimaryDurationSeconds() ?? 0;
         /// <summary>Identifies the current clip, including its pre-roll.</summary>
@@ -621,9 +624,10 @@ namespace ConditioningControlPanel.Services
                 if (_local.WaitIfCold(() =>
                 {
                     if (joinGeneration != _retryGeneration || scheduled && (!_running || !CoreSettings.Current.MandatoryVideosEnabled)) return;
-                    if (!Trigger(strictOverride, null, userInitiated, userEarned, scheduled, silentIfEmpty, freezeBeforePreroll, chaosToken)
+                    if (!InteractionQueueCoordinator.Shared.ResumeAdmitted(() =>
+                            Trigger(strictOverride, null, userInitiated, userEarned, scheduled, silentIfEmpty, freezeBeforePreroll, chaosToken))
                         && scheduled && _running && !_playing) ScheduleNext();
-                })) return true;
+                }, chaosToken)) return true;
             }
             var specific = path != null;   // WPF PlaySpecificVideo freezes even behind a bubble count
             path ??= PickNext();

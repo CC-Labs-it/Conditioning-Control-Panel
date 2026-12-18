@@ -152,6 +152,11 @@ namespace ConditioningControlPanel.Services
             finally { Interlocked.Decrement(ref _replaying); }
         }
 
+        // The first scan kept the slot. A request that arrived later must not jump the line.
+        // If another surface actually took over, recheck the regular admission rules.
+        internal bool ResumeAdmitted(Func<bool> resume)
+            => CurrentInteraction.HasValue ? resume() : RunAdmitted(resume);
+
         /// <summary>A start the user forced through the reset prompt: admitted, and <see cref="ForcedRun"/> while it runs.</summary>
         public T RunUnqueued<T>(Func<T> run)
         {

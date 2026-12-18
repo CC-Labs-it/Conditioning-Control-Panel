@@ -1460,7 +1460,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var q = Queue;
             q.Scheduler = action => Dispatcher.UIThread.Post(action);   // never inline (WPF :215-241 BeginInvoke)
             q.Holds = Holds;
-            q.ResetHook = EndWebVideo;
+            q.ResetHook = () =>
+            {
+                CoreEngine.Video?.LibraryBuffer?.CancelPending();
+                CoreEngine.BubbleCount?.LibraryBuffer?.CancelPending();
+                EndWebVideo();
+            };
             // WPF :465-470: a lock card or pop quiz still up after 30 minutes is force-closed.
             q.ForceCleanup = type =>
             {
@@ -1477,7 +1482,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InteractionQueueCoordinator.InteractionType.LockCard => IsAnyOpen(),
             InteractionQueueCoordinator.InteractionType.PopQuiz => PopQuizWindow.IsAnyOpen(),
             InteractionQueueCoordinator.InteractionType.Video =>
-                CoreEngine.Video?.IsPlaying == true || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0,
+                CoreEngine.Video?.IsPlaying == true || CoreEngine.Video?.LibraryBuffer?.HasPending == true
+                || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0,
             InteractionQueueCoordinator.InteractionType.BubbleCount => CoreEngine.BubbleCount?.IsBusy == true,
             InteractionQueueCoordinator.InteractionType.WebVideo => WebVideoClaimed,
             _ => false,

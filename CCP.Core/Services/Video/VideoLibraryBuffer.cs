@@ -14,6 +14,7 @@ internal sealed class VideoLibraryBuffer
     private Task<Snapshot>? _scan;
     private Snapshot? _last;
     private Action? _waiting;
+    private int _waitingToken;
 
     public void Warm(Func<Snapshot> scan)
     {
@@ -34,20 +35,30 @@ internal sealed class VideoLibraryBuffer
         _scan = null;
         // Pending requests remain valid across an asset refresh. The next warm
         // must observe the new library before allowing them to pick.
-        var resume = _waiting;
-        _waiting = null;
-        if (resume != null) CoreDispatch.Post(resume);
+        if (_waiting is { } resume)
+            CoreDispatch.Post(() =>
+            {
+                if (!ReferenceEquals(resume, _waiting)) return; // stopped or reset before dispatch
+                _waiting = null;
+                resume();
+            });
     }
 
     public bool HasPending => _waiting != null;
 
     public void CancelPending() => _waiting = null;
 
-    public bool WaitIfCold(Action resume)
+    public void CancelPending(int token)
+    {
+        if (token != 0 && token == _waitingToken) CancelPending();
+    }
+
+    public bool WaitIfCold(Action resume, int token = 0)
     {
         if (_last != null || _scan == null || _scan.IsCompletedSuccessfully) return false;
         if (_waiting == null)
         {
+            _waitingToken = token;
             _waiting = resume;
             _ = ResumeAsync(_scan);
         }

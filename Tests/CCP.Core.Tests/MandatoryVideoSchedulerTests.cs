@@ -43,6 +43,38 @@ public sealed class MandatoryVideoSchedulerTests
         Assert.Null(buffer.Take());
     }
 
+    [Fact]
+    public void RefreshCannotReplayACancelledPickOrCancelSomebodyElsesPick()
+    {
+        var saved = CoreDispatch.PostProvider;
+        var posted = new Queue<Action>();
+        var buffer = new VideoLibraryBuffer();
+        using var release = new System.Threading.ManualResetEventSlim();
+        try
+        {
+            CoreDispatch.PostProvider = posted.Enqueue;
+            buffer.Warm(() =>
+            {
+                release.Wait(TimeSpan.FromSeconds(10));
+                return new VideoLibraryBuffer.Snapshot(0, Array.Empty<string>());
+            });
+            var resumed = false;
+            Assert.True(buffer.WaitIfCold(() => resumed = true, 12));
+            buffer.Clear();
+            buffer.CancelPending(13);
+            Assert.True(buffer.HasPending);
+            buffer.CancelPending();
+            posted.Dequeue()();
+            Assert.False(resumed);
+            Assert.False(buffer.HasPending);
+        }
+        finally
+        {
+            CoreDispatch.PostProvider = saved;
+            release.Set();
+        }
+    }
+
     private sealed class Host : IMandatoryVideoHost
     {
         public int FloatingLimit => 1; public int FloatingUp => 0;
