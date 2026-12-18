@@ -211,7 +211,7 @@ internal sealed partial class GameWindow
             if (_tcPicturesTimer == null)
             {
                 _tcPicturesTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(90) };
-                _tcPicturesTimer.Tick += (_, _) => { _tcPictureOffset += TcMediaRules.MaxRows / 3; PostTcFeed(); };
+                _tcPicturesTimer.Tick += (_, _) => RefreshTcFeed();
                 _tcPicturesTimer.Start();
             }
         }
@@ -246,9 +246,21 @@ internal sealed partial class GameWindow
         });
     }
 
-    private void PostTcFeed()
+    internal void RefreshTcFeed()
     {
-        if (_tcOpen && !_closing) Post(TcMediaRules.Feed(_tcStills, _tcClips, _tcPictureOffset));
+        if (!_tcOpen || _closing || _tcPictures == null || !TcPicturesOnNow) return;
+        _tcPictureOffset += TcMediaRules.MaxRows / 3;
+        // Only the page knows whether Scrolller is still selected. Offer a retry on
+        // this 90 second tick only, never on a snapshot emitted by Start itself.
+        PostTcFeed(retryPictures: _tcStills.Count == 0);
+    }
+
+    private void PostTcFeed(bool retryPictures = false)
+    {
+        if (!_tcOpen || _closing) return;
+        var feed = TcMediaRules.Feed(_tcStills, _tcClips, _tcPictureOffset);
+        if (retryPictures) feed["retryPictures"] = true;
+        Post(feed);
     }
 
     /// <summary>WPF DisposePictures, from CloseTc (panic, X, exit): fetching stops on the same call.</summary>

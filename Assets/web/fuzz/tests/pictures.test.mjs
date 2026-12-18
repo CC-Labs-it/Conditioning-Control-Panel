@@ -37,6 +37,33 @@ test('a consented feed accepts unique stills on the specified host origin and cl
   assert.equal(await p.next(), null);
 });
 
+test('a desktop refresh or explicit repeat selection can restart a dry Scrolller feed', async () => {
+  const pageOrigin = 'http://127.0.0.1:8807', sent = [];
+  const p = createPictures({source:'none', scrolller:{consent:true,origin:'device',clips:true}, pageOrigin,
+    niches:()=>['trance'], send:(...args)=>sent.push(args) });
+  const choose = () => p.chooseScrolller(yes=>assert.equal(yes,true));
+  const refresh = rows => p.receiveScrolller({v:1,rows,retryPictures:true});
+  choose();
+  p.receiveScrolller({v:1,rows:[]});
+  assert.equal(sent.length,1, 'an ordinary snapshot cannot start a request loop');
+  choose();
+  assert.equal(sent.length,2, 'same selection retries the original theme');
+  refresh([]);
+  assert.equal(sent.length,3);
+  const clip = {kind:'video',url:pageOrigin+'/clip.webm'};
+  refresh([clip]);
+  assert.equal(sent.length,4, 'clips alone cannot fill a photo screen');
+  assert.deepEqual(sent,Array(4).fill(['scrolller-niches',{niches:['trance']}]));
+  const photo = {kind:'image',url:pageOrigin+'/photo.jpg'};
+  refresh([photo,clip]); choose();
+  assert.equal((await p.next({allowScrolller:true,still:true})).url,photo.url);
+  assert.equal(sent.length,4, 'a working feed is left alone');
+  p.setSource('own'); refresh([]);
+  p.setSource('none'); refresh([]);
+  p.setRemoteConsent(false); refresh([]);
+  assert.equal(sent.length,4);
+});
+
 test('the consent card waits for the host, and its cancellation preserves an explicit local selection', async () => {
   const sent = [], decisions = [];
   const pictures = createPictures({source:'own',scrolller:{consent:false},send:(...args)=>sent.push(args)});

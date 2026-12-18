@@ -108,6 +108,29 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
+    public void TcMedia_RetryIsOnlyOfferedOnTimerWhileConsentedAndWithoutPhotos() => RunTcMedia((_, w, sent, pools) =>
+    {
+        w.TcAskConsent = () => Task.FromResult(true);
+        w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true,\"ask\":true}");
+        var pool = Assert.Single(pools);
+        var photo = new GoonOnlineMedia.Item("a", "x", Path.Combine(CorePaths.EffectiveAssets, ".temp", "ccp_temp_remote_a.jpg"));
+        var empty = Array.Empty<GoonOnlineMedia.Item>();
+        pool.Snapshot(new GoonOnlineMedia.Snapshot("error", pool.Channels, empty, empty, 0, 36));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(LastOf(sent, "scrolller-feed")["retryPictures"]);
+        w.RefreshTcFeed();
+        Assert.True((bool?)LastOf(sent, "scrolller-feed")["retryPictures"]);
+        pool.Snapshot(new GoonOnlineMedia.Snapshot("ready", pool.Channels, new[] { photo }, empty, 1, 36));
+        Dispatcher.UIThread.RunJobs();
+        w.RefreshTcFeed();
+        Assert.Null(LastOf(sent, "scrolller-feed")["retryPictures"]);
+        w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":false}");
+        int count = sent.Count;
+        w.RefreshTcFeed();
+        Assert.Equal(count, sent.Count);
+    });
+
+    [Fact]
     public void TcMedia_YesStartsTheThemePool_FeedComesFromThisPage_OffAndPanicStopIt() => RunTcMedia((r, w, sent, pools) =>
     {
         CoreSettings.Current.MediaSource = "online";

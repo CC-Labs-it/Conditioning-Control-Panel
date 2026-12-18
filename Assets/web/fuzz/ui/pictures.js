@@ -401,7 +401,11 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
     get choice() { return choice ? { keep: choice.keep, niches: [...choice.niches] } : null; },
     get hasScrolllerHost() { return supported; },
     chooseScrolller(done) {
-      if (consent && (!scrolller?.sessionOptIn || current === 'scrolller')) { setSource('scrolller'); done(true); }
+      if (consent && (!scrolller?.sessionOptIn || current === 'scrolller')) {
+        if (current !== 'scrolller') setSource('scrolller');
+        else if (scrolller.origin === 'device' && !remote.some(row => row.kind === 'picture')) requestFeed();
+        done(true);
+      }
       else if (supported) {
         awaiting = done;
         send('set-setting', { key: 'media.remoteConsent', value: true, ask: true });
@@ -421,6 +425,9 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
       if (!consent || current !== 'scrolller') return;
       updateMeter(frame?.usedPercent, frame?.upgrade, frame?.upgradeX);
       const rows = scrolllerMedia(frame, scrolller, pageOrigin);
+      // A repeated empty frame normally changes nothing. The desktop timer offers
+      // a fresh request here, after the source and consent checks above.
+      if (frame?.retryPictures === true && scrolller.origin === 'device' && !rows.some(row => row.kind === 'picture')) requestFeed();
       const wasBuilding = building;
       building = frame?.building === true;
       const nextId = scrolller?.playWarmup && typeof frame?.poolId === 'string' && frame.poolId || null;
