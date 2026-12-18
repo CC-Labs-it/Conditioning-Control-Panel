@@ -200,14 +200,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             if (!s.CollageWallpaperEnabled) { ShowHint(null); return; }
 
             var engine = Engine;
-            if (mode == WallpaperMode.Dynamic && (engine == null || engine.DynamicUnavailable))
+            var fallback = mode == WallpaperMode.Dynamic && (engine == null || engine.DynamicUnavailable);
+            if (fallback && engine == null)
             {
                 ShowHint(Loc.Get("hint_wallpaper_dynamic_unavailable"));
                 return;
             }
             // Linux only (Windows never sets it): the desktop has no setter CCP can write and put back, so this is
             // the same place WPF says "desktop kept" for a slideshow.
-            if (mode != WallpaperMode.Dynamic && global::ConditioningControlPanel.Avalonia.Platform.WallpaperHead.UnsupportedDesktop is { } desktop)
+            if ((mode != WallpaperMode.Dynamic || fallback) && global::ConditioningControlPanel.Avalonia.Platform.WallpaperHead.UnsupportedDesktop is { } desktop)
             {
                 ShowHint(Loc.GetF("hint_wallpaper_desktop_unsupported", desktop));
                 return;
@@ -219,10 +220,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
                 string? text = null;
                 try
                 {
-                    if (mode != WallpaperMode.Dynamic && engine.WhyDesktopKept() != null) text = Loc.Get("hint_wallpaper_desktop_kept");
+                    if ((mode != WallpaperMode.Dynamic || fallback) && engine.WhyDesktopKept() != null) text = Loc.Get("hint_wallpaper_desktop_kept");
                     else if (mode != WallpaperMode.OwnImage
                              && !global::ConditioningControlPanel.Services.WallpaperEngine.CollageSources.HasEnough(selection))
                         text = Loc.Get("hint_wallpaper_needs_images");
+                    else if (fallback) text = Loc.Get("hint_wallpaper_dynamic_unavailable");
                 }
                 catch (Exception ex) { Serilog.Log.Debug(ex, "wallpaper hint scan"); }
                 Dispatcher.UIThread.Post(() => { if (gen == _hintGen) ShowHint(text); });

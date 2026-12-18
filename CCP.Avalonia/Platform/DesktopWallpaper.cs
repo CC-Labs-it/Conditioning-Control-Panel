@@ -25,6 +25,7 @@ public sealed class LinuxWallpaperPlatform : IWallpaperPlatform
     private readonly string _desktop;
     private readonly string? _backend;
     private string? _dbus;
+    private string[]? _kdeIds;  // Only these desktops have an original to restore.
     private bool _gnomeDark = true;           // picture-uri-dark exists (GNOME 42+); forks before that have no such key
     private string? _capturedOptions;         // the fit the user had, so a "keep my fit" write never leaves 'none' up
     private string[]? _xfceProps;             // the last-image properties seen by the last capture
@@ -149,13 +150,14 @@ public sealed class LinuxWallpaperPlatform : IWallpaperPlatform
                 foreach (var executable in QdbusCandidates())
                 {
                     var result = _run(executable, ["org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript",
-                        "print(JSON.stringify(desktops().map(d => { d.currentConfigGroup = ['Wallpaper', 'org.kde.image', 'General']; return [String(d.id), d.wallpaperPlugin === 'org.kde.image' ? d.readConfig('Image', '') : '', String(d.readConfig('FillMode', 2))]; })));"]);
+                        "print(JSON.stringify(desktops().filter(d => d.screen >= 0 && d.screen < screenCount).map(d => { d.currentConfigGroup = ['Wallpaper', 'org.kde.image', 'General']; return [String(d.id), d.wallpaperPlugin === 'org.kde.image' ? d.readConfig('Image', '') : '', String(d.readConfig('FillMode', 2))]; })));"]);
                     if (result == null) continue;
                     string[][]? entries;
                     try { entries = JsonSerializer.Deserialize<string[][]>(result); }
                     catch (JsonException) { return null; }
-                    if (entries == null || entries.Length == 0 || entries.Any(e => e.Length is < 2 or > 3 || !LocalImage(e[1]))) return null;
+                    if (entries == null || entries.Length == 0 || entries.Any(e => e.Length is < 2 or > 3 || !KdeLocalPath(e[1]))) return null;
                     _dbus = executable;
+                    _kdeIds = entries.Select(e => e[0]).ToArray();
                     var fit = entries.Where(e => e.Length == 3 && int.TryParse(e[2], out _)).ToDictionary(e => e[0], e => e[2]);
                     return JsonSerializer.Serialize(new Snapshot("kde", entries.ToDictionary(e => e[0], e => e[1]), fit.Count > 0 ? fit : null));
                 }
@@ -189,7 +191,7 @@ public sealed class LinuxWallpaperPlatform : IWallpaperPlatform
                 foreach (var executable in QdbusCandidates())
                 {
                     var result = _run(executable, ["org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript",
-                        "print(JSON.stringify(desktops().map(d => 'plugin:' + String(d.wallpaperPlugin))));"]);
+                        "print(JSON.stringify(desktops().filter(d => d.screen >= 0 && d.screen < screenCount).map(d => 'plugin:' + String(d.wallpaperPlugin))));"]);
                     if (result == null) continue;
                     try
                     {
@@ -342,7 +344,7 @@ public sealed class LinuxWallpaperPlatform : IWallpaperPlatform
             }
             case "kde":
             {
-                if (state.Values.Values.Any(value => !LocalImage(value))) return false;
+                if (state.Values.Values.Any(value => !KdeLocalPath(value))) return false;
                 var success = true;
                 foreach (var entry in state.Values)
                     success &= KdeWrite(entry.Key, entry.Value, state.Fit?.GetValueOrDefault(entry.Key));
@@ -393,15 +395,23 @@ public sealed class LinuxWallpaperPlatform : IWallpaperPlatform
     private bool KdeWrite(string? id, string uri, string? fillMode)
     {
         var fill = fillMode != null && int.TryParse(fillMode, out var n) ? n : (int?)null;
-        var script = "desktops().forEach(d => { " + (id == null ? "" : $"if (String(d.id) !== {JsonSerializer.Serialize(id)}) return; ") +
+        var guard = id == null
+            ? "if (d.screen < 0 || d.screen >= screenCount) return; "
+            : $"if (String(d.id) !== {JsonSerializer.Serialize(id)}) return; ";
+        if (id == null && _kdeIds != null)
+            guard += $"if ({JsonSerializer.Serialize(_kdeIds)}.indexOf(String(d.id)) < 0) return; ";
+        var script = "var written = 0; desktops().forEach(d => { " + guard +
             "d.wallpaperPlugin = 'org.kde.image'; d.currentConfigGroup = ['Wallpaper', 'org.kde.image', 'General']; " +
             (fill == null ? "" : "d.writeConfig('FillMode', " + fill.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + "); ") +
-            "d.writeConfig('Image', " + JsonSerializer.Serialize(uri) + "); });";
+            "d.writeConfig('Image', " + JsonSerializer.Serialize(uri) + "); written++; }); print(written);";
         foreach (var executable in QdbusCandidates())
-            if (_run(executable, ["org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script]) != null) return true;
+        {
+            var result = _run(executable, ["org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script]);
+            if (result != null) return int.TryParse(result, out var written) && written > 0;
+        }
         // No qdbus: Plasma's own setter covers every desktop. Apply only: a per-screen restore needs D-Bus, and a
         // capture without D-Bus has already refused the takeover.
-        if (id != null) return false;
+        if (id != null || _kdeIds != null) return false;
         var args = new List<string>();
         var mode = fill switch { 0 => "stretch", 1 => "preserveAspectFit", 2 => "preserveAspectCrop", 6 => "pad", _ => null };
         if (mode != null) { args.Add("--fill-mode"); args.Add(mode); }
@@ -410,6 +420,10 @@ public sealed class LinuxWallpaperPlatform : IWallpaperPlatform
     }
 
     private static bool LocalImage(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.IsFile && File.Exists(uri.LocalPath);
+    /// <summary>Plasma 6 default wallpapers can be KPackage directories (e.g. /usr/share/wallpapers/Next/) as well as
+    /// individual image files; accept either a local file or an existing local directory.</summary>
+    internal static bool KdeLocalPath(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.IsFile && (File.Exists(uri.LocalPath) || Directory.Exists(uri.LocalPath));
     private static string Quote(string value) => "'" + value.Replace("\\", "\\\\").Replace("'", "\\'") + "'";
     private static string? Run(string executable, string[] arguments)
     {

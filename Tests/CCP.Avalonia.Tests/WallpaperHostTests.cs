@@ -112,7 +112,7 @@ public sealed class WallpaperHostTests
             {
                 if (exe == "qdbus6") return null;
                 scripts.Add(args[3]);
-                return args[3].StartsWith("print(JSON") ? System.Text.Json.JsonSerializer.Serialize(new[] { new[] { "1", uri }, new[] { "2", uri } }) : "";
+                return args[3].StartsWith("print(JSON") ? System.Text.Json.JsonSerializer.Serialize(new[] { new[] { "1", uri }, new[] { "2", uri } }) : "1";
             }, "KDE");
             var snapshot = platform.Capture();
             Assert.NotNull(snapshot);
@@ -281,10 +281,10 @@ public sealed class WallpaperHostTests
             var script = args[3];
             if (script.StartsWith("print(JSON"))
                 return System.Text.Json.JsonSerializer.Serialize(state.Select(kv => new[] { kv.Key, kv.Value }).ToArray());
-            var image = System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("writeConfig('Image', ") + 21)..script.LastIndexOf("); });")])!;
+            var image = System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("writeConfig('Image', ") + 21)..script.LastIndexOf("); written++;")])!;
             var only = script.Contains("String(d.id) !== ") ? System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("!== ") + 4)..script.IndexOf(") return;")]) : null;
             foreach (var id in state.Keys.ToList()) if (only == null || only == id) state[id] = image;
-            return "";
+            return "1";
         }
         bool IsOriginal() => state.Count == original.Count && original.All(kv => state[kv.Key] == kv.Value);
         try

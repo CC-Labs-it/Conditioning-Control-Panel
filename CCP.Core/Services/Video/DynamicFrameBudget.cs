@@ -71,11 +71,23 @@ namespace ConditioningControlPanel.Services.WallpaperEngine
             double rate = speed <= 0 ? 1 : speed;
             int before = cur;
             clock += dtMs;
-            int guard = 0;
-            while (clock >= delays[cur] / rate && guard++ < count)
+            double loop = 0;
+            for (int step = 0; step < count && clock >= delays[cur] / rate; step++)
             {
-                clock -= delays[cur] / rate;
+                double delay = delays[cur] / rate;
+                clock -= delay;
+                loop += delay;
                 cur = (cur + 1) % count;
+            }
+            // A covered screen can tick more slowly than a whole animation.
+            if (cur == before && loop > 0 && clock > 0)
+            {
+                clock %= loop;
+                for (int step = 0; step < count && clock >= delays[cur] / rate; step++)
+                {
+                    clock -= delays[cur] / rate;
+                    cur = (cur + 1) % count;
+                }
             }
             return cur != before;
         }

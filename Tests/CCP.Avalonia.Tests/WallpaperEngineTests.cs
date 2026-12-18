@@ -524,7 +524,7 @@ public sealed class WallpaperEngineTests
                     scripts.Add(script);
                     if (script.Contains("wallpaperPlugin)")) return "[\"plugin:org.kde.image\",\"plugin:org.kde.image\"]";
                     if (script.StartsWith("print(JSON")) return System.Text.Json.JsonSerializer.Serialize(new[] { new[] { "1", ownUri, "1" }, new[] { "2", ownUri, "6" } });
-                    return "";
+                    return "1";
                 },
             };
             var platform = new LinuxWallpaperPlatform(fake.Run, "KDE");
@@ -556,6 +556,83 @@ public sealed class WallpaperEngineTests
             Assert.Equal(new[] { "--fill-mode", "preserveAspectFit", ccp }, applied.Single());
         }
         finally { File.Delete(own); File.Delete(ccp); }
+    }
+
+    [Fact]
+    public void Plasma6_filters_disconnected_containments_and_supports_KPackage_wallpaper_directories()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-plasma6-").FullName;
+        var ownFile = Path.Combine(dir, "limine-splash.png");
+        var kpackageDir = Directory.CreateDirectory(Path.Combine(dir, "Next")).FullName;
+        var ccp = Path.Combine(dir, "ccp_collage_1.jpg");
+        File.WriteAllText(ownFile, "x");
+        File.WriteAllText(ccp, "x");
+        try
+        {
+            var ownFileUri = new Uri(ownFile).AbsoluteUri;
+            var kpackageUri = new Uri(kpackageDir).AbsoluteUri;
+            Assert.True(LinuxWallpaperPlatform.KdeLocalPath(ownFileUri));
+            Assert.True(LinuxWallpaperPlatform.KdeLocalPath(kpackageUri));
+            Assert.True(LinuxWallpaperPlatform.KdeLocalPath(kpackageDir));
+            Assert.False(LinuxWallpaperPlatform.KdeLocalPath(""));
+            Assert.False(LinuxWallpaperPlatform.KdeLocalPath("file:///does/not/exist/missing.png"));
+            Assert.False(LinuxWallpaperPlatform.KdeLocalPath("https://example.com/wall.png"));
+
+            // Simulate 3 active screens (0, 1, 2) plus stale disconnected containment 54 (screen 3, Image="", slideshow).
+            var containments = new List<(string Id, int Screen, string Plugin, string Image, string Fill)>
+            {
+                ("45", 0, "org.kde.image", ownFileUri, "2"),
+                ("51", 1, "org.kde.image", kpackageUri, "1"),
+                ("53", 2, "org.kde.image", kpackageDir, "2"),
+                ("54", 3, "org.kde.slideshow", "", "2"),
+            };
+            const int screenCount = 3;
+            var scripts = new List<string>();
+            var fake = new FakeLinux
+            {
+                Plasma = (exe, args) =>
+                {
+                    if (exe != "qdbus6") return null;
+                    var script = args[3];
+                    scripts.Add(script);
+                    bool filtersActive = script.Contains("d.screen >= 0 && d.screen < screenCount");
+                    var visible = filtersActive ? containments.Where(c => c.Screen >= 0 && c.Screen < screenCount) : containments;
+                    if (script.Contains("wallpaperPlugin)"))
+                        return System.Text.Json.JsonSerializer.Serialize(visible.Select(c => "plugin:" + c.Plugin).ToArray());
+                    if (script.StartsWith("print(JSON"))
+                        return System.Text.Json.JsonSerializer.Serialize(visible.Select(c => new[] { c.Id, c.Image, c.Fill }).ToArray());
+                    return "1";
+                },
+            };
+
+            var platform = new LinuxWallpaperPlatform(fake.Run, "KDE");
+            Assert.Null(platform.WhyNotWritable());
+            var snapshot = platform.CaptureForCollage();
+            Assert.NotNull(snapshot);
+            Assert.DoesNotContain("\"54\"", snapshot!);
+
+            scripts.Clear();
+            Assert.True(platform.Apply(ccp, WallpaperFit.Fill));
+            Assert.Single(scripts);
+            Assert.Contains("if (d.screen < 0 || d.screen >= screenCount) return;", scripts[0]);
+            Assert.Contains("[\"45\",\"51\",\"53\"].indexOf(String(d.id))", scripts[0]);
+            Assert.DoesNotContain("\"54\"", scripts[0]);
+
+            scripts.Clear();
+            Assert.True(platform.Restore(snapshot!));
+            Assert.Equal(3, scripts.Count);
+            Assert.Contains("String(d.id) !== \"45\"", scripts[0]);
+            Assert.Contains("String(d.id) !== \"51\"", scripts[1]);
+            Assert.Contains("String(d.id) !== \"53\"", scripts[2]);
+            Assert.Contains(System.Text.Json.JsonSerializer.Serialize(kpackageUri), scripts[1]);
+            Assert.Contains(System.Text.Json.JsonSerializer.Serialize(kpackageDir), scripts[2]);
+            Assert.All(scripts, s => Assert.Contains("print(written)", s));
+            fake.Plasma = (_, _) => "0";
+            Assert.False(platform.Restore(snapshot!));
+            fake.Plasma = (exe, _) => exe == "plasma-apply-wallpaperimage" ? "1" : null;
+            Assert.False(platform.Apply(ccp, WallpaperFit.Fill));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     // ================================================================ Windows (arguments only, never the desktop)

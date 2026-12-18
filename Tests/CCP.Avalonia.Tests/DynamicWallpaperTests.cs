@@ -25,6 +25,21 @@ namespace CCP.Avalonia.Tests;
 /// </summary>
 public sealed class DynamicWallpaperTests
 {
+    [Fact]
+    public void ShortLoopStaysInPhaseAfterCoveredTicks()
+    {
+        int[] delays = [20, 20];
+        int frame = 0;
+        double clock = 0;
+        for (int i = 0; i < 100; i++)
+            DynamicFrameBudget.Advance(delays, ref frame, ref clock, 100, 1);
+        Assert.Equal(0, frame);
+        Assert.Equal(0, clock);
+        Assert.True(DynamicFrameBudget.Advance(delays, ref frame, ref clock, 33, 1));
+        Assert.Equal(1, frame);
+        Assert.Equal(13, clock);
+    }
+
     private const string ProofDir = "C:/Projects/ccp-p9-proof/h5";
 
     // ================================================================ a tiny GIF writer (Skia decodes gifs, it does not write them)
@@ -326,5 +341,77 @@ public sealed class DynamicWallpaperTests
         if (OperatingSystem.IsWindows()) Assert.IsType<WindowsDynamicWallpaper>(dynamic);
         else if (OperatingSystem.IsLinux()) Assert.IsType<X11DynamicWallpaper>(dynamic);
         Assert.False(dynamic?.IsRunning ?? false);
+    }
+
+    [Theory]
+    [InlineData(":0", null, "x11", true)]
+    [InlineData(":0", null, null, true)]
+    [InlineData(":0", "wayland-1", "wayland", false)]
+    [InlineData(":0", "wayland-0", null, false)]
+    [InlineData(":0", null, "wayland", false)]
+    [InlineData(":0", null, "Wayland", false)]
+    [InlineData(null, "wayland-0", "wayland", false)]
+    [InlineData(null, null, null, false)]
+    public void SessionHasX11_rejects_Wayland_and_XWayland_sessions_and_accepts_pure_X11(
+        string? display, string? waylandDisplay, string? sessionType, bool expected)
+    {
+        string? Env(string key) => key switch
+        {
+            "DISPLAY" => display,
+            "WAYLAND_DISPLAY" => waylandDisplay,
+            "XDG_SESSION_TYPE" => sessionType,
+            _ => null,
+        };
+        Assert.Equal(expected, X11DynamicWallpaper.SessionHasX11(Env));
+    }
+
+    [Fact]
+    public void DynamicCollageSet_Advance_marks_only_screens_whose_tiles_changed_as_dirty()
+    {
+        using var set = new DynamicCollageSet<SKImage>();
+        var screen0 = new DynamicCollage<SKImage> { MonX = 0, MonY = 0, MonW = 1920, MonH = 1080 };
+        var screen1 = new DynamicCollage<SKImage> { MonX = 1920, MonY = 0, MonW = 2560, MonH = 1440 };
+        screen0.Tiles.Add(new DynamicTile<SKImage> { Delays = new[] { 50, 50, 50, 50 } });
+        screen1.Tiles.Add(new DynamicTile<SKImage> { Delays = new[] { 200, 200 } });
+        set.Screens.Add(screen0);
+        set.Screens.Add(screen1);
+
+        Assert.True(set.Advance(60, 1.0));
+        Assert.True(screen0.Dirty);
+        Assert.False(screen1.Dirty);
+
+        screen0.Dirty = false;
+        screen1.Dirty = false;
+        Assert.False(set.Advance(20, 1.0));
+        Assert.False(screen0.Dirty);
+        Assert.False(screen1.Dirty);
+
+        Assert.True(set.Advance(130, 1.0));
+        Assert.True(screen0.Dirty);
+        Assert.True(screen1.Dirty);
+    }
+
+    [Fact]
+    public void X11_uses_bounded_cpu_frame_budget_and_30hz_cadence()
+    {
+        Assert.True(X11DynamicWallpaper.CpuFrameBudgetBytes < DynamicFrameBudget.Bytes);
+        Assert.Equal(33, X11DynamicWallpaper.X11TickIntervalMs);
+
+        var root = Directory.CreateTempSubdirectory("ccp-dyn-cap-").FullName;
+        try
+        {
+            var images = Path.Combine(root, "images");
+            WallpaperProofTests.PaintPictures(images, 4);
+            PaintGif(images, 0);
+            PaintGif(images, 1);
+
+            // A tiny 1 KB budget forces moving gifs to freeze to stills instead of blowing RAM.
+            var builder = new DynamicCollageBuilder<SKImage>((surface, _, _) => surface.Snapshot(), frameBudgetBytes: 1024);
+            using var set = builder.Build(Input(images, root, CollageLayout.FillerOnly, (0, 0, 640, 480)), CancellationToken.None);
+            Assert.NotNull(set);
+            Assert.Equal(0, set!.MovingGif);
+            Assert.True(set.BudgetLeft <= 1024);
+        }
+        finally { Directory.Delete(root, true); }
     }
 }
