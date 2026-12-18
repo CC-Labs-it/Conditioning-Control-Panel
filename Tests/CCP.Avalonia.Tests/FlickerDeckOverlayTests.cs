@@ -146,7 +146,7 @@ public sealed partial class FlickerDeckOverlayTests
     public Task A_knocked_card_that_breaks_feeds_no_hydra_but_a_clicked_one_does() => OnUi((s, _) =>
     {
         var oldMultiply = FlashOverlay.Multiply;
-        var (oldLimit, oldClickable) = (s.HydraLimit, s.FlashClickable);
+        var oldLimit = s.HydraLimit;
         var spawned = new System.Collections.Generic.List<int>();
         try
         {
@@ -168,7 +168,7 @@ public sealed partial class FlickerDeckOverlayTests
         finally
         {
             FlashOverlay.Multiply = oldMultiply;
-            (s.HydraLimit, s.FlashClickable) = (oldLimit, oldClickable);
+            s.HydraLimit = oldLimit;
         }
     });
 

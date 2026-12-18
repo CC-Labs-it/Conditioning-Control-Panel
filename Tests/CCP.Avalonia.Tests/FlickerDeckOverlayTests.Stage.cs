@@ -207,6 +207,43 @@ public sealed partial class FlickerDeckOverlayTests
         }
     });
 
+    /// <summary>ccp-bugs #1957 through the real routes: the player's breaking press feeds the Hydra once, the card
+    /// its ring knocks to a break feeds nothing, and neither does a card the bouncing word breaks.</summary>
+    [Fact]
+    public Task Under_hydra_only_the_players_press_multiplies_never_a_card_the_ring_or_the_word_breaks() => OnUi((s, _) =>
+    {
+        var (after, multiply, limit) = (FlashOverlay.After, FlashOverlay.Multiply, s.HydraLimit);
+        var stage = SuperStageHost.Stage;
+        var pops = stage.MovingPops;
+        var fed = new List<FlashOverlayWindow>();
+        try
+        {
+            FlashOverlay.After = (then, _) => then();
+            FlashOverlay.Multiply = (parent, _, _, _) => fed.Add(parent);
+            (s.CorruptionMode, s.HydraLimit) = (true, 20);
+            var (pressed, _) = Card();
+            pressed.Deck!.BreakAt = 1;
+            var (beside, _) = Card();
+            beside.Deck!.BreakAt = 1;
+            Press(pressed);
+            Assert.NotNull(beside.DeckShatter);   // the ring broke the card beside it
+            Assert.Equal(new[] { pressed }, fed);
+
+            fed.Clear();
+            stage.MovingPops = true;
+            var (swept, _) = Card();
+            swept.Deck!.BreakAt = 1;
+            stage.Sweep(560, 420, 640, 480);
+            Assert.NotNull(swept.DeckShatter);
+            Assert.Empty(fed);
+        }
+        finally
+        {
+            stage.MovingPops = pops;
+            (FlashOverlay.After, FlashOverlay.Multiply, s.HydraLimit) = (after, multiply, limit);
+        }
+    });
+
     [Fact]
     public Task The_bouncing_word_knocks_a_card_it_crosses_at_most_once_in_one_and_a_half_seconds() => OnUi((_, clock) =>
     {
