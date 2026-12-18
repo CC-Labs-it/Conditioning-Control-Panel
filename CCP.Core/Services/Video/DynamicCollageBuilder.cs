@@ -33,6 +33,17 @@ namespace ConditioningControlPanel.Services.WallpaperEngine
         public float RefW, RefH;              // its canvas (= the monitor's size)
         public TFrame? Base, Overlay;
         public readonly List<DynamicTile<TFrame>> Tiles = new();
+        /// <summary>True when <see cref="Advance"/> changed any tile on this screen since the last draw.</summary>
+        public bool Dirty;
+
+        public bool Advance(long dtMs, double speed)
+        {
+            bool changed = false;
+            foreach (var t in Tiles)
+                changed |= DynamicFrameBudget.Advance(t.Delays, ref t.Cur, ref t.Clock, dtMs, speed);
+            if (changed) Dirty = true;
+            return changed;
+        }
 
         public void Dispose()
         {
@@ -63,8 +74,8 @@ namespace ConditioningControlPanel.Services.WallpaperEngine
         public bool Advance(long dtMs, double speed)
         {
             bool changed = false;
-            foreach (var t in Screens.SelectMany(m => m.Tiles))
-                changed |= DynamicFrameBudget.Advance(t.Delays, ref t.Cur, ref t.Clock, dtMs, speed);
+            foreach (var m in Screens)
+                changed |= m.Advance(dtMs, speed);
             return changed;
         }
 
@@ -114,12 +125,17 @@ namespace ConditioningControlPanel.Services.WallpaperEngine
         private const int TileAnimCap = 320;             // ... frozen tiles are baked at full tile size
 
         private readonly Func<SKSurface, int, int, TFrame> Upload;
+        private readonly long _frameBudgetBytes;
         private string? _lastPack;
         private readonly Random _random = new();
 
         internal Func<CollageSources.Selection, List<string>> ActiveImages = CollageSources.ActiveImages;
 
-        public DynamicCollageBuilder(Func<SKSurface, int, int, TFrame> upload) => Upload = upload;
+        public DynamicCollageBuilder(Func<SKSurface, int, int, TFrame> upload, long frameBudgetBytes = DynamicFrameBudget.Bytes)
+        {
+            Upload = upload;
+            _frameBudgetBytes = frameBudgetBytes > 0 ? frameBudgetBytes : DynamicFrameBudget.Bytes;
+        }
 
         /// <summary>WPF Build: one theme folder per collage from the SELECTED assets, a collage per monitor. Null when
         /// there was nothing usable (fewer than 2 selected images, nothing decodable).</summary>
@@ -140,7 +156,7 @@ namespace ConditioningControlPanel.Services.WallpaperEngine
             Log.Debug(
                 "[DynamicWallpaper] Built {Layout}: {Screens} monitor(s), {Tiles} tiles, {Moving} moving (gif {Gif}, webp {Webp}), {Frames} frames, {Mb} MB of frames in {Ms}ms",
                 input.Layout, collage.Screens.Count, collage.Screens.Sum(c => c.Tiles.Count), collage.MovingGif + collage.MovingWebp, collage.MovingGif, collage.MovingWebp,
-                collage.FrameTotal, (DynamicFrameBudget.Bytes - collage.BudgetLeft) / (1024 * 1024), sw.ElapsedMilliseconds);
+                collage.FrameTotal, (_frameBudgetBytes - collage.BudgetLeft) / (1024 * 1024), sw.ElapsedMilliseconds);
             return collage;
         }
 
@@ -184,7 +200,7 @@ namespace ConditioningControlPanel.Services.WallpaperEngine
 
             foreach (var slots in plans) RollMoving(slots, rng);
 
-            var set = new DynamicCollageSet<TFrame>();
+            var set = new DynamicCollageSet<TFrame> { BudgetLeft = _frameBudgetBytes };
             try
             {
                 var accent = CollageComposer.HexToColor(input.AccentHex, CollageComposer.DefaultAccent);

@@ -29,21 +29,42 @@ internal sealed class X11DynamicWallpaper : DynamicWallpaperBase<SKImage>
     private volatile bool _exit;
     private nuint _atomState, _atomFullscreen, _atomMaxV, _atomMaxH, _atomActive;
 
-    public X11DynamicWallpaper(WallpaperHost host) : base(host)
+    /// <summary>CPU frame budget on X11 (smaller than Windows GPU VRAM cap so multi-monitor software frames stay bounded).</summary>
+    internal const long CpuFrameBudgetBytes = 128L * 1024 * 1024;
+    /// <summary>30 Hz render cap for CPU Skia + XPutImage on real X11 sessions.</summary>
+    internal const int X11TickIntervalMs = 33;
+    private const int CoveredSleepMs = 100;
+
+    public X11DynamicWallpaper(WallpaperHost host) : base(host, CpuFrameBudgetBytes)
     {
-        if (!SessionHasX11()) MarkUnavailable();   // known before the first start, so the page says so at once
+        if (!SessionHasX11())
+        {
+            MarkUnavailable();   // known before the first start, so the page says so at once
+            Log.Information("[DynamicWallpaper] X11 desktop window disabled on non-X11 session (WAYLAND_DISPLAY={Wayland}, XDG_SESSION_TYPE={SessionType}); Static wallpaper will be used",
+                Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") ?? "",
+                Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") ?? "");
+        }
     }
 
     protected override string Backend => "X11 desktop window";
+    protected override int TickIntervalMs => X11TickIntervalMs;
 
-    /// <summary>The session can host a desktop-type X11 window (an X server or XWayland is reachable).</summary>
-    internal static bool SessionHasX11() => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"));
+    /// <summary>The session can host a desktop-type X11 window: a real X11 session, not Wayland/XWayland.
+    /// Under Wayland (KDE Plasma 6, GNOME, etc.), XWayland desktop windows sit hidden behind the shell while still
+    /// burning CPU/RAM, and wlr-layer-shell covers KDE desktop icons, so Wayland sessions fall back to Static.</summary>
+    internal static bool SessionHasX11(Func<string, string?>? getEnv = null)
+    {
+        getEnv ??= Environment.GetEnvironmentVariable;
+        if (!string.IsNullOrEmpty(getEnv("WAYLAND_DISPLAY"))) return false;
+        if (string.Equals(getEnv("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase)) return false;
+        return !string.IsNullOrEmpty(getEnv("DISPLAY"));
+    }
 
     protected override bool InitDevice()
     {
         if (!SessionHasX11())
         {
-            Log.Warning("[DynamicWallpaper] No X11 display (DISPLAY unset): a Wayland-only session has no desktop window type");
+            Log.Warning("[DynamicWallpaper] Skipping X11 desktop window: session is Wayland or DISPLAY is unset");
             return false;
         }
         try
@@ -84,6 +105,7 @@ internal sealed class X11DynamicWallpaper : DynamicWallpaperBase<SKImage>
         {
             while (!_exit && Active)
             {
+                long tickStart = Environment.TickCount64;
                 while (_display != IntPtr.Zero && XPending(_display) > 0)
                 {
                     XNextEvent(_display, ev);
@@ -93,7 +115,10 @@ internal sealed class X11DynamicWallpaper : DynamicWallpaperBase<SKImage>
                 RenderTick();
                 long now = Environment.TickCount64;
                 if (now >= nextSlow) { UpdateDesktopState(); nextSlow = now + 1000; }
-                Thread.Sleep(RenderTickMs);
+                bool allCovered = _surfaces.Count > 0 && _surfaces.All(s => s.Covered);
+                int targetMs = allCovered ? CoveredSleepMs : TickIntervalMs;
+                int sleepMs = Math.Max(1, targetMs - (int)(Environment.TickCount64 - tickStart));
+                Thread.Sleep(sleepMs);
             }
         }
         finally { Marshal.FreeHGlobal(ev); }
@@ -155,13 +180,14 @@ internal sealed class X11DynamicWallpaper : DynamicWallpaperBase<SKImage>
 
     protected override bool DrawSurfaces(DynamicCollageSet<SKImage> c, DynamicCollageSet<SKImage>? outgoing, float fade, bool dirty)
     {
+        bool anyDrawn = false;
         foreach (var s in _surfaces)
         {
             if (s.Canvas == null || s.Image == IntPtr.Zero) continue;
-            if (dirty) s.NeedsDraw = true;
-            if (!s.NeedsDraw || s.Covered) continue;
             var mine = c.For(s.X, s.Y, s.Width, s.Height);
             if (mine == null) continue;
+            if (fade < 1f || mine.Dirty) s.NeedsDraw = true;
+            if (!s.NeedsDraw || s.Covered) continue;
             var canvas = s.Canvas.Canvas;
             canvas.Clear(SKColors.Black);
             var old = outgoing?.For(s.X, s.Y, s.Width, s.Height);
@@ -170,8 +196,9 @@ internal sealed class X11DynamicWallpaper : DynamicWallpaperBase<SKImage>
             canvas.Flush();
             XPutImage(_display, s.Window, s.Gc, s.Image, 0, 0, 0, 0, (uint)s.Width, (uint)s.Height);
             s.NeedsDraw = false;
+            anyDrawn = true;
         }
-        XFlush(_display);
+        if (anyDrawn) XFlush(_display);
         return true;
     }
 
