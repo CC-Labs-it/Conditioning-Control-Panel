@@ -612,24 +612,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>Each window must accept click-through and transparency or none show.</summary>
         private static List<OverlayWindow> DefaultCreateOverlays(Visual host)
         {
+            if (!X11Overlay.IsAvailable) { Log.Warning("BlinkTrainer: no X11 display, so no click-through overlay on this platform"); return new(); }
+            var screens = ResolveScreens(ScreenList.Enumerate(host), CoreSettings.Current.WebcamCalibrationScreen, CoreSettings.Current.DualMonitorEnabled);
+            return ShowOverlays(screens, w => X11Overlay.SetClickThrough(w, true),
+                w => w.ActualTransparencyLevel != WindowTransparencyLevel.None);
+        }
+
+        internal static List<OverlayWindow> ShowOverlays(IReadOnlyList<Screen> screens,
+            Func<Window, bool> makeClickThrough, Func<Window, bool> isTransparent)
+        {
             var made = new List<OverlayWindow>();
-            if (!X11Overlay.IsAvailable) { Log.Warning("BlinkTrainer: no X11 display, so no click-through overlay on this platform"); return made; }
-            var screens = ScreenList.Enumerate(host);
-            foreach (var screen in ResolveScreens(screens, CoreSettings.Current.WebcamCalibrationScreen, CoreSettings.Current.DualMonitorEnabled))
+            try
             {
-                var w = new OverlayWindow();
-                w.PlaceOn(screen);
-                w.Show();
-                made.Add(w);
-                if (!X11Overlay.SetClickThrough(w, true) || w.ActualTransparencyLevel == WindowTransparencyLevel.None)
+                foreach (var screen in screens)
                 {
-                    Log.Warning("BlinkTrainer: overlay refused (no click-through or no transparency) - a topmost full-screen window that swallows clicks or paints opaque would lock the desktop");
-                    foreach (var m in made) m.Close();
-                    made.Clear();
-                    break;
+                    var w = new OverlayWindow();
+                    made.Add(w);
+                    w.PlaceOn(screen);
+                    var win32 = X11Overlay.BackendOf(w.TryGetPlatformHandle()) == OverlayBackend.Win32;
+                    if (!win32 && !makeClickThrough(w)) break;
+                    w.Show();
+                    if ((win32 && !makeClickThrough(w)) || !isTransparent(w)) break;
+                    if (made.Count == screens.Count) return made;
                 }
             }
-            return made;
+            catch (Exception ex) { Log.Debug(ex, "BlinkTrainer: overlay setup failed"); }
+            if (made.Count > 0) Log.Warning("BlinkTrainer: overlay refused, closing all screens");
+            foreach (var w in made)
+                try { w.Close(); } catch (Exception ex) { Diag.Swallowed(ex); }
+            return new();
         }
     }
 }

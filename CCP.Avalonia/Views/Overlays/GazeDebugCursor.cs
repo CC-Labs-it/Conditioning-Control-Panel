@@ -29,8 +29,8 @@ internal sealed class GazeDebugCursor : Window
 
     internal static GazeDebugCursor? Active { get; private set; }
     private static readonly HashSet<string> Requesters = new(StringComparer.Ordinal);
-    internal static Func<Window, bool> MakeClickThrough = w =>
-        X11Overlay.SetClickThrough(w, true) && w.ActualTransparencyLevel != WindowTransparencyLevel.None;
+    internal static Func<Window, bool> MakeClickThrough = w => X11Overlay.SetClickThrough(w, true);
+    internal static Func<Window, bool> IsTransparent = w => w.ActualTransparencyLevel != WindowTransparencyLevel.None;
     /// <summary>Before the map: X11 override-redirect, so no window manager clamps a window wider than one monitor or
     /// focuses it; Windows WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE at HWND_TOPMOST. Then the virtual-screen geometry.</summary>
     internal static Func<Window, PixelRect, bool> Present = (w, rect) => X11Overlay.SetOverrideRedirect(w, rect, passive: true, topmost: true);
@@ -107,13 +107,15 @@ internal sealed class GazeDebugCursor : Window
     private static void Open()
     {
         var w = new GazeDebugCursor();
-        Active = w;
         try
         {
             w.Span(VirtualScreen(w));
+            var win32 = X11Overlay.BackendOf(w.TryGetPlatformHandle()) == OverlayBackend.Win32;
+            if (!win32 && !MakeClickThrough(w)) { w.Close(); return; }
+            Active = w;
             w.Show();
             w.Span(w._span);   // again after the map, as ScrolllerCreditChip does: Show may re-apply the XAML size
-            if (!MakeClickThrough(w)) { w.Close(); return; }
+            if ((win32 && !MakeClickThrough(w)) || !IsTransparent(w)) { w.Close(); return; }
         }
         catch (Exception ex)
         {

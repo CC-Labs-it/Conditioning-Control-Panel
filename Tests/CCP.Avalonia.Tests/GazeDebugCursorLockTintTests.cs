@@ -30,7 +30,8 @@ public sealed class GazeDebugCursorLockTintTests
         var tracker = WebcamTracker.Instance;
         var calibration = tracker.Calibration;
         tracker.Calibration = null;
-        var make = GazeDebugCursor.MakeClickThrough;
+        var make = (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent);
+        GazeDebugCursor.IsTransparent = _ => true;
         GazeDebugCursor.MakeClickThrough = _ => true;
         CoreSettings.Current.FlashGazePopEnabled = CoreSettings.Current.FlashGazeLingerEnabled = CoreSettings.Current.VideoGazeClickEnabled = false;
         CoreSettings.Current.RestrictGazeContentToCalibratedScreen = false;
@@ -58,7 +59,7 @@ public sealed class GazeDebugCursorLockTintTests
         }
         finally
         {
-            gaze.Stop(); GazeDebugCursor.CloseActive(); GazeDebugCursor.MakeClickThrough = make;
+            gaze.Stop(); GazeDebugCursor.CloseActive(); (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent) = make;
             tracker.Calibration = calibration; BubbleOverlay.Field.Bubbles.Remove(bubble);
         }
     });
@@ -68,7 +69,8 @@ public sealed class GazeDebugCursorLockTintTests
     {
         LabWebcamStatusTests.Setup();
         var tracker = WebcamTracker.Instance; var calibration = tracker.Calibration; tracker.Calibration = null;
-        var make = GazeDebugCursor.MakeClickThrough; GazeDebugCursor.MakeClickThrough = _ => true;
+        var make = (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent);
+        GazeDebugCursor.IsTransparent = _ => true; GazeDebugCursor.MakeClickThrough = _ => true;
         CoreSettings.Current.FlashGazePopEnabled = CoreSettings.Current.FlashGazeLingerEnabled = CoreSettings.Current.VideoGazeClickEnabled = false;
         CoreSettings.Current.RestrictGazeContentToCalibratedScreen = false;
         var clock = new Clock(); var gaze = new GazeFocus { Clock = clock, CanRun = () => true, RaiseRefine = _ => { } };
@@ -89,7 +91,7 @@ public sealed class GazeDebugCursorLockTintTests
         }
         finally
         {
-            gaze.Stop(); panel?.Close(); GazeDebugCursor.CloseActive(); GazeDebugCursor.MakeClickThrough = make;
+            gaze.Stop(); panel?.Close(); GazeDebugCursor.CloseActive(); (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent) = make;
             tracker.Calibration = calibration; BubbleOverlay.Field.Bubbles.Remove(a); BubbleOverlay.Field.Bubbles.Remove(b);
         }
     });

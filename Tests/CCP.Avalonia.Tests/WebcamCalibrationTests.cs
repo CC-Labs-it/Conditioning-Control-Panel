@@ -161,7 +161,8 @@ public sealed class WebcamCalibrationTests
     [Fact]
     public void Verify_HoldsTheSharedGazeCursor_AndATrackerStopReleasesIt() => WithTracker(start: true, (tracker, _) =>
     {
-        var make = ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough;
+        var make = (ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough, ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsTransparent);
+        ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsTransparent = _ => true;
         ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough = _ => true;
         try
         {
@@ -185,7 +186,7 @@ public sealed class WebcamCalibrationTests
         finally
         {
             ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.CloseActive();
-            ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough = make;
+            (ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough, ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsTransparent) = make;
         }
     });
 
@@ -223,7 +224,8 @@ public sealed class WebcamCalibrationTests
         WebcamCalibrationWindow.Time = Clock = new ManualClock();
         // Verify and the bubble test hold the shared gaze cursor overlay (audit c31 item 15); headless has no
         // click-through, so the overlay is allowed here and closed after each body.
-        var makeClickThrough = ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough;
+        var makeClickThrough = (ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough, ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsTransparent);
+        ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsTransparent = _ => true;
         ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough = _ => true;
         try
         {
@@ -243,7 +245,7 @@ public sealed class WebcamCalibrationTests
         {
             WebcamCalibrationWindow.Time = TimeProvider.System;
             ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.CloseActive();
-            ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough = makeClickThrough;
+            (ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.MakeClickThrough, ConditioningControlPanel.Avalonia.Views.Overlays.GazeDebugCursor.IsTransparent) = makeClickThrough;
             tracker.Stop();
             Dispatcher.UIThread.RunJobs(); // close windows even when a body assertion throws
             WebcamCalibrationData.DeleteIfExists();

@@ -27,7 +27,8 @@ public sealed class GazeDebugCursorOverlayTests
     public void Keys_HoldTheOverlayUntilTheLastIsReleased_AndPanicDropsThemAll() => AvaloniaTestDispatcher.Run(() =>
     {
         Setup();
-        var make = GazeDebugCursor.MakeClickThrough;
+        var make = (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent);
+        GazeDebugCursor.IsTransparent = _ => true;
         GazeDebugCursor.MakeClickThrough = _ => true;
         try
         {
@@ -47,19 +48,35 @@ public sealed class GazeDebugCursorOverlayTests
             Assert.False(GazeDebugCursor.IsShowing(GazeDebugCursor.BubbleTestKey));
             Assert.False(GazeDebugCursor.IsShowing(GazeDebugCursor.DebugToggleKey));
 
-            GazeDebugCursor.MakeClickThrough = _ => false;   // no overlay possible: no key left behind
+            bool opened = false;
+            GazeDebugCursor.MakeClickThrough = w =>
+            {
+                opened = w.IsVisible;
+                w.Opened += (_, _) => opened = true;
+                return false;
+            };
             GazeDebugCursor.Show(GazeDebugCursor.VerifyKey);
+            Assert.False(opened);
+            Assert.Null(GazeDebugCursor.Active);
+            Assert.False(GazeDebugCursor.IsShowing(GazeDebugCursor.VerifyKey));
+
+            bool checkedWhenVisible = false;
+            GazeDebugCursor.MakeClickThrough = _ => true;
+            GazeDebugCursor.IsTransparent = w => { checkedWhenVisible = w.IsVisible; return false; };
+            GazeDebugCursor.Show(GazeDebugCursor.VerifyKey);
+            Assert.True(checkedWhenVisible);
             Assert.Null(GazeDebugCursor.Active);
             Assert.False(GazeDebugCursor.IsShowing(GazeDebugCursor.VerifyKey));
         }
-        finally { GazeDebugCursor.CloseActive(); GazeDebugCursor.MakeClickThrough = make; }
+        finally { GazeDebugCursor.CloseActive(); (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent) = make; }
     });
 
     [Fact]
     public void Overlay_SpansTheVirtualScreen_AndMapsGazeThroughTheCalibratedMonitor() => AvaloniaTestDispatcher.Run(() =>
     {
         Setup();
-        var make = GazeDebugCursor.MakeClickThrough;
+        var make = (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent);
+        GazeDebugCursor.IsTransparent = _ => true;
         var calibration = WebcamTracker.Instance.Calibration;
         GazeDebugCursor.MakeClickThrough = _ => true;
         try
@@ -82,7 +99,7 @@ public sealed class GazeDebugCursorOverlayTests
         finally
         {
             GazeDebugCursor.CloseActive();
-            GazeDebugCursor.MakeClickThrough = make;
+            (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent) = make;
             WebcamTracker.Instance.Calibration = calibration;
         }
     });

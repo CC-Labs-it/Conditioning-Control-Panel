@@ -32,7 +32,8 @@ public sealed class DevicesGazeCursorTests
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
-        var make = GazeDebugCursor.MakeClickThrough;
+        var make = (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent);
+        GazeDebugCursor.IsTransparent = _ => true;
         var available = CoreWebcam.IsAvailableProvider;
         var calibration = WebcamTracker.Instance.Calibration;
         GazeDebugCursor.MakeClickThrough = _ => true;
@@ -61,7 +62,7 @@ public sealed class DevicesGazeCursorTests
         {
             GazeDebugCursor.CloseActive();
             window.Close();
-            GazeDebugCursor.MakeClickThrough = make;
+            (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent) = make;
             CoreWebcam.IsAvailableProvider = available;
             WebcamTracker.Instance.Calibration = calibration;
         }
@@ -136,7 +137,8 @@ public sealed class DevicesGazeCursorTests
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
-        var make = GazeDebugCursor.MakeClickThrough;
+        var make = (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent);
+        GazeDebugCursor.IsTransparent = _ => true;
         var available = CoreWebcam.IsAvailableProvider;
         var calibration = WebcamTracker.Instance.Calibration;
         CoreWebcam.IsAvailableProvider = () => true;
@@ -206,7 +208,7 @@ public sealed class DevicesGazeCursorTests
         {
             GazeDebugCursor.CloseActive();
             shell.Close();
-            GazeDebugCursor.MakeClickThrough = make;
+            (GazeDebugCursor.MakeClickThrough, GazeDebugCursor.IsTransparent) = make;
             CoreWebcam.IsAvailableProvider = available;
             WebcamTracker.Instance.Calibration = calibration;
         }

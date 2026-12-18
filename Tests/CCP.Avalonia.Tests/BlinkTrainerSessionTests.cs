@@ -401,6 +401,38 @@ public sealed class BlinkTrainerSessionTests
         Assert.Empty(BlinkTrainerSession.ResolveScreens(Array.Empty<Screen>(), "unplugged", true));
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void RefusedOverlayClosesEarlierScreens(bool passive, bool throws) => AvaloniaTestDispatcher.Run(() =>
+    {
+        LabWebcamStatusTests.Setup();
+        var bounds = new PixelRect(0, 0, 640, 480);
+        var second = new PixelRect(640, 0, 640, 480);
+        var screens = new[] { MultiMonitorResultTests.MakeScreen(1, bounds, bounds, true),
+            MultiMonitorResultTests.MakeScreen(1, second, second, false) };
+        var attempted = new List<Window>();
+        var events = new List<string>();
+        var shown = BlinkTrainerSession.ShowOverlays(screens, w =>
+        {
+            attempted.Add(w);
+            events.Add(w.IsVisible ? "late" : "input");
+            w.Opened += (_, _) => events.Add("open");
+            if (attempted.Count == 1) return true;
+            if (throws) throw new PlatformNotSupportedException();
+            return passive;
+        }, w =>
+        {
+            events.Add(w.IsVisible ? "transparency" : "early");
+            return attempted.Count == 1;
+        });
+        Assert.Empty(shown);
+        Assert.All(attempted, w => Assert.False(w.IsVisible));
+        Assert.Equal(passive ? new[] { "input", "open", "transparency", "input", "open", "transparency" }
+                             : new[] { "input", "open", "transparency", "input" }, events);
+    });
+
     [Fact]
     public void Revoke_DeletesTheCalibrationFile()
     {
