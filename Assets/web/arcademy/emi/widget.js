@@ -2017,14 +2017,19 @@ export function createWidget({ root, face, chains, fx, vox: vox0, store, toast, 
        * landed on it. If this side's box sits on a kept-clear control and the
        * other ear's does not, she says it out of the other ear. Read from the
        * host's getter even when the player has moved her: where SHE stands is
-       * the player's call, where her words land is ours. */
-      if (!flipping && bubbleOnKept(er, w)) {
+       * the player's call, where her words land is ours. When BOTH ears touch
+       * something it keeps the side that covers less: back on campus from a
+       * class the right ear sat 15px deep on the postbox while the left one
+       * grazed the hint line by 3px, and "either side touches, stay put" left
+       * the words on the postbox. */
+      const here = flipping ? 0 : bubbleKeptArea(er, w);
+      if (here > 0) {
         flipping = true;
         try {
           const wasLeft = el.classList.contains('bubble-left');
           if (wasLeft) el.classList.remove('bubble-left'); else el.classList.add('bubble-left');
           clampBubble();
-          if (bubbleOnKept(el.getBoundingClientRect(), Number(bubble.offsetWidth) || w)) {
+          if (bubbleKeptArea(el.getBoundingClientRect(), Number(bubble.offsetWidth) || w) >= here) {
             if (wasLeft) el.classList.add('bubble-left'); else el.classList.remove('bubble-left');
             clampBubble();
           }
@@ -2033,19 +2038,25 @@ export function createWidget({ root, face, chains, fx, vox: vox0, store, toast, 
     } catch (e) { /* a clamp may never be the thing that throws */ }
   }
   let flipping = false;
-  /** Does the bubble's LAYOUT box (offsets plus the clamp shift; the pop scale
-   *  cannot touch them) share glass with any kept-clear control? */
-  function bubbleOnKept(er, w) {
-    if (!keepRectsFn || !er) return false;
+  /** How much glass does the bubble's LAYOUT box (offsets plus the clamp
+   *  shift; the pop scale cannot touch them) share with kept-clear controls?
+   *  Square px summed over every control it overlaps; 0 = clear. */
+  function bubbleKeptArea(er, w) {
+    if (!keepRectsFn || !er) return 0;
     let list = null;
-    try { list = keepRectsFn(); } catch (e) { return false; }
-    if (!Array.isArray(list) || !list.length) return false;
+    try { list = keepRectsFn(); } catch (e) { return 0; }
+    if (!Array.isArray(list) || !list.length) return 0;
     const left = Number(er.left) + (Number(bubble.offsetLeft) || 0);   // offsetLeft already carries the clamp shift
     const top = Number(er.top) + (Number(bubble.offsetTop) || 0);
     const box = { left, top, right: left + w, bottom: top + (Number(bubble.offsetHeight) || 0) };
-    if (box.bottom <= box.top) return false;
-    for (const r of list) { const n = rectNow(r); if (n && boxHits(box, n)) return true; }
-    return false;
+    if (box.bottom <= box.top) return 0;
+    let area = 0;
+    for (const r of list) {
+      const n = rectNow(r);
+      if (!n || !boxHits(box, n)) continue;
+      area += (Math.min(box.right, n.right) - Math.max(box.left, n.left)) * (Math.min(box.bottom, n.bottom) - Math.max(box.top, n.top));
+    }
+    return area;
   }
 
   function setBubble(text) {

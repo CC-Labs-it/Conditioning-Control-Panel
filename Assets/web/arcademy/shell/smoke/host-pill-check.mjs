@@ -324,7 +324,7 @@ ok(/classList\.toggle\('arc-mailcorner', !!\(chip && !chip\.hidden\)\)/.test(she
 ok(/querySelectorAll\('\[role="dialog"\]'\)/.test(shell) && /if \(dialogs\.length\) return screenControlRects\(dialogs, \{ extra: pill \}\);/.test(shell), 'an open overlay (noticeboard, mailbox) is what she keeps off on a phone');
 ok(/attr\(stage, 'data-emi-keepoff', ''\)/.test(readFileSync(join(ROOT, 'shell', 'mailbox.js'), 'utf8')), 'the open letter in the mailbox is marked keep-off');
 /* (e) Seen on the Android emulator, 2026-12-18 (412x839 upright, the real phone host). */
-ok(/bubbleOnKept\(er, w\)/.test(widget) && /function bubbleOnKept\(er, w\)/.test(widget), 'her bubble flips ears off a kept-clear control (the postbox)');
+ok(/bubbleKeptArea\(er, w\)/.test(widget) && /function bubbleKeptArea\(er, w\)/.test(widget) && />= here/.test(widget), 'her bubble flips to the ear that covers less of a kept-clear control (the postbox)');
 const P = 'html.arc-mobile[data-arc-orient="portrait"] ';
 ok(css.includes(P + '.campus-hint { max-width:calc(32vw - 22px);'), 'upright, the hint wraps left of the Darkroom wing');
 ok(css.includes(P + '.campus-bellchip { padding-top:3px; padding-bottom:3px; }') && css.includes(P + '.campus-topright { top:8px; row-gap:2px; }') && css.indexOf(P + '.campus-bellchip { padding-top:3px;') > css.indexOf(P + '.campus-bellchip { order:9; padding:4px 10px; }'), 'upright, the bell chip clears the TICKETS and LOCKER signs');

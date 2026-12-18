@@ -2467,6 +2467,12 @@ g.campus-room.facility.trophy:focus-within .campus-hit {
 .campus-classcard .cc-stamp.off { display:none; }
 .campus-classcard .cc-xp { font-family:var(--mono); font-size:11px; color:var(--ink-dim); line-height:1.6; }
 .campus-classcard .cc-actions { display:flex; gap:10px; padding:17px 21px 0; }
+/* The Extra Credit lever on the door card sat flush against the card's left
+   border (seen on the phone app, 2026-12-18): every other block in the card
+   carries the 21px inset, the lever carried none. Same inset, and the rail is
+   as wide as its three positions rather than the card. */
+.campus-classcard .arc-lever { padding:4px 21px 18px; }
+.campus-classcard .arc-lever-rail { align-self:flex-start; }
 .campus-classcard .btnp {
   flex:1; background:var(--pink); border:0; border-radius:9px; padding:11px;
   cursor:pointer; font-family:var(--disp); font-size:12px; letter-spacing:.22em;
