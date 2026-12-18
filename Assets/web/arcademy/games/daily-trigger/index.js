@@ -397,6 +397,8 @@ export default {
 
     function buildBoard(host) {
       const board = el('div', 'g-dt-board');
+      // EMI keeps off the letters being typed (shell/emikeepoff.js, ccp-bugs #1956 sweep).
+      try { board.setAttribute('data-emi-keepoff', ''); } catch (e) { /* the DOM double may not carry attributes */ }
       cells = []; rowEls = [];
       for (let r = 0; r < ROWS; r++) {
         const row = el('div', 'g-dt-row');

@@ -424,6 +424,13 @@ html.arc-reduced .g-dt-mq{opacity:.16}
   .g-dt-msg{margin:0}
   .g-dt-commit{width:min(100%,360px);min-height:44px}
 }
+/* SHORT PHONES (ccp-bugs #1956 sweep): at 360x740 the slab's 46vh floor (340px
+   round a 306px board) pushed COMMIT ROW 18px under the desk. Up to 800px tall
+   the slab hugs its board instead, which hands the key that height back; taller
+   phones keep the floor and look exactly as they did. */
+@media (max-width:560px) and (max-height:800px),(pointer:coarse) and (max-height:800px){
+  .g-dt-slab{min-height:0}
+}
 /* very short viewports (the old 420px classroot fallback): drop the flourishes */
 @media (max-height:560px){
   .g-dt{padding-top:10px}

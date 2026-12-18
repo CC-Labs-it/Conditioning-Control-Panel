@@ -1690,7 +1690,39 @@ export function createWidget({ root, face, chains, fx, vox: vox0, store, toast, 
       const got = slideOut(box, boxes, dir, m, hiX, hiY);
       if (got && (!best || got.dist < best.dist)) best = got;
     }
-    return best;
+    return best || leastCovered(box, boxes, m, hiX, hiY);
+  }
+
+  /* NO WAY OUT, ON A PHONE (ccp-bugs #1956 sweep). A Lost & Found wall is tiles
+   * edge to edge, so no slide ever clears and she used to stay standing on the
+   * board. On a phone she takes, of nine spots (the four corners, the four edge
+   * middles, and where she already is), the one that covers the LEAST control
+   * area - nearest first on a tie - and stays put if nothing beats her own spot.
+   * Session only like every slide here: `fx0`/`fy0` are never written. Desktop
+   * keeps its answer (stay), the campus rule's "harmless" case included. */
+  function coverArea(l, t, w, h, boxes) {
+    let a = 0;
+    for (const r of boxes) {
+      const x = Math.min(l + w, r.right) - Math.max(l, r.left);
+      const y = Math.min(t + h, r.bottom) - Math.max(t, r.top);
+      if (x > 0 && y > 0) a += x * y;
+    }
+    return a;
+  }
+  function leastCovered(box, boxes, m, hiX, hiY) {
+    if (!isMobile()) return null;
+    const w = box.right - box.left;
+    const h = box.bottom - box.top;
+    const midX = (m + hiX) / 2;
+    const midY = (m + hiY) / 2;
+    const spots = [[box.left, box.top], [m, m], [midX, m], [hiX, m], [m, midY], [hiX, midY], [m, hiY], [midX, hiY], [hiX, hiY]];
+    let best = null;
+    for (const [l, t] of spots) {
+      const area = coverArea(l, t, w, h, boxes);
+      const dist = Math.abs(l - box.left) + Math.abs(t - box.top);
+      if (!best || area < best.area || (area === best.area && dist < best.dist)) best = { left: l, top: t, dist, area };
+    }
+    return best && best.dist > 0 ? best : null;
   }
 
   /** THE KEEP-OFF SEAM. The shell hands over a getter answering the doors under

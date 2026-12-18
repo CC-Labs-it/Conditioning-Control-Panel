@@ -865,6 +865,7 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
   }
   function rearmEmiKeepOff(delays) {
     if (!emiKeepScreens()) return;
+    watchEmiKeepOff();
     for (const id of emiKeepTimers) clearTimeout(id);
     emiKeepTimers = (delays || [0, 700]).map((ms) => setTimeout(() => {
       if (!destroyed) keepEmiOffTheDoors(true);
@@ -873,6 +874,35 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
   if (typeof document !== 'undefined' && document.addEventListener) {
     /* `click`, capture: a tap, a keyboard Enter and a scripted press all land here. */
     document.addEventListener('click', () => { if (emiKeepArmed && !destroyed) rearmEmiKeepOff([150]); }, true);
+  }
+  /* ...AND AFTER WHAT MOVES WITHOUT A PRESS (ccp-bugs #1956 sweep, round 3).
+   * A scroll slides the controls under her (the Sort door's last step put Deal me
+   * in under her body), and a card that arrives after the press (the Sort deal's
+   * Begin, nine seconds on) was not there when the press re-placed her. So a
+   * scroll anywhere and a node added or removed in the screen ask again - once
+   * per half second at most, phones and the pill only, never on desktop. */
+  let emiKeepNudge = null;
+  let emiKeepWatch = null;
+  function nudgeEmiKeepOff() {
+    if (!emiKeepArmed || destroyed || emiKeepNudge || !emiKeepScreens()) return;
+    emiKeepNudge = setTimeout(() => {
+      emiKeepNudge = null;
+      if (emiKeepArmed && !destroyed) keepEmiOffTheDoors(true);
+    }, 500);
+  }
+  function watchEmiKeepOff() {
+    if (emiKeepWatch || destroyed || typeof MutationObserver !== 'function' || !(dom && dom.screen)) return;
+    try {
+      emiKeepWatch = new MutationObserver(nudgeEmiKeepOff);
+      emiKeepWatch.observe(dom.screen, { childList: true, subtree: true });
+      document.addEventListener('scroll', nudgeEmiKeepOff, true);
+    } catch (e) { emiKeepWatch = null; }
+  }
+  function unwatchEmiKeepOff() {
+    try { if (emiKeepWatch) emiKeepWatch.disconnect(); } catch (e) { /* noop */ }
+    try { document.removeEventListener('scroll', nudgeEmiKeepOff, true); } catch (e) { /* noop */ }
+    if (emiKeepNudge) clearTimeout(emiKeepNudge);
+    emiKeepWatch = null; emiKeepNudge = null;
   }
 
   /** Repaint the campus post furniture after an overlay closes (fresh dots,
@@ -5002,7 +5032,8 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
     const clock = endless
       ? el('span', 'chip', t('free_swim', 'Free Swim'))
       : (clockless ? null : el('span', 'chip num', cls.timeBudgetSec + 's'));
-    if (clock) bar.appendChild(clock);
+    // EMI keeps off the clock on a phone (shell/emikeepoff.js, ccp-bugs #1956 sweep).
+    if (clock) { try { clock.setAttribute('data-emi-keepoff', ''); } catch (e) { /* noop */ } bar.appendChild(clock); }
     panel.appendChild(bar);
 
     return { panel, root, clock, timebar, timefill, pill };
@@ -7167,6 +7198,7 @@ export async function createShell({ init, bridge, dom, toast, log } = {}) {
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      unwatchEmiKeepOff();
       dismissEndCard();
       dismissPunchStage();
       dismissAnnexStage();

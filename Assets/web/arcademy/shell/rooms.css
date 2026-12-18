@@ -674,6 +674,28 @@ html.arc-mobile .arm-bar-ghost {
 html.arc-mobile .arm-glyph-arrow { width: 10px; height: 10px; border-width: 3px; }
 html.arc-mobile .arm-glyph-knobs { width: 18px; height: 13px; }
 
+/* THE ROW THAT DID NOT FIT, SIDEWAYS (ccp-bugs #1956 sweep). In landscape the two
+   sides split the width evenly round the verb, and the right one holds the class
+   plate AND the Extra Credit rail: at 740x360 the rail spilled 79px over the plate
+   and the plate 17px over Begin, and at 844x390 the rail still sat 42px on the
+   plate. Now the rail keeps its wrapped width (the 34px rungs it always had) and
+   never spills, the right side never shrinks under what it holds, and it is
+   the way back's label that gives - it already ellipsis, and the 44px target
+   stays. Under 900px wide even that is not enough room for the class plate's
+   label (it came out as one stray glyph), so the plate is its knobs alone
+   there; the label stays in the button, clipped, for a screen reader. */
+html.arc-mobile[data-arc-orient="landscape"] .arm-bar-left { flex: 0 1 auto; }
+html.arc-mobile[data-arc-orient="landscape"] .arm-bar-right { flex: 1 0 auto; }
+html.arc-mobile[data-arc-orient="landscape"] .arm-bar-ghost { min-width: 44px; flex: 0 1 auto; }
+html.arc-mobile[data-arc-orient="landscape"] .arm-lever { width: min-content; max-width: none; flex: 0 0 auto; }
+@media (max-width: 900px) {
+  html.arc-mobile[data-arc-orient="landscape"] .arm-slab-opts { position: relative; }
+  html.arc-mobile[data-arc-orient="landscape"] .arm-slab-opts .arm-slab-text {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+  }
+}
+
 /* The room sign, out of the way of a 390px frame's ceiling. */
 html.arc-mobile .arm-plate {
   left: calc(10px + env(safe-area-inset-left, 0px));

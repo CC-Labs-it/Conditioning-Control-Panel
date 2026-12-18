@@ -17,7 +17,10 @@
  *   2. every lifted rule in styles.css finishes above (or left of) the pill;
  *   3. EMI's dock stands above the postbox on a phone, with or without a pill;
  *   4. shell/emikeepoff.js hands EMI the visible controls of a screen plus the
- *      pill, and the shell arms it; the widget never re-places her mid-move.
+ *      pill, and the shell arms it; the widget never re-places her mid-move;
+ *   5. round three: Daily Trigger COMMIT ROW above the keys on a short phone,
+ *      the sideways room row without overlaps, EMI off the typed letters, and
+ *      on a wall with no clear spot she takes the least-covered one (phone only).
  *
  * Stylesheets and the shell are read as TEXT (exit-sign-check.mjs's shape); the
  * two small modules are driven for real against a DOM double. It is a floor,
@@ -142,5 +145,61 @@ const widget = readFileSync(join(ROOT, 'emi', 'widget.js'), 'utf8');
 ok(/keepRectsFn = typeof getRects === 'function' \? getRects : null;[\s\S]{0,400}if \(trip \|\| cameo \|\| dragging \|\| pressing\) return;/.test(widget),
   'a re-arm never re-places her mid-visit, mid-trip or in the player\'s hand');
 
+
+/* ============================== 5. ROUND THREE OF THE SWEEP ============== */
+/* (a) Daily Trigger at 360x740: the slab's 46vh floor pushed COMMIT ROW 18px
+   under the keyboard. On a phone up to 800px tall the slab hugs its board; the
+   keys keep their 44px. */
+const dtCss = (await load('games/daily-trigger/styles.js')).STYLE_TEXT || '';
+const shortQ = dtCss.indexOf('@media (max-width:560px) and (max-height:800px),(pointer:coarse) and (max-height:800px){');
+ok(shortQ >= 0 && /^[^}]*\.g-dt-slab\{min-height:0\}/.test(dtCss.slice(shortQ + 90)), 'a short phone\'s Daily Trigger slab drops its 46vh floor, so COMMIT ROW clears the keys');
+ok(/\.g-dt-key\{[^}]*min-width:30px;height:44px/.test(dtCss), 'the phone keys stay 44px tall');
+/* (b) the landscape room row: the Extra Credit rail keeps its wrapped width and
+   never spills over the class plate; the slabs' labels give way instead. */
+const rooms = readFileSync(join(ROOT, 'shell', 'rooms.css'), 'utf8');
+const LAND = 'html.arc-mobile[data-arc-orient="landscape"] ';
+const rule = (sel) => { const i = rooms.indexOf(LAND + sel + ' {'); return i < 0 ? '' : rooms.slice(i, rooms.indexOf('}', i)); };
+ok(/width:\s*min-content/.test(rule('.arm-lever')) && /max-width:\s*none/.test(rule('.arm-lever')) && /flex:\s*0 0 auto/.test(rule('.arm-lever')), 'the sideways rail is as wide as its rungs, so it cannot spill onto the plate');
+ok(/flex:\s*1 0 auto/.test(rule('.arm-bar-right')), 'the right side never shrinks under the plate and the rail');
+const narrow = rooms.indexOf('@media (max-width: 900px) {\r\n  ' + LAND + '.arm-slab-opts { position: relative; }');
+ok(narrow >= 0 && /clip-path:\s*inset\(50%\)/.test(rooms.slice(narrow, narrow + 400)), 'under 900px sideways the class plate is its knobs, its label kept for a screen reader');
+ok(/flex:\s*0 1 auto/.test(rule('.arm-bar-left')) && /flex:\s*0 1 auto/.test(rule('.arm-bar-ghost')) && /min-width:\s*44px/.test(rule('.arm-bar-ghost')), 'the slabs give way (labels ellipsis) but never under 44px');
+ok(!/html\.arc-hostpill\[data-arc-orient="landscape"\] \.arm-bar-left \{ flex: 0 0 auto; \}/.test(css), 'the round-2 stopgap that held the way back at full width is gone');
+/* (c) EMI keeps off the Daily Trigger letters, and a wall that runs past the
+   glass does not crowd out the controls after it. */
+if (typeof keep.screenControlRects === 'function') {
+  ok(/\[data-emi-keepoff\]/.test(keep.KEEP_OFF_CONTROLS || ''), 'a screen can mark a must-see area with data-emi-keepoff');
+  const n = (left, top, w, h) => ({ getBoundingClientRect: () => ({ left, top, right: left + w, bottom: top + h, width: w, height: h }), closest: () => null });
+  const wall = []; for (let i = 0; i < 300; i++) wall.push(n(10, 900 + i * 60, 50, 50));
+  const peek = n(150, 780, 90, 44);
+  const scr = { querySelectorAll: () => wall.concat([n(10, 100, 50, 50), peek]) };
+  const got = keep.screenControlRects([scr], { win: { innerWidth: 390, innerHeight: 844 } });
+  ok(got.length === 2 && got[1].left === 150, 'off-glass tiles are skipped, so Peek after 300 of them still counts');
+}
+const dtIndex = readFileSync(join(ROOT, 'games', 'daily-trigger', 'index.js'), 'utf8');
+ok(/const board = el\('div', 'g-dt-board'\);[\s\S]{0,200}board\.setAttribute\('data-emi-keepoff', ''\)/.test(dtIndex), 'the Daily Trigger grid is marked for her to keep off');
+/* (d) no way out: on a phone she takes the spot that covers the least. Driven
+   for real: the two helpers are lifted out of the widget and run on a wall. */
+const lc = widget.match(/  function coverArea\([\s\S]*?\r?\n  \}\r?\n  function leastCovered\([\s\S]*?\r?\n  \}\r?\n/);
+ok(!!lc && /return best \|\| leastCovered\(box, boxes, m, hiX, hiY\);/.test(widget), 'keepOff falls back to the least-covered spot when no slide clears');
+if (lc) {
+  ok(!/fx0|fy0/.test(lc[0]), 'the fallback never writes her stored spot');
+  const make = (mobile) => new Function('isMobile', lc[0] + '\nreturn leastCovered;')(() => mobile);
+  /* a 390x844 glass, tiles over everything but a 120px strip at the top; she is 100x130 mid-wall */
+  const tiles = []; for (let y = 120; y < 844; y += 62) for (let x = 0; x < 390; x += 98) tiles.push({ left: x, top: y, right: x + 92, bottom: y + 56 });
+  const box = { left: 140, top: 400, right: 240, bottom: 530 };
+  const phone = make(true)(box, tiles, 8, 282, 706);
+  ok(!!phone && phone.top === 8, 'on a phone she leaves the wall for the strip that covers least (top ' + (phone && phone.top) + ')');
+  ok(make(false)(box, tiles, 8, 282, 706) === null, 'desktop keeps its answer: she stays put');
+  ok(make(true)({ left: 8, top: 8, right: 108, bottom: 138 }, tiles, 8, 282, 706) === null, 'already on the least-covered spot: she does not move');
+}
+
+/* (e) what moves without a press: a scroll, and a card that arrives later. */
+ok(/new MutationObserver\(nudgeEmiKeepOff\)/.test(shell) && /observe\(dom\.screen, \{ childList: true, subtree: true \}\)/.test(shell), 'a node added to the screen re-places her (the Sort deal\'s Begin)');
+ok(/addEventListener\('scroll', nudgeEmiKeepOff, true\)/.test(shell), 'a scroll re-places her (Deal me in at the end of the door)');
+ok(/if \(!emiKeepArmed \|\| destroyed \|\| emiKeepNudge \|\| !emiKeepScreens\(\)\) return;/.test(shell), 'throttled, and phones and the pill only');
+ok(/destroyed = true;\r?\n\s*unwatchEmiKeepOff\(\);/.test(shell), 'the watch ends with the shell');
+
+ok(/clock\.setAttribute\('data-emi-keepoff', ''\)/.test(shell), 'the class clock counts as something she keeps off (the wall left her the corner it sits in)');
 console.log(fails ? '\n' + fails + ' FAILED' : '\nall green');
 process.exit(fails ? 1 : 0);

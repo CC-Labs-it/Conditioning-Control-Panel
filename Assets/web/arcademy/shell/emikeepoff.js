@@ -14,12 +14,15 @@
  * IMPORT SAFETY: nothing touches document or window at module scope.
  * ==========================================================================*/
 
-/** What counts as a control she must keep off. */
-export const KEEP_OFF_CONTROLS = 'button, a[href], input, select, textarea, [role="button"]';
+/** What counts as a control she must keep off. `[data-emi-keepoff]` is the
+ *  seam for a screen's own must-see area that is not a control - the Daily
+ *  Trigger's letter grid, where she hid the letters being typed. */
+export const KEEP_OFF_CONTROLS = 'button, a[href], input, select, textarea, [role="button"], [data-emi-keepoff]';
 
-/** A screen with more controls than this is a board of tiles, not a footer:
- *  measuring every one of them on each place() buys nothing. */
-export const KEEP_OFF_MAX = 80;
+/** A cap on boxes measured per place(). Off-screen nodes do not count against
+ *  it: a Lost & Found wall runs past the glass, and capping on DOM order alone
+ *  dropped the Peek button that comes after the tiles. */
+export const KEEP_OFF_MAX = 200;
 
 function visible(n, win) {
   try {
@@ -44,6 +47,8 @@ export function screenControlRects(roots, opts) {
   const o = opts || {};
   const out = [];
   const win = o.win || (typeof window !== 'undefined' ? window : null);
+  const vw = Number(win && win.innerWidth) || 0;
+  const vh = Number(win && win.innerHeight) || 0;
   for (const root of roots || []) {
     if (!root || typeof root.querySelectorAll !== 'function') continue;
     let nodes = [];
@@ -54,6 +59,7 @@ export function screenControlRects(roots, opts) {
         if (n.closest && n.closest('.arc-emi')) continue;   // her own dock and chips
         const b = n.getBoundingClientRect ? n.getBoundingClientRect() : null;
         if (!b || !(b.width > 0) || !(b.height > 0)) continue;
+        if (vw > 0 && vh > 0 && (b.right <= 0 || b.bottom <= 0 || b.left >= vw || b.top >= vh)) continue;
         if (!visible(n, win)) continue;
         out.push(b);
       } catch (e) { /* one odd node never costs the list */ }

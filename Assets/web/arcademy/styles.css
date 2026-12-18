@@ -6185,10 +6185,9 @@ html.arc-hostpill .g-dt-krow:last-child .g-dt-key { flex: 0 1 30px; min-width: 0
 html.arc-hostpill .g-dt-krow:last-child .g-dt-key.wide { flex: 0 1 52px; }
 html.arc-hostpill .g-lf-view .g-lf-thumbpeek { bottom: var(--arc-pill-clear); }
 /* A room's apron in landscape is one fixed row as tall as the pill, so its right
-   end (the class plate's last mode) steps in rather than up, and the way back
-   gives up its share of spare width so the plate does not slide under Begin. */
+   end (the class plate's last mode) steps in rather than up; shell/rooms.css
+   lets the slabs' labels give way so nothing slides under Begin. */
 html.arc-hostpill[data-arc-orient="landscape"] .arm-bar { padding-right: var(--arc-pill-reach); }
-html.arc-hostpill[data-arc-orient="landscape"] .arm-bar-left { flex: 0 0 auto; }
 html.arc-hostpill .arc-emi .emi-dock { bottom: var(--arc-pill-clear); }
 @media (max-width: 760px), (max-height: 600px) {
   html.arc-hostpill .campus-topright .arc-mailchip { bottom: var(--arc-pill-clear); }
