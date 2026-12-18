@@ -250,7 +250,7 @@ test('the stronger menu snow: the menu-only numbers, the flake counts at both si
   assert.deepEqual({ ...DESK_BANDS }, { dust: 1, plane: 1, close: 1 });
   const snow = code('../ui/season-snow.js');
   assert.match(snow, /const atlas = buildAtlas\(doc\);/);
-  assert.match(snow, /paintFrame\(g, doc, atlas, scene, \{ dpr, capsA, calm: calm\(\), now, w, h, blur: !phone, ink: sheet \}\);/);
+  assert.match(snow, /paintFrame\(g, doc, atlas, scene, \{ scorePen, dpr, capsA, calm: calm\(\), now, w, h, blur: !phone, ink: sheet \}\);/);
   assert.match(snow, /near: MENU_NEAR \}\);/);
   const paint = code('../ui/season-snow-paint.js');
   assert.match(paint, /near = 1 \} = \{\}\) \{/, 'near defaults to the run\'s strength');
