@@ -7853,6 +7853,8 @@
   "deeper_import_already_in_library": "That enhancement is already in your library.",
   "deeper_library_deleted_toast_fmt": "Removed \"{0}\" from your library.",
   "btn_undo": "Undo",
+  "deeper_hub_catalogue_btn": "拡張カタログ",
+  "deeper_hub_tip_catalogue": "コミュニティが共有した拡張を app.cclabs.app/catalogue で閲覧します（既定のブラウザーで開きます）。",
   "deeper_hub_menu_open": "Open in editor",
   "deeper_hub_menu_play": "Play",
   "deeper_hub_menu_reveal": "Reveal in folder",
