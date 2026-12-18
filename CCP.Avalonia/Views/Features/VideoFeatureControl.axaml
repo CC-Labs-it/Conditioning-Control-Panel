@@ -222,6 +222,19 @@
                                        Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4"
                                        IsVisible="False"/>
 
+                            <!-- WPF main #6819: the app's own background audio (brain drain, radio, layered audio) during a
+                                 video (Services/Audio/VideoAudioQuiet). Other programs stay with the Audio page's ducking. -->
+                            <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_quiet_inapp}">
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_quiet_inapp}" Emblem="Loud"
+                                               IsOn="{Binding #ChkQuietInApp.IsChecked}"/>
+                                <CheckBox Grid.Column="1" x:Name="ChkQuietInApp" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Grid x:Name="RowQuietMode" Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_quiet_inapp}">
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_quiet_mode}" Emblem="Loud" Margin="14,0,0,0"/>
+                                <ComboBox Grid.Column="1" x:Name="CmbQuietMode" feat:OptionSection.Setting="MandatoryVideoQuietMode"
+                                          Width="180" VerticalAlignment="Center" Theme="{StaticResource RowComboBoxStyle}"/>
+                            </Grid>
+
                             <!-- Power-user rows, folded (WPF MoreFold, house rule: progressive disclosure),
                                  last in the card after "Shows as". -->
                             <sessionLock:MoreFold x:Name="FoldMore">

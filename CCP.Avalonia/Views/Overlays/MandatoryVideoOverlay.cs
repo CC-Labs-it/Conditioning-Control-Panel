@@ -59,10 +59,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     _scheduler.NoVideos -= ShowNoVideos;
                     _scheduler.VideoCancelled -= CancelPendingCreditLinks;
+                    _scheduler.VideoCancelled -= ReleaseInAppQuietForForceCleanup;
                 }
                 _scheduler = value;
                 value.NoVideos += ShowNoVideos;
                 value.VideoCancelled += CancelPendingCreditLinks;
+                value.VideoCancelled += ReleaseInAppQuietForForceCleanup;
             }
         }
 
@@ -99,6 +101,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private volatile bool _closing;
         private IDisposable? _duckLease;
         internal bool HoldsAudioDuck => Volatile.Read(ref _duckLease) != null && Scheduler.IsPlaying;
+        /// <summary>"Quiet other audio during mandatory videos" (WPF main #6819): the app's own background audio (brain
+        /// drain, the radio, the layered bed), which the duck above does not reach. Never other programs.</summary>
+        internal static readonly ConditioningControlPanel.Services.Audio.VideoAudioQuiet InAppQuiet = new(() => new ConditioningControlPanel.Services.Audio.IVideoQuietTarget?[]
+        {
+            Platform.BrainDrainPlayer.Instance, Platform.RadioService.IfCreated, Platform.LayeredAudio.Instance,
+        });
+        /// <summary>1 while this video holds <see cref="InAppQuiet"/>; released beside the duck lease.</summary>
+        private int _didQuiet;
+        /// <summary>WPF ForceCleanup (panic, stuck video, session switch): levels come back, but paused radio or brain
+        /// drain stays paused (a restore must never undo a panic). Runs before the scheduler's CloseAll, so the resuming
+        /// release there finds nothing held.</summary>
+        private void ReleaseInAppQuietForForceCleanup()
+        {
+            if (Interlocked.Exchange(ref _didQuiet, 0) == 0) return;
+            try { InAppQuiet.End(resume: false); }
+            catch (Exception ex) { Log.Debug("ForceCleanup: in-app audio restore failed - {Error}", ex.Message); }
+        }
         /// <summary>WPF _safetyTimer / _fallbackSafetyTimer: wall clock, length + 5 s (else the fallback).
         /// Only a grace pause suspends it; a voice pause (PausePrimary) does not.</summary>
         internal readonly ConditioningControlPanel.Services.Video.VideoSafetyDeadline SafetyDeadline = new();
@@ -505,6 +524,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // bouncing text, and arm the attention checks.
             if (s.AudioDuckingEnabled && Volatile.Read(ref _duckLease) == null)
                 Volatile.Write(ref _duckLease, CoreAudio.AcquireDuck(s.DuckingLevel, isAlive: () => HoldsAudioDuck));
+            // WPF main #6819: quiet the app's own background audio, one hold per video, released in CloseAll like the duck.
+            var quietMode = ConditioningControlPanel.Services.Audio.VideoAudioQuiet.ModeFor(s.MandatoryVideoQuietInAppAudio, s.MandatoryVideoQuietMode);
+            if (Volatile.Read(ref _didQuiet) == 0 && InAppQuiet.Begin(quietMode))
+            {
+                Volatile.Write(ref _didQuiet, 1);
+                VideoDiag.Log("VIDEO", $"prologue: in-app audio quiet ({quietMode})");
+            }
             BouncingTextOverlay.PauseForVideo(true);
             // WPF VideoService.cs:3542-3550: windows are up and the duck is done; the pre-roll stall does not count.
             // WPF VideoService.Browser.cs:229-235 disarms: no native player to rescue. Stay unarmed but keep the 28 s escape hatch.
@@ -2084,6 +2110,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _fill?.Dispose();
                 _fill = null;
                 if (!retire && Interlocked.Exchange(ref _duckLease, null) is { } duckLease) duckLease.Dispose();
+                if (!retire && Interlocked.Exchange(ref _didQuiet, 0) == 1)
+                {
+                    try { InAppQuiet.End(); }
+                    catch (Exception ex) { Log.Debug("CloseAll: in-app audio restore failed - {Error}", ex.Message); }
+                }
                 if (!retire) BouncingTextOverlay.PauseForVideo(false);
                 if (FillCount > 0) Log.Information("VideoService: blur fill {Avg:F3} ms/frame over {N} frames", FillMs / FillCount, FillCount);
             }

@@ -10,7 +10,7 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 
 // Audio only. Desktop capture, melt and Studio controls remain a separate port.
 // WPF Services/LockCard/BrainDrainService.cs:138-146,280-306,417-432.
-internal sealed class BrainDrainPlayer
+internal sealed class BrainDrainPlayer : ConditioningControlPanel.Services.Audio.IVideoQuietTarget
 {
     internal static BrainDrainPlayer? Instance;
     internal event EventHandler? Triggered;
@@ -34,6 +34,10 @@ internal sealed class BrainDrainPlayer
     private long _generation, _runGeneration;
     private AppSettings? _settings;
     private SettingsService? _service;
+    // WPF main #6819 (VideoAudioQuiet): a mandatory video holds brain drain. Pause = no new clip starts and the clip
+    // that plays goes silent (this head's voice has no pause, so its remainder is not resumed); Lower = 20 percent.
+    private bool _heldForVideo;
+    private double _videoGain = 1;
     internal BrainDrainPlayer(Func<string, Action, LibVlcAudio.IPreparedVoice?> prepare,
         TimeProvider? time = null, Func<double>? roll = null, Action<Action>? dispatch = null)
     { _prepare = prepare; _time = time ?? TimeProvider.System; _roll = roll ?? Random.Shared.NextDouble;
@@ -89,13 +93,36 @@ internal sealed class BrainDrainPlayer
             if (_voice != null) _voice.Volume = Gain();
         }
     }
-    private static double Gain() => BrainDrainAudioPolicy.Volume(CoreSettings.Current.MasterVolume, CoreSettings.Current.BrainDrainVolume);
+    // Callers hold _gate (or read the gain for a voice they are about to start under it).
+    private double Gain() => BrainDrainAudioPolicy.Volume(CoreSettings.Current.MasterVolume, CoreSettings.Current.BrainDrainVolume) * _videoGain;
+    /// <summary>A mandatory video starts (WPF main #6819): hold new clips and silence the one playing, or play at 20 percent.</summary>
+    public void QuietForVideo(ConditioningControlPanel.Services.Audio.VideoQuietMode mode)
+    {
+        if (mode == ConditioningControlPanel.Services.Audio.VideoQuietMode.None) return;
+        lock (_gate)
+        {
+            _heldForVideo = mode == ConditioningControlPanel.Services.Audio.VideoQuietMode.Pause;
+            _videoGain = ConditioningControlPanel.Services.Audio.VideoAudioQuiet.GainFor(mode);
+            if (_voice != null) _voice.Volume = Gain();
+        }
+    }
+    /// <summary>The video ended, was skipped or closed: back to the level it had, and new clips may start again. A clip
+    /// stopped meanwhile (panic, engine stop) stays stopped: Stop drops the voice.</summary>
+    public void RestoreAfterVideo(bool resume)
+    {
+        lock (_gate)
+        {
+            _heldForVideo = false;
+            _videoGain = 1;
+            if (_voice != null) _voice.Volume = Gain();
+        }
+    }
     internal void Tick(TimeSpan interval)
     {
         long generation, runGeneration;
         lock (_gate)
         {
-            if (!_running || _busy || _roll() >= BrainDrainAudioPolicy.Probability(_rampIntensity ?? CoreSettings.Current.BrainDrainIntensity, interval)) return;
+            if (!_running || _busy || _heldForVideo || _roll() >= BrainDrainAudioPolicy.Probability(_rampIntensity ?? CoreSettings.Current.BrainDrainIntensity, interval)) return;
             _busy = true; generation = ++_generation; runGeneration = _runGeneration;
         }
         LibVlcAudio.IPreparedVoice? voice = null;
@@ -136,7 +163,7 @@ internal sealed class BrainDrainPlayer
             {
                 // WPF BrainDrainService.cs:377-388: decoder creation may outlive panic. Check
                 // and start under the same gate as Stop, so a stopped generation stays silent.
-                if (_running && generation == _generation && voice != null)
+                if (_running && generation == _generation && voice != null && !_heldForVideo)
                 {
                     voice.Volume = Gain();
                     voice.Started = length => RearmSafety(generation, length);
