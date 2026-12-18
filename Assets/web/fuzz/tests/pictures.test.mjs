@@ -201,3 +201,29 @@ test('the local route stays dormant, and approved motion rows are available to c
   p.receiveScrolller(feed);
   assert.equal(await p.next({allowScrolller:true}),null);
 });
+
+test('the web host stops refreshing after leaving Scrolller without requiring another opt-in', () => {
+  for (const kind of ['none', 'own']) {
+    const sent = [];
+    const p = createPictures({ source: 'scrolller', scrolller: { consent: true, releaseOnSwitch: true },
+      send: (type, frame) => {
+        if (type === 'scrolller-niches') assert.equal(frame.releaseOnSwitch, true);
+        sent.push(type);
+      } });
+    p.requestFeed();
+    assert.equal(p.setSource(kind), true);
+    p.requestFeed();
+    assert.deepEqual(sent, ['scrolller-niches', 'scrolller-release']);
+    let ready;
+    p.chooseScrolller(ok => { ready = ok; });
+    assert.equal(ready, true);
+    assert.deepEqual(sent, ['scrolller-niches', 'scrolller-release', 'scrolller-niches']);
+  }
+});
+
+test('hosts without a release capability keep their existing behavior', () => {
+  const sent = [];
+  const p = createPictures({ source: 'scrolller', scrolller: { consent: true }, send: type => sent.push(type) });
+  p.setSource('own');
+  assert.deepEqual(sent, []);
+});
