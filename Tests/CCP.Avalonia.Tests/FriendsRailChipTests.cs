@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
@@ -23,6 +25,28 @@ public sealed partial class FriendsDrawerTests
     private static void OwnerActive(Window owner, bool active) => typeof(WindowBase)
         .GetMethod(active ? "HandleActivated" : "HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
         .Invoke(owner, null);
+
+    // The drawer and add row animate independently. Test one click at a fixed position after activation.
+    private static Task WithStillRail(Func<Task> test) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        ChipApp();
+        var settings = CoreSettings.Current;
+        var motion = settings.MotionLevel;
+        try
+        {
+            settings.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
+            await test();
+        }
+        finally { settings.MotionLevel = motion; }
+    });
+
+    private static void ClickCodeBox(TopLevel popup, TextBox box)
+    {
+        HeadlessRendering.RenderLiveTree(popup);
+        var center = box.TranslatePoint(new Point(box.Bounds.Width / 2, box.Bounds.Height / 2), popup)!.Value;
+        Assert.Same(box, (popup.InputHitTest(center) as Visual)?.FindAncestorOfType<TextBox>(includeSelf: true));
+        Click(popup, box);
+    }
 
     private static void ChipApp()
     {
@@ -148,9 +172,8 @@ public sealed partial class FriendsDrawerTests
 
     // WPF FriendsRailChip.cs:501-508: leaving folds the drawer; returning permits code input.
     [Fact]
-    public Task RailCodeInputAfterUnfocusedOwnerLeave() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task RailCodeInputAfterUnfocusedOwnerLeave() => WithStillRail(async () =>
     {
-        ChipApp();
         var (svc, _) = Service();
         var chip = new FriendsRailChip(svc);
         var owner = new Window { Width = 500, Height = 600, Content = chip };
@@ -176,8 +199,7 @@ public sealed partial class FriendsDrawerTests
             box = Tagged<TextBox>(chip.Drawer, "friends-code-box")!;
             Assert.NotNull(box);
             var popup = TopLevel.GetTopLevel(box)!;
-            HeadlessRendering.RenderLiveTree(popup);
-            Click(popup, box);
+            ClickCodeBox(popup, box);
             Dispatcher.UIThread.RunJobs();
             Assert.True(owner.IsActive);
             Assert.True(box.IsFocused);
@@ -188,9 +210,8 @@ public sealed partial class FriendsDrawerTests
 
     // WPF FriendsRailChip.cs:468-508: focused input survives leaving and restores focus on press.
     [Fact]
-    public Task RailCodeInputAfterOwnerReturns() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task RailCodeInputAfterOwnerReturns() => WithStillRail(async () =>
     {
-        ChipApp();
         var (svc, _) = Service();
         var chip = new FriendsRailChip(svc);
         var owner = new Window { Width = 500, Height = 600, Content = chip };
@@ -212,8 +233,7 @@ public sealed partial class FriendsDrawerTests
             Assert.True(chip.IsOpen);
             Assert.False(owner.IsActive);
             var popup = TopLevel.GetTopLevel(box)!;
-            HeadlessRendering.RenderLiveTree(popup);
-            Click(popup, box);
+            ClickCodeBox(popup, box);
             Dispatcher.UIThread.RunJobs();
             Assert.True(owner.IsActive);
             Assert.True(box.IsFocused);
