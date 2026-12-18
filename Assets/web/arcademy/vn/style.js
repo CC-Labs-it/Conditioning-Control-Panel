@@ -213,6 +213,11 @@ export const STYLE_TEXT = `
   transition:color 180ms ease, border-color 180ms ease;
   touch-action:manipulation;
 }
+/* An upright phone letterboxes the plate to about 230px, and the caption's
+   lower third then reaches the pill's corner: HOLD TO SKIP sat on the caption
+   and its TAP TO CONTINUE line (emulator, 2026-12-18). Upright, the pill rides
+   the top-left corner instead, over the sky and clear of the gate's sign. */
+html.arc-mobile[data-arc-orient="portrait"] .arc-vn-skip { top:10px; bottom:auto; left:10px; right:auto; padding:7px 12px; }
 .arc-vn-skip:hover, .arc-vn-skip:focus-visible { color:var(--ink); border-color:var(--pink); }
 .arc-vn-skip:focus-visible { outline:2px solid var(--pink); outline-offset:2px; }
 .arc-vn-skip-fill {

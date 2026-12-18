@@ -2012,7 +2012,40 @@ export function createWidget({ root, face, chains, fx, vox: vox0, store, toast, 
       if (left + w > vp.w - pad) dx = Math.round((vp.w - pad) - (left + w));
       if (left + dx < pad) dx = Math.round(pad - left);
       setBubbleCx(dx);
+      /* THE BUBBLE KEEPS OFF THE CONTROLS TOO (phone app on the emulator,
+       * 2026-12-18): her body stood clear of the postbox but her right-ear "..."
+       * landed on it. If this side's box sits on a kept-clear control and the
+       * other ear's does not, she says it out of the other ear. Read from the
+       * host's getter even when the player has moved her: where SHE stands is
+       * the player's call, where her words land is ours. */
+      if (!flipping && bubbleOnKept(er, w)) {
+        flipping = true;
+        try {
+          const wasLeft = el.classList.contains('bubble-left');
+          if (wasLeft) el.classList.remove('bubble-left'); else el.classList.add('bubble-left');
+          clampBubble();
+          if (bubbleOnKept(el.getBoundingClientRect(), Number(bubble.offsetWidth) || w)) {
+            if (wasLeft) el.classList.add('bubble-left'); else el.classList.remove('bubble-left');
+            clampBubble();
+          }
+        } finally { flipping = false; }
+      }
     } catch (e) { /* a clamp may never be the thing that throws */ }
+  }
+  let flipping = false;
+  /** Does the bubble's LAYOUT box (offsets plus the clamp shift; the pop scale
+   *  cannot touch them) share glass with any kept-clear control? */
+  function bubbleOnKept(er, w) {
+    if (!keepRectsFn || !er) return false;
+    let list = null;
+    try { list = keepRectsFn(); } catch (e) { return false; }
+    if (!Array.isArray(list) || !list.length) return false;
+    const left = Number(er.left) + (Number(bubble.offsetLeft) || 0);   // offsetLeft already carries the clamp shift
+    const top = Number(er.top) + (Number(bubble.offsetTop) || 0);
+    const box = { left, top, right: left + w, bottom: top + (Number(bubble.offsetHeight) || 0) };
+    if (box.bottom <= box.top) return false;
+    for (const r of list) { const n = rectNow(r); if (n && boxHits(box, n)) return true; }
+    return false;
   }
 
   function setBubble(text) {

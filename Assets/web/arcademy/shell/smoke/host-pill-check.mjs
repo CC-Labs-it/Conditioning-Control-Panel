@@ -98,6 +98,8 @@ const usesClear = (sel, prop) => {
 const setupCss = (await load('games/sort/setup-style.js')).SETUP_CSS || '';
 ok(/\.g-sort-door\s*\{[^}]*position:\s*absolute;[^}]*overflow:\s*auto/.test(setupCss), 'the Sort door owns the scroll viewport');
 usesClear('html.arc-hostpill .g-sort-door', 'bottom');
+/* The boot door's knock line spans the width at 26px up: under Leave until lifted. */
+usesClear('html.arc-hostpill .arc-boot-knock', 'bottom');
 /* Lost & Found: the wall itself steps out of the pill's way (round 4), and Peek
    rides inside it - see section 6. */
 usesClear('  html.arc-hostpill .campus-topright .arc-mailchip', 'bottom');
@@ -321,5 +323,13 @@ ok(/classList\.toggle\('arc-mailcorner', !!\(chip && !chip\.hidden\)\)/.test(she
 
 ok(/querySelectorAll\('\[role="dialog"\]'\)/.test(shell) && /if \(dialogs\.length\) return screenControlRects\(dialogs, \{ extra: pill \}\);/.test(shell), 'an open overlay (noticeboard, mailbox) is what she keeps off on a phone');
 ok(/attr\(stage, 'data-emi-keepoff', ''\)/.test(readFileSync(join(ROOT, 'shell', 'mailbox.js'), 'utf8')), 'the open letter in the mailbox is marked keep-off');
+/* (e) Seen on the Android emulator, 2026-12-18 (412x839 upright, the real phone host). */
+ok(/bubbleOnKept\(er, w\)/.test(widget) && /function bubbleOnKept\(er, w\)/.test(widget), 'her bubble flips ears off a kept-clear control (the postbox)');
+const P = 'html.arc-mobile[data-arc-orient="portrait"] ';
+ok(css.includes(P + '.campus-hint { max-width:calc(32vw - 22px);'), 'upright, the hint wraps left of the Darkroom wing');
+ok(css.includes(P + '.campus-bellchip { padding-top:3px; padding-bottom:3px; }') && css.includes(P + '.campus-topright { row-gap:2px; }'), 'upright, the bell chip clears the TICKETS and LOCKER signs');
+ok(css.includes(P + '.arc-boardprop-label,\n' + P + '.arc-bugleprop-label { letter-spacing:.04em; }'), 'upright, the two prop labels keep apart and on the glass');
+const vnCss = (await load('vn/style.js')).STYLE_TEXT || '';
+ok(/html\.arc-mobile\[data-arc-orient="portrait"\] \.arc-vn-skip \{ top:10px; bottom:auto; left:10px;/.test(vnCss), 'upright, HOLD TO SKIP rides the top-left sky, off the caption');
 console.log(fails ? '\n' + fails + ' FAILED' : '\nall green');
 process.exit(fails ? 1 : 0);

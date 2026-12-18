@@ -6026,6 +6026,18 @@ html.arc-mobile[data-arc-orient="portrait"] .campus-hint {
   bottom:calc(72px + env(safe-area-inset-bottom, 0px));
   font-size:9px; letter-spacing:.14em;
 }
+/* SEEN ON THE PHONE APP (Android emulator, 412x839, 2026-12-18). The plan is
+   width-limited upright, so the Darkroom wing starts at 32% of the width and its
+   floor reaches the hint's line: STEP INSIDE ran under the wing's wall. The hint
+   now wraps inside the strip left of the wing. The bell chip's second row sat 3px
+   over the TICKETS and LOCKER signs, so the row gap and the chip's padding shrink
+   to clear them, and THE NOTICEBOARD label (wider than its prop) ran off the left
+   edge into THE PAPER: the two prop labels tighten their tracking upright. */
+html.arc-mobile[data-arc-orient="portrait"] .campus-hint { max-width:calc(32vw - 22px); line-height:1.45; }
+html.arc-mobile[data-arc-orient="portrait"] .campus-topright { row-gap:2px; }
+html.arc-mobile[data-arc-orient="portrait"] .campus-bellchip { padding-top:3px; padding-bottom:3px; }
+html.arc-mobile[data-arc-orient="portrait"] .arc-boardprop-label,
+html.arc-mobile[data-arc-orient="portrait"] .arc-bugleprop-label { letter-spacing:.04em; }
 
 /* ---- SHORT PORTRAIT FRAMES: the band only exists while the frame is TALLER
    than 9:16, because `meet` letterboxes then. At or below 9:16 the plan is
@@ -6179,6 +6191,9 @@ html.arc-hostpill { --arc-pill-clear: 64px; --arc-pill-reach: 80px; }   /* 10 + 
    stops partway through a swipe can still tap Next or Add safely. */
 html.arc-hostpill .g-sort-door { bottom: var(--arc-pill-clear); }
 html.arc-hostpill .g-sort-door .g-sort-foot { padding-bottom: 4px; }
+/* The door's "Tap anywhere to knock" line sat at 26px, under Leave on the
+   emulator (2026-12-18): it rides above the pill like everything else. */
+html.arc-hostpill .arc-boot-knock { bottom: var(--arc-pill-clear); }
 /* The Daily Trigger desk is full-height already (a taller desk buried COMMIT ROW),
    so its bottom row steps LEFT of the pill instead: the row takes the desk's width,
    stops 66px short of the right edge (12 + 66 > 10 + 62) and its keys share what is
