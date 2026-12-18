@@ -442,6 +442,8 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     if (stopped || standingDown() || !scene.ledges.length) return;
     if (t?.closest?.(NOT_A_KNOCK) && !t.closest('#ck-shopgrid, #ck-ups')) return;
     const p = toPage(e.clientX, e.clientY);
+    // A calm pile stretches with the digits between the four-second walks.
+    if (!sheetOpen()) followCounter();
     const l = Sc.ledgeAt(scene, p.x, p.y);
     if (!l) return;
     const el = els.get(l.key);
