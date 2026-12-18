@@ -6183,7 +6183,21 @@ html.arc-hostpill .g-sort-door .g-sort-foot { padding-bottom: var(--arc-pill-cle
 html.arc-hostpill .g-dt-krow:last-child { align-self: stretch; justify-content: center; padding-right: 66px; }
 html.arc-hostpill .g-dt-krow:last-child .g-dt-key { flex: 0 1 30px; min-width: 0; padding: 0; }
 html.arc-hostpill .g-dt-krow:last-child .g-dt-key.wide { flex: 0 1 52px; }
-html.arc-hostpill .g-lf-view .g-lf-thumbpeek { bottom: var(--arc-pill-clear); }
+/* LOST & FOUND: the rows drift sideways, so every tile passes the corner in
+   turn - no single cell can be kept out of it. The wall is inset instead: from
+   the right sideways (height is what the tiles are sized from), from the bottom
+   upright, where the strip under the wall also takes the foot. Peek stays
+   where it always sat inside the wall, and the hint stops short of the pill. */
+html.arc-hostpill[data-arc-orient="landscape"] .g-lf-view { right: var(--arc-pill-reach); }
+html.arc-hostpill[data-arc-orient="portrait"] .g-lf-view {
+  bottom: var(--arc-pill-clear);
+  --g-lf-th: calc((100vh - var(--g-lf-top) - var(--arc-pill-clear) - (var(--g-lf-rows,4) + 1) * var(--g-lf-gap)) / var(--g-lf-rows,4));
+  --g-lf-th: calc((100dvh - var(--g-lf-top) - var(--arc-pill-clear) - (var(--g-lf-rows,4) + 1) * var(--g-lf-gap)) / var(--g-lf-rows,4));
+}
+html.arc-hostpill .g-lf-foot { right: var(--arc-pill-reach); }
+/* Sideways the foot row runs under the wall's last tiles, so the thumb Peek
+   sits one row up - at its old place it covered the end of the hint line. */
+html.arc-mobile[data-arc-orient="landscape"] .g-lf-view .g-lf-thumbpeek { bottom: 64px; }
 /* A room's apron in landscape is one fixed row as tall as the pill, so its right
    end (the class plate's last mode) steps in rather than up; shell/rooms.css
    lets the slabs' labels give way so nothing slides under Begin. */

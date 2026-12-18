@@ -679,13 +679,21 @@ html.arc-mobile .arm-glyph-knobs { width: 18px; height: 13px; }
    plate AND the Extra Credit rail: at 740x360 the rail spilled 79px over the plate
    and the plate 17px over Begin, and at 844x390 the rail still sat 42px on the
    plate. Now the rail keeps its wrapped width (the 34px rungs it always had) and
-   never spills, the right side never shrinks under what it holds, and it is
-   the way back's label that gives - it already ellipsis, and the 44px target
-   stays. Under 900px wide even that is not enough room for the class plate's
-   label (it came out as one stray glyph), so the plate is its knobs alone
-   there; the label stays in the button, clipped, for a screen reader. */
-html.arc-mobile[data-arc-orient="landscape"] .arm-bar-left { flex: 0 1 auto; }
-html.arc-mobile[data-arc-orient="landscape"] .arm-bar-right { flex: 1 0 auto; }
+   never spills, the right side never shrinks under what it holds, and the
+   verb gives the room (below). Under 900px wide there is still no room for the
+   class plate's label (squeezed, it came out as one stray glyph), so the plate
+   is its knobs alone there; the label stays in the button, clipped, for a
+   screen reader. */
+html.arc-mobile[data-arc-orient="landscape"] .arm-bar-right { flex: 1 0 auto; gap: 10px; }
+/* Round 4: the way back reads in full sideways. The verb gives the room - its
+   slab was 30vw wide round a five-letter word: 26vw wide now, and on a
+   narrower phone (667x375, 640x360) it takes the whole squeeze, down to a 96px
+   floor (RETAKE, the longest verb it wears, still fits), while the way back
+   keeps its full width and its label reads in full. */
+html.arc-mobile[data-arc-orient="landscape"] .arm-bar-left { flex: 0 0 auto; }
+html.arc-mobile[data-arc-orient="landscape"] .arm-hero-group { flex: 0 1 auto; min-width: 0; }
+html.arc-mobile[data-arc-orient="landscape"] .arm-hero { flex: 0 1 auto; width: clamp(140px, 26vw, 240px); min-width: 96px; }
+html.arc-mobile[data-arc-orient="landscape"] .arm-hero-alt { flex: 0 1 auto; min-width: 96px; }
 html.arc-mobile[data-arc-orient="landscape"] .arm-bar-ghost { min-width: 44px; flex: 0 1 auto; }
 html.arc-mobile[data-arc-orient="landscape"] .arm-lever { width: min-content; max-width: none; flex: 0 0 auto; }
 @media (max-width: 900px) {

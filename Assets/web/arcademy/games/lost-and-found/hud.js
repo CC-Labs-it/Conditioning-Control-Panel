@@ -71,6 +71,8 @@ export function createHud(o) {
   const clock = el('span', 'chip num', opts.zen ? t('lf_zen_clock', '--:--') : '00:00');
   const streakLabel = el('span', 'chip', t('streak', 'Streak'));
   const streakMount = el('span', 'g-lf-streak');
+  // EMI keeps off the target and the clock on a phone (shell/emikeepoff.js, ccp-bugs #1956 sweep).
+  for (const n of [tchip, clock]) { try { if (n) n.setAttribute('data-emi-keepoff', ''); } catch (e) { /* the DOM double may not carry attributes */ } }
   if (hud) {
     hud.appendChild(tchip);
     hud.appendChild(clock);

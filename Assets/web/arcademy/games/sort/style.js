@@ -247,6 +247,14 @@ export const SORT_CSS = `
 .g-sort-chip.is-chain.is-hot b{color:var(--sort-gold);
   text-shadow:0 0 12px rgba(255,201,74,.55)}
 .g-sort-spacer{flex:1 1 auto}
+/* NARROW PHONES (ccp-bugs #1956 sweep, round 4): chain, ladder, sorted and the
+   clock need ~475px in one line, so at 390 the clock ran off the right edge.
+   The ladder takes a second line under them, centred; no label wraps. */
+@media (max-width:480px){
+  .g-sort-hud{flex-wrap:wrap;row-gap:8px;gap:8px;padding:10px 12px}
+  .g-sort-chip{white-space:nowrap}
+  .g-sort-ladder{order:5;flex:1 0 100%;justify-content:center}
+}
 
 /* the rung ladder: nine pips, and the lit one is where you are standing */
 .g-sort-ladder{display:flex;align-items:center;gap:4px;pointer-events:none}

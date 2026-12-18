@@ -431,6 +431,23 @@ html.arc-reduced .g-dt-mq{opacity:.16}
 @media (max-width:560px) and (max-height:800px),(pointer:coarse) and (max-height:800px){
   .g-dt-slab{min-height:0}
 }
+/* NARROW PHONES (ccp-bugs #1956 sweep, round 4). Two things hid letters on a
+   360-390px screen: the cells were 11vw whatever the day's length, so an
+   8-letter phrase ran past both edges; and the HUD hung over the board's first
+   two columns. The slab now spans the screen, the cells divide its width by the
+   day's column count (index.js sets --dt-cols and --dt-gaps; never larger than
+   before), and the HUD is a row above the lesson wall, in the strip it used to
+   leave empty. */
+@media (max-width:560px){
+  .g-dt{padding-top:10px}
+  .g-dt-hud{position:static;flex:0 0 auto;flex-direction:row;flex-wrap:wrap;
+    justify-content:center;align-items:center;gap:6px;padding:0 10px;max-width:100%}
+  .g-dt-hud .chip{padding:4px 9px;font-size:11px}
+  .g-dt-slab{width:calc(100vw - 16px);padding-left:10px;padding-right:10px}
+  .g-dt-row{gap:5px}
+  .g-dt-gap{width:10px}
+  .g-dt-board{--dt-cell:clamp(18px,min(11vw,calc((100vw - 40px - (var(--dt-cols,5) + var(--dt-gaps,0) - 1) * 5px - var(--dt-gaps,0) * 10px) / var(--dt-cols,5))),52px)}
+}
 /* very short viewports (the old 420px classroot fallback): drop the flourishes */
 @media (max-height:560px){
   .g-dt{padding-top:10px}

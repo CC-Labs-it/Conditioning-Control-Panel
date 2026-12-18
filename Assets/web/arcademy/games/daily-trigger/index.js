@@ -399,6 +399,12 @@ export default {
       const board = el('div', 'g-dt-board');
       // EMI keeps off the letters being typed (shell/emikeepoff.js, ccp-bugs #1956 sweep).
       try { board.setAttribute('data-emi-keepoff', ''); } catch (e) { /* the DOM double may not carry attributes */ }
+      // A phone sizes the cells by how many there are (styles.js, NARROW PHONES):
+      // an 8-letter phrase used to run past both edges of a 360px screen.
+      try {
+        board.style.setProperty('--dt-cols', String(Math.max(1, plan.length)));
+        board.style.setProperty('--dt-gaps', String(plan.filter((c) => c.gapAfter).length));
+      } catch (e) { /* the DOM double may not carry styles */ }
       cells = []; rowEls = [];
       for (let r = 0; r < ROWS; r++) {
         const row = el('div', 'g-dt-row');
@@ -1363,6 +1369,8 @@ export default {
         zone.appendChild(slab);
         msgEl = el('p', 'g-dt-msg');
         msgEl.setAttribute('role', 'status');
+        // the line that says how today works: EMI keeps off it (ccp-bugs #1956 sweep).
+        try { msgEl.setAttribute('data-emi-keepoff', ''); } catch (e) { /* noop */ }
         zone.appendChild(msgEl);
         buildCommit(zone);
         wrap.appendChild(zone);

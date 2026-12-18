@@ -94,7 +94,8 @@ const usesClear = (sel, prop) => {
   ok(!!b && new RegExp(prop + ':\\s*var\\(--arc-pill-clear\\)').test(b), sel + ' lifts by the clearance');
 };
 usesClear('html.arc-hostpill .g-sort-door .g-sort-foot', 'padding-bottom');          // the report
-usesClear('html.arc-hostpill .g-lf-view .g-lf-thumbpeek', 'bottom');
+/* Lost & Found: the wall itself steps out of the pill's way (round 4), and Peek
+   rides inside it - see section 6. */
 usesClear('  html.arc-hostpill .campus-topright .arc-mailchip', 'bottom');
 /* A room's apron in landscape is a fixed row as tall as the pill: it steps in. */
 const reach = px(body('html.arc-hostpill'), '--arc-pill-reach');
@@ -163,7 +164,7 @@ ok(/width:\s*min-content/.test(rule('.arm-lever')) && /max-width:\s*none/.test(r
 ok(/flex:\s*1 0 auto/.test(rule('.arm-bar-right')), 'the right side never shrinks under the plate and the rail');
 const narrow = rooms.indexOf('@media (max-width: 900px) {\r\n  ' + LAND + '.arm-slab-opts { position: relative; }');
 ok(narrow >= 0 && /clip-path:\s*inset\(50%\)/.test(rooms.slice(narrow, narrow + 400)), 'under 900px sideways the class plate is its knobs, its label kept for a screen reader');
-ok(/flex:\s*0 1 auto/.test(rule('.arm-bar-left')) && /flex:\s*0 1 auto/.test(rule('.arm-bar-ghost')) && /min-width:\s*44px/.test(rule('.arm-bar-ghost')), 'the slabs give way (labels ellipsis) but never under 44px');
+ok(/flex:\s*0 1 auto/.test(rule('.arm-bar-ghost')) && /min-width:\s*44px/.test(rule('.arm-bar-ghost')), 'the slabs never go under 44px');
 ok(!/html\.arc-hostpill\[data-arc-orient="landscape"\] \.arm-bar-left \{ flex: 0 0 auto; \}/.test(css), 'the round-2 stopgap that held the way back at full width is gone');
 /* (c) EMI keeps off the Daily Trigger letters, and a wall that runs past the
    glass does not crowd out the controls after it. */
@@ -201,5 +202,42 @@ ok(/if \(!emiKeepArmed \|\| destroyed \|\| emiKeepNudge \|\| !emiKeepScreens\(\)
 ok(/destroyed = true;\r?\n\s*unwatchEmiKeepOff\(\);/.test(shell), 'the watch ends with the shell');
 
 ok(/clock\.setAttribute\('data-emi-keepoff', ''\)/.test(shell), 'the class clock counts as something she keeps off (the wall left her the corner it sits in)');
+/* ============================== 6. ROUND FOUR ============================ */
+/* (a) Daily Trigger on a narrow phone: cells divide the slab by the day's
+   column count, and the HUD is a row, not a column over the board. */
+const nq = dtCss.indexOf('@media (max-width:560px){');
+const narrow4 = nq < 0 ? '' : dtCss.slice(nq, dtCss.indexOf('\n}', nq));
+ok(/\.g-dt-hud\{position:static;[^}]*flex-direction:row;flex-wrap:wrap/.test(narrow4), 'the Daily Trigger HUD is a row above the board on a narrow phone');
+ok(/\.g-dt-slab\{width:calc\(100vw - 16px\);padding-left:10px;padding-right:10px\}/.test(narrow4) && /\.g-dt-row\{gap:5px\}/.test(narrow4) && /\.g-dt-gap\{width:10px\}/.test(narrow4), 'the slab, row gap and word gap are fixed numbers the cell size can count on');
+ok(/board\.style\.setProperty\('--dt-cols'/.test(dtIndex) && /board\.style\.setProperty\('--dt-gaps'/.test(dtIndex), 'the board tells the stylesheet its column and gap count');
+const cellM = narrow4.match(/--dt-cell:clamp\(18px,min\(11vw,calc\(\(100vw - 40px - \(var\(--dt-cols,5\) \+ var\(--dt-gaps,0\) - 1\) \* 5px - var\(--dt-gaps,0\) \* 10px\) \/ var\(--dt-cols,5\)\)\),52px\)/);
+ok(!!cellM, 'the cell is min(11vw, the slab width shared by the columns)');
+if (cellM) {
+  /* the same sum, worked: the row must fit the slab's inside (100vw - 16 - 2x10 - 2x2 border) */
+  for (const vw of [360, 390]) for (const [cols, gaps] of [[5, 0], [8, 1], [9, 1], [10, 2]]) {
+    const cell = Math.max(18, Math.min(vw * 0.11, (vw - 40 - (cols + gaps - 1) * 5 - gaps * 10) / cols), 0);
+    const row = cols * cell + (cols + gaps - 1) * 5 + gaps * 10;
+    ok(row <= vw - 40 + 0.01, vw + 'px, ' + cols + ' letters' + (gaps ? ' in ' + (gaps + 1) + ' words' : '') + ': the row is ' + row.toFixed(1) + 'px of ' + (vw - 40));
+  }
+}
+/* (b) Lost & Found: the wall steps out of the pill's way. */
+ok(/right:\s*var\(--arc-pill-reach\)/.test(body('html.arc-hostpill[data-arc-orient="landscape"] .g-lf-view') || ''), 'sideways, the tile wall ends left of the pill');
+const lfUp = body('html.arc-hostpill[data-arc-orient="portrait"] .g-lf-view') || '';
+ok(/bottom:\s*var\(--arc-pill-clear\)/.test(lfUp) && /100dvh - var\(--g-lf-top\) - var\(--arc-pill-clear\)/.test(lfUp), 'upright, the wall ends above it and its rows are sized for the shorter frame');
+ok(/right:\s*var\(--arc-pill-reach\)/.test(body('html.arc-hostpill .g-lf-foot') || ''), 'the foot (and its hint line) stops short of the pill');
+/* (c) the sideways room bar: Back reads in full at 740. */
+ok(/width:\s*clamp\(140px, 26vw, 240px\)/.test(rule('.arm-hero')) && /min-width:\s*96px/.test(rule('.arm-hero')) && /flex:\s*0 1 auto/.test(rule('.arm-hero-group')) && /min-width:\s*0/.test(rule('.arm-hero-group')), 'the verb\'s slab takes the squeeze, down to 96px');
+ok(/flex:\s*0 0 auto/.test(rule('.arm-bar-left')), 'the way back never shrinks sideways, so its label reads in full');
+ok(/bottom:\s*64px/.test(body('html.arc-mobile[data-arc-orient="landscape"] .g-lf-view .g-lf-thumbpeek') || ''), 'sideways, the thumb Peek sits a row above the hint line');
+const lfHud = readFileSync(join(ROOT, 'games', 'lost-and-found', 'hud.js'), 'utf8');
+ok(/for \(const n of \[tchip, clock\]\)[^\n]*setAttribute\('data-emi-keepoff', ''\)/.test(lfHud), 'EMI keeps off Lost & Found\'s target and clock');
+ok(/msgEl\.setAttribute\('data-emi-keepoff', ''\)/.test(dtIndex), 'EMI keeps off the Daily Trigger\'s message line');
+ok(/gap:\s*10px/.test(rule('.arm-bar-right')), 'the right side tightens to 10px');
+/* (d) Sort's HUD on a narrow phone: the ladder takes a second line. */
+const sortCss = (await load('games/sort/style.js')).SORT_CSS || '';
+const sq = sortCss.indexOf('@media (max-width:480px){');
+const sortNarrow = sq < 0 ? '' : sortCss.slice(sq, sortCss.indexOf('\n}', sq));
+ok(/\.g-sort-hud\{flex-wrap:wrap/.test(sortNarrow) && /\.g-sort-ladder\{order:5;flex:1 0 100%/.test(sortNarrow) && /\.g-sort-chip\{white-space:nowrap\}/.test(sortNarrow), 'Sort\'s clock chip fits a 390px screen: the ladder wraps under the chips');
+
 console.log(fails ? '\n' + fails + ' FAILED' : '\nall green');
 process.exit(fails ? 1 : 0);
