@@ -106,6 +106,9 @@ const CSS = `
 #tc-snow.tc-snow-sheet { z-index: ${Z_SHEET}; }
 #tc-snow.tc-snow-off, #counter > .tc-score-snow.tc-snow-off { opacity: 0; }
 :where(#counter) { position: relative; }
+/* The phone ticker otherwise leaves 2px above the counter. Reserve space for snow and the upward heat bounce. */
+html[data-phone-shell] body.phone-cockpit #stage[data-ticker] > #counter { margin-top: clamp(14px, 2.4vh, 18px) !important; }
+html[data-phone-shell] body.phone-cockpit #stage[data-ticker] > #counter[data-score-heat] { margin-top: clamp(20px, 4vh, 32px) !important; }
 /* The cap rides the same bounce, tilt and digit changes as the score. The extra .06em is the card rim. */
 #counter > .tc-score-snow {
   position: absolute; z-index: 1; pointer-events: none; max-width: none; font-size: inherit; transition: opacity 1s ease-in-out;
