@@ -73,6 +73,8 @@ internal static class BubblePayloadHost
         if (!BrainDrainBubble.ShouldPlayOverlay(TimedDrainActive, UserDrainUp()))
         { Log.Information("Bubble: brain drain pop paid XP only - a drain is already up"); return; }
         var strength = CoreSettings.Current.BrainDrainBlurStrength;
+        if (CoreSettings.Current.BrainDrainDisableVisualBlur)
+        { Log.Information("Bubble: brain drain pop paid XP only - screen blur is disabled"); return; }
         if (BrainDrainVisualPolicy.IsSilent(strength))
         { Log.Information("Bubble: brain drain pop paid XP only - the blur dial is at 0"); return; }
         // WPF: ShowOverlayTimed(OverlayKindFor(MotionFx.Level), 10 s, OverlayOpacity(dial)) -> StartBrainDrainBlur(max(1, %)).
@@ -99,6 +101,7 @@ internal static class BubblePayloadHost
     /// already up); the veil otherwise, where the player's own drain wins as before.</summary>
     internal static void DeeperDrainTimed(Visual host, int durationMs, double opacity, string? kind = null)
     {
+        if (CoreSettings.Current.BrainDrainDisableVisualBlur) return;
         if (DrainBlur() && BrainDrainOverlay.ShowTimed(host, DrainPercent(opacity), IsMelt(kind), durationMs)) return;
         if (UserDrainUp() || !OpenVeil(host, DeeperAlpha(opacity))) return;
         BrainDrainOverlay.NoteEmiOn(DrainPercent(opacity), IsMelt(kind));
@@ -106,6 +109,7 @@ internal static class BubblePayloadHost
     }
     internal static void DeeperDrainHold(Visual host, double opacity, string? kind = null)
     {
+        if (CoreSettings.Current.BrainDrainDisableVisualBlur) return;
         if (DrainBlur() && BrainDrainOverlay.HoldSustained(host, DrainPercent(opacity), IsMelt(kind))) return;
         if (UserDrainUp() || !OpenVeil(host, DeeperAlpha(opacity))) return;
         BrainDrainOverlay.NoteEmiOn(DrainPercent(opacity), IsMelt(kind));
@@ -177,7 +181,7 @@ internal static class BubblePayloadHost
         return true;
     }
 
-    private static void StopMelt()
+    internal static void StopMelt()
     {
         _meltGeneration++;
         foreach (var t in _meltTimers) t.Dispose();

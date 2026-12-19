@@ -7159,6 +7159,8 @@
   "st4_braindrain_blur_strength_hint": "屏幕模糊压得有多重。这是画面那一档；上面的频率只改变音频出现的次数。屏幕始终会隐约透出来，所以调高只是雾气更浓，绝不会变成一片全白。即时生效。调到 0 时 Brain Drain 的模糊关闭，只剩下音频。",
   "st4_braindrain_melt": "融化模式",
   "st4_braindrain_melt_hint": "在模糊之上叠加缓慢流动的液态扭曲，就像屏幕变成了正在融化的玻璃。会稍微多用一点 CPU。",
+  "st4_braindrain_disable_blur": "禁用屏幕模糊",
+  "st4_braindrain_disable_blur_hint": "在所有场景下关闭 Brain Drain 屏幕模糊覆盖层（包括锁定会话、气泡和 Deeper），同时保留 Brain Drain 音频片段播放。适合 OLED 显示器或屏幕模糊出现画面异常时使用，立即生效。",
   "st4_braindrain_keep_clear": "图片保持清晰",
   "st4_braindrain_keep_clear_hint": "模糊一切，CCP 自己的东西除外。闪图、视频、锁定卡片、潜意识文字和泡泡会清晰地留在最上层。",
   "st4_braindrain_high_refresh": "高频刷新",

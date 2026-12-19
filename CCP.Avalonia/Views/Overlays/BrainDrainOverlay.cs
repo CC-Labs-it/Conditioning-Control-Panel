@@ -19,6 +19,7 @@ using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Super;
+using ConditioningControlPanel.SuperCore;
 using SkiaSharp;
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 // WPF OverlayService.cs:456-465,2232-2250,2598-2610,3199-3248,3760-3764: passive blur hosts.
@@ -62,8 +63,29 @@ internal static class BrainDrainOverlay
             : null;
     /// <summary>True where the drain draws frames of its own (Windows, and Linux with a frame source). Those frames win over
     /// KWin's blur-behind where both exist, so the picture, the melt, the strength curve and the Undertow lens match WPF
-    /// everywhere; KWin's blur stays the fallback for a desktop that gives no frames.</summary>
-    internal static Func<bool> FramesAvailable = () => DesktopFrames.OnWindows() || DesktopFrames.Available;
+    /// everywhere; KWin's blur stays the fallback for a desktop that gives no frames, and is preferred on Wayland when
+    /// neither Melting mode nor Super Undertow needs captured frames (avoiding ScreenCast unblend artifacts).</summary>
+    private static readonly Func<bool> DefaultFramesAvailable = () => DesktopFrames.OnWindows() || DesktopFrames.Available;
+    internal static Func<bool> FramesAvailable = DefaultFramesAvailable;
+    /// <summary>True when KWin's compositor-native blur-behind is advertised (tests swap it).</summary>
+    internal static Func<bool> KwinBlurAvailable = X11Overlay.HasKwinBlur;
+    /// <summary>True when Super Undertow needs captured frames to cut its sharp cursor lens (tests swap it).</summary>
+    internal static Func<bool> UndertowNeedsFrames = () =>
+    {
+        try
+        {
+            return SuperBase.UndertowLit(SuperAccess.IsOn(SuperEffect.Undertow),
+                SuperAccess.IsSelected(SuperEffect.Undertow), LentActive);
+        }
+        catch { return false; }
+    };
+    /// <summary>True when a run should capture desktop frames instead of using KWin's native compositor blur.
+    /// Wayland ScreenCast cannot exclude our own overlay window, so unblending introduces RGB halos on ICC/OLED
+    /// displays and with overlays above the drain; KWin's native blur avoids that whenever Melt and Undertow are off.</summary>
+    internal static bool ShouldUseFramesForRun(bool framesAvailable, FrameSession session, bool kwinBlur, bool melt, bool undertowNeedsFrames)
+        => framesAvailable && !(session == FrameSession.Wayland && kwinBlur && !melt && !undertowNeedsFrames);
+    private static bool? _runUseFrames;
+    private static bool ActiveUseFrames => _runUseFrames ?? FramesAvailable();
     private static Window? _owner;
     private static AppSettings? _settings;
     private static SettingsService? _service;
@@ -71,13 +93,13 @@ internal static class BrainDrainOverlay
     private static bool _blurUnavailableLogged;
     private static DateTime _retryAfterUtc = DateTime.MinValue; private static int _retrySeconds = 5;
     private static readonly DispatcherTimer Timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private static readonly Func<Window, bool> DefaultPrepare = w => FramesAvailable()
+    private static readonly Func<Window, bool> DefaultPrepare = w => ActiveUseFrames
         ? X11Overlay.SetClickThrough(w, true) && DesktopFrames.Adopt(w) : X11Overlay.EnableDesktopBlur(w);
     internal static Func<Window, bool> Prepare = DefaultPrepare;
     // XWayland must see an empty input region on the first map, including KWin's managed blur.
     // Keep the post-show checks for capture protection, transparency and frame adoption.
     internal static Func<Window, bool> PrepareInput = w => DesktopFrames.OnWindows() || X11Overlay.SetClickThrough(w, true);
-    internal static Func<bool> CanUseDesktopBlur = () => FramesAvailable() || X11Overlay.HasKwinBlur();
+    internal static Func<bool> CanUseDesktopBlur = () => KwinBlurAvailable() || FramesAvailable();
     /// <summary>Whether a drain can come up on this desktop at all (frames, or the desktop's own blur).</summary>
     internal static bool CanShow => !ReferenceEquals(Prepare, DefaultPrepare) || CanUseDesktopBlur();
     internal static Func<IReadOnlyList<Window>, IReadOnlyList<BrainDrainKeepClear.BandEntry>> ReadBand = X11Overlay.VisibleOwnBand;
@@ -111,7 +133,7 @@ internal static class BrainDrainOverlay
     /// and WPF's drain sits over the whole host. The X11 composer leaves every ccp-overlay window out of the frames.
     /// The KWin blur fallback keeps its managed window, which KWin's blur-behind decorates.</summary>
     internal static Func<Window, PixelRect, bool> Unmanage = (w, bounds) =>
-        DesktopFrames.OnWindows() || !FramesAvailable() || X11Overlay.SetOverrideRedirect(w, bounds);
+        DesktopFrames.OnWindows() || !ActiveUseFrames || X11Overlay.SetOverrideRedirect(w, bounds);
     internal static Action<Window> Raise = w => X11Overlay.Raise(w);
     internal static Action<Window, Window> Below = (w, a) => X11Overlay.InsertBelow(w, a);
     /// <summary>WPF ReassertOne PinBelowVideo: directly under the video on the drain's own monitor.</summary>
@@ -171,7 +193,8 @@ internal static class BrainDrainOverlay
     /// <summary>The strength the drain draws at now (tests and the render proof).</summary>
     internal static int LiveIntensity => Intensity(CoreSettings.Current);
     private static bool EngineLive => (CoreSession.IsEngineRunning || App.Sessions?.IsRunning == true) && App.Sessions?.IsPaused != true;
-    private static bool BaseWants(AppSettings s) => EngineLive && BrainDrainVisualPolicy.WantsBlur(s.BrainDrainEnabled, s.BrainDrainBlurStrength);
+    private static bool BaseWants(AppSettings s) => EngineLive
+        && BrainDrainVisualPolicy.WantsBlur(s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainDisableVisualBlur);
 
     // ---- Gentle Visuals (WPF BrainDrainLayer.GentleFades => true, BaseLayer :67-104): fade in and out ----
     private static double _fade = 1;
@@ -211,6 +234,8 @@ internal static class BrainDrainOverlay
         void Apply()
         {
             if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(AppSettings.AllowOverlayCapture)) { _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5; }
+            if (CoreSettings.Current.BrainDrainDisableVisualBlur && BubblePayloadHost.MeltActive)
+                BubblePayloadHost.StopMelt();
             // WPF OverlayService.cs:3842-3855: the melt flag is fixed for one pump run, so a live flip bounces the
             // drain - only while the player's own feature owns it alone; a timed or Deeper drain chose its own variant.
             if (e.PropertyName == nameof(AppSettings.BrainDrainMeltEnabled) && Hosts.Count > 0 && !LentActive
@@ -303,6 +328,7 @@ internal static class BrainDrainOverlay
     /// this desktop has no drain to show (the caller then uses the veil).</summary>
     internal static bool ShowTimed(Visual? host, int intensity, bool melt, int durationMs)
     {
+        if (CoreSettings.Current.BrainDrainDisableVisualBlur) return false;
         if (!CanShow || OwnerFor(host) is not { } owner) return false;
         // WPF fires brainDrainOn on every StartBrainDrainBlur, a request that rides a live drain included.
         if (Hosts.Count > 0 && !_fadingOut) NoteEmiOn(intensity, melt);
@@ -329,6 +355,7 @@ internal static class BrainDrainOverlay
     /// only when a drain actually showed, and parks the strength so the settings sync leaves the band alone.</summary>
     internal static bool HoldSustained(Visual? host, int intensity, bool melt)
     {
+        if (CoreSettings.Current.BrainDrainDisableVisualBlur) return false;
         if (!CanShow || OwnerFor(host) is not { } owner) return false;
         bool wasUp = Hosts.Count > 0 && !_fadingOut;
         if (wasUp) NoteEmiOn(intensity, melt);   // WPF ShowOverlaySustained -> StartBrainDrainBlur, as ShowTimed
@@ -377,6 +404,13 @@ internal static class BrainDrainOverlay
             if (_settings != null) _settings.PropertyChanged -= Changed;
             _settings = s; s.PropertyChanged += Changed;
         }
+        if (s.BrainDrainDisableVisualBlur)
+        {
+            if (Hosts.Count > 0 || _fadingOut) EndRun();
+            if (BubblePayloadHost.MeltActive) BubblePayloadHost.StopMelt();
+            _blurUnavailableLogged = false; _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5;
+            return;
+        }
         bool baseWants = BaseWants(s);
         if (!baseWants && !LentActive)
         { BeginFadeOut(); _blurUnavailableLogged = false; _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5; return; } // WPF :2247,2577-2579, :3991.
@@ -408,15 +442,19 @@ internal static class BrainDrainOverlay
         bool fresh = Hosts.Count == 0 && !_recreating;
         _runMelt ??= s.BrainDrainMeltEnabled;   // a run the player's own feature starts takes the Melting switch
         _runOnStage ??= UnifiedRenderer.On;
+        _firstMonitor = targets.Length > 0 ? targets[0].Bounds : null;
+        // WPF BrainDrainLayer.cs:128-134 and PerformanceProfile.cs:111-126: capture rate and downscale per tier.
+        var (interval, look) = RunLook(s);
+        bool preferKwin = ReferenceEquals(FramesAvailable, DefaultFramesAvailable)
+            && !ShouldUseFramesForRun(true, DesktopFrames.Session, KwinBlurAvailable(), look.Melt, UndertowNeedsFrames());
+        bool useFrames = !preferKwin && FramesAvailable();
         // WPF OverlayService.cs:2985-3023: retain full physical bounds and scaling.
-        if (Hosts.Count != targets.Length || Hosts.Where((w, i) => i < targets.Length && (!Equals(w.Tag, targets[i]) || w.Position != targets[i].Bounds.Position)).Any())
+        if (Hosts.Count != targets.Length || _runUseFrames != useFrames || Hosts.Where((w, i) => i < targets.Length && (!Equals(w.Tag, targets[i]) || w.Position != targets[i].Bounds.Position)).Any())
         {
             TearDownHosts(); _retryAfterUtc = utcNow.AddSeconds(_retrySeconds); _retrySeconds = Math.Min(_retrySeconds * 2, 60); // WPF :3803-3810,3858-3872.
-            if (!DesktopFrames.OnWindows() && DesktopFrames.Source is PortalFrameSource portal)
+            _runUseFrames = useFrames;
+            if (useFrames && !DesktopFrames.OnWindows() && DesktopFrames.Source is PortalFrameSource portal)
                 portal.SetMonitors(screens.Select(sc => sc.Bounds));
-            _firstMonitor = targets.Length > 0 ? targets[0].Bounds : null;
-            // WPF BrainDrainLayer.cs:128-134 and PerformanceProfile.cs:111-126: capture rate and downscale per tier.
-            var (interval, look) = RunLook(s);
             foreach (var screen in targets)
             {
                 var b = screen.Bounds; var scale = screen.Scaling > 0 ? screen.Scaling : 1;
@@ -424,7 +462,7 @@ internal static class BrainDrainOverlay
                 var w = new Window { SystemDecorations = WindowDecorations.None, ShowInTaskbar = false,
                     ShowActivated = false, Focusable = false, IsHitTestVisible = false, CanResize = false,
                     Topmost = true, Background = Brushes.Transparent,
-                    TransparencyLevelHint = FramesAvailable() ? new[] { WindowTransparencyLevel.Transparent }
+                    TransparencyLevelHint = useFrames ? new[] { WindowTransparencyLevel.Transparent }
                         : new[] { WindowTransparencyLevel.Blur, WindowTransparencyLevel.Transparent },
                     Tag = screen, Position = b.Position, Width = b.Width / scale, Height = b.Height / scale };
                 try
@@ -435,7 +473,7 @@ internal static class BrainDrainOverlay
                         if (Capture(w, affinity) && Prepare(w))
                         {
                             Hosts.Add(w);
-                            var pump = CreatePump(b, interval, look);
+                            var pump = useFrames ? CreatePump(b, interval, look) : null;
                             if (pump != null)
                             {
                                 var canvas = new UndertowCanvas(b, scale);
@@ -697,7 +735,7 @@ internal static class BrainDrainOverlay
     {
         if (Hosts.Count > 0 || !BubblePayloadHost.MeltActive) NoteEmiOff();
         TearDownHosts();
-        _runMelt = null; _runOnStage = null; _rampIntensity = null; _sustained = false;
+        _runMelt = null; _runOnStage = null; _runUseFrames = null; _rampIntensity = null; _sustained = false;
         _fadingOut = false; _fade = 1; StopFadeBeat();
     }
 

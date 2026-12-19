@@ -23,7 +23,7 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
     {
         public static readonly string[] Watched =
         {
-            nameof(AppSettings.BrainDrainBlurStrength), nameof(AppSettings.BrainDrainMeltEnabled), nameof(AppSettings.SuperModes),
+            nameof(AppSettings.BrainDrainBlurStrength), nameof(AppSettings.BrainDrainMeltEnabled), nameof(AppSettings.BrainDrainDisableVisualBlur), nameof(AppSettings.SuperModes),
             nameof(AppSettings.UndertowLensSize), nameof(AppSettings.UndertowShrinkSpeed), nameof(AppSettings.UndertowClickWiden),
         };
 
@@ -67,7 +67,8 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
         public double Clock => _t;
         public double Shown => _shown;
         /// <summary>The opacity the soft copy is laid over at right now.</summary>
-        public double VeilOpacity => _shown * Strength(S.BrainDrainBlurStrength).Alpha;
+        public double VeilOpacity => _shown * Strength(EffectiveBlurStrength).Alpha;
+        private int EffectiveBlurStrength => S.BrainDrainDisableVisualBlur ? 0 : S.BrainDrainBlurStrength;
         public bool LensOn => _lensShown > 0.01;
         public SKPoint LensAt => _lens;
         public double LensRadius => _lensR;
@@ -132,7 +133,7 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
         public void Render(SKCanvas canvas, SKRect screen, SKRect visible)
         {
             if (_disposed) return;
-            var (sigma, alpha) = Strength(S.BrainDrainBlurStrength);
+            var (sigma, alpha) = Strength(EffectiveBlurStrength);
             double a = _shown * alpha;
             if (a <= 0.002) return;
             var soft = Soft(sigma);

@@ -102,6 +102,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             // a switch that does nothing.
             this.FindControl<Grid>("CaptureRow")!.IsVisible = System.OperatingSystem.IsWindows();
 
+            // Disable screen blur is a comfort/display safety override (NOT session-locked): suppresses
+            // all Brain Drain visual blur overlays immediately while keeping audio clips working.
+            _disableBlur = this.FindControl<CheckBox>("ChkDisableBlur")!;
+            _disableBlur.IsCheckedChanged += (_, _) =>
+            {
+                var on = _disableBlur.IsChecked ?? false;
+                if (_loading || CoreSettings.Current.BrainDrainDisableVisualBlur == on) return;
+                CoreSettings.Current.BrainDrainDisableVisualBlur = on;
+                CoreSettings.Save();
+            };
+
             // Keep pictures clear is a pure preference (WPF ChkKeepClear_Changed writes and saves;
             // OverlayService re-sorts on the settings hook): BrainDrainOverlay reads it on its
             // reconcile tick and sinks the blur under our sharp windows (Core BrainDrainKeepClear).
@@ -131,7 +142,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             };
         }
 
-        private readonly CheckBox _keepClear, _enable, _melt, _highRefresh, _allowCapture;
+        private readonly CheckBox _disableBlur, _keepClear, _enable, _melt, _highRefresh, _allowCapture;
         private readonly Slider _volume, _intensity, _blur;
         private readonly global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue _volumeText;
         private bool _loading;
@@ -153,6 +164,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
                 _highRefresh.IsChecked = s.BrainDrainHighRefresh;
                 _blur.Value = s.BrainDrainBlurStrength;
                 _melt.IsChecked = s.BrainDrainMeltEnabled;
+                _disableBlur.IsChecked = s.BrainDrainDisableVisualBlur;
                 _allowCapture.IsChecked = s.AllowOverlayCapture;
             }
             finally { _loading = false; }
@@ -174,6 +186,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             if (e.PropertyName is nameof(SettingsModel.BrainDrainEnabled) or nameof(SettingsModel.BrainDrainIntensity)
                 or nameof(SettingsModel.BrainDrainVolume) or nameof(SettingsModel.BrainDrainHighRefresh)
                 or nameof(SettingsModel.BrainDrainBlurStrength) or nameof(SettingsModel.BrainDrainMeltEnabled)
+                or nameof(SettingsModel.BrainDrainDisableVisualBlur)
                 or nameof(SettingsModel.AllowOverlayCapture))
                 Dispatcher.UIThread.Post(() => { if (ReferenceEquals(sender, _hooked)) LoadEditors(); });
         }
