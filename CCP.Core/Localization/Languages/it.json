@@ -6836,6 +6836,8 @@
   "st4_braindrain_blur_strength_hint": "Quanto è forte la sfocatura dello schermo. Questo è il cursore VISIVO; la frequenza sopra cambia solo ogni quanto parte l'audio. Lo schermo si intravede sempre, quindi più alto vuol dire foschia più fitta, mai tutto bianco. Si applica subito. A 0 la sfocatura di Brain Drain è spenta e resta solo l'audio.",
   "st4_braindrain_melt": "Effetto vetro fuso",
   "st4_braindrain_melt_hint": "Aggiunge una lenta distorsione liquida sopra la sfocatura, come se lo schermo si sciogliesse. Usa un po' più di CPU.",
+  "st4_braindrain_disable_blur": "Disattiva sfocatura schermo",
+  "st4_braindrain_disable_blur_hint": "Disattiva tutti gli overlay di sfocatura schermo di Brain Drain ovunque, incluse sessioni bloccate, bolle e Deeper, lasciando attivi i clip audio di Brain Drain. Utile sui monitor OLED o quando la sfocatura causa artefatti visivi. Si applica subito.",
   "st4_braindrain_keep_clear": "Mantieni nitide le immagini",
   "st4_braindrain_keep_clear_hint": "Sfoca tutto tranne gli elementi di CCP. Flash, video, Lock Card, subliminali e bolle restano nitidi in primo piano.",
   "st4_braindrain_high_refresh": "Aggiornamento rapido",

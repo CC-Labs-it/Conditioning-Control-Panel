@@ -6657,6 +6657,8 @@
   "st4_braindrain_blur_strength_hint": "À quel point le flou d'écran appuie. C'est le réglage VISUEL ; la fréquence au-dessus ne change que la cadence de l'audio. L'écran transparaît toujours, donc plus haut c'est une brume plus dense, jamais un blanc total. S'applique instantanément. À 0 le flou de Brain Drain est coupé et il ne reste que l'audio.",
   "st4_braindrain_melt": "Mode fonte",
   "st4_braindrain_melt_hint": "Ajoute une lente déformation liquide par-dessus le flou, comme si l'écran devenait du verre en fusion. Un peu plus de CPU.",
+  "st4_braindrain_disable_blur": "Désactiver le flou d'écran",
+  "st4_braindrain_disable_blur_hint": "Désactive tous les effets de flou d'écran Brain Drain partout, y compris pendant les sessions verrouillées, les bulles et Deeper, tout en conservant les clips audio Brain Drain. Utile sur les écrans OLED ou lorsque le flou provoque des artefacts visuels. S'applique immédiatement.",
   "st4_braindrain_keep_clear": "Garder les images nettes",
   "st4_braindrain_keep_clear_hint": "Floute tout sauf ce qui vient de CCP. Flashs, vidéos, cartes de verrouillage, subliminaux et bulles restent nets au-dessus.",
   "st4_braindrain_high_refresh": "Rafraîchissement rapide",

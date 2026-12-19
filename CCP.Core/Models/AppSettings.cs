@@ -6011,6 +6011,20 @@ namespace ConditioningControlPanel.Models
             set { _brainDrainKeepPicturesClear = value; OnPropertyChanged(); }
         }
 
+        private bool _brainDrainDisableVisualBlur = false;
+        /// <summary>
+        /// Comfort/display safety override: suppresses all Brain Drain screen blur visuals
+        /// (base feature, locked sessions, bubbles, Deeper bands and keyword triggers) while
+        /// keeping Brain Drain audio clips working. Not session-locked and not carried by presets
+        /// or sessions so OLED and color-managed displays can turn the overlay off at any time.
+        /// </summary>
+        [JsonProperty]
+        public bool BrainDrainDisableVisualBlur
+        {
+            get => _brainDrainDisableVisualBlur;
+            set { _brainDrainDisableVisualBlur = value; OnPropertyChanged(); }
+        }
+
         private bool _allowOverlayCapture = false;
         /// <summary>
         /// Opt-in: let the Brain Drain screen effect appear in screenshots, recordings and screen

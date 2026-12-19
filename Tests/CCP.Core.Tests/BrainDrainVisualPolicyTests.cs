@@ -63,4 +63,21 @@ public class BrainDrainVisualPolicyTests
     [InlineData(false, 0, false)]
     public void TheBaseFeatureWantsTheBlurOnlyWhenBothHalvesSayYes(bool enabled, int strength, bool wants) =>
         Assert.Equal(wants, BrainDrainVisualPolicy.WantsBlur(enabled, strength));
+
+    [Theory]
+    [InlineData(true, 50, false, true)]
+    [InlineData(true, 50, true, false)]
+    [InlineData(true, 100, true, false)]
+    [InlineData(false, 50, true, false)]
+    public void VisualDisableOverrideAlwaysSuppressesBaseBlur(bool enabled, int strength, bool disabled, bool wants) =>
+        Assert.Equal(wants, BrainDrainVisualPolicy.WantsBlur(enabled, strength, disabled));
+
+    [Fact]
+    public void DisableVisualBlurDefaultsOffAndRoundTripsJson()
+    {
+        Assert.False(new AppSettings().BrainDrainDisableVisualBlur);
+        var json = Newtonsoft.Json.JsonConvert.SerializeObject(new AppSettings { BrainDrainDisableVisualBlur = true });
+        Assert.Contains("\"BrainDrainDisableVisualBlur\":true", json);
+        Assert.True(Newtonsoft.Json.JsonConvert.DeserializeObject<AppSettings>(json)!.BrainDrainDisableVisualBlur);
+    }
 }
