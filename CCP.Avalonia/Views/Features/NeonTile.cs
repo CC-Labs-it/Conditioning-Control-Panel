@@ -11,8 +11,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Features;
 
 // A sibling of the cached stock image. Card and split face still own the clipping, labels,
 // presses and hit testing, and a mod picture on one half leaves the other half independent.
-internal sealed partial class NeonTile : Control
+internal sealed partial class NeonTile : Panel
 {
+    // Keep the tube bitmap layer independent of the continually changing backlight.
+    private sealed class TubeLayer(NeonTile owner) : Control
+    {
+        public override void Render(DrawingContext dc) => owner.DrawTubes(dc);
+    }
+
+    private readonly TubeLayer _tubes;
     private readonly BeatLoop _beat;
     private readonly int _half;
     private double _seconds, _opening;
@@ -24,6 +31,7 @@ internal sealed partial class NeonTile : Control
         Key = key;
         _half = half;
         IsHitTestVisible = false;
+        Children.Add(_tubes = new TubeLayer(this));
         _beat = new BeatLoop(this, RenderAt);
         AttachedToVisualTree += (_, _) =>
         {
@@ -87,7 +95,7 @@ internal sealed partial class NeonTile : Control
     internal void RenderAt(double seconds)
     {
         _seconds = seconds;
-        InvalidateVisual();
+        _tubes.InvalidateVisual();
     }
 
     // -1 when this half is the receding corner, 0 at the diagonal, +1 when it owns the card.
@@ -96,13 +104,13 @@ internal sealed partial class NeonTile : Control
         double next = Math.Clamp(expansion * _half, -1, 1);
         if (_opening == next) return;
         _opening = next;
+        _tubes.InvalidateVisual();
         InvalidateVisual();
     }
 
-    public override void Render(DrawingContext dc)
+    private (double X, double Y, double Scale) LayoutSign()
     {
         double w = Bounds.Width, h = Bounds.Height;
-        if (w <= 0 || h <= 0) return;
         double x = w * .5, y = h * .445, scale = Math.Min(w * .86 / 120, h * .695 / 100);
         if (_half != 0)
         {
@@ -111,7 +119,20 @@ internal sealed partial class NeonTile : Control
             y = h * (.5 - _half * (.125 - .19 * grow + .24 * shrink));
             scale = Math.Min(w, h) * (.0037 + .00265 * grow - .0023 * shrink);
         }
-        Backlight(dc,w,h,x,y);
+        return (x,y,scale);
+    }
+
+    public override void Render(DrawingContext dc)
+    {
+        if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        var (x,y,_) = LayoutSign();
+        Backlight(dc,Bounds.Width,Bounds.Height,x,y);
+    }
+
+    private void DrawTubes(DrawingContext dc)
+    {
+        var (x,y,scale) = LayoutSign();
+        if (scale<=0) return;
         using var fit = dc.PushTransform(Matrix.CreateScale(scale, scale) *
             Matrix.CreateTranslation(x - 60 * scale, y - 50 * scale));
         foreach (var piece in Sign(Key))

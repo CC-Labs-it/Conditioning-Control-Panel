@@ -273,7 +273,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private void OnHostWindowProperty(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property == Window.WindowStateProperty) ApplyActiveState();
+            // Activated fires before IsActive becomes true, including when a guide dialog closes.
+            if (e.Property == Window.WindowStateProperty || e.Property == WindowBase.IsActiveProperty) ApplyActiveState();
         }
 
         private void RefreshHelp()

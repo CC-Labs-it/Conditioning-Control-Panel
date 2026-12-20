@@ -108,12 +108,12 @@ public partial class MainShellWindow
             _exploreHome.IsVisible = !book.Hidden && _exploreStep?.IsVisible!=true && !IsSessionFeatureLockActive;
             if (!_exploreHome.IsVisible) return;
             var plan = CurrentPlan();
-            int slot = plan.Suggest(book,_suggestionDate,swap);
+            int slot = plan.StartSlot(plan.Suggest(book,_suggestionDate,swap));
             var open = ActionButton("book",IconKind.BookOpen,ShowDiscoveryBook,onlyIcon:_exploreHome.Bounds.Width<740);
             if (slot<0)
             {
                 bool finished=book.Count==30;
-                int replay = plan.Replay(book,_suggestionDate);
+                int replay = plan.StartSlot(plan.Replay(book,_suggestionDate));
                 if (replay>=0)
                 {
                     _exploreHome.Child = Card(T("trophy"),plan.At(replay).Title,DiscoveryRewards.Pending(replay),open,

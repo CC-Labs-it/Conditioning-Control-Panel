@@ -195,6 +195,8 @@ public sealed class ExploreGuideTests
                     sign.IlluminateAt(1.6);
                 }
                 Proof(shell,"blue");
+                CheckLitSign(Sign("pop"));
+                CheckLitSign(Sign("drain"));
             }
             finally
             {
@@ -343,6 +345,25 @@ public sealed class ExploreGuideTests
         }
         return Task.CompletedTask;
     });
+
+    private static void CheckLitSign(NeonTile tile)
+    {
+        Assert.True(tile.IsLit);
+        using var rendered=new RenderTargetBitmap(new PixelSize((int)tile.Bounds.Width*2,(int)tile.Bounds.Height*2),new Vector(192,192));
+        rendered.Render(tile);
+        using var bytes=new MemoryStream();
+        rendered.Save(bytes,PngBitmapEncoderOptions.Default);
+        bytes.Position=0;
+        using var pixels=SKBitmap.Decode(bytes);
+        int core=0;
+        for (int x=0;x<pixels.Width;x++)
+        for (int y=0;y<pixels.Height;y++)
+        {
+            var p=pixels.GetPixel(x,y);
+            if (p.Red>212 && p.Green>205 && p.Blue>205) core++;
+        }
+        Assert.True(core>140,$"{tile.Key} tube cores lost against the backlight ({core} pixels).");
+    }
 
     private static void CheckRenderedPrompt(Window shell, DiscoveryHint hint, EffectPreview preview)
     {

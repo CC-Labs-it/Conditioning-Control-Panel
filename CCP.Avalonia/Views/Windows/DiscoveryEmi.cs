@@ -78,7 +78,7 @@ internal sealed class DiscoveryEmi : Grid
     internal static double Jump(double t)
     {
         static double Arc(double p) => p is <=0 or >=1 ? 0 : 4*p*(1-p);
-        return 14*Arc(t/.47) + 10*Arc((t-.47)/.37) + 5*Arc((t-.84)/.29);
+        return t >= 1.13 ? 0 : 14*Arc(t/.47) + 10*Arc((t-.47)/.37) + 5*Arc((t-.84)/.29);
     }
 
     internal void Animate(double t)

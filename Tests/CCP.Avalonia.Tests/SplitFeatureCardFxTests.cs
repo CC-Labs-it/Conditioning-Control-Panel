@@ -77,6 +77,14 @@ public sealed class SplitFeatureCardFxTests
             Dispatcher.UIThread.RunJobs();
             Assert.True(card.IsBreathing);
 
+            typeof(WindowBase).GetMethod("HandleDeactivated", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(shell,null);
+            Assert.False(card.IsBreathing);
+            typeof(WindowBase).GetMethod("HandleActivated", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(shell,null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(card.IsBreathing);
+
             // Reduced: no ambient loop, glow parked at its peak.
             s.MotionLevel = MotionLevel.Reduced;
             Reshow();
