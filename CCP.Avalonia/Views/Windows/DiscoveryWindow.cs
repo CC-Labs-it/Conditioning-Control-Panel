@@ -20,7 +20,7 @@ internal static class ExploreArt
     internal static string T(string key) => Loc.Get("explore_" + key);
     internal static readonly string[] Colors = ["#80E7EF", "#FF99CC", "#C1A5FF", "#8FE8B7", "#FFDA81"];
     internal static IBrush Ink(string hex) => Brush.Parse(hex);
-    private static readonly Lazy<Bitmap> Sticker = new(() =>
+    internal static readonly Lazy<Bitmap> Sticker = new(() =>
     {
         using var stream = AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/emi/guide.png"));
         return Bitmap.DecodeToWidth(stream, 260);

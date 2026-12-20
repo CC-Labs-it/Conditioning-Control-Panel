@@ -1,10 +1,10 @@
 using System;
+using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
-using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Controls.Preview;
 using ConditioningControlPanel.Localization;
 using static ConditioningControlPanel.Avalonia.Views.Windows.ExploreArt;
@@ -18,7 +18,7 @@ internal sealed class DiscoveryHint : Canvas, IDisposable
     private readonly ScrollViewer _host;
     private readonly Control _target;
     internal Border Frame { get; }
-    private readonly Border? _prompt;
+    private readonly PreviewPrompt? _prompt;
 
     internal static DiscoveryHint? Attach(Control target, ScrollViewer host)
     {
@@ -44,7 +44,7 @@ internal sealed class DiscoveryHint : Canvas, IDisposable
         Children.Add(Frame);
         if (preview)
         {
-            _prompt = Prompt();
+            _prompt = new PreviewPrompt();
             Children.Add(_prompt);
         }
         layer.Children.Add(this);
@@ -53,24 +53,48 @@ internal sealed class DiscoveryHint : Canvas, IDisposable
         Locate(null, EventArgs.Empty);
     }
 
-    private static Border Prompt()
+    // Draw the label with its plate in one pass so they clip together even while scrolling.
+    private sealed class PreviewPrompt : Control
     {
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7,0,12,0) };
-        words.Children.Add(Text(Loc.Get("label_ramp_preview"), 12, "#FFDA81"));
-        words.Children.Add(Text(T("pop_here"), 15));
-        var arrow = new Border
+        private readonly IBrush _ground = Ink("#FA21182F"), _gold = Ink("#FFD573");
+        private readonly FormattedText _title, _action;
+        private static FormattedText Line(string text, double size, IBrush ink) =>
+            new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), size, ink);
+
+        internal PreviewPrompt()
         {
-            Width = 27, Height = 27, CornerRadius = new CornerRadius(14), Background = Ink("#FFD573"),
-            Child = new IconGlyph { Kind = IconKind.ArrowDown, Size = 18, Foreground = Ink("#291830"),
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
-        };
-        return new Border
+            AutomationProperties.SetName(this, T("pop_here"));
+            _title = Line(Loc.Get("label_ramp_preview"),12,_gold);
+            _action = Line(T("pop_here"),15,Brushes.White);
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
         {
-            Background = Ink("#FA21182F"), BorderBrush = Ink("#FFD573"), BorderThickness = new Thickness(1.5),
-            CornerRadius = new CornerRadius(15), Padding = new Thickness(8,5,11,5),
-            BoxShadow = BoxShadows.Parse("0 3 10 0 #70000000"),
-            Child = Row("Auto,*,Auto", Emi(38), words, arrow)
-        };
+            double width = double.IsFinite(availableSize.Width) ? availableSize.Width : 500;
+            _title.MaxTextWidth = _action.MaxTextWidth = Math.Max(1,width-106);
+            return new Size(106+Math.Max(_title.Width,_action.Width),Math.Max(56,18+_title.Height+_action.Height));
+        }
+
+        public override void Render(DrawingContext dc)
+        {
+            double h = Bounds.Height, w = Bounds.Width;
+            if (h < 2 || w < 2) return;
+            dc.DrawRectangle(_ground,new Pen(_gold,2),new Rect(1,1,w-2,h-2),14,14);
+            var emi = Sticker.Value;
+            double scale = 40/Math.Max(emi.Size.Width,emi.Size.Height);
+            var size = new Size(emi.Size.Width*scale,emi.Size.Height*scale);
+            dc.DrawImage(emi,new Rect(29-size.Width/2,(h-size.Height)/2,size.Width,size.Height));
+            double y = (h-_title.Height-_action.Height)/2;
+            dc.DrawText(_title,new Point(56,y));
+            dc.DrawText(_action,new Point(56,y+_title.Height));
+            var tip = new Point(w-25,h/2+6);
+            dc.DrawEllipse(_gold,null,new Point(tip.X,h/2),13,13);
+            var pen = new Pen(_ground,2.2);
+            dc.DrawLine(pen,tip,tip-new Vector(0,13));
+            dc.DrawLine(pen,tip,tip-new Vector(6,6));
+            dc.DrawLine(pen,tip,tip-new Vector(-6,6));
+        }
     }
 
     private void Locate(object? sender, EventArgs e)

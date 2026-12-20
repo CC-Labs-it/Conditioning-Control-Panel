@@ -176,7 +176,7 @@ public sealed class ExploreGuideTests
             DiscoveryHint[] Hints() => shell.GetVisualDescendants().OfType<DiscoveryHint>().ToArray();
             var hint=Assert.Single(Hints());
             Assert.False(hint.IsHitTestVisible);
-            Assert.Contains(hint.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="Fai scoppiare una bolla qui");
+            Assert.Contains(hint.Children,c=>AutomationProperties.GetName(c)=="Fai scoppiare una bolla qui");
             Assert.Contains(step.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text?.Contains("a destra")==true);
             Assert.True(hint.Frame.Bounds.Width>150 && hint.Frame.Bounds.Height>100);
             Proof(shell,"pop");
@@ -259,7 +259,7 @@ public sealed class ExploreGuideTests
 
     private static void CheckRenderedPrompt(Window shell, DiscoveryHint hint, EffectPreview preview)
     {
-        var label=Assert.Single(hint.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text==ExploreArt.T("pop_here"));
+        var label=Assert.Single(hint.Children,c=>AutomationProperties.GetName(c)==ExploreArt.T("pop_here"));
         var point=label.TranslatePoint(default,shell)!.Value;
         Assert.Same(preview,shell.InputHitTest(point+new Vector(label.Bounds.Width/2,label.Bounds.Height/2)));
         var size=new PixelSize((int)Math.Ceiling(shell.Bounds.Width*2),(int)Math.Ceiling(shell.Bounds.Height*2));
@@ -270,8 +270,8 @@ public sealed class ExploreGuideTests
         bytes.Position=0;
         using var pixels=SKBitmap.Decode(bytes);
         int ink=0;
-        for (int x=(int)(2*point.X);x<(int)(2*(point.X+label.Bounds.Width));x++)
-        for (int y=(int)(2*point.Y);y<(int)(2*(point.Y+label.Bounds.Height));y++)
+        for (int x=(int)(2*(point.X+56));x<(int)(2*(point.X+label.Bounds.Width-44));x++)
+        for (int y=(int)(2*(point.Y+20));y<(int)(2*(point.Y+label.Bounds.Height-5));y++)
         {
             var p=pixels.GetPixel(x,y);
             if (p.Red>220 && p.Green>220 && p.Blue>220) ink++;
