@@ -17,7 +17,7 @@ internal sealed partial class NeonTile : Control
     private readonly int _half;
     private double _seconds, _opening;
     internal string Key { get; }
-    internal bool IsAnimating => _beat.IsTicking;
+    internal bool IsHoverPlaying => _beat.IsTicking;
 
     private NeonTile(string key, int half)
     {

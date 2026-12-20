@@ -168,12 +168,12 @@ public sealed class ExploreGuideTests
             var dvd=Assert.Single(signs,x=>x.Key=="bounce");
             shell.MouseMove(dvd.TranslatePoint(new Rect(dvd.Bounds.Size).Center,shell)!.Value);
             HeadlessFrame.Publish(shell);
-            if (DiscoveryMotion.Allowed) Assert.True(dvd.IsAnimating);
+            if (DiscoveryMotion.Allowed) Assert.True(dvd.IsHoverPlaying);
             foreach(var sign in signs) sign.RenderAt(.63);
             Proof(shell,"hover");
             shell.MouseMove(new Point(1,1));
             HeadlessFrame.Publish(shell);
-            Assert.False(dvd.IsAnimating);
+            Assert.False(dvd.IsHoverPlaying);
             foreach(var sign in signs) sign.RenderAt(0);
             var book = new DiscoveryWindow();
             book.Show(shell);
@@ -312,6 +312,18 @@ public sealed class ExploreGuideTests
             if (p.Red<100 && p.Green<80 && p.Blue<110) ink++;
         }
         Assert.True(ink>100,"The preview hint has no visible lettering.");
+        var strip=shell.FindControl<Border>("DiscoveryStep")!;
+        var instruction=Assert.Single(strip.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="Anteprima");
+        var bounds=instruction.Bounds;
+        var origin=instruction.TranslatePoint(default,shell)!.Value;
+        int letters=0;
+        for (int x=(int)(2*origin.X);x<(int)(2*(origin.X+Math.Min(bounds.Width,135)));x++)
+        for (int y=(int)(2*origin.Y);y<(int)(2*(origin.Y+bounds.Height));y++)
+        {
+            var p=pixels.GetPixel(x,y);
+            if (p.Red>220 && p.Green>220 && p.Blue>220) letters++;
+        }
+        Assert.True(letters>60,"The guide strip has no visible instruction.");
     }
 
     private static void Proof(Window window,string name)

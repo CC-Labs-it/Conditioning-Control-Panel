@@ -110,9 +110,8 @@ internal static class DiscoveryStrip
             VerticalAlignment = VerticalAlignment.Center, Margin=new Thickness(5,0,12,0), Padding=new Thickness(11,7),
             Child=Row("Auto,Auto",Symbol(IconKind.Star,16,accent,true),progress)
         };
-        return new Border
+        var backing = new Border
         {
-            MaxWidth=800, Margin=new Thickness(8,5,8,4), Padding=new Thickness(2,5,12,5),
             BorderBrush=Ink(accent), BorderThickness=new Thickness(1.7), CornerRadius=new CornerRadius(28),
             Background=new LinearGradientBrush
             {
@@ -121,8 +120,14 @@ internal static class DiscoveryStrip
                 GradientStops = { new GradientStop(Color.Parse(done ? "#235D65" : "#803165"),0),
                     new GradientStop(Color.Parse("#43245F"),.41),new GradientStop(Color.Parse("#211931"),1) }
             },
-            BoxShadow=BoxShadows.Parse("0 0 12 0 #77FF62B6"),
-            Child=Row("*,Auto,Auto",message,score,controls)
+            BoxShadow=BoxShadows.Parse("0 0 12 0 #77FF62B6"), IsHitTestVisible=false
+        };
+        var contents = Row("*,Auto,Auto",message,score,controls);
+        contents.Margin = new Thickness(4,7,14,7);
+        return new Grid
+        {
+            MaxWidth=800, Margin=new Thickness(8,5,8,4),
+            Children = { backing, contents }
         };
     }
 }

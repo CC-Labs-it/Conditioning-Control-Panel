@@ -359,7 +359,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             base.OnPropertyChanged(change);
             if (_rootBorder is null) return; // fired before the XAML loaded
-            if (change.Property == TitleAProperty) _txtTitleA.Text = TitleA ?? "";
+            if (change.Property == TitleAProperty)
+            {
+                _txtTitleA.Text = TitleA ?? "";
+                CapGrownTitle(_txtTitleA, _halfHover == true);
+            }
             else if (change.Property == TitleBProperty) _txtTitleB.Text = TitleB ?? "";
             else if (change.Property == IconAProperty) { ApplyIcon(_halfHostA, _mute[0], IconA); RefreshSigns(); }
             else if (change.Property == IconBProperty) { ApplyIcon(_halfHostB, _mute[1], IconB); RefreshSigns(); }
@@ -688,6 +692,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // ellipsis where the seam would cut it.
             double w = _contentRoot.Bounds.Width;
             bool halfA = ReferenceEquals(text, _txtTitleA);
+            if (halfA && Name is ("ComboVideoBubble" or "ComboSpiralPink") && w > 0 && _contentRoot.Bounds.Height > 0)
+            {
+                // Fit the two words between the star and the diagonal, including longer translations.
+                double inset = _cornerA == null ? 8 : 26;
+                _titlePillA.Margin = new Thickness(inset, 5, 0, 0);
+                _titlePillA.Padding = new Thickness(2, 0);
+                text.TextWrapping = TextWrapping.Wrap;
+                text.TextAlignment = TextAlignment.Center;
+                text.MaxLines = 2;
+                text.LineHeight = 11.5;
+                text.MaxWidth = Math.Max(40, grown
+                    ? (w - inset - 6) / TitleExpandedScale - 4
+                    : w * (1 - 28 / _contentRoot.Bounds.Height) - inset - 8);
+                var face = new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch);
+                double longest = 1;
+                foreach (string word in (text.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    longest = Math.Max(longest, new FormattedText(word, System.Globalization.CultureInfo.CurrentUICulture,
+                        text.FlowDirection, face, 11, Brushes.White).Width);
+                text.FontSize = Math.Clamp(11 * (text.MaxWidth - 1) / longest, 9, 11);
+                return;
+            }
             double corner = (halfA ? _cornerA : _cornerB) != null ? CornerInset - 8 : 0;
             text.MaxWidth = grown && w > 0
                 ? Math.Max(40, (w - TitlePillChrome - corner) / TitleExpandedScale)
