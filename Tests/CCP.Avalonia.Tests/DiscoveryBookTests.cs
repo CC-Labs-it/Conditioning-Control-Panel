@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Models;
+using Newtonsoft.Json;
 using ConditioningControlPanel.Services;
 using Xunit;
 
@@ -11,6 +14,35 @@ public sealed class DiscoveryBookTests : IDisposable
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("ccp-discovery-");
     private string FileName => Path.Combine(_dir.FullName, "local", "book.json");
     public void Dispose() => _dir.Delete(recursive: true);
+
+    [Fact]
+    public void UnlocksPayByChapterOnceAcrossRestartsEvenOutOfOrder()
+    {
+        var s = new AppSettings();
+        for (int i=29; i>=0; i--)
+        {
+            int expected = new[] {30,50,70,90,110}[i/6];
+            Assert.Equal(expected,DiscoveryRewards.Credit(s,i,true));
+            Assert.Equal(0,DiscoveryRewards.Credit(s,i,true));
+        }
+        var restored = JsonConvert.DeserializeObject<AppSettings>(JsonConvert.SerializeObject(s))!;
+        for (int i=0; i<30; i++) Assert.Equal(0,DiscoveryRewards.Credit(restored,i,true));
+        Assert.Equal(2100,restored.SkillPoints);
+    }
+
+    [Fact]
+    public void PreviewRespectsTheWalletCapAndCannotCreditALiveProfile()
+    {
+        var s = new AppSettings { SkillPoints=SparklePoints.Cap-7 };
+        Assert.Equal(0,DiscoveryRewards.Credit(s,0,false));
+        Assert.Equal(0,DiscoveryRewards.Credit(s,-1,true));
+        Assert.Equal(0,DiscoveryRewards.Credit(s,30,true));
+        Assert.Equal(0,s.SandboxDiscoveryClaims);
+        Assert.Equal(7,DiscoveryRewards.Credit(s,29,true));
+        Assert.Equal(0,DiscoveryRewards.Credit(s,0,true));
+        Assert.Equal(1<<29,s.SandboxDiscoveryClaims);
+        Assert.Equal(SparklePoints.Cap,s.SkillPoints);
+    }
 
     [Fact]
     public void AnySlotCanFinishOnceAndEachChapterNeedsItsOwnSix()

@@ -116,7 +116,7 @@ public partial class MainShellWindow
                 int replay = plan.Replay(book,_suggestionDate);
                 if (replay>=0)
                 {
-                    _exploreHome.Child = Card(T("trophy"),plan.At(replay).Title,open,
+                    _exploreHome.Child = Card(T("trophy"),plan.At(replay).Title,DiscoveryRewards.Pending(replay),open,
                         Button(T("replay"),()=>BeginDiscovery(replay),true));
                     return;
                 }
@@ -126,7 +126,7 @@ public partial class MainShellWindow
             }
             var other = ActionButton("swap",IconKind.ArrowShuffle,()=>RefreshDiscoveries(true),onlyIcon:true);
             var item = plan.At(slot);
-            _exploreHome.Child = Card($"{T("title")}    {book.Count}/30",item.Title,open,other,
+            _exploreHome.Child = Card($"{T("title")}    {book.Count}/30",item.Title,DiscoveryRewards.Pending(slot),open,other,
                 ActionButton("show",IconKind.Play,()=>BeginDiscovery(slot),true));
         }
         catch (Exception ex)
@@ -195,6 +195,9 @@ public partial class MainShellWindow
         void Skip() => Return(true);
         void Later() { EndDiscovery(); RefreshDiscoveries(); }
         void Unavailable() => _exploreStep.Child = Card(T("title"),T("paused"),Button(T("swap"),Skip,true),Button(T("later"),Later));
+        int reward = DiscoveryRewards.Pending(slot);
+        bool performed = false;
+        Func<bool>? restore = null;
         void Tried(Func<bool>? undo)
         {
             if (!Active()) return;
@@ -203,7 +206,21 @@ public partial class MainShellWindow
                 _targetWatch?.Dispose();
                 _targetWatch=null;
             }
-            book.Complete(slot);
+            bool celebrate = false;
+            if (!performed)
+            {
+                performed = true;
+                bool learned = book.Complete(slot);
+                reward = DiscoveryRewards.Earn(slot);
+                celebrate = learned || reward > 0;
+            }
+            else if ((restore == null) == (undo == null))
+            {
+                // Keep EMI's jump and the first receipt alive while the slider is still in use.
+                restore = undo;
+                return;
+            }
+            restore = undo;
             void Rate(bool liked)
             {
                 book.RememberPreference(slot, liked);
@@ -216,11 +233,11 @@ public partial class MainShellWindow
             void Restore()
             {
                 if (!Active()) return;
-                if (undo?.Invoke()==true) Return();
+                if (restore?.Invoke()==true) Return();
                 else Tried(null);
             }
             var buttons = undo==null ? new[] {yes,no} : new[] {ActionButton("undo",IconKind.History,Restore),yes,no};
-            _exploreStep.Child = Guide(item,book.Count,heading,buttons);
+            _exploreStep.Child = Guide(item,book.Count,heading,reward,celebrate,buttons);
         }
         _exploreHome.IsVisible=false;
         _exploreStep.IsVisible=true;
@@ -230,7 +247,7 @@ public partial class MainShellWindow
             return;
         }
         Control[] Actions() => [ActionButton("skip",IconKind.Next,Skip),ActionButton("later",IconKind.Clock,Later)];
-        _exploreStep.Child = Guide(item,book.Count,null,Actions());
+        _exploreStep.Child = Guide(item,book.Count,null,reward,false,Actions());
         try
         {
             _changingPage=true;
@@ -282,7 +299,7 @@ public partial class MainShellWindow
                     _unhookDiscovery = () => presets.DiscoveryPresetCreated -= Saved;
                     return;
                 }
-                _exploreStep.Child = Guide(item,book.Count,null,
+                _exploreStep.Child = Guide(item,book.Count,null,reward,false,
                     [ActionButton("finish",IconKind.Checkmark,()=>Tried(null),true),..Actions()]);
             }
             catch(Exception ex) { Log.Warning(ex,"Discovery target unavailable: {Key}",item.Key); Unavailable(); }

@@ -327,6 +327,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private void ApplyRestOpacity()
         {
             _depth.Refresh();
+            _neon?.Light(PaintActive && !IsLocked);
             _neon?.Hover(_hovered && !IsLocked && AmbientAllowed);
             _contentRoot.Opacity =
                 IsLocked ? 0.35
@@ -429,6 +430,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _breath = new BeatLoop(this, t =>
             {
                 double k = BeatLoop.Breath(t, ActiveBreathSeconds);
+                _neon?.IlluminateAt(t);
                 _activeGlow.Opacity = glow ? ActiveGlowMinOpacity + (ActiveGlowMaxOpacity - ActiveGlowMinOpacity) * k : 0;
                 _activeBorder.Opacity = ActiveRingMinOpacity + (ActiveRingMaxOpacity - ActiveRingMinOpacity) * k;
             });

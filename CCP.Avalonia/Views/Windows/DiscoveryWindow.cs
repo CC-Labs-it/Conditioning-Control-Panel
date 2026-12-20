@@ -48,7 +48,7 @@ internal static class ExploreArt
         }
         var prize = new Grid { Width = 88, Height = 76 };
         prize.Children.Add(disc);
-        prize.Children.Add(Emi(64));
+        prize.Children.Add(new DiscoveryEmi(64));
         foreach (var side in new[] { HorizontalAlignment.Left, HorizontalAlignment.Right })
             prize.Children.Add(new IconGlyph { Kind=IconKind.Star, Variant=IconVariant.Filled,
                 Foreground=accent, Size=18, HorizontalAlignment=side, VerticalAlignment=VerticalAlignment.Center });
@@ -82,7 +82,9 @@ internal static class ExploreArt
         return g;
     }
 
-    internal static Control Card(string title, string body, params Control[] actions)
+    internal static Control Card(string title, string body, params Control[] actions) => Card(title,body,0,actions);
+
+    internal static Control Card(string title, string body, int reward, params Control[] actions)
     {
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2, Margin = new Thickness(8,0) };
         words.Children.Add(Text(title, 12, "#FFD37A"));
@@ -93,7 +95,7 @@ internal static class ExploreArt
         {
             BorderBrush = Ink("#785A91"), Background = Ink("#271D3A"), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(14), Padding = new Thickness(9,6,10,6),
-            Child = Row("Auto,*,Auto", Emi(46), words, buttons)
+            Child = Row("Auto,*,Auto,Auto", new DiscoveryEmi(46), words, DiscoveryStrip.Reward(reward), buttons)
         };
     }
 }
@@ -136,7 +138,7 @@ internal sealed class DiscoveryWindow : Window
         var heading = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         heading.Children.Add(ExploreArt.Text(_book.Count == 30 ? ExploreArt.T("trophy") : ExploreArt.T("book"), 26));
         heading.Children.Add(ExploreArt.Text(_book.Count == 30 ? ExploreArt.T("ready") : ExploreArt.T("title"), 14, "#C6BDD9"));
-        var sticker = _book.Count == 30 ? ExploreArt.Award(5) : ExploreArt.Emi(76);
+        var sticker = _book.Count == 30 ? ExploreArt.Award(5) : new DiscoveryEmi(76);
         var hero = ExploreArt.Row("90,*,Auto", sticker, heading, ExploreArt.Text($"{_book.Count} / 30", 20, "#FFD986"));
         var tabs = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*,*") };
         for (int i=0; i<5; i++)
@@ -189,7 +191,8 @@ internal sealed class DiscoveryWindow : Window
             {
                 Padding = new Thickness(14,7), Background = ExploreArt.Ink(today ? "#342A49" : "#211D33"),
                 BorderThickness = new Thickness(1), BorderBrush = ExploreArt.Ink(today ? color : "#3C354E"),
-                CornerRadius = new CornerRadius(12), Child = ExploreArt.Row("38,*,Auto",badge,text,go)
+                CornerRadius = new CornerRadius(12), Child = ExploreArt.Row("38,*,Auto,Auto",badge,text,
+                    DiscoveryStrip.Reward(DiscoveryRewards.Pending(_plan.StartSlot(j))),go)
             });
         }
         var toggle = ExploreArt.Button(ExploreArt.T(_hidden ? "restore" : "hide"), () => { ToggleHome=true; Close(); });

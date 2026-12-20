@@ -74,7 +74,26 @@ internal static class DiscoveryStrip
         return (glyph,item.Title);
     }
 
-    internal static Control Guide(Discovery item, int count, string? completed, params Control[] actions)
+    internal static Control Reward(int amount, bool earned = false)
+    {
+        if (amount <= 0) return new Border { IsVisible = false };
+        var ink = earned ? "#472205" : "#FFDE7E";
+        var value = Text($"+{amount}",14,ink);
+        value.Margin = new Thickness(4,0,0,0);
+        var chip = new Border
+        {
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,6,0),
+            CornerRadius = new CornerRadius(14), Padding = new Thickness(9,4),
+            Background = Ink(earned ? "#FFDA6A" : "#502F20"),
+            Child = Row("Auto,Auto",Symbol(IconKind.Star,16,ink,true),value)
+        };
+        var label = Loc.Get("year_one_card_sparkles").Replace("{0}",amount.ToString());
+        AutomationProperties.SetName(chip,label);
+        ToolTip.SetTip(chip,label);
+        return chip;
+    }
+
+    internal static Control Guide(Discovery item, int count, string? completed, int reward, bool celebrate, params Control[] actions)
     {
         bool done = completed != null;
         string accent = done ? "#81FFE0" : "#FFDA6A";
@@ -85,7 +104,7 @@ internal static class DiscoveryStrip
             Background=Ink(done ? "#328E86" : "#BD3A88"), BorderBrush=Ink(accent),
             BorderThickness=new Thickness(2), BoxShadow=BoxShadows.Parse("0 0 12 1 #99FA5EB2")
         });
-        face.Children.Add(Emi(58));
+        face.Children.Add(new DiscoveryEmi(58,celebrate));
         var twinkle = Symbol(IconKind.Sparkle,18,accent,true);
         twinkle.HorizontalAlignment=HorizontalAlignment.Right;
         twinkle.VerticalAlignment=VerticalAlignment.Top;
@@ -108,7 +127,7 @@ internal static class DiscoveryStrip
         {
             Background = Ink("#660D0721"), CornerRadius = new CornerRadius(18),
             VerticalAlignment = VerticalAlignment.Center, Margin=new Thickness(5,0,12,0), Padding=new Thickness(11,7),
-            Child=Row("Auto,Auto",Symbol(IconKind.Star,16,accent,true),progress)
+            Child=Row("Auto,Auto",Symbol(IconKind.BookOpen,16,accent),progress)
         };
         var backing = new Border
         {
@@ -122,11 +141,11 @@ internal static class DiscoveryStrip
             },
             BoxShadow=BoxShadows.Parse("0 0 12 0 #77FF62B6"), IsHitTestVisible=false
         };
-        var contents = Row("*,Auto,Auto",message,score,controls);
+        var contents = Row("*,Auto,Auto,Auto",message,Reward(reward,done),score,controls);
         contents.Margin = new Thickness(4,7,14,7);
         return new Grid
         {
-            MaxWidth=800, Margin=new Thickness(8,5,8,4),
+            MaxWidth=880, Margin=new Thickness(8,5,8,4),
             Children = { backing, contents }
         };
     }

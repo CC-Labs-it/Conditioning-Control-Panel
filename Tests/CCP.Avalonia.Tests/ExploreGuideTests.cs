@@ -7,6 +7,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -134,6 +135,11 @@ public sealed class ExploreGuideTests
     [Fact]
     public void ThePromptSettlesAndThePulseIsSlowAndContinuous()
     {
+        Assert.Equal(0,DiscoveryEmi.Jump(0));
+        Assert.Equal(14,DiscoveryEmi.Jump(.235),4);
+        Assert.Equal(10,DiscoveryEmi.Jump(.655),4);
+        Assert.Equal(5,DiscoveryEmi.Jump(.985),4);
+        Assert.Equal(0,DiscoveryEmi.Jump(1.13));
         Assert.Equal(0, DiscoveryMotion.Wobble(0));
         Assert.True(DiscoveryMotion.Wobble(.08)>0);
         Assert.True(DiscoveryMotion.Wobble(.22)<0);
@@ -150,6 +156,9 @@ public sealed class ExploreGuideTests
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var oldLanguage = LocalizationManager.Instance.CurrentLanguage;
+        _ = CorePaths.UserData;
+        var profile = CoreSettings.Current;
+        int before = profile.SkillPoints, claims = profile.SandboxDiscoveryClaims;
         var shell = new MainShellWindow();
         var initial=CoreSettings.Current.BubblesFrequency;
         try
@@ -165,6 +174,34 @@ public sealed class ExploreGuideTests
                 .Where(x=>x.IsEffectivelyVisible).ToArray();
             Assert.Equal(11,signs.Select(x=>x.Key).Distinct().Count());
             Assert.All(signs,x=>Assert.False(x.IsHitTestVisible));
+            NeonTile Sign(string key) => Assert.Single(signs,x=>x.Key==key);
+            var split=Sign("wipe").FindAncestorOfType<SplitFeatureCard>()!;
+            var single=Sign("pop").FindAncestorOfType<FeatureCard>()!;
+            var prior=(split.IsActiveA,split.IsActiveB,single.IsActive);
+            split.IsActiveA=false;
+            split.IsActiveB=single.IsActive=true;
+            Assert.True(Sign("pop").IsLit && Sign("drain").IsLit);
+            Assert.False(Sign("wipe").IsLit);
+            var palette=Application.Current!.Resources;
+            var original=AmbientFxCanvas.Env.GlowColor;
+            var blue=Color.Parse("#22BCFF");
+            try
+            {
+                palette["FxGlowColor"]=blue;
+                foreach (var sign in signs)
+                {
+                    sign.Retint();
+                    Assert.Equal(blue,sign.Hue);
+                    sign.IlluminateAt(1.6);
+                }
+                Proof(shell,"blue");
+            }
+            finally
+            {
+                palette["FxGlowColor"]=original;
+                foreach (var sign in signs) sign.Retint();
+                (split.IsActiveA,split.IsActiveB,single.IsActive)=prior;
+            }
             var dvd=Assert.Single(signs,x=>x.Key=="bounce");
             shell.MouseMove(dvd.TranslatePoint(new Rect(dvd.Bounds.Size).Center,shell)!.Value);
             HeadlessFrame.Publish(shell);
@@ -236,10 +273,19 @@ public sealed class ExploreGuideTests
             HeadlessFrame.Publish(shell);
             Assert.True(CanRate());
             Assert.Empty(Hints());
+            var jumping=Assert.Single(step.GetVisualDescendants().OfType<DiscoveryEmi>());
+            Assert.Equal(DiscoveryMotion.Allowed,jumping.Celebrating);
+            jumping.Animate(.32);
+            if (SandboxNet.Active)
+            {
+                Assert.Equal(before+30,profile.SkillPoints);
+                Assert.Contains(step.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="+30");
+            }
             Proof(shell,"popped");
             shell.BeginDiscovery(0);
             HeadlessFrame.Publish(shell);
             Assert.Single(Hints());
+            Assert.DoesNotContain(step.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="+30");
             shell.ShowTab("settings");
             Assert.False(step.IsVisible);
             Assert.Empty(Hints());
@@ -258,7 +304,10 @@ public sealed class ExploreGuideTests
                 HeadlessFrame.Publish(shell);
             }
             Move();
+            var receipt = step.Child;
             Move();
+            Assert.Same(receipt,step.Child);
+            if (SandboxNet.Active) Assert.Equal(before+60,profile.SkillPoints);
             Assert.Empty(Hints());
             Assert.NotEqual(initial,CoreSettings.Current.BubblesFrequency);
             Proof(shell,"changed");
@@ -266,6 +315,7 @@ public sealed class ExploreGuideTests
             restore.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             HeadlessFrame.Publish(shell);
             Assert.Equal(initial,CoreSettings.Current.BubblesFrequency);
+            if (SandboxNet.Active) Assert.Equal(before+60,profile.SkillPoints);
             Assert.False(step.IsVisible);
             Assert.Equal("settings",shell.CurrentTab);
             shell.BeginDiscovery(1);
@@ -285,6 +335,8 @@ public sealed class ExploreGuideTests
         }
         finally
         {
+            profile.SandboxDiscoveryClaims=claims;
+            profile.SkillPoints=before;
             CoreSettings.Current.BubblesFrequency=initial;
             shell.Close();
             LocalizationManager.Instance.SetLanguage(oldLanguage);

@@ -25,7 +25,16 @@ internal sealed partial class NeonTile : Control
         _half = half;
         IsHitTestVisible = false;
         _beat = new BeatLoop(this, RenderAt);
-        DetachedFromVisualTree += (_, _) => Hover(false);
+        AttachedToVisualTree += (_, _) =>
+        {
+            CoreMods.ModChanged += PaletteChanged;
+            Retint();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            CoreMods.ModChanged -= PaletteChanged;
+            Hover(false);
+        };
     }
 
     internal static void Apply(ref NeonTile? tile, Border photo, string? name, int half = 0)
@@ -102,6 +111,7 @@ internal sealed partial class NeonTile : Control
             y = h * (.5 - _half * (.125 - .19 * grow + .24 * shrink));
             scale = Math.Min(w, h) * (.0037 + .00265 * grow - .0023 * shrink);
         }
+        Backlight(dc,w,h,x,y);
         using var fit = dc.PushTransform(Matrix.CreateScale(scale, scale) *
             Matrix.CreateTranslation(x - 60 * scale, y - 50 * scale));
         foreach (var piece in Sign(Key))

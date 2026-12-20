@@ -308,6 +308,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         /// <summary>An OFF half rests dim unless the pointer has committed a non-dashboard card to it.</summary>
         private void ApplyHalfRestOpacity(bool snapMute = false)
         {
+            _neonA?.Light(IsActiveA);
+            _neonB?.Light(IsActiveB);
             _neonA?.Hover(_halfHover == true && AmbientAllowed);
             _neonB?.Hover(_halfHover == false && AmbientAllowed);
             if (_neonA != null) _neonA.Opacity = IsActiveA ? 1 : .79;
@@ -785,6 +787,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _breath = new BeatLoop(this, t =>
             {
                 double k = BeatLoop.Breath(t, ActiveBreathSeconds);
+                if (a) _neonA?.IlluminateAt(t);
+                if (b) _neonB?.IlluminateAt(t);
                 double ring = ActiveRingMinOpacity + (ActiveRingMaxOpacity - ActiveRingMinOpacity) * k;
                 _activeGlow.Opacity = glow ? ActiveGlowMinOpacity + (ActiveGlowMaxOpacity - ActiveGlowMinOpacity) * k : 0;
                 if (a) _activeRingA.Opacity = ring;
