@@ -1,0 +1,174 @@
+using System;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Services.Safety;
+using Env = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env;
+
+namespace ConditioningControlPanel.Avalonia.Views.Features;
+
+// A sibling of the cached stock image. Card and split face still own the clipping, labels,
+// presses and hit testing, and a mod picture on one half leaves the other half independent.
+internal sealed partial class NeonTile : Control
+{
+    private readonly BeatLoop _beat;
+    private readonly int _half;
+    private double _seconds, _opening;
+    internal string Key { get; }
+    internal bool IsAnimating => _beat.IsTicking;
+
+    private NeonTile(string key, int half)
+    {
+        Key = key;
+        _half = half;
+        IsHitTestVisible = false;
+        _beat = new BeatLoop(this, RenderAt);
+        DetachedFromVisualTree += (_, _) => Hover(false);
+    }
+
+    internal static void Apply(ref NeonTile? tile, Border photo, string? name, int half = 0)
+    {
+        var (key, file) = (name, half) switch
+        {
+            ("CardFlash", 0) => ("flash", "flash"),
+            ("CardBubblePop", 0) => ("pop", "Bubble_pop"),
+            ("CardBouncingText", 0) => ("bounce", "bouncing_text"),
+            ("CardSubliminal", 0) => ("sub", "subliminal"),
+            ("CardLockCard", 0) => ("lock", "Phrase_Lock"),
+            ("ComboVideoBubble", 1) => ("video", "mandatory_videos"),
+            ("ComboVideoBubble", -1) => ("count", "Bubble_count"),
+            ("ComboSpiralPink", 1) => ("spiral", "spiral_overlay"),
+            ("ComboSpiralPink", -1) => ("pink", "Pink_filter"),
+            ("ComboMindDrain", 1) => ("wipe", "Mind_Wipers"),
+            ("ComboMindDrain", -1) => ("drain", "brain_drain"),
+            _ => ("", "")
+        };
+        if (key.Length != 0 && CoreModArt.HasOverride($"features/{file}.png")) key = "";
+        if (photo.Parent is not Grid parent) return;
+        if (tile != null && tile.Key == key)
+        {
+            photo.IsVisible = false;
+            return;
+        }
+        if (tile != null)
+        {
+            parent.Children.Remove(tile);
+            photo.IsVisible = photo.Background != null;
+            tile = null;
+        }
+        if (key.Length == 0) return;
+        tile = new NeonTile(key, half);
+        parent.Children.Insert(parent.Children.IndexOf(photo) + 1, tile);
+        photo.IsVisible = false;
+    }
+
+    internal void Hover(bool play)
+    {
+        if (play && IsEffectivelyVisible && Env.AllowAmbientLoops && !GentleVisuals.On)
+            _beat.Start();
+        else if (_beat.IsRunning)
+        {
+            _beat.Stop();
+            RenderAt(0);
+        }
+    }
+
+    internal void RenderAt(double seconds)
+    {
+        _seconds = seconds;
+        InvalidateVisual();
+    }
+
+    // -1 when this half is the receding corner, 0 at the diagonal, +1 when it owns the card.
+    internal void Sweep(double expansion)
+    {
+        double next = Math.Clamp(expansion * _half, -1, 1);
+        if (_opening == next) return;
+        _opening = next;
+        InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext dc)
+    {
+        double w = Bounds.Width, h = Bounds.Height;
+        if (w <= 0 || h <= 0) return;
+        double x = w * .5, y = h * .445, scale = Math.Min(w * .86 / 120, h * .695 / 100);
+        if (_half != 0)
+        {
+            double grow = Math.Max(0, _opening), shrink = Math.Max(0, -_opening);
+            x = w * (.5 - _half * (.235 * (1 - grow) + .145 * shrink));
+            y = h * (.5 - _half * (.125 - .19 * grow + .24 * shrink));
+            scale = Math.Min(w, h) * (.0037 + .00265 * grow - .0023 * shrink);
+        }
+        using var fit = dc.PushTransform(Matrix.CreateScale(scale, scale) *
+            Matrix.CreateTranslation(x - 60 * scale, y - 50 * scale));
+        foreach (var piece in Sign(Key))
+        {
+            var (motion, opacity) = Pose(piece.Name, _seconds);
+            using var move = dc.PushTransform(motion);
+            using var fade = dc.PushOpacity(opacity);
+            dc.DrawImage(piece.Image, new Rect(-10, -10, 140, 120));
+        }
+    }
+
+    private static (Matrix, double) Pose(string part, double seconds)
+    {
+        static Matrix Move(double x, double y) => Matrix.CreateTranslation(x, y);
+        static Matrix Turn(double x, double y, double angle) =>
+            Move(-x,-y) * Matrix.CreateRotation(angle * Math.PI / 180) * Move(x,y);
+        static Matrix Zoom(double x, double y, double scale) =>
+            Move(-x,-y) * Matrix.CreateScale(scale,scale) * Move(x,y);
+        static double Pulse(double phase) => .5 - .5 * Math.Cos(Math.Tau * phase);
+        double Wave(double period) => Pulse(seconds / period);
+        if (seconds <= 0) return (Matrix.Identity, 1);
+        double soap = Wave(1.85);
+        switch (part)
+        {
+            case "badge":
+                // Reflect at the two side walls twice for every lap between top and bottom.
+                double phase = seconds / 3.2;
+                static double Triangle(double t) => 1 - 4 * Math.Abs(t - Math.Floor(t) - .5);
+                return (Move(9 * Triangle(2 * phase + .25), -14 * Triangle(phase + .25)), 1);
+            case "leftArm":
+            case "rightArm":
+                double sweep = Pulse(Math.Min(1, (seconds / 1.65 % 1) / .85));
+                return (Turn(part == "leftArm" ? 49 : 91, 85, 36 * sweep), 1);
+            case "gleam":
+            case "shine":
+                double shine = Wave(part == "gleam" ? 1.65 : 1.8);
+                return (Move(5 * shine, -3 * shine), 1 - .9 * shine);
+            case "brain":
+                double sag = Wave(1.8);
+                return (Move(-60,-20) * Matrix.CreateScale(1 - .03 * sag, 1 + .07 * sag) * Move(60,20), 1);
+            case "drop":
+                double drip = seconds / 1.8 % 1;
+                return drip < .55
+                    ? (Zoom(59,74,1 - .45 * drip * drip) * Move(0,52 * drip * drip), Math.Clamp((.55 - drip) / .23,0,1))
+                    : (Zoom(59,74,1 - Pulse(drip)), 1 - Pulse(drip));
+            case "soapBig": return (Zoom(43,58,1 + .09 * soap) * Move(soap,-5 * soap), 1);
+            case "soapTiny": return (Move(3 * soap,-7 * soap), 1);
+            case "soapTop":
+                double pop = seconds / 1.85 % 1;
+                return pop < .45
+                    ? (Zoom(86,28,1 + .7 * pop) * Move(6 * pop,-6 * pop), Math.Clamp((.45 - pop) / .2,0,1))
+                    : (Zoom(86,28,1 - Pulse(pop)), Math.Clamp((pop - .45) / .4,0,1));
+            case "twinkle":
+            case "rays": return (Zoom(60,50,1 - .08 * soap), 1 - .52 * soap);
+            case "photo": return (Turn(60,74,7 * Wave(1.9)) * Move(3 * Wave(1.9),-4 * Wave(1.9)), 1);
+            case "backPhoto": return (Turn(56,66,-8 * Wave(1.9)), 1);
+            case "coil": return (Turn(60,51,360 * (seconds / 4.5 % 1)), 1);
+            case "heart": return (Zoom(60,43,1 + .18 * Wave(.9)), 1);
+            case "hasp": return (Turn(41,39,-11 * Wave(2)) * Move(0,-3 * Wave(2)), 1);
+            case "clap": return (Turn(21,42,12 * Pulse(Math.Min(1,(seconds / 1.9 % 1) / .65))), 1);
+            case "play": return (Zoom(60,63,1 + .18 * Wave(.95)), 1);
+            case "digits": return (Turn(52,52,9 * Wave(1.7)) * Move(0,-4 * Wave(1.7)), 1);
+            case "quote1":
+            case "quote2":
+                double time = Math.Max(0,seconds - (part == "quote1" ? 0 : .2));
+                return (Move(0,-7 * Pulse(Math.Min(1,(time / 1.7 % 1) * 2))), 1);
+            default: return (Matrix.Identity, 1);
+        }
+    }
+}

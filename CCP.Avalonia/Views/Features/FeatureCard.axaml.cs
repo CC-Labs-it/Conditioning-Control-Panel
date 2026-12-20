@@ -106,6 +106,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private Window? _hostWindow;
         private bool _hovered;
         private readonly DashboardCardDepth _depth;
+        private NeonTile? _neon;
         internal DashboardCardDepth Depth => _depth;
 
         public FeatureCard()
@@ -165,6 +166,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             };
             Loaded += (_, _) =>
             {
+                RefreshSign();
                 _depthSocket.IsVisible = DashboardDepth;
                 HookWindow(TopLevel.GetTopLevel(this) as Window);
                 Env.MotionGateChanged -= RefreshFx;
@@ -193,7 +195,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             else if (change.Property == HelpSectionIdProperty) RefreshHelpTooltip();
             else if (change.Property == TierBadgeProperty) ApplyTierBadge();
             else if (change.Property == ShowV2BadgeProperty) _v2BadgeHost.IsVisible = ShowV2Badge;
-            else if (change.Property == TeaseTierProperty) { ApplyTeaseState(); ApplyMute(0); }
+            else if (change.Property == TeaseTierProperty) { ApplyTeaseState(); RefreshSign(); ApplyMute(0); }
         }
 
         private void ApplyArt()
@@ -211,6 +213,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 : new ImageBrush(grey) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Center };
             _imgIconHost.IsVisible = src is not null;
             _glyphHost.IsVisible = src is null && !string.IsNullOrEmpty(Glyph);
+            RefreshSign();
+        }
+
+        private void RefreshSign()
+        {
+            NeonTile.Apply(ref _neon, _imgIconHost, DashboardDepth && TeaseTier == 0 && Icon != null ? Name : null);
+            if (IsLoaded)
+            {
+                ApplyRestOpacity();
+                ApplyMute(0);
+            }
         }
 
         private void ApplyTierBadge()
@@ -314,9 +327,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private void ApplyRestOpacity()
         {
             _depth.Refresh();
+            _neon?.Hover(_hovered && !IsLocked && AmbientAllowed);
             _contentRoot.Opacity =
                 IsLocked ? 0.35
-                : DimWhenInactive && !PaintActive && (DashboardDepth || !_hovered) ? 0.62
+                : DimWhenInactive && !PaintActive && (DashboardDepth || !_hovered) ? (_neon == null ? 0.62 : 0.79)
                 : 1.0;
         }
 
@@ -324,7 +338,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private void ApplyMute(int ms)
         {
             bool mute = Services.CardMuteRule.ShouldMute(DimWhenInactive, PaintActive, IsLocked, _hovered && !DashboardDepth, TeaseTier > 0);
-            _txtTitle.Opacity = mute ? 0.72 : 1.0;
+            _txtTitle.Opacity = mute && _neon == null ? 0.72 : 1.0;
             // Keep a running fade when retargeting (WPF ApplyMute :579 starts from the displayed
             // opacity); replacing Transitions cancels it and the grey layer jumps.
             var duration = TimeSpan.FromMilliseconds(ms);
@@ -469,6 +483,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 _dashboardDepth = value;
                 if (_depthSocket is null) return;
+                RefreshSign();
                 _depthSocket.IsVisible = value;
                 ApplyRestOpacity();
                 ApplyMute(0);
