@@ -144,6 +144,9 @@ public partial class MainShellWindow
         void Reveal()
         {
             if (watch.Disposed || !Available()) return;
+            // The preview extends beyond the visible portion of the rack. Scrolling the
+            // entire canvas into view can hide the bubbles the guide asks people to pop.
+            if (target is EffectPreview) return;
             Control focus = target is SuperBox super ? super.V2Toggle : target;
             focus.BringIntoView();
             if (!NavGlow.Once(focus, NavStripRules.Accent(NavSections.Studio), why: key))

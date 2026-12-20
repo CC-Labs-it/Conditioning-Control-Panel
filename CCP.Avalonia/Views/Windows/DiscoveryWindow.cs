@@ -27,6 +27,34 @@ internal static class ExploreArt
     });
 
     internal static Image Emi(int size) => new() { Source = Sticker.Value, Width = size, Height = size, Stretch = Stretch.Uniform };
+    private static readonly IconKind[] Badges = [IconKind.Rocket, IconKind.Heart, IconKind.Sparkle, IconKind.Globe, IconKind.Trophy];
+
+    internal static Control Award(int chapter)
+    {
+        var golden = chapter == 5;
+        var accent = Ink(golden ? "#FFDB72" : Colors[chapter]);
+        var size = golden ? 74 : 26;
+        var disc = new Border
+        {
+            Width = size, Height = size, CornerRadius = new CornerRadius(size / 2),
+            Background = Ink(golden ? "#624028" : "#161426"), BorderBrush = accent,
+            BorderThickness = new Thickness(golden ? 2 : 1)
+        };
+        if (!golden)
+        {
+            disc.Child = new IconGlyph { Kind = Badges[chapter], Size = 16, Foreground = accent,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            return disc;
+        }
+        var prize = new Grid { Width = 88, Height = 76 };
+        prize.Children.Add(disc);
+        prize.Children.Add(Emi(64));
+        foreach (var side in new[] { HorizontalAlignment.Left, HorizontalAlignment.Right })
+            prize.Children.Add(new IconGlyph { Kind=IconKind.Star, Variant=IconVariant.Filled,
+                Foreground=accent, Size=18, HorizontalAlignment=side, VerticalAlignment=VerticalAlignment.Center });
+        return prize;
+    }
+
     internal static TextBlock Text(string text, double size, string color = "#FFF9FF", bool bold = true) => new()
     {
         Text = text, FontSize = size, Foreground = Ink(color), TextWrapping = TextWrapping.Wrap,
@@ -108,7 +136,8 @@ internal sealed class DiscoveryWindow : Window
         var heading = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         heading.Children.Add(ExploreArt.Text(_book.Count == 30 ? ExploreArt.T("trophy") : ExploreArt.T("book"), 26));
         heading.Children.Add(ExploreArt.Text(_book.Count == 30 ? ExploreArt.T("ready") : ExploreArt.T("title"), 14, "#C6BDD9"));
-        var hero = ExploreArt.Row("90,*,Auto", ExploreArt.Emi(76), heading, ExploreArt.Text($"{_book.Count} / 30", 20, "#FFD986"));
+        var sticker = _book.Count == 30 ? ExploreArt.Award(5) : ExploreArt.Emi(76);
+        var hero = ExploreArt.Row("90,*,Auto", sticker, heading, ExploreArt.Text($"{_book.Count} / 30", 20, "#FFD986"));
         var tabs = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*,*") };
         for (int i=0; i<5; i++)
         {
@@ -124,10 +153,10 @@ internal sealed class DiscoveryWindow : Window
             b.Background = ExploreArt.Ink(i==_chapter ? "#3C3059" : "#231E34");
             var tab = new StackPanel { Spacing = 5 };
             var score = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, HorizontalAlignment=HorizontalAlignment.Center };
-            var star = IconGlyph.Of(IconKind.Star, count==6 ? IconVariant.Filled : IconVariant.Regular);
-            star.Foreground = ExploreArt.Ink(count==6 ? "#FFDB72" : ExploreArt.Colors[i]);
+            var star = IconGlyph.Of(IconKind.Star, IconVariant.Regular);
+            star.Foreground = ExploreArt.Ink(ExploreArt.Colors[i]);
             star.Width = 18;
-            score.Children.Add(star);
+            score.Children.Add(count==6 ? ExploreArt.Award(i) : star);
             score.Children.Add(ExploreArt.Text($"{count}/6",14));
             tab.Children.Add(score);
             var label=ExploreArt.Text(name,12);

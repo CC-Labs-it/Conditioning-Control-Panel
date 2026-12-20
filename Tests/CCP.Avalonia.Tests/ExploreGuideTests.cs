@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Controls.Preview;
 using ConditioningControlPanel.Controls.Preview.Scenes;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -50,6 +51,33 @@ public sealed class ExploreGuideTests
         }
         Assert.Equal(-1,basic.Suggest(book,date));
         Assert.All(Enumerable.Range(0,5), i=>Assert.True(book.IsChapterComplete(i)));
+    }
+
+    [Fact]
+    public void JumpingToTheSecondPresetRequiresSavingTheFirstAndFallbacksAreDistinct()
+    {
+        Assert.Equal(5,Free.StartSlot(11));
+        Assert.Equal(11,(Free with { HasPreset = true }).StartSlot(11));
+        foreach (bool pop in new[] { true, false })
+        foreach (bool games in new[] { true, false })
+        {
+            var plan = Free with { Pop=pop, Games=games };
+            Assert.Equal(30,Enumerable.Range(0,30).Select(i=>plan.At(i).Key).Distinct().Count());
+        }
+    }
+
+    [Fact]
+    public void GoldenEmiRotatesFavoritesAndSkipsDislikedActivities()
+    {
+        var book = DiscoveryBook.Load("");
+        var today = DateTime.Today;
+        Assert.Equal(-1,Free.Replay(book,today));
+        for (int i=0; i<30; i++) { book.Complete(i); book.RememberPreference(i,false); }
+        Assert.Equal(-1,Free.Replay(book,today));
+        book.RememberPreference(2,true);
+        book.RememberPreference(8,true);
+        Assert.NotEqual(Free.Replay(book,today),Free.Replay(book,today.AddDays(1)));
+        Assert.Equal(2,(Free with { Busy=true }).Replay(book,today));
     }
 
     [Fact]
@@ -123,11 +151,31 @@ public sealed class ExploreGuideTests
             HeadlessFrame.Publish(book);
             Proof(book,"book");
             book.Close();
+            var complete=DiscoveryBook.Load("");
+            for(int i=0;i<30;i++) complete.Complete(i);
+            var earned=new DiscoveryWindow(complete,Free,-1,false);
+            earned.Show(shell);
+            HeadlessFrame.Publish(earned);
+            Proof(earned,"trophy");
+            earned.Close();
             shell.BeginDiscovery(0);
             HeadlessFrame.Publish(shell);
             Assert.Equal("studio",shell.CurrentTab);
             Assert.Equal("bubbles",shell.StudioRack!.SelectedRackKey);
+            var bubbles=shell.StudioRack.FindControl<Control>("PanelBubblePop")!;
+            var preview=Assert.Single(bubbles.GetVisualDescendants().OfType<EffectPreview>());
+            var scene=Assert.IsType<BubblesPreviewScene>(preview.SceneInstance);
+            scene.Start();
+            for(int i=0;i<30;i++) scene.Tick(1/30d);
+            preview.InvalidateVisual();
+            HeadlessFrame.Publish(shell);
             Proof(shell,"pop");
+            bool CanRate() => step.GetVisualDescendants().OfType<Button>().Any(b=>AutomationProperties.GetName(b)==ExploreArt.T("liked"));
+            Assert.False(CanRate());
+            var visible=scene.Items.First(b=>b.Opacity>0.1);
+            preview.Click(new Point(preview.ScreenRect.X+visible.CenterXPx,preview.ScreenRect.Y+visible.CenterYPx));
+            HeadlessFrame.Publish(shell);
+            Assert.True(CanRate());
             shell.ShowTab("settings");
             Assert.False(step.IsVisible);
             shell.BeginDiscovery(1);
@@ -157,6 +205,15 @@ public sealed class ExploreGuideTests
             HeadlessFrame.Publish(shell);
             shell.StudioRack.FocusRackEntry("flash");
             Assert.False(step.IsVisible);
+            var missing=new System.Collections.Generic.List<string>();
+            foreach(var route in Enumerable.Range(1,29).Select(Free.At).Where(r=>r.IsStudio))
+            {
+                shell.OpenStudioModule(route.Rack!);
+                HeadlessFrame.Publish(shell);
+                using var watch=shell.FocusDiscovery(route.Key,_=>{});
+                if (watch==null) missing.Add(route.Key);
+            }
+            Assert.Empty(missing);
         }
         finally
         {
@@ -172,7 +229,7 @@ public sealed class ExploreGuideTests
         var size=new PixelSize((int)Math.Ceiling(window.Bounds.Width*2),(int)Math.Ceiling(window.Bounds.Height*2));
         using var bmp=new RenderTargetBitmap(size,new Vector(192,192));
         bmp.Render(window);
-        bmp.Save(Path.Combine(dir,name+".png"));
+        bmp.Save(Path.Combine(dir,name+".png"),PngBitmapEncoderOptions.Default);
         File.AppendAllText(Path.Combine(dir,"views.log"),$"{name} pid={Environment.ProcessId} {size}\n");
     }
 }

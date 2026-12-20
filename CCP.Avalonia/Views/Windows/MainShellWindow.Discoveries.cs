@@ -96,7 +96,7 @@ public partial class MainShellWindow
                 EndDiscovery();
                 var file = id.Length==0 ? "local" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
                 _exploreIdentity = id;
-                _discoveries = DiscoveryBook.Load(RenderProof.Rendering ? "" :
+                _discoveries = DiscoveryBook.Load(RenderProof.Rendering || !CoreSettings.HasProvider ? "" :
                     Path.Combine(CorePaths.UserData,"discoveries",file+".json"));
                 if (CoreSettings.HasProvider)
                     _discoveries.OnFirstVisit(() => DiscoveryPlan.Recognize(_discoveries, CoreSettings.Current));
@@ -115,6 +115,13 @@ public partial class MainShellWindow
             if (slot<0)
             {
                 bool finished=book.Count==30;
+                int replay = plan.Replay(book,_suggestionDate);
+                if (replay>=0)
+                {
+                    _exploreHome.Child = Card(T("trophy"),plan.At(replay).Title,open,
+                        Button(T("replay"),()=>BeginDiscovery(replay),true));
+                    return;
+                }
                 _exploreHome.Child = Card(T(finished ? "trophy" : "title"), T(finished ? "ready" : "paused"),
                     Button(T("book"),ShowDiscoveryBook,true));
                 return;
@@ -178,7 +185,9 @@ public partial class MainShellWindow
     {
         if (_exploreStep==null || _exploreHome==null || _discoveries is not { } book || slot<0 || slot>=30) return;
         EndDiscovery();
-        var item = CurrentPlan().At(slot);
+        var plan = CurrentPlan();
+        slot = plan.StartSlot(slot);
+        var item = plan.At(slot);
         int generation = _guideGeneration;
         bool Active() => generation==_guideGeneration && _exploreIdentity==(CoreAccount.UnifiedUserId ?? "");
         void Return(bool swap=false)
@@ -246,13 +255,9 @@ public partial class MainShellWindow
                     studio.DiscoveryRackChanged += Later;
                     _unhookDiscovery = () => studio.DiscoveryRackChanged -= Later;
                 }
-                if (item.IsStudio)
+                var alreadyCentered = item.Key=="center" && CoreSettings.Current.FlashAvoidCenter;
+                if (item.IsStudio && !alreadyCentered)
                 {
-                    if (item.Key=="center" && CoreSettings.Current.FlashAvoidCenter)
-                    {
-                        Tried(null);
-                        return;
-                    }
                     _targetWatch = FocusDiscovery(item.Key,Tried);
                     if (_targetWatch==null) Unavailable();
                     return;
@@ -262,6 +267,8 @@ public partial class MainShellWindow
                     ? this.FindControl<Control>(item.Anchor) : root?.FindControl<Control>(item.Anchor);
                 if (item.Key=="look")
                     target = StudioRackIfCreated?.FindControl<Control>("PanelBubblePop")?.FindControl<Control>("BubbleLookRow");
+                if (alreadyCentered)
+                    _targetWatch = FocusDiscovery(item.Key,Tried);
                 if (target is { IsEffectivelyVisible:true })
                 {
                     target.BringIntoView();
