@@ -999,7 +999,9 @@
          Nothing here may grow: every unit taken from row 0 comes off the web view's slot. -->
     <!-- The fold (WPF :1022): row 0 is the browser card, row 1 the space it gives back when
          folded; MainShellWindow.DashboardFold.cs swaps the two heights. -->
-    <Grid x:Name="BrowserColumn" Grid.Column="2" Grid.Row="1" Margin="5">
+    <Grid Grid.Column="2" Grid.Row="1" RowDefinitions="Auto,*">
+    <Border x:Name="DiscoveryHome" Margin="5,5,5,2" IsVisible="False"/>
+    <Grid x:Name="BrowserColumn" Grid.Row="1" Margin="5">
       <Grid.RowDefinitions>
         <RowDefinition Height="*"/>
         <RowDefinition Height="0"/>
@@ -1537,6 +1539,7 @@
       </Border>
     </Grid>
 
+    </Grid>
     <!-- Row 2 (Auto) is empty since WPF acd51fcf9: the quick bubbles live on the account
          strip's one line, and the row's height went back to the mosaic. -->
 

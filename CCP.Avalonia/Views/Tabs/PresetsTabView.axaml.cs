@@ -640,6 +640,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>WPF PromptSaveNewPreset minus the prompt. Null when the name is taken.</summary>
+        internal event Action? DiscoveryPresetCreated;
+
         internal Preset? SaveNewPreset(string name)
         {
             var s = CoreSettings.Current;
@@ -650,6 +652,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             s.CurrentPresetName = name;
             CoreSettings.Save();
             SelectPreset(preset);
+            DiscoveryPresetCreated?.Invoke();
             Serilog.Log.Information("Created new preset: {Name}", name);
             return preset;
         }
