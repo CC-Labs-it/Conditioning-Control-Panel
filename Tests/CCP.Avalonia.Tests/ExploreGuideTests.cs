@@ -15,6 +15,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Controls.Preview;
 using ConditioningControlPanel.Controls.Preview.Scenes;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using SkiaSharp;
@@ -135,6 +136,7 @@ public sealed class ExploreGuideTests
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
+        var oldLanguage = LocalizationManager.Instance.CurrentLanguage;
         var shell = new MainShellWindow();
         var initial=CoreSettings.Current.BubblesFrequency;
         try
@@ -158,6 +160,8 @@ public sealed class ExploreGuideTests
             HeadlessFrame.Publish(earned);
             Proof(earned,"trophy");
             earned.Close();
+            LocalizationManager.Instance.SetLanguage("it");
+            HeadlessFrame.Publish(shell);
             shell.BeginDiscovery(0);
             HeadlessFrame.Publish(shell);
             Assert.Equal("studio",shell.CurrentTab);
@@ -169,20 +173,45 @@ public sealed class ExploreGuideTests
             for(int i=0;i<30;i++) scene.Tick(1/30d);
             preview.InvalidateVisual();
             HeadlessFrame.Publish(shell);
+            DiscoveryHint[] Hints() => shell.GetVisualDescendants().OfType<DiscoveryHint>().ToArray();
+            var hint=Assert.Single(Hints());
+            Assert.False(hint.IsHitTestVisible);
+            Assert.Contains(hint.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="Fai scoppiare una bolla qui");
+            Assert.Contains(step.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text?.Contains("a destra")==true);
+            Assert.True(hint.Frame.Bounds.Width>150 && hint.Frame.Bounds.Height>100);
             Proof(shell,"pop");
+            var host=preview.FindAncestorOfType<ScrollViewer>()!;
+            var initialOffset=host.Offset;
+            host.Offset=new Vector(0,200);
+            HeadlessFrame.Publish(shell);
+            Assert.True(host.Offset.Y>initialOffset.Y);
+            Assert.InRange(hint.Frame.Bounds.Top,0,20);
+            Assert.True(hint.Frame.Bounds.Bottom<=host.Bounds.Height);
+            Proof(shell,"scrolled");
+            host.Offset=initialOffset;
+            HeadlessFrame.Publish(shell);
             bool CanRate() => step.GetVisualDescendants().OfType<Button>().Any(b=>AutomationProperties.GetName(b)==ExploreArt.T("liked"));
             Assert.False(CanRate());
+            preview.Click(new Point(-1,-1));
+            Assert.Single(Hints());
             var visible=scene.Items.First(b=>b.Opacity>0.1);
             preview.Click(new Point(preview.ScreenRect.X+visible.CenterXPx,preview.ScreenRect.Y+visible.CenterYPx));
             HeadlessFrame.Publish(shell);
             Assert.True(CanRate());
+            Assert.Empty(Hints());
+            Proof(shell,"popped");
+            shell.BeginDiscovery(0);
+            HeadlessFrame.Publish(shell);
+            Assert.Single(Hints());
             shell.ShowTab("settings");
             Assert.False(step.IsVisible);
+            Assert.Empty(Hints());
             shell.BeginDiscovery(1);
             HeadlessFrame.Publish(shell);
             Assert.True(step.IsVisible);
             Assert.Equal("bubbles",shell.StudioRack.SelectedRackKey);
             var slider=shell.StudioRack.FindControl<Control>("PanelBubblePop")!.FindControl<Slider>("SliderFreq")!;
+            Assert.Single(Hints());
             Proof(shell,"rate");
             void Move()
             {
@@ -193,6 +222,7 @@ public sealed class ExploreGuideTests
             }
             Move();
             Move();
+            Assert.Empty(Hints());
             Assert.NotEqual(initial,CoreSettings.Current.BubblesFrequency);
             Proof(shell,"changed");
             var restore=Assert.Single(step.GetVisualDescendants().OfType<Button>(),b=>AutomationProperties.GetName(b)==ExploreArt.T("undo"));
@@ -205,6 +235,7 @@ public sealed class ExploreGuideTests
             HeadlessFrame.Publish(shell);
             shell.StudioRack.FocusRackEntry("flash");
             Assert.False(step.IsVisible);
+            Assert.Empty(Hints());
             var missing=new System.Collections.Generic.List<string>();
             foreach(var route in Enumerable.Range(1,29).Select(Free.At).Where(r=>r.IsStudio))
             {
@@ -219,6 +250,7 @@ public sealed class ExploreGuideTests
         {
             CoreSettings.Current.BubblesFrequency=initial;
             shell.Close();
+            LocalizationManager.Instance.SetLanguage(oldLanguage);
         }
         return Task.CompletedTask;
     });

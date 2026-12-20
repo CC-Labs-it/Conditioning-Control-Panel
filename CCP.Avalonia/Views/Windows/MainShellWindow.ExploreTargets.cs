@@ -82,14 +82,16 @@ public partial class MainShellWindow
         void Done(Func<bool>? undo = null)
         {
             if (watch.Disposed || !Available()) return;
+            watch.FinishHint();
             if (target is not Slider) watch.Dispose();
             tried(undo);
         }
 
         switch (target)
         {
-            case EffectPreview { PageWideEnough: true, SceneInstance: BubblesPreviewScene bubbles }:
+            case EffectPreview { PageWideEnough: true, SceneInstance: BubblesPreviewScene bubbles } desktop:
                 if (!settings.BubblesClickable || EffectPreview.GateNow().PanelQuiet) return null;
+                desktop.Poke();
                 void Hit() => Done();
                 bubbles.BubbleHit += Hit;
                 watch.Unhook = () => bubbles.BubbleHit -= Hit;
@@ -143,13 +145,12 @@ public partial class MainShellWindow
 
         void Reveal()
         {
-            if (watch.Disposed || !Available()) return;
-            // The preview extends beyond the visible portion of the rack. Scrolling the
-            // entire canvas into view can hide the bubbles the guide asks people to pop.
-            if (target is EffectPreview) return;
+            if (watch.HintFinished || !Available()) return;
             Control focus = target is SuperBox super ? super.V2Toggle : target;
-            focus.BringIntoView();
-            if (!NavGlow.Once(focus, NavStripRules.Accent(NavSections.Studio), why: key))
+            if (focus is not EffectPreview) focus.BringIntoView();
+            watch.Hint = DiscoveryHint.Attach(focus);
+            if (watch.Hint == null && focus is not EffectPreview &&
+                !NavGlow.Once(focus, NavStripRules.Accent(NavSections.Studio), why: key))
                 focus.Focus(NavigationMethod.Tab);
         }
         if (expanded)
@@ -234,10 +235,19 @@ public partial class MainShellWindow
     private sealed class DiscoveryWatch : IDisposable
     {
         internal Action? Unhook;
+        internal DiscoveryHint? Hint;
+        internal bool HintFinished { get; private set; }
+        internal void FinishHint()
+        {
+            HintFinished = true;
+            Hint?.Dispose();
+            Hint = null;
+        }
         internal bool Disposed { get; private set; }
         public void Dispose()
         {
             Disposed = true;
+            FinishHint();
             Unhook?.Invoke();
             Unhook = null;
         }

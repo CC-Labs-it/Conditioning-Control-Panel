@@ -230,7 +230,8 @@ public partial class MainShellWindow
         }
         var cancel = Button(T("later"),Later);
         var skip = Button(T("skip"),Skip);
-        _exploreStep.Child = Card($"EMI   ·   {T("c"+(slot/6+1))}",item.Title,skip,cancel);
+        var instruction = item.Key == "pop" ? T("pop_right") : item.Title;
+        _exploreStep.Child = Card($"EMI   ·   {T("c"+(slot/6+1))}",instruction,skip,cancel);
         try
         {
             _changingPage=true;
