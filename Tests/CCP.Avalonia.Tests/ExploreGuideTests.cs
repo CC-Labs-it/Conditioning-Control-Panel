@@ -13,6 +13,8 @@ using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Avalonia.Views.Features;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Controls.Preview;
 using ConditioningControlPanel.Controls.Preview.Scenes;
 using ConditioningControlPanel.Localization;
@@ -130,6 +132,17 @@ public sealed class ExploreGuideTests
     }
 
     [Fact]
+    public void ThePromptSettlesAndThePulseIsSlowAndContinuous()
+    {
+        Assert.Equal(0, DiscoveryMotion.Wobble(0));
+        Assert.True(DiscoveryMotion.Wobble(.08)>0);
+        Assert.True(DiscoveryMotion.Wobble(.22)<0);
+        Assert.Equal(0, DiscoveryMotion.Wobble(.9));
+        Assert.Equal(DiscoveryMotion.Pulse(0),DiscoveryMotion.Pulse(2.1),5);
+        Assert.True(DiscoveryMotion.Pulse(1.05)>.90);
+    }
+
+    [Fact]
     public Task NativeHomeBookAndStudioStayConnected() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
@@ -148,6 +161,20 @@ public sealed class ExploreGuideTests
             Assert.True(card.IsVisible);
             Assert.False(step.IsVisible);
             Proof(shell,"home");
+            var signs = shell.TabRoot("settings")!.GetVisualDescendants().OfType<NeonTile>()
+                .Where(x=>x.IsEffectivelyVisible).ToArray();
+            Assert.Equal(11,signs.Select(x=>x.Key).Distinct().Count());
+            Assert.All(signs,x=>Assert.False(x.IsHitTestVisible));
+            var dvd=Assert.Single(signs,x=>x.Key=="bounce");
+            shell.MouseMove(dvd.TranslatePoint(new Rect(dvd.Bounds.Size).Center,shell)!.Value);
+            HeadlessFrame.Publish(shell);
+            if (DiscoveryMotion.Allowed) Assert.True(dvd.IsAnimating);
+            foreach(var sign in signs) sign.RenderAt(.63);
+            Proof(shell,"hover");
+            shell.MouseMove(new Point(1,1));
+            HeadlessFrame.Publish(shell);
+            Assert.False(dvd.IsAnimating);
+            foreach(var sign in signs) sign.RenderAt(0);
             var book = new DiscoveryWindow();
             book.Show(shell);
             HeadlessFrame.Publish(book);
@@ -162,6 +189,7 @@ public sealed class ExploreGuideTests
             earned.Close();
             LocalizationManager.Instance.SetLanguage("it");
             HeadlessFrame.Publish(shell);
+            Proof(shell,"italian");
             shell.BeginDiscovery(0);
             HeadlessFrame.Publish(shell);
             Assert.Equal("studio",shell.CurrentTab);
@@ -176,8 +204,10 @@ public sealed class ExploreGuideTests
             DiscoveryHint[] Hints() => shell.GetVisualDescendants().OfType<DiscoveryHint>().ToArray();
             var hint=Assert.Single(Hints());
             Assert.False(hint.IsHitTestVisible);
-            Assert.Contains(hint.Children,c=>AutomationProperties.GetName(c)=="Fai scoppiare una bolla qui");
-            Assert.Contains(step.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text?.Contains("a destra")==true);
+            Assert.Contains(hint.Children,c=>AutomationProperties.GetName(c)=="Clicca una bolla");
+            Assert.Contains(step.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="Anteprima");
+            Assert.Contains(step.GetVisualDescendants(),t=>t is IconGlyph);
+            Assert.Equal(DiscoveryMotion.Allowed,hint.Pulse.IsPulsing);
             Assert.True(hint.Frame.Bounds.Width>150 && hint.Frame.Bounds.Height>100);
             Proof(shell,"pop");
             CheckRenderedPrompt(shell,hint,preview);
@@ -190,6 +220,11 @@ public sealed class ExploreGuideTests
             Assert.True(hint.Frame.Bounds.Bottom<=host.Bounds.Height);
             Proof(shell,"scrolled");
             CheckRenderedPrompt(shell,hint,preview);
+            var empty=preview.TranslatePoint(preview.RasterBand.TopLeft+new Vector(8,10),shell)!.Value;
+            shell.MouseDown(empty,MouseButton.Left);
+            shell.MouseUp(empty,MouseButton.Left);
+            Assert.True(hint.Pulse.Ended);
+            Assert.False(hint.Pulse.IsPulsing);
             host.Offset=initialOffset;
             HeadlessFrame.Publish(shell);
             bool CanRate() => step.GetVisualDescendants().OfType<Button>().Any(b=>AutomationProperties.GetName(b)==ExploreArt.T("liked"));
@@ -270,11 +305,11 @@ public sealed class ExploreGuideTests
         bytes.Position=0;
         using var pixels=SKBitmap.Decode(bytes);
         int ink=0;
-        for (int x=(int)(2*(point.X+56));x<(int)(2*(point.X+label.Bounds.Width-44));x++)
-        for (int y=(int)(2*(point.Y+20));y<(int)(2*(point.Y+label.Bounds.Height-5));y++)
+        for (int x=(int)(2*(point.X+69));x<(int)(2*(point.X+label.Bounds.Width-52));x++)
+        for (int y=(int)(2*(point.Y+15));y<(int)(2*(point.Y+label.Bounds.Height-18));y++)
         {
             var p=pixels.GetPixel(x,y);
-            if (p.Red>220 && p.Green>220 && p.Blue>220) ink++;
+            if (p.Red<100 && p.Green<80 && p.Blue<110) ink++;
         }
         Assert.True(ink>100,"The preview hint has no visible lettering.");
     }

@@ -16,6 +16,7 @@ using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.UI;
 using Serilog;
 using static ConditioningControlPanel.Avalonia.Views.Windows.ExploreArt;
+using static ConditioningControlPanel.Avalonia.Views.Windows.DiscoveryStrip;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
@@ -108,10 +109,7 @@ public partial class MainShellWindow
             if (!_exploreHome.IsVisible) return;
             var plan = CurrentPlan();
             int slot = plan.Suggest(book,_suggestionDate,swap);
-            var open = Button(T("book"), ShowDiscoveryBook);
-            if (_exploreHome.Bounds.Width < 680)
-                open.Content = IconGlyph.Of(IconKind.Star,IconVariant.Filled);
-            ToolTip.SetTip(open,T("book"));
+            var open = ActionButton("book",IconKind.BookOpen,ShowDiscoveryBook,onlyIcon:_exploreHome.Bounds.Width<740);
             if (slot<0)
             {
                 bool finished=book.Count==30;
@@ -126,12 +124,10 @@ public partial class MainShellWindow
                     Button(T("book"),ShowDiscoveryBook,true));
                 return;
             }
-            var other = Button(T("swap"), () => RefreshDiscoveries(true));
-            if (_exploreHome.Bounds.Width < 750) other.Content = "↻";
-            ToolTip.SetTip(other,T("swap"));
+            var other = ActionButton("swap",IconKind.ArrowShuffle,()=>RefreshDiscoveries(true),onlyIcon:true);
             var item = plan.At(slot);
             _exploreHome.Child = Card($"{T("title")}    {book.Count}/30",item.Title,open,other,
-                Button(T("show"),()=>BeginDiscovery(slot),true));
+                ActionButton("show",IconKind.Play,()=>BeginDiscovery(slot),true));
         }
         catch (Exception ex)
         {
@@ -202,6 +198,11 @@ public partial class MainShellWindow
         void Tried(Func<bool>? undo)
         {
             if (!Active()) return;
+            if (!item.IsStudio || item.Key=="center")
+            {
+                _targetWatch?.Dispose();
+                _targetWatch=null;
+            }
             book.Complete(slot);
             void Rate(bool liked)
             {
@@ -209,17 +210,17 @@ public partial class MainShellWindow
                 Return();
             }
             string heading = book.Count==30 ? T("trophy") : book.IsChapterComplete(slot/6)
-                ? "★  "+T("c"+(slot/6+1)) : T("done");
-            var yes = Button(T("liked"),()=>Rate(true),true);
-            var no = Button(T("disliked"),()=>Rate(false));
+                ? T("c"+(slot/6+1)) : T("done");
+            var yes = ActionButton("liked",IconKind.Heart,()=>Rate(true),true);
+            var no = ActionButton("disliked",IconKind.Dismiss,()=>Rate(false));
             void Restore()
             {
                 if (!Active()) return;
                 if (undo?.Invoke()==true) Return();
                 else Tried(null);
             }
-            var buttons = undo==null ? new[] {yes,no} : new[] {Button(T("undo"), Restore),yes,no};
-            _exploreStep.Child = Card($"{heading}    {book.Count}/30",item.Title,buttons);
+            var buttons = undo==null ? new[] {yes,no} : new[] {ActionButton("undo",IconKind.History,Restore),yes,no};
+            _exploreStep.Child = Guide(item,book.Count,heading,buttons);
         }
         _exploreHome.IsVisible=false;
         _exploreStep.IsVisible=true;
@@ -228,10 +229,8 @@ public partial class MainShellWindow
             Unavailable();
             return;
         }
-        var cancel = Button(T("later"),Later);
-        var skip = Button(T("skip"),Skip);
-        var instruction = item.Key == "pop" ? T("pop_right") : item.Title;
-        _exploreStep.Child = Card($"EMI   ·   {T("c"+(slot/6+1))}",instruction,skip,cancel);
+        Control[] Actions() => [ActionButton("skip",IconKind.Next,Skip),ActionButton("later",IconKind.Clock,Later)];
+        _exploreStep.Child = Guide(item,book.Count,null,Actions());
         try
         {
             _changingPage=true;
@@ -273,7 +272,8 @@ public partial class MainShellWindow
                 if (target is { IsEffectivelyVisible:true })
                 {
                     target.BringIntoView();
-                    NavGlow.Once(target,Color.Parse("#FFCC71"),why:item.Key);
+                    _targetWatch = DiscoveryMotion.Mark(target);
+                    if (_targetWatch==null) NavGlow.Once(target,Color.Parse("#FFCC71"),why:item.Key);
                 }
                 if (item.SavePreset && root is PresetsTabView presets)
                 {
@@ -282,8 +282,8 @@ public partial class MainShellWindow
                     _unhookDiscovery = () => presets.DiscoveryPresetCreated -= Saved;
                     return;
                 }
-                _exploreStep.Child = Card(item.Title,T("observe"),Button(T("finish"),()=>Tried(null),true),
-                    Button(T("skip"),Skip),Button(T("later"),Later));
+                _exploreStep.Child = Guide(item,book.Count,null,
+                    [ActionButton("finish",IconKind.Checkmark,()=>Tried(null),true),..Actions()]);
             }
             catch(Exception ex) { Log.Warning(ex,"Discovery target unavailable: {Key}",item.Key); Unavailable(); }
         },DispatcherPriority.Background);
