@@ -27,7 +27,7 @@ internal sealed partial class NeonTile
         if (IsLit == on) return;
         IsLit = on;
         _phase = 0;
-        InvalidateVisual();
+        _light.InvalidateVisual();
     }
 
     // Share the enclosing card's existing 30 Hz ring clock. The glass itself only moves on hover.
@@ -37,7 +37,7 @@ internal sealed partial class NeonTile
         double phase = GentleVisuals.On || !Env.AllowAmbientLoops ? 0 : seconds * Math.Tau / 7;
         if (_phase == phase) return;
         _phase = phase;
-        InvalidateVisual();
+        _light.InvalidateVisual();
     }
 
     private void PaletteChanged(object? sender, ModPackage mod)
@@ -66,7 +66,7 @@ internal sealed partial class NeonTile
             RadiusY = new RelativeScalar(.5,RelativeUnit.Relative),
             GradientStops = { new(Tint(245),0), new(Tint(146),.36), new(Tint(0),1) }
         };
-        InvalidateVisual();
+        _light.InvalidateVisual();
     }
 
     private void Backlight(DrawingContext dc, double w, double h, double x, double y)
@@ -75,7 +75,6 @@ internal sealed partial class NeonTile
         dc.DrawRectangle(Glass,null,plate);
         if (!IsLit || _pool == null) return;
         dc.DrawRectangle(_edge,null,plate);
-        using var clip = dc.PushClip(plate);
         double turn = _phase + .36 * Key.Length;
         double rx = w * .52 * Math.Cos(turn), ry = h * .49 * Math.Sin(turn);
         dc.DrawEllipse(_pool,null,new Point(x+rx,y+ry),w*.68,h*.61);

@@ -14,12 +14,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Features;
 internal sealed partial class NeonTile : Panel
 {
     // Keep the tube bitmap layer independent of the continually changing backlight.
-    private sealed class TubeLayer(NeonTile owner) : Control
+    private sealed class Layer(Action<DrawingContext> draw) : Control
     {
-        public override void Render(DrawingContext dc) => owner.DrawTubes(dc);
+        public override void Render(DrawingContext dc) => draw(dc);
     }
 
-    private readonly TubeLayer _tubes;
+    private readonly Layer _light, _tubes;
     private readonly BeatLoop _beat;
     private readonly int _half;
     private double _seconds, _opening;
@@ -31,7 +31,8 @@ internal sealed partial class NeonTile : Panel
         Key = key;
         _half = half;
         IsHitTestVisible = false;
-        Children.Add(_tubes = new TubeLayer(this));
+        Children.Add(_light = new Layer(DrawLight) { ClipToBounds = true });
+        Children.Add(_tubes = new Layer(DrawTubes));
         _beat = new BeatLoop(this, RenderAt);
         AttachedToVisualTree += (_, _) =>
         {
@@ -105,7 +106,7 @@ internal sealed partial class NeonTile : Panel
         if (_opening == next) return;
         _opening = next;
         _tubes.InvalidateVisual();
-        InvalidateVisual();
+        _light.InvalidateVisual();
     }
 
     private (double X, double Y, double Scale) LayoutSign()
@@ -122,7 +123,7 @@ internal sealed partial class NeonTile : Panel
         return (x,y,scale);
     }
 
-    public override void Render(DrawingContext dc)
+    private void DrawLight(DrawingContext dc)
     {
         if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
         var (x,y,_) = LayoutSign();
