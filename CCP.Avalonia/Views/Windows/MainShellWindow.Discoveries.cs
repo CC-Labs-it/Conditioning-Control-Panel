@@ -77,11 +77,12 @@ public partial class MainShellWindow
         var s = CoreSettings.Current;
         bool games = !LeashBlocksGames && !PanelDoorLink.RefusedNow("play");
         bool prime = CoreEntitlement.HasLab, basic = prime || CoreEntitlement.HasPremium;
-        bool Available(string id) => games && CoreAccount.IsLoggedIn && LauncherWindow.CanStartGame(id);
+        bool Available(string id) => games && CoreAccount.IsLoggedIn && LauncherWindow.CanStartGame(id)
+            && LauncherWindow.Destinations.TryGetValue(id, out var game) && !game.Locked();
         return new(basic, prime, s.BubblesClickable && !CoreSession.IsEngineRunning,
             s.FlashClickable, Screens.All.Count>1, games,
             (basic || CoreEntitlement.IsFreeToday("dtrh")) && Available("dtrh"),
-            prime && Available("race"),prime && Available("arcademy"),s.UserPresets.Count>0);
+            prime && Available("race"),prime && Available("arcademy"),s.UserPresets.Count>0,CoreSession.IsEngineRunning);
     }
 
     private void RefreshDiscoveries(bool swap=false)
@@ -108,15 +109,18 @@ public partial class MainShellWindow
             var plan = CurrentPlan();
             int slot = plan.Suggest(book,_suggestionDate,swap);
             var open = Button(T("book"), ShowDiscoveryBook);
-            open.Content = IconGlyph.Of(IconKind.Star,IconVariant.Filled);
+            if (_exploreHome.Bounds.Width < 680)
+                open.Content = IconGlyph.Of(IconKind.Star,IconVariant.Filled);
             ToolTip.SetTip(open,T("book"));
             if (slot<0)
             {
-                _exploreHome.Child = Card(T("trophy"), T("ready"), Button(T("book"),ShowDiscoveryBook,true));
+                bool finished=book.Count==30;
+                _exploreHome.Child = Card(T(finished ? "trophy" : "title"), T(finished ? "ready" : "paused"),
+                    Button(T("book"),ShowDiscoveryBook,true));
                 return;
             }
             var other = Button(T("swap"), () => RefreshDiscoveries(true));
-            other.Content = "↻";
+            if (_exploreHome.Bounds.Width < 750) other.Content = "↻";
             ToolTip.SetTip(other,T("swap"));
             var item = plan.At(slot);
             _exploreHome.Child = Card($"{T("title")}    {book.Count}/30",item.Title,open,other,
@@ -150,7 +154,7 @@ public partial class MainShellWindow
             var plan = CurrentPlan();
             var dialog = new DiscoveryWindow(book,plan,plan.Suggest(book,DateTime.Today),book.Hidden);
             _openBook = dialog;
-            await dialog.ShowDialog(this);
+            await dialog.ShowDialogSafe(this);
             if (!ReferenceEquals(book,_discoveries) || _exploreHome==null) return;
             if (dialog.ToggleHome) book.Hidden = !book.Hidden;
             if (dialog.Selected is int slot) BeginDiscovery(slot);
@@ -186,7 +190,7 @@ public partial class MainShellWindow
         void Skip() => Return(true);
         void Later() { EndDiscovery(); RefreshDiscoveries(); }
         void Unavailable() => _exploreStep.Child = Card(T("title"),T("paused"),Button(T("swap"),Skip,true),Button(T("later"),Later));
-        void Tried(Action? undo)
+        void Tried(Func<bool>? undo)
         {
             if (!Active()) return;
             book.Complete(slot);
@@ -199,8 +203,13 @@ public partial class MainShellWindow
                 ? "★  "+T("c"+(slot/6+1)) : T("done");
             var yes = Button(T("liked"),()=>Rate(true),true);
             var no = Button(T("disliked"),()=>Rate(false));
-            var buttons = undo==null ? new[] {yes,no} :
-                new[] {Button(T("undo"),()=>{ if (Active()) { undo(); Rate(false); } }),yes,no};
+            void Restore()
+            {
+                if (!Active()) return;
+                if (undo?.Invoke()==true) Return();
+                else Tried(null);
+            }
+            var buttons = undo==null ? new[] {yes,no} : new[] {Button(T("undo"), Restore),yes,no};
             _exploreStep.Child = Card($"{heading}    {book.Count}/30",item.Title,buttons);
         }
         _exploreHome.IsVisible=false;
@@ -232,14 +241,25 @@ public partial class MainShellWindow
             if (!Active()) return;
             try
             {
+                if (item.Rack!=null && StudioRackIfCreated is { } studio)
+                {
+                    studio.DiscoveryRackChanged += Later;
+                    _unhookDiscovery = () => studio.DiscoveryRackChanged -= Later;
+                }
                 if (item.IsStudio)
                 {
+                    if (item.Key=="center" && CoreSettings.Current.FlashAvoidCenter)
+                    {
+                        Tried(null);
+                        return;
+                    }
                     _targetWatch = FocusDiscovery(item.Key,Tried);
                     if (_targetWatch==null) Unavailable();
                     return;
                 }
                 var root = item.Page=="play" ? null : TabRoot(item.Page);
-                Control? target = item.Anchor==null ? null : root?.FindControl<Control>(item.Anchor);
+                Control? target = item.Anchor==null ? null : item.Key=="shop"
+                    ? this.FindControl<Control>(item.Anchor) : root?.FindControl<Control>(item.Anchor);
                 if (item.Key=="look")
                     target = StudioRackIfCreated?.FindControl<Control>("PanelBubblePop")?.FindControl<Control>("BubbleLookRow");
                 if (target is { IsEffectivelyVisible:true })

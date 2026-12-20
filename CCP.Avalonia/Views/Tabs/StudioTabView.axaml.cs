@@ -1287,11 +1287,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// fire its bark twice too. <paramref name="animate"/> crossfades the incoming panel over
         /// 120ms, as WPF StudioTabView.xaml.cs:1313 (see StudioTabView.Fx.cs).
         /// </summary>
+        internal event Action? DiscoveryRackChanged;
         private void SelectEntry(string? key, bool announce, bool animate)
         {
             var target = EntryFor(key);
             if (target == null) return;   // quiet no-op on an unknown key, by contract
 
+            if (_selected != target.Key) DiscoveryRackChanged?.Invoke();
             _selected = target.Key;
 
             foreach (var e in _entries)

@@ -133,6 +133,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
 
             var allOk = true;
+            if (_sessionLockPainted != locked && _exploreHome!=null)
+            {
+                if (locked) EndDiscovery();
+                if (CurrentTab=="settings") RefreshDiscoveries();
+            }
             allOk &= PaintSection("ribbon", () => ApplySessionLockRibbon(locked, reason));
             allOk &= PaintSection("studio", ApplySessionLockToStudioRack);
             allOk &= PaintSection("tabs", () => ApplySessionLockToTabs(locked, reason));

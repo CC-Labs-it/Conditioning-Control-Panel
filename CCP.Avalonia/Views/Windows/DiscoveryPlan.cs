@@ -10,14 +10,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows;
 // A slot is permanent. Its route can change with the user's setup, including after a trial ends.
 internal sealed record Discovery(string Key, string Page, string? Rack = null, string? Anchor = null)
 {
-    internal string Title => Loc.Get("explore_" + Key);
+    internal string Title => Loc.Get(Key=="shop" ? "help_counter_title" : "explore_" + Key);
     internal bool IsStudio => Rack != null && Key != "look";
     internal bool SavePreset => Key is "save" or "second";
 }
 
 internal sealed record DiscoveryPlan(bool Basic, bool Prime, bool Pop, bool ClickablePictures,
-    bool SeveralDisplays, bool Games, bool Dtrh, bool Race, bool Arcade, bool HasPreset)
+    bool SeveralDisplays, bool Games, bool Dtrh, bool Race, bool Arcade, bool HasPreset, bool Busy=false)
 {
+    internal bool Available(int slot) => !Busy || At(slot).Rack == null;
     private static Discovery Studio(string task, string rack) => new(task, "studio", rack);
     private static Discovery Presets(string task, string anchor = "PresetCardsPanel") => new(task, "presets", Anchor: anchor);
     internal Discovery At(int slot) => slot switch
@@ -45,7 +46,7 @@ internal sealed record DiscoveryPlan(bool Basic, bool Prime, bool Pop, bool Clic
         19 => new("meet","companion"),
         20 => new("style","personality"),
         21 => new("quests","quests"),
-        22 => new("progress","achievements"),
+        22 => Games ? new("shop","settings",Anchor:"HeaderSparkleWallet") : new("progress","achievements"),
         23 => !Games ? Presets("session","SessionRackPanel") :
             new(Prime && Race ? "race" : Dtrh ? "rabbit" : "another","play"),
         24 => Studio("ramp","ramp"),
@@ -65,9 +66,9 @@ internal sealed record DiscoveryPlan(bool Basic, bool Prime, bool Pop, bool Clic
         for (int i = 0; i < 30; i++)
             if (book.Preference(i) < 0) avoid.Add(Topic(At(i)));
         static string Topic(Discovery activity) => activity.Rack ?? activity.Page;
-        bool Preferred(int i) => !book.IsComplete(i) && !avoid.Contains(Topic(At(i)));
+        bool Preferred(int i) => Available(i) && !book.IsComplete(i) && !avoid.Contains(Topic(At(i)));
         bool restrict = !swap && Enumerable.Range(0,30).Any(Preferred);
-        bool Eligible(int i) => !restrict || Preferred(i);
+        bool Eligible(int i) => Available(i) && (!restrict || Preferred(i));
         if (swap) book.Swap(today, Eligible);
         return book.Recommend(today, Eligible);
     }

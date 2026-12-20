@@ -25,7 +25,7 @@ public partial class MainShellWindow
 {
     // Called after OpenStudioModule. Each panel owns a namescope and several share slider names.
     // A null result leaves the caller free to offer another activity.
-    internal IDisposable? FocusDiscovery(string key, Action<Action?> tried)
+    internal IDisposable? FocusDiscovery(string key, Action<Func<bool>?> tried)
     {
         var rack = StudioRackIfCreated;
         var settings = CoreSettings.Current;
@@ -79,10 +79,10 @@ public partial class MainShellWindow
             target.IsEffectivelyEnabled && ReferenceEquals(settings, CoreSettings.Current);
         if (!Available()) return null;
         var watch = new DiscoveryWatch();
-        void Done(Action? undo = null)
+        void Done(Func<bool>? undo = null)
         {
             if (watch.Disposed || !Available()) return;
-            watch.Dispose();
+            if (target is not Slider) watch.Dispose();
             tried(undo);
         }
 
@@ -101,13 +101,12 @@ public partial class MainShellWindow
                 var before = read();
                 void Toggled(object? sender, RoutedEventArgs e)
                 {
-                    if (read() != before && toggle.IsChecked == (read() != 0)) Done();
+                    if (toggle.IsChecked == (read() != 0) && (key=="center" ? read()!=0 : read()!=before)) Done();
                 }
                 toggle.Click += Toggled;
                 watch.Unhook = () => toggle.Click -= Toggled;
                 break;
             case SuperBox extra:
-                var previouslyOn = SuperAccess.IsShownOn(extra.Kind);
                 var rows = extra.GetLogicalDescendants().OfType<SuperOptionRows>().FirstOrDefault();
                 void Adjusted()
                 {
@@ -115,7 +114,7 @@ public partial class MainShellWindow
                 }
                 void Switched(object? sender, RoutedEventArgs e)
                 {
-                    if (SuperAccess.IsUnlocked(extra.Kind) && previouslyOn != SuperAccess.IsShownOn(extra.Kind))
+                    if (SuperAccess.IsUnlocked(extra.Kind) && SuperAccess.IsShownOn(extra.Kind))
                         Done();
                 }
                 extra.Star.Click += Switched;
@@ -133,7 +132,7 @@ public partial class MainShellWindow
                 void Committed(object? sender, RoutedEventArgs e)
                 {
                     if (settings.SchedulerStartTime != start && settings.SchedulerStartTime == time.Text &&
-                        TimeOnly.TryParse(time.Text, out _)) Done();
+                        global::ConditioningControlPanel.Helpers.SchedulerTime.TryParse(time.Text, out _)) Done();
                 }
                 time.LostFocus += Committed;
                 watch.Unhook = () => time.LostFocus -= Committed;
@@ -159,16 +158,18 @@ public partial class MainShellWindow
 
     // Observe completed gestures. A settings rebind also raises ValueChanged, and a single drag
     // can produce dozens of intermediate values before the user releases the thumb.
-    private Action WatchDiscoverySlider(Slider slider, Func<double> read, Func<bool> available, Action<Action?> done)
+    private Action WatchDiscoverySlider(Slider slider, Func<double> read, Func<bool> available, Action<Func<bool>?> done)
     {
         bool CanRestore() => available() && !CoreSession.IsEngineRunning && !IsSessionFeatureLockActive &&
             !LockdownActive && (!RemoteControlTabView.Relay.IsValueCreated || !RemoteControlTabView.Relay.Value.IsActive);
         double? original = null;
+        double? first = null, last = null;
         bool safe = false;
         void Begin()
         {
             original = available() && (int)slider.Value == read() ? read() : null;
             safe = CanRestore();
+            if (!safe || original != last) first=null;
         }
         void Finish()
         {
@@ -176,16 +177,20 @@ public partial class MainShellWindow
             original = null;
             double accepted = read();
             if (accepted == old || (int)slider.Value != accepted) return;
+            first ??= old;
+            last = accepted;
+            double restoreTo = first.Value;
             bool used = false;
-            void Restore()
+            bool Restore()
             {
                 if (used || !CanRestore() || read() != accepted || (int)slider.Value != accepted ||
-                    old < slider.Minimum || old > slider.Maximum) return;
+                    restoreTo < slider.Minimum || restoreTo > slider.Maximum) return false;
                 used = true;
                 // Use the feature's own validation, refresh and save handlers.
-                slider.SetCurrentValue(RangeBase.ValueProperty, old);
+                slider.SetCurrentValue(RangeBase.ValueProperty, restoreTo);
+                return read() == restoreTo;
             }
-            done(safe && CanRestore() ? Restore : null);
+            done(safe && CanRestore() && accepted != restoreTo ? Restore : null);
         }
         void Press(object? sender, PointerPressedEventArgs e)
         {
