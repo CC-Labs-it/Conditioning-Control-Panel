@@ -1,7 +1,6 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -15,20 +14,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows;
 // Stay inside the rack's viewport. The desktop preview itself can be several screens tall.
 internal sealed class DiscoveryHint : Canvas, IDisposable
 {
-    private readonly AdornerLayer _layer;
+    private readonly Grid _layer;
     private readonly ScrollViewer _host;
     private readonly Control _target;
     internal Border Frame { get; }
     private readonly Border? _prompt;
 
-    internal static DiscoveryHint? Attach(Control target)
+    internal static DiscoveryHint? Attach(Control target, ScrollViewer host)
     {
-        if (target.FindAncestorOfType<ScrollViewer>() is not { } host ||
-            AdornerLayer.GetAdornerLayer(host) is not { } layer) return null;
+        if (host.Parent is not Grid layer) return null;
         return new DiscoveryHint(layer, host, target);
     }
 
-    private DiscoveryHint(AdornerLayer layer, ScrollViewer host, Control target)
+    private DiscoveryHint(Grid layer, ScrollViewer host, Control target)
     {
         _layer = layer;
         _host = host;
@@ -49,7 +47,6 @@ internal sealed class DiscoveryHint : Canvas, IDisposable
             _prompt = Prompt();
             Children.Add(_prompt);
         }
-        AdornerLayer.SetAdornedElement(this, host);
         layer.Children.Add(this);
         target.LayoutUpdated += Locate;
         target.DetachedFromVisualTree += Detached;

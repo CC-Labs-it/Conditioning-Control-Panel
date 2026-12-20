@@ -53,7 +53,7 @@ public partial class MainShellWindow
         };
         var (module, name, read) = spec;
         if (rack == null || rack.SelectedRackKey != module ||
-            rack.HostFor(module) is not ScrollViewer { Content: UserControl panel }) return null;
+            rack.HostFor(module) is not ScrollViewer { Content: UserControl panel } host) return null;
         var page = panel switch
         {
             RampRackPanel r => r.Inner,
@@ -148,7 +148,7 @@ public partial class MainShellWindow
             if (watch.HintFinished || !Available()) return;
             Control focus = target is SuperBox super ? super.V2Toggle : target;
             if (focus is not EffectPreview) focus.BringIntoView();
-            watch.Hint = DiscoveryHint.Attach(focus);
+            watch.Hint = DiscoveryHint.Attach(focus,host);
             if (watch.Hint == null && focus is not EffectPreview &&
                 !NavGlow.Once(focus, NavStripRules.Accent(NavSections.Studio), why: key))
                 focus.Focus(NavigationMethod.Tab);

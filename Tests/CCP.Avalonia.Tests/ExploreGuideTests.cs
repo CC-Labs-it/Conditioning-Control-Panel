@@ -180,6 +180,7 @@ public sealed class ExploreGuideTests
             Assert.Contains(step.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text?.Contains("a destra")==true);
             Assert.True(hint.Frame.Bounds.Width>150 && hint.Frame.Bounds.Height>100);
             Proof(shell,"pop");
+            CheckRenderedPrompt(shell,hint,preview);
             var host=preview.FindAncestorOfType<ScrollViewer>()!;
             var initialOffset=host.Offset;
             host.Offset=new Vector(0,200);
@@ -188,6 +189,7 @@ public sealed class ExploreGuideTests
             Assert.InRange(hint.Frame.Bounds.Top,0,20);
             Assert.True(hint.Frame.Bounds.Bottom<=host.Bounds.Height);
             Proof(shell,"scrolled");
+            CheckRenderedPrompt(shell,hint,preview);
             host.Offset=initialOffset;
             HeadlessFrame.Publish(shell);
             bool CanRate() => step.GetVisualDescendants().OfType<Button>().Any(b=>AutomationProperties.GetName(b)==ExploreArt.T("liked"));
@@ -254,6 +256,28 @@ public sealed class ExploreGuideTests
         }
         return Task.CompletedTask;
     });
+
+    private static void CheckRenderedPrompt(Window shell, DiscoveryHint hint, EffectPreview preview)
+    {
+        var label=Assert.Single(hint.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text==ExploreArt.T("pop_here"));
+        var point=label.TranslatePoint(default,shell)!.Value;
+        Assert.Same(preview,shell.InputHitTest(point+new Vector(label.Bounds.Width/2,label.Bounds.Height/2)));
+        var size=new PixelSize((int)Math.Ceiling(shell.Bounds.Width*2),(int)Math.Ceiling(shell.Bounds.Height*2));
+        using var rendered=new RenderTargetBitmap(size,new Vector(192,192));
+        rendered.Render(shell);
+        using var bytes=new MemoryStream();
+        rendered.Save(bytes,PngBitmapEncoderOptions.Default);
+        bytes.Position=0;
+        using var pixels=SKBitmap.Decode(bytes);
+        int ink=0;
+        for (int x=(int)(2*point.X);x<(int)(2*(point.X+label.Bounds.Width));x++)
+        for (int y=(int)(2*point.Y);y<(int)(2*(point.Y+label.Bounds.Height));y++)
+        {
+            var p=pixels.GetPixel(x,y);
+            if (p.Red>220 && p.Green>220 && p.Blue>220) ink++;
+        }
+        Assert.True(ink>100,"The preview hint has no visible lettering.");
+    }
 
     private static void Proof(Window window,string name)
     {
