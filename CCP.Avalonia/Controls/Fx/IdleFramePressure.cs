@@ -3,7 +3,7 @@ using System;
 namespace ConditioningControlPanel.Avalonia.Controls.Fx;
 
 // If the idle panel consistently misses fast beats, park decorative work until
-// the next input or activation. One-shots and the marquee keep their normal beat.
+// the next input or activation. One-shot animations keep their normal beat.
 internal sealed class IdleFramePressure
 {
     private TimeSpan? _previous;

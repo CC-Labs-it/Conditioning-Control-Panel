@@ -77,6 +77,23 @@ public sealed class AvatarTubeLegacyGifTests
             int decodes = player.Decodes; clock += 10_000_000 + 150; player.Tick(clock); // long sleep: no replay of missed frames
             Assert.Equal(1, player.FrameIndex); Assert.True(player.Decodes - decodes <= player.FrameCount); Assert.Equal((255, 0, 0), Pixel(animated));
 
+            if (System.OperatingSystem.IsLinux())
+            {
+                try
+                {
+                    ConditioningControlPanel.Avalonia.Platform.SoftwareRender.Report(true);
+                    ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetLinuxIdlePressure(true);
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    Assert.False(player.TimerRunning);
+                }
+                finally
+                {
+                    ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetLinuxIdlePressure(false);
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    ConditioningControlPanel.Avalonia.Platform.SoftwareRender.ResetForTests();
+                }
+                Assert.True(player.TimerRunning);
+            }
             parent.WindowState = WindowState.Minimized; Assert.False(player.TimerRunning);
             tube.Detach(); Assert.True(player.TimerRunning); // WPF #744: detached stays animated
             tube.Close();

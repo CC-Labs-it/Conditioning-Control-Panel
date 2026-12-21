@@ -1511,6 +1511,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             private static bool _linuxIdlePressure, _linuxGame;
 
+            // Software compositing can recopy a whole window even for a thin strip.
+            // Keep motion until a real idle panel repeatedly misses its fast beats.
+            internal static bool SoftwareIdle => _linuxIdlePressure && Platform.SoftwareRender.Active == true;
+
             internal static void SetLinuxIdlePressure(bool quiet)
             {
                 if (_linuxIdlePressure == quiet) return;
@@ -1577,7 +1581,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             /// it exactly as WPF's MainWindow.Marquee.cs does.
             /// </summary>
             public static bool AllowMarqueeScroll =>
-                Level == MotionLevel.Full && AllowAmbientMotion(SettingsTier) && !ShowOnScreen && !_linuxGame;
+                Level == MotionLevel.Full && AllowAmbientMotion(SettingsTier) && !ShowOnScreen && !_linuxGame && !SoftwareIdle;
 
             /// <summary>
             /// True while the lighter tier for the CPU path applies (<see cref="Platform.SoftwareRender.FloorActive"/>).

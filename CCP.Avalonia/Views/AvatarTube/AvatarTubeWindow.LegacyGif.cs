@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
 using Serilog;
+using FxEnv = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env;
 
 namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
 
@@ -37,6 +38,7 @@ public partial class AvatarTubeWindow
 
     private void WatchLegacyGifVisibility()
     {
+        if (OperatingSystem.IsLinux()) FxEnv.MotionGateChanged += SyncLegacyGifPause;
         PropertyChanged += OnLegacyGifVisibilityPropertyChanged;
         if (_parentWindow != null) _parentWindow.PropertyChanged += OnLegacyGifVisibilityPropertyChanged;
     }
@@ -49,7 +51,7 @@ public partial class AvatarTubeWindow
     // WPF Windowing.cs:1291-1381: pause hidden or attached-parent minimized; detached stays animated (#744).
     private bool ShouldAnimateLegacyGif() =>
         IsVisible && WindowState != WindowState.Minimized
-        && (!_isAttached || _parentWindow is null || (_parentWindow.IsVisible && _parentWindow.WindowState != WindowState.Minimized));
+        && (!_isAttached || _parentWindow is null || (!FxEnv.SoftwareIdle && _parentWindow.IsVisible && _parentWindow.WindowState != WindowState.Minimized));
 
     private void SyncLegacyGifPause() { if (_useAnimatedAvatar) { if (ShouldAnimateLegacyGif()) ResumeAvatarGif(); else PauseAvatarGif(); } }
     private void PauseAvatarGif() { if (_useAnimatedAvatar) _legacyGifPlayer?.Pause(); }
@@ -101,5 +103,11 @@ public partial class AvatarTubeWindow
         _imgAvatar.IsVisible = true;
     }
 
-    private void ReleaseLegacyGif() { PropertyChanged -= OnLegacyGifVisibilityPropertyChanged; if (_parentWindow != null) _parentWindow.PropertyChanged -= OnLegacyGifVisibilityPropertyChanged; StopLegacyGif(); }
+    private void ReleaseLegacyGif()
+    {
+        if (OperatingSystem.IsLinux()) FxEnv.MotionGateChanged -= SyncLegacyGifPause;
+        PropertyChanged -= OnLegacyGifVisibilityPropertyChanged;
+        if (_parentWindow != null) _parentWindow.PropertyChanged -= OnLegacyGifVisibilityPropertyChanged;
+        StopLegacyGif();
+    }
 }

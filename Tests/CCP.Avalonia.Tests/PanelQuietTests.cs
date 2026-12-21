@@ -22,7 +22,7 @@ namespace CCP.Avalonia.Tests;
 public sealed class PanelQuietTests
 {
     [Fact]
-    public void LinuxIdlePressureLeavesTheMarqueeRunningAndRespectsGameAndShowGates() => Run(() =>
+    public void LinuxIdlePressureKeepsGpuMarqueeAndRespectsGameAndShowGates() => Run(() =>
     {
         try
         {
@@ -42,6 +42,26 @@ public sealed class PanelQuietTests
         {
             Env.SetLinuxIdlePressure(false);
             Env.SetLinuxGame(false);
+        }
+    });
+
+    [Fact]
+    public void SoftwareMarqueeRestsOnlyAfterIdlePressureAndWakesOnInput() => Run(() =>
+    {
+        try
+        {
+            ConditioningControlPanel.Avalonia.Platform.SoftwareRender.Report(true);
+            Assert.True(Env.AllowMarqueeScroll);
+            Env.SetLinuxIdlePressure(true);
+            Assert.True(Env.SoftwareIdle);
+            Assert.False(Env.AllowMarqueeScroll);
+            Env.SetLinuxIdlePressure(false);
+            Assert.True(Env.AllowMarqueeScroll);
+        }
+        finally
+        {
+            Env.SetLinuxIdlePressure(false);
+            ConditioningControlPanel.Avalonia.Platform.SoftwareRender.ResetForTests();
         }
     });
 
