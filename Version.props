@@ -5,7 +5,7 @@
        CoreReleaseContent.AppVersion and every mod's MinAppVersion check then agree on every head.
        A release bumps this and UpdateService.AppVersion (see ConditioningControlPanel/CLAUDE.md). -->
   <PropertyGroup>
-    <Version>7.5.0</Version>
+    <Version>7.5.1</Version>
     <!-- The tester build, also installer-preview.iss MyAppPreviewBuild (PreviewProfileTests holds them together).
          It is the last part of the app's FileVersion: two tester builds share <Version>, and on Linux the newer
          one closes an older copy that still runs (SingleInstance.CloseOlderBuilds). -->

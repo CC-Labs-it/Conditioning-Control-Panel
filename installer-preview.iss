@@ -14,7 +14,7 @@
 ; /Sccpsign=..., see handoff-1207/linux-candidate/CUT.md).
 
 #define MyAppName "Conditioning Control Panel Preview"
-#define MyAppVersion "7.5.0"
+#define MyAppVersion "7.5.1"
 #define MyAppPreviewBuild "1221"
 #define MyAppPublisher "CodeBambi"
 #define MyAppURL "https://github.com/CC-Labs-it/Conditioning-Control-Panel"
