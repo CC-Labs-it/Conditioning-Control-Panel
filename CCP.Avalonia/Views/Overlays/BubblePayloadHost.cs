@@ -119,6 +119,7 @@ internal static class BubblePayloadHost
     /// on the real drain WPF maps it to max(1, round(opacity x 100)).</summary>
     internal static bool DeeperDrainRamp(double opacity)
     {
+        if (CoreSettings.Current.BrainDrainDisableVisualBlur) return false;
         if (BrainDrainOverlay.SustainedHeld)
             return BrainDrainOverlay.RampSustained(Math.Max(1, (int)Math.Round(Math.Clamp(opacity, 0, 1) * 100)));
         if (!_drainSustained || !MeltActive) return false;
@@ -153,9 +154,13 @@ internal static class BubblePayloadHost
     private static bool OpenVeil(Visual host, double alpha)
     {
         if (MeltActive) { foreach (var w in MeltWindows) w.SetTint(236, 228, 244, alpha); return true; }
-        if (!DrainVeilCanRun) return false;
+        if (!DrainVeilCanRun || CoreSettings.Current.BrainDrainDisableVisualBlur) return false;
         MeltActive = true;
         ++_meltGeneration;
+        _veilSettings = CoreSettings.Current;
+        _veilSettings.PropertyChanged += VeilPreferenceChanged;
+        _veilService = CoreSettings.Service;
+        if (_veilService != null) _veilService.CurrentReplaced += VeilSettingsReplaced;
         // WPF Compositor/BrainDrainLayer.cs:397-403 / Notifications/OverlayService.cs:2407-2414: only the "Show content on" screens.
         var screens = Features.ScreenList.Enumerate(host);
         var s = CoreSettings.Current;
@@ -181,8 +186,33 @@ internal static class BubblePayloadHost
         return true;
     }
 
+    // A standalone veil can outlive the engine or run without a blur host.
+    private static global::ConditioningControlPanel.Models.AppSettings? _veilSettings;
+    private static SettingsService? _veilService;
+    private static void VeilPreferenceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(global::ConditioningControlPanel.Models.AppSettings.BrainDrainDisableVisualBlur))
+            VeilSettingsReplaced();
+    }
+
+    private static void VeilSettingsReplaced()
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(VeilSettingsReplaced); return; }
+        if (!MeltActive) return;
+        var current = CoreSettings.Current;
+        if (current.BrainDrainDisableVisualBlur) { StopMelt(); return; }
+        if (ReferenceEquals(current, _veilSettings)) return;
+        if (_veilSettings != null) _veilSettings.PropertyChanged -= VeilPreferenceChanged;
+        _veilSettings = current;
+        current.PropertyChanged += VeilPreferenceChanged;
+    }
+
     internal static void StopMelt()
     {
+        if (_veilSettings != null) _veilSettings.PropertyChanged -= VeilPreferenceChanged;
+        if (_veilService != null) _veilService.CurrentReplaced -= VeilSettingsReplaced;
+        _veilSettings = null;
+        _veilService = null;
         _meltGeneration++;
         foreach (var t in _meltTimers) t.Dispose();
         _meltTimers.Clear();

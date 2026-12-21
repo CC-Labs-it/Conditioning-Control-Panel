@@ -633,6 +633,32 @@ public sealed partial class FirstShowStageTests
 
     // WPF EMI and speech are layered (EmiDeskWindow.xaml:8, FirstShowDesktopWindow.cs:33).
     [Fact]
+    public Task DisabledBlurStopsWelcomeCaptureAndPreventsTheVeil() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var s = CoreSettings.Current;
+        var old = s.BrainDrainDisableVisualBlur;
+        using var fx = new FirstShowEffects(_ => { }) { Width = 80, Height = 80, Particles = () => false };
+        int starts = 0, stops = 0;
+        fx.StartCapture = _ => { starts++; return (() => null, () => stops++); };
+        try
+        {
+            s.BrainDrainDisableVisualBlur = false;
+            fx.Tick(S.DrainAt + .5, .016);
+            Assert.True(fx.DrainAlpha > 0);
+            s.BrainDrainDisableVisualBlur = true;
+            Assert.Equal(0, fx.DrainAlpha);
+            fx.Tick(S.DrainAt + .6, .016);
+            fx.Tick(S.DrainDeepAt + .5, .016);
+            Assert.Equal(0, fx.DrainAlpha);
+            Assert.Equal(1, starts);
+            Assert.Equal(1, stops);
+        }
+        finally { s.BrainDrainDisableVisualBlur = old; }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task DrainRequiresAllThreeWindowsToStayExcluded() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Setup();

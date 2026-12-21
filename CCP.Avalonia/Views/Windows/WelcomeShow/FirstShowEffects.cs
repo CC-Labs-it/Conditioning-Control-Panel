@@ -105,7 +105,7 @@ internal sealed class FirstShowEffects : Control, IDisposable
     {
         get
         {
-            if (_time < S.DrainAt || _time >= S.WordsAt) return 0;
+            if (CoreSettings.Current.BrainDrainDisableVisualBlur || _time < S.DrainAt || _time >= S.WordsAt) return 0;
             bool first = _time < S.DrainDeepAt;
             return 70 / 255.0 * Math.Clamp(Math.Min(_time - (first ? S.DrainAt : S.DrainDeepAt), (first ? S.DrainDeepAt : S.WordsAt) - _time) / .3, 0, 1);
         }
@@ -146,7 +146,8 @@ internal sealed class FirstShowEffects : Control, IDisposable
         Fx.Update(TimeSpan.FromSeconds(Math.Clamp(delta, 0, .1)));   // WPF Tick :112, :117: before this frame's spawns
         // WPF FirstShowEffects.cs:121-127: fresh pump for each two-second beat, melt only
         // in the second beat when motion is enabled. Stop even if a frame never arrived.
-        int drain = seconds >= S.DrainAt && seconds < S.DrainDeepAt ? 1 : seconds >= S.DrainDeepAt && seconds < S.WordsAt ? 2 : 0;
+        int drain = CoreSettings.Current.BrainDrainDisableVisualBlur ? 0
+            : seconds >= S.DrainAt && seconds < S.DrainDeepAt ? 1 : seconds >= S.DrainDeepAt && seconds < S.WordsAt ? 2 : 0;
         if (drain != _drainPhase || (_capture != null && !CaptureSafe()))
         {
             _capture?.Stop(); _capture = null; _drainFrame?.Dispose(); _drainFrame = null;

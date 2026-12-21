@@ -19,21 +19,15 @@ namespace CCP.Avalonia.Tests;
 public sealed class BrainDrainOledAndWaylandBlurTests
 {
     [Theory]
-    // Wayland with KWin native blur: plain blur skips ScreenCast feedback loop, Melt and Undertow keep frames.
-    [InlineData(true, (int)FrameSession.Wayland, true, false, false, false)]
-    [InlineData(true, (int)FrameSession.Wayland, true, true, false, true)]
-    [InlineData(true, (int)FrameSession.Wayland, true, false, true, true)]
-    [InlineData(true, (int)FrameSession.Wayland, false, false, false, true)]
-    // X11 composer excludes our overlays natively without feedback, so frames stay preferred even with KWin.
-    [InlineData(true, (int)FrameSession.X11, true, false, false, true)]
-    // Windows keeps its GDI capture pump.
-    [InlineData(true, (int)FrameSession.Windows, true, false, false, true)]
-    // Without frames available, always false.
-    [InlineData(false, (int)FrameSession.Wayland, true, true, true, false)]
-    public void ShouldUseFramesForRunPrefersKwinBlurOnlyForPlainWaylandBlur(
-        bool framesAvailable, int session, bool kwinBlur, bool melt, bool undertow, bool expected)
-        => Assert.Equal(expected, BrainDrainOverlay.ShouldUseFramesForRun(
-            framesAvailable, (FrameSession)session, kwinBlur, melt, undertow));
+    [InlineData((int)FrameSession.Wayland, true, false, false, true)]
+    [InlineData((int)FrameSession.Wayland, true, true, false, false)]
+    [InlineData((int)FrameSession.Wayland, true, false, true, false)]
+    [InlineData((int)FrameSession.Wayland, false, false, false, false)]
+    [InlineData((int)FrameSession.X11, true, false, false, false)]
+    [InlineData((int)FrameSession.Windows, true, false, false, false)]
+    public void PrefersKwinOnlyForPlainWaylandBlur(int session, bool kwinBlur, bool melt, bool undertow, bool expected)
+        => Assert.Equal(expected, BrainDrainOverlay.PreferKwinBlur(
+            (FrameSession)session, melt, () => kwinBlur, () => undertow));
 
     [Fact]
     public Task WaylandWithKwinSkipsFramePumpForPlainBlurAndSwitchesWhenMeltOrUndertowEnables()
@@ -153,6 +147,39 @@ public sealed class BrainDrainOledAndWaylandBlurTests
             }
             return Task.CompletedTask;
         });
+
+    [Fact]
+    public Task DisablingBlurAlsoClosesAStandaloneVeil() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var s = CoreSettings.Current;
+        var old = s.BrainDrainDisableVisualBlur;
+        var saved = (BubblePayloadHost.DrainBlur, BubblePayloadHost.SkipPlatformChecksForTests, BubblePayloadHost.UserDrainUp);
+        var owner = new Window();
+        try
+        {
+            BrainDrainOverlay.CloseAll();
+            s.BrainDrainDisableVisualBlur = false;
+            BubblePayloadHost.DrainBlur = () => false;
+            BubblePayloadHost.SkipPlatformChecksForTests = true;
+            BubblePayloadHost.UserDrainUp = () => false;
+            owner.Show();
+            BubblePayloadHost.DeeperDrainHold(owner, .7);
+            Assert.True(BubblePayloadHost.MeltActive);
+            s.BrainDrainDisableVisualBlur = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(BubblePayloadHost.MeltActive);
+            Assert.False(BubblePayloadHost.DeeperDrainRamp(.5));
+        }
+        finally
+        {
+            BubblePayloadHost.Stop();
+            owner.Close();
+            (BubblePayloadHost.DrainBlur, BubblePayloadHost.SkipPlatformChecksForTests, BubblePayloadHost.UserDrainUp) = saved;
+            s.BrainDrainDisableVisualBlur = old;
+        }
+        return Task.CompletedTask;
+    });
 
     [Fact]
     public Task DisableVisualBlurTearsDownRunningOverlayAndBlocksTimedSustainedAndVeilDrains()
