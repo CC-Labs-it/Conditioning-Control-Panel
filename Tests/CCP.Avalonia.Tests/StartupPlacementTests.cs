@@ -97,7 +97,7 @@ public sealed class StartupPlacementTests
     /// make room beside it and the startup position, sent again after the map, moved the panel back. A window the
     /// app has moved on purpose keeps that position.</summary>
     [Fact]
-    public Task AMoveMadeOnPurposeAfterTheMapIsNotUndoneByTheStartupPosition() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task AMoveMadeOnPurposeAfterTheMapIsNotUndoneByTheStartupPosition() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var w = new Window { Width = 400, Height = 215, WindowStartupLocation = WindowStartupLocation.Manual };
         try
@@ -110,9 +110,11 @@ public sealed class StartupPlacementTests
             StartupPlacement.CancelReassert(w);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new PixelPoint(120, 0), w.Position);
+            await Task.Delay(350);   // The window manager retry is due after 250 ms.
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new PixelPoint(120, 0), w.Position);
         }
         finally { w.Close(); }
-        return Task.CompletedTask;
     });
 
     [Fact]

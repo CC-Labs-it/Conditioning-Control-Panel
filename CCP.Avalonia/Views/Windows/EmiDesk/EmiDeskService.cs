@@ -92,6 +92,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
                 IsOut = true;
                 long gen = System.Threading.Interlocked.Increment(ref _summonGen);
+                Log.Information("[EmiDesk] Summon requested");
 
                 // THE MODAL RE-ENTRY TRAP (WPF :295): the chip and the x still work while the
                 // prompt is up, so a summon overtaken during it must not finish.
@@ -271,6 +272,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
                 _mutePromptShownThisSession = true;
                 long gen = System.Threading.Volatile.Read(ref _summonGen);
+                Log.Information("[EmiDesk] Awaiting a mute choice before showing EMI");
                 var choice = await AskMute();
                 if (gen != System.Threading.Volatile.Read(ref _summonGen) || !IsOut) return;
                 _muteAccepted = choice != EmiMuteChoice.Keep;
