@@ -203,6 +203,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         private bool _everActivated;
         private bool _windowInactive;
         private bool _inCalmIdle;
+        private readonly IdleFramePressure _pressure = new();
         private long _lastActivityStamp;
         private readonly Action<TimeSpan> _callback;
         internal Action<TopLevel, Action<TimeSpan>>? RequestFrameOverride;
@@ -354,6 +355,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         private void UnhookCadence(TopLevel? top)
         {
             if (!_cadenceEnabled) return;
+            ResetPressure();
             _cadenceEnabled = false;
             _windowInactive = false;
             _inCalmIdle = false;
@@ -465,6 +467,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         internal void RecordUserActivity()
         {
             if (_closed || !_cadenceEnabled) return;
+            ResetPressure();
             if (!_top.TryGetTarget(out var top) || top.PlatformImpl == null) { OnTopClosed(top, EventArgs.Empty); return; }
             _lastActivityStamp = CadenceTime.GetTimestamp();
             if (_inCalmIdle)
@@ -473,6 +476,11 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                 if (!_windowInactive && _subs.Count > 0 && _parkedOn != null)
                     Request();
             }
+        }
+
+        private void ResetPressure()
+        {
+            if (_pressure.Reset()) AmbientFxCanvas.Env.SetLinuxIdlePressure(false);
         }
 
         private TimeSpan EffectiveInterval(FrameClock clock)
@@ -854,6 +862,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                     Sleep(inactiveTop);
                 return;
             }
+            if (_cadenceEnabled && OperatingSystem.IsLinux() && !_windowInactive &&
+                _pressure.Sample(now, IsCalmIdle && CoreSettings.Current.AutoPerformanceMode))
+                AmbientFxCanvas.Env.SetLinuxIdlePressure(true);
             _frameSeq++;
             foreach (var s in _snapshot)
             {

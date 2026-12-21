@@ -17,6 +17,8 @@ internal static class GameActivity
 
     static GameActivity()
     {
+        if (OperatingSystem.IsLinux())
+            GameActiveChanged += () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetLinuxGame(AnyGameActive);
         foreach (var w in GameWindow.OpenWindowsForTests())
         {
             OpenHosts.Add(w);
@@ -28,6 +30,7 @@ internal static class GameActivity
             Open.Add(w);
         }
         if (EmergencyExitWindow.Current is { IsVisible: true } exit) OpenHosts.Add(exit);
+        if (OperatingSystem.IsLinux()) global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetLinuxGame(AnyGameActive);
         Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) =>
         {
             if (IsHost(w)) RegisterHost(w);

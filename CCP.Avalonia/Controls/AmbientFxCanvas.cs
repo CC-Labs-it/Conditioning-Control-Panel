@@ -1507,7 +1507,24 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             /// <summary>WPF MotionFx.PanelQuiet (owner call 2026-12-02, ccp-bugs #1808): the panel's ambient loops park
             /// on static art while the show is on screen, and resume when it stops.</summary>
-            public static bool PanelQuiet => ShowOnScreen;
+            public static bool PanelQuiet => ShowOnScreen || _linuxIdlePressure || _linuxGame;
+
+            private static bool _linuxIdlePressure, _linuxGame;
+
+            internal static void SetLinuxIdlePressure(bool quiet)
+            {
+                if (_linuxIdlePressure == quiet) return;
+                _linuxIdlePressure = quiet;
+                Serilog.Log.Information("[LinuxPerf] Idle panel decorations paused={Paused}", quiet);
+                RaiseGateOnUiThread();
+            }
+
+            internal static void SetLinuxGame(bool active)
+            {
+                if (_linuxGame == active) return;
+                _linuxGame = active;
+                RaiseGateOnUiThread();
+            }
 
             /// <summary>The pure rule behind <see cref="ShowOnScreen"/> and <see cref="PanelQuiet"/>.</summary>
             public static bool QuietRule(bool showRunning, bool lockdownRunning) => showRunning || lockdownRunning;

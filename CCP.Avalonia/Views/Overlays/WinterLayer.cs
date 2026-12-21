@@ -26,6 +26,7 @@ public enum WinterWindowKind { Panel, Launcher, Card }
 /// <summary>Snowfall overlay host for Avalonia windows (WPF Services/Season/WinterLayer.cs:31-320); frost and lights in WinterLayer.Paint.cs.</summary>
 public sealed partial class WinterLayer : Control
 {
+    private readonly SnowPacing _pacing = new();
     private const double PanicCooldownSecs = 20.0; private const int MaxTries = 10;
     private const int GpuDotSize = 32;
     private static readonly SKRect GpuDotRect = SKRect.Create(0, 0, GpuDotSize, GpuDotSize);
@@ -184,6 +185,15 @@ public sealed partial class WinterLayer : Control
         if (!Showing) { StopClocks(); IsVisible = false; InvalidateVisual(); return; }
         bool visible = now >= _panicUntil, active = visible && WinterSeason.IsOn, quiet = Quiet;
         bool falling = _falling = active && WinterSeason.SnowfallOn && _kind != WinterWindowKind.Card;
+        if (OperatingSystem.IsLinux())
+        {
+            var auto = falling && CoreSettings.Current.AutoPerformanceMode;
+            if (_pacing.Step(now, auto, auto && global::ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.For(_win).IsCalmIdle))
+            {
+                _timer.Interval = TimeSpan.FromSeconds(1d / _pacing.Rate);
+                Log.Information("[Winter] {Kind} snow pacing {Rate} Hz, density scale {Density}", _kind, _pacing.Rate, _pacing.Scale);
+            }
+        }
         float w = (float)(Bounds.Width > 0 ? Bounds.Width : _win.Bounds.Width), h = (float)(Bounds.Height > 0 ? Bounds.Height : _win.Bounds.Height);
         // WPF WinterLayer.cs:128-139,344-348: held by panic, nothing is up and the clocks stop; the ledges keep what built up
         if (!visible) { _snapIn = false; if (WinterSeason.IsOn) { StopClocks(); ClearFall(); ClearJuice(); } else { StopAndClear(); _capsA = 0; } IsVisible = false; InvalidateVisual(); return; }
@@ -234,7 +244,7 @@ public sealed partial class WinterLayer : Control
         if (w <= 0 || h <= 0) { _idle.Stop(); _timer.Start(); return; }
         lock (_gate)
         {
-            _w = w; _h = h; _fall.Density = CoreSettings.Current.WinterHeavySnow ? SnowFall.Heavy : 1f;
+            _w = w; _h = h; _fall.Density = (CoreSettings.Current.WinterHeavySnow ? SnowFall.Heavy : 1f) * _pacing.Scale;
             _fallA = _snapIn ? 1f : Math.Min(1f, _fallA + dt / 1.6f); _snapIn = false;
             // WPF SnowScene.cs:200: landing flakes build the caps up once the caps are over half shown
             _fall.Step(now, dt, w, h, spawn: true, start: !_seeded, _mouseIn, _mx, _my, _capsA > 0.5f ? _land : null); _seeded = true;
