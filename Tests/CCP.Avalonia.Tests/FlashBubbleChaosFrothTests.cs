@@ -90,6 +90,7 @@ public sealed class FlashBubbleChaosFrothTests
     [Fact]
     public Task A_chaos_remote_face_holds_its_credit_and_panic_clears_it_at_every_stage() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
+        using var remoteScope = new BubbleRemoteScope();
         var pick = BubbleOverlay.PickFlashFace;
         var skip = ChaosFlashOverlay.SkipPlatformChecksForTests;
         var poster = CopyFace(Path.Combine(Path.GetTempPath(), ConditioningControlPanel.Services.Fyp.Online.ScrolllerDiskCache.FileNameFor($"https://images.scrolller.com/{Guid.NewGuid():N}.png")));
@@ -147,6 +148,7 @@ public sealed class FlashBubbleChaosFrothTests
         try
         {
             CoreSettings.ServiceProvider = () => service;
+            using var remoteScope = new BubbleRemoteScope();
             ChaosFlashOverlay.SkipPlatformChecksForTests = true;
             var holders = ScrolllerCreditChip.HolderCount;
             BubbleOverlay.Field.Bubbles.Clear();
@@ -210,6 +212,7 @@ public sealed class FlashBubbleChaosFrothTests
         try
         {
             CoreSettings.ServiceProvider = () => service;
+            using var remoteScope = new BubbleRemoteScope();
             ChaosFlashOverlay.SkipPlatformChecksForTests = true;
             var holders = ScrolllerCreditChip.HolderCount;
             BubbleOverlay.Field.Bubbles.Clear();

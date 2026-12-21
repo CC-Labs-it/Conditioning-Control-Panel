@@ -169,6 +169,7 @@ public sealed class FlashBubbleDeliveryTests
     [Fact]
     public Task A_remote_pick_shows_its_cached_poster_and_delivers_it_with_its_clip() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
+        using var remoteScope = new BubbleRemoteScope();
         var pick = BubbleOverlay.PickFlashFace;
         var seams = (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashClipPlayer.Create);
         var skip = ChaosFlashOverlay.SkipPlatformChecksForTests;
@@ -189,6 +190,7 @@ public sealed class FlashBubbleDeliveryTests
             ChaosFlashOverlay.SkipPlatformChecksForTests = true;   // headless: the credit window passes ScrolllerCreditChip.Hold
             var holders = ScrolllerCreditChip.HolderCount;
             BubbleOverlay.Field.Bubbles.Add(b);
+            FlashClipPlayer.Create = (_, _, _, _) => new Probe();
             BubbleOverlay.LoadFlashFace(b);
             for (int i = 0; i < 300 && !BubbleOverlay.TeaseFaces.ContainsKey(b); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
             Assert.True(BubbleOverlay.TeaseFaces.ContainsKey(b), "the remote poster never showed on the bubble");
@@ -226,6 +228,7 @@ public sealed class FlashBubbleDeliveryTests
             (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashClipPlayer.Create) = seams;
             BubbleOverlay.PickFlashFace = pick;
             BubbleOverlay.Field.Bubbles.Remove(b);
+            BubbleOverlay.PruneTeaseFaces();
             if (BubbleOverlay.TeaseFaces.Remove(b, out var face)) foreach (var f in face.Frames) f.Dispose();
             ScrolllerCreditChip.Release(b);
             ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
@@ -263,10 +266,9 @@ public sealed class FlashBubbleDeliveryTests
             RemoteFlashSource.ClipConsumer = true;
             RemoteFlashSource.Fetch = _ => Task.FromResult((new List<FypAssetManifest.Entry> { new() { Id = "scrolller/sub/1", Url = url, PosterUrl = posterUrl, Origin = "online", Type = "video" } }, (string?)null));
             RemoteFlashSource.Download = (u, _, _) => Task.FromResult<string?>(u == posterUrl ? poster : clip);
-            RemoteFlashSource.EnsurePrefetch();
-            await RemoteFlashSource.Prefetching;
             ChaosFlashOverlay.SkipPlatformChecksForTests = true;
             BubbleOverlay.Field.Bubbles.Add(b);
+            FlashClipPlayer.Create = (_, _, _, _) => new Probe();
             BubbleOverlay.LoadFlashFace(b);
             for (int i = 0; i < 300 && !BubbleOverlay.TeaseFaces.ContainsKey(b); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
             Assert.True(BubbleOverlay.TeaseFaces.ContainsKey(b), "the remote poster never showed on the bubble");
@@ -276,7 +278,6 @@ public sealed class FlashBubbleDeliveryTests
             FlashOverlay.Present = (_, _, _) => true;
             FlashOverlay.VoiceLead = () => Task.CompletedTask;
             FlashOverlay.After = (action, _) => action();
-            FlashClipPlayer.Create = (_, _, _, _) => new Probe();
             global::ConditioningControlPanel.Avalonia.App.MediaHistory = history;
             host.Show();
             var bounds = host.Screens.All[0].Bounds;
@@ -297,6 +298,7 @@ public sealed class FlashBubbleDeliveryTests
             global::ConditioningControlPanel.Avalonia.App.MediaHistory = oldHistory;
             (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashClipPlayer.Create, CorePaths.EffectiveAssetsProvider) = seams;
             BubbleOverlay.Field.Bubbles.Remove(b);
+            BubbleOverlay.PruneTeaseFaces();
             if (BubbleOverlay.TeaseFaces.Remove(b, out var face)) foreach (var f in face.Frames) f.Dispose();
             ScrolllerCreditChip.Release(b);
             ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
@@ -312,6 +314,7 @@ public sealed class FlashBubbleDeliveryTests
     [Fact]
     public Task Panic_while_a_remote_face_is_up_releases_its_credit() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
+        using var remoteScope = new BubbleRemoteScope();
         var pick = BubbleOverlay.PickFlashFace;
         var skip = ChaosFlashOverlay.SkipPlatformChecksForTests;
         var poster = Path.Combine(Path.GetTempPath(), ConditioningControlPanel.Services.Fyp.Online.ScrolllerDiskCache.FileNameFor($"https://images.scrolller.com/{Guid.NewGuid():N}.png"));
@@ -337,6 +340,7 @@ public sealed class FlashBubbleDeliveryTests
         {
             BubbleOverlay.PickFlashFace = pick;
             BubbleOverlay.Field.Bubbles.Remove(b);
+            BubbleOverlay.PruneTeaseFaces();
             if (BubbleOverlay.TeaseFaces.Remove(b, out var face)) foreach (var f in face.Frames) f.Dispose();
             ScrolllerCreditChip.Release(b);
             ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
@@ -377,6 +381,7 @@ public sealed class FlashBubbleDeliveryTests
         {
             BubbleOverlay.PickFlashFace = pick;
             BubbleOverlay.Field.Bubbles.Remove(b);
+            BubbleOverlay.PruneTeaseFaces();
             BubbleOverlay.EndChaos();   // prunes the face and frees its animation slot
             File.Delete(gif);
         }

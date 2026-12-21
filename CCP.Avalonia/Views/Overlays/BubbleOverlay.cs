@@ -168,7 +168,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Bitmap? TeaseImage;
         internal static Bitmap? BrainDrainImage;   // WPF the bundled molten-spiral bubble (braindrain_melt.png)
         internal static readonly Dictionary<AmbientBubble, (List<Bitmap> Frames, double Delay, long Start, bool Animated)> TeaseFaces = new();
+        internal sealed class RemoteFaceClip
+        {
+            public FlashClipPlayer? Player;
+            public Bitmap? LiveFrame;
+        }
+        internal static readonly Dictionary<AmbientBubble, RemoteFaceClip> TeaseClips = new();
         private static int _teaseAnimated;
+        internal static int TeaseAnimatedCount => _teaseAnimated;
 
         // WPF BubbleService.cs:5397: a random local face from the effective assets pool.
         internal static string? PickTeaseFace(string root, Random random)
@@ -219,7 +226,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             // A remote pick is "\0poster[\0clip]" (ChaosGifCascadeOverlay.PickFiles); the face is the cached poster.
             var generation = _teaseGeneration;
-            var path = picture?.StartsWith('\0') == true ? picture.Split('\0')[1] : picture;
+            var parts = picture?.StartsWith('\0') == true ? picture.Split('\0') : null;
+            if (parts is { Length: < 2 }) return;
+            var path = parts == null ? picture : parts[1];
+            string? clipPath = parts is { Length: > 2 } && parts[2].Length > 0 ? parts[2] : null;
             if (path == null)
             {
                 var root = CorePaths.EffectiveAssets;
@@ -227,32 +237,131 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 path = await Task.Run(() => PickTeaseFace(root, new Random(seed)));
                 if (path == null || generation != _teaseGeneration || !Field.Bubbles.Contains(bubble) || bubble.Popping) return;
             }
-            bool slot = _teaseAnimated < MaxAnimatedTease(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier) && (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+            bool wantsClip = clipPath != null && CanAnimateRemote;
+            bool wantsDecodeAnim = clipPath == null && (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
                 || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase));
+            bool slot = (wantsClip || wantsDecodeAnim)
+                && _teaseAnimated < MaxAnimatedTease(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier);
             if (slot) _teaseAnimated++;
-            var (frames, delay, animated) = await Task.Run(() => DecodeTeaseFace(path, Math.Clamp((int)(bubble.Size * .86), 64, 512), slot, teaseCap: picture == null));
-            if (slot && !animated) _teaseAnimated--;
-            if (generation != _teaseGeneration || !Field.Bubbles.Contains(bubble) || bubble.Popping)
+            int facePx = Math.Clamp((int)(bubble.Size * .86), 64, 512);
+            var (frames, delay, animated) = await Task.Run(() => DecodeTeaseFace(path, facePx, slot && wantsDecodeAnim, teaseCap: picture == null));
+            bool clipSlot = slot && wantsClip;
+            if (slot && !wantsClip && !animated) _teaseAnimated = Math.Max(0, _teaseAnimated - 1);
+            if (generation != _teaseGeneration || !Field.Bubbles.Contains(bubble) || bubble.Popping || (parts != null && !RemoteAllowed))
             {
                 foreach (var frame in frames) frame.Dispose();
-                if (animated) _teaseAnimated--;
+                if (animated || clipSlot) _teaseAnimated = Math.Max(0, _teaseAnimated - 1);
                 return;
             }
             // WPF BubbleService.cs:5489: "via Scrolller" while a remote face is up; no credit, no face (as ChaosGifCascadeOverlay does).
-            if (frames.Count > 0 && (picture?.StartsWith('\0') == true || Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(path))
+            if (frames.Count > 0 && (parts != null || Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(path))
                 && !global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.Hold(bubble, bubble.Screen >= 0 && bubble.Screen < Targets.Count ? Targets[bubble.Screen].Bounds : default))
             {
                 foreach (var frame in frames) frame.Dispose();
-                if (animated) _teaseAnimated--;
+                if (animated || clipSlot) _teaseAnimated = Math.Max(0, _teaseAnimated - 1);
                 frames.Clear();
+                clipSlot = false;
             }
             if (frames.Count > 0)
             {
+                DisposeBubbleClip(bubble);
+                if (TeaseFaces.Remove(bubble, out var previous))
+                {
+                    foreach (var frame in previous.Frames) frame.Dispose();
+                    if (previous.Animated) _teaseAnimated = Math.Max(0, _teaseAnimated - 1);
+                }
                 TeaseFaces[bubble] = (frames, delay, Environment.TickCount64, animated);
                 // WPF BubbleService.cs:5418: only a face the user can see is delivered.
                 if (picture != null && bubble.Spec?.Payload is FlashPayload flash) flash.ImagePath = picture;
+                // WPF BubbleService.cs:5554-5561: poster first, then stream the remote clip in the shared budget.
+                if (clipSlot) StartBubbleClip(bubble, clipPath!, facePx);
+            }
+            else if (clipSlot)
+            {
+                _teaseAnimated = Math.Max(0, _teaseAnimated - 1);
             }
             RequestFrame();
+        }
+
+        private static bool RemoteAllowed => Services.Fyp.Online.ScrolllerPolicy.Enabled &&
+            Services.Flash.FlashSourceRules.RemoteEnabled(CoreSettings.Current);
+        internal static bool CanAnimateRemote => RemoteAllowed && !RenderProof.Rendering &&
+            CoreSettings.Current.MotionLevel != MotionLevel.Off && !Services.Safety.GentleVisuals.On;
+
+        private static void StartBubbleClip(AmbientBubble bubble, string clipPath, int facePx)
+        {
+            if (!CanAnimateRemote
+                || !Field.Bubbles.Contains(bubble) || bubble.Popping)
+            {
+                _teaseAnimated = Math.Max(0, _teaseAnimated - 1);
+                return;
+            }
+            var clip = new RemoteFaceClip();
+            TeaseClips[bubble] = clip;
+            void OnFrame(Bitmap frame)
+            {
+                if (!Dispatcher.UIThread.CheckAccess())
+                {
+                    Dispatcher.UIThread.Post(() => OnFrame(frame), DispatcherPriority.Render);
+                    return;
+                }
+                if (!TeaseClips.TryGetValue(bubble, out var live) || !ReferenceEquals(live, clip)) return;
+                if (!Field.Bubbles.Contains(bubble) || bubble.Popping)
+                {
+                    DisposeBubbleClip(bubble);
+                    return;
+                }
+                if (!CanAnimateRemote)
+                {
+                    DisposeBubbleClip(bubble);
+                    RequestFrame();
+                    return;
+                }
+                clip.LiveFrame = frame;
+                RequestFrame();
+            }
+            void OnEvicted()
+            {
+                if (Dispatcher.UIThread.CheckAccess()) ReleaseEvictedClip(bubble, clip);
+                else Dispatcher.UIThread.Post(() => ReleaseEvictedClip(bubble, clip));
+            }
+            var player = FlashClipPlayer.TryStart(clipPath, facePx, 1, OnFrame, OnEvicted, out _, flash: false);
+            if (player == null)
+            {
+                if (TeaseClips.TryGetValue(bubble, out var live) && ReferenceEquals(live, clip))
+                {
+                    TeaseClips.Remove(bubble);
+                    clip.LiveFrame = null;
+                    _teaseAnimated = Math.Max(0, _teaseAnimated - 1);
+                }
+                return;
+            }
+            if (!TeaseClips.TryGetValue(bubble, out var current) || !ReferenceEquals(current, clip))
+            {
+                player.Dispose();
+                return;
+            }
+            clip.Player = player;
+        }
+
+        private static void ReleaseEvictedClip(AmbientBubble bubble, RemoteFaceClip clip)
+        {
+            if (!TeaseClips.TryGetValue(bubble, out var live) || !ReferenceEquals(live, clip)) return;
+            TeaseClips.Remove(bubble);
+            clip.LiveFrame = null;
+            clip.Player = null;
+            _teaseAnimated = Math.Max(0, _teaseAnimated - 1);
+            RequestFrame();
+        }
+
+        internal static void DisposeBubbleClip(AmbientBubble bubble)
+        {
+            if (!TeaseClips.Remove(bubble, out var clip)) return;
+            clip.LiveFrame = null;
+            var player = clip.Player;
+            clip.Player = null;
+            _teaseAnimated = Math.Max(0, _teaseAnimated - 1);
+            player?.Dispose();
         }
 
         // WPF BubbleService.cs:5183, :5411-5421: a Flash Images bubble wears a picture from the flash pool
@@ -262,7 +371,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             try
             {
                 var s = CoreSettings.Current;
+                int generation = _teaseGeneration;
+                // The first trigger can precede both the first flash and the first completed
+                // download. Return as soon as one item is ready, without waiting for the batch.
+                if (RemoteAllowed)
+                {
+                    Services.Flash.RemoteFlashSource.EnsurePrefetch();
+                    var batch = Services.Flash.RemoteFlashSource.Prefetching;
+                    for (int i = 0; i < 20 && !batch.IsCompleted && Services.Flash.RemoteFlashSource.ReadyCount == 0; i++)
+                    {
+                        await Task.WhenAny(batch, Task.Delay(100));
+                        if (generation != _teaseGeneration || bubble.Popping || !Field.Bubbles.Contains(bubble)) return;
+                    }
+                }
                 var path = await Task.Run(() => PickFlashFace(s));
+                if (generation != _teaseGeneration || (path?.StartsWith('\0') == true && !RemoteAllowed)) return;
                 if (path == null || !Field.Bubbles.Contains(bubble) || bubble.Popping) return;
                 bubble.FlashFacePath = path;   // WPF PrepareFlashFace: _flashFacePath is the pick, face or no face
                 LoadTeaseFace(bubble, path);
@@ -293,6 +416,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// centre and face diameter in physical px.</summary>
         internal static void PrepareFlashDelivery(AmbientBubble b)
         {
+            if (!RemoteAllowed) RevokeRemote(b);
             if (b.Spec?.Payload is not FlashPayload flash || flash.ImagePath == null || !TeaseFaces.ContainsKey(b)) return;
             var c = CenterPx(b);
             flash.OriginPx = (c.X, c.Y);
@@ -331,6 +455,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (carrier.FrothParts is not { } parts) continue;
                 foreach (var part in parts)
                 {
+                    DisposeBubbleClip(part);
                     bool hadFace = TeaseFaces.Remove(part, out var face);
                     FrothFaces.Remove(part, out var carried);
                     // WPF :432: "via Scrolller" comes in with a Scrolller pick, whether or not its face ever drew,
@@ -360,9 +485,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
         }
 
+        private static void RevokeRemote(AmbientBubble b)
+        {
+            bool remote = b.FlashFacePath?.StartsWith('\0') == true;
+            if (remote)
+            {
+                b.FlashFacePath = null;
+                if (b.Spec?.Payload is FlashPayload flash) flash.ImagePath = null;
+                DisposeBubbleClip(b);
+                if (TeaseFaces.Remove(b, out var face))
+                {
+                    foreach (var frame in face.Frames) frame.Dispose();
+                    if (face.Animated) _teaseAnimated--;
+                }
+            }
+            // Merged froth keeps only bitmaps, so discard that mixed batch on revocation.
+            if (FrothCredit.Remove(b))
+            {
+                remote = true;
+                if (FrothFaces.Remove(b, out var batch))
+                    foreach (var still in batch) still.Dispose();
+            }
+            if (remote) global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.Release(b);
+        }
+
         internal static void PruneTeaseFaces()
         {
+            if (!RemoteAllowed)
+            {
+                foreach (var b in Field.Bubbles)
+                {
+                    RevokeRemote(b);
+                    if (b.FrothParts is { } parts)
+                        foreach (var part in parts) RevokeRemote(part);
+                }
+            }
             AdoptFrothFaces();
+            foreach (var entry in TeaseClips)
+                if (!CanAnimateRemote || entry.Key.Popping || !Field.Bubbles.Contains(entry.Key) || entry.Value.Player is { IsDisposed: true })
+                    DisposeBubbleClip(entry.Key);
             foreach (var entry in TeaseFaces)
                 if (!Field.Bubbles.Contains(entry.Key))
                 {
@@ -561,6 +722,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void StartSpawning(int? frequency)
         {
             var s = CoreSettings.Current;
+            if (RemoteAllowed && s.BubbleTriggersEnabled && s.BubbleTriggerChance > 0 && s.BubbleTriggerVariants?.Contains("flash") == true)
+                Services.Flash.RemoteFlashSource.EnsurePrefetch();
             _spawnTimer = new DispatcherTimer { Interval = AmbientBubbleField.SpawnInterval(frequency ?? s.BubblesFrequency) };
             _spawnTimer.Tick += (_, _) => Spawn();
             _spawnTimer.Start();
@@ -589,6 +752,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _spawnTimer = null;
                 Field.Bubbles.RemoveAll(b => b.Spec == null || b.AmbientTrigger);
                 ClearSkinFx();
+                PruneTeaseFaces();
                 _chaosOpenedWindows = true;
                 SyncAll();
                 if (wasRunning) App.DiscordRpc?.SetIdleActivity();   // WPF BubbleService.cs:853
@@ -945,7 +1109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         /// <summary>WPF Detonate/CompleteDefuse anchor the pop point at the bubble's centre.</summary>
-        private static void AnchorPop(AmbientBubble b) { ChaosLastPopX = b.CenterX; ChaosLastPopY = b.CenterY; }
+        private static void AnchorPop(AmbientBubble b) { DisposeBubbleClip(b); ChaosLastPopX = b.CenterX; ChaosLastPopY = b.CenterY; }
 
         /// <summary>WPF OnPlayerPress: a live chaos bubble starts a hold-to-defuse channel (if the
         /// focus gate allows) at the press point (global DIPs); every other bubble pops.</summary>
@@ -1162,6 +1326,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _teaseGeneration++;
             Field.Bubbles.Clear();
             ClearSkinFx();
+            PruneTeaseFaces();
             ChaosRipples.Clear();   // hand-ported from #4776: no ripple or hover outlives the field
             ChaosResidues.Clear();
             RabbitTrails.Clear();
@@ -1467,6 +1632,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 return;
             }
             b.Popping = true;
+            DisposeBubbleClip(b);
             ChaosLastPopX = b.CenterX;
             ChaosLastPopY = b.CenterY;
             // WPF BubbleService.cs:4682-4688: burst before the callback can clear the field.
@@ -1554,6 +1720,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             bool Stopped() => guardStop && !_running;
             var parts = Field.FrothTakeParts(b);
             var paid = Field.Pop(b, s);
+            DisposeBubbleClip(b);
             if (Stopped()) return;
             // WPF BubbleService.cs:1111, :4456-4472: a paid lucky pop with perk visuals gets a gold glow,
             // skipped on the Performance tier and capped by it otherwise, sampled once at the pop.
@@ -1601,6 +1768,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     // WPF BubbleService.Froth.cs:231-237: a part's picture (its pick, even if the face never
                     // loaded) leaves from the carrier's centre.
                     // Only the pick (WPF part.FacePath != null); a payload with no pick fires as it is, no origin.
+                    if (!RemoteAllowed) RevokeRemote(part);
                     if (partPayload is FlashPayload partFlash && part.FlashFacePath is { } partPicture)
                     {
                         partFlash.ImagePath = partPicture;
@@ -2444,8 +2612,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                     dc.DrawEllipse(TintGradient(b.Spec.Tint, b.FrothScale), null, new Point(cx, cy), half, half);
                                 }
                             var hasFace = BubbleOverlay.TeaseFaces.TryGetValue(b, out var face);
-                            var own = hasFace ? face.Frames[face.Animated
-                                ? (int)((Environment.TickCount64 - face.Start) / face.Delay % face.Frames.Count) : 0] : null;
+                            Bitmap? liveClip = BubbleOverlay.TeaseClips.Count > 0
+                                && BubbleOverlay.CanAnimateRemote
+                                && !b.Popping
+                                && BubbleOverlay.TeaseClips.TryGetValue(b, out var clip)
+                                && clip.Player is not { IsDisposed: true }
+                                ? clip.LiveFrame
+                                : null;
+                            var own = liveClip ?? (hasFace ? face.Frames[face.Animated
+                                ? (int)((Environment.TickCount64 - face.Start) / face.Delay % face.Frames.Count) : 0] : null);
                             if (BubbleOverlay.FrothFaces.TryGetValue(b, out var stills))
                             {
                                 // WPF BubbleLayer.Froth.cs:35-72: its own face first, then the stills it took in, circling inside the glass.
