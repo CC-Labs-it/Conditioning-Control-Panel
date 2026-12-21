@@ -15,6 +15,7 @@ using Avalonia.Headless;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
@@ -535,6 +536,151 @@ public sealed class AppUpdaterTests
             Interlocked.Increment(ref Requests);
             await Release.Task;
             throw new HttpRequestException("refused by the test");
+        }
+    }
+
+    // The installer comes from the newest GitHub release, so whoever can publish one there decides what runs. A file
+    // the signer check refuses is deleted before the "Ready to Update" question is asked: the member is told the
+    // version did not install, and is not offered the manual download, since the releases page holds the same file.
+    [Fact]
+    public Task AnInstallerTheSignerCheckRefusesNeverReachesTheInstall() => RunDownloadRig("ccp-trust-", new FakeFeed(), async rig =>
+    {
+        var old = AppUpdater.InstallerCheck;
+        var seen = new List<(string Path, string Version)>();
+        AppUpdater.InstallerCheck = (path, version) =>
+        {
+            lock (seen) seen.Add((path, version));
+            return new InstallerTrust.Verdict(InstallerTrust.Outcome.WrongSigner,
+                new InstallerTrust.Signer("Somebody Else", "Somebody Else", "US"), "refused by the test");
+        };
+        ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+        try
+        {
+            var install = rig.Install = AppUpdater.InstallAsync(rig.Host);
+            for (var i = 0; i < 1000 && !(install.IsCompleted && rig.Opened.OfType<MessageDialog>().Any()); i++)
+            {
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                await Task.Delay(10);
+            }
+            Assert.True(install.IsCompleted);
+
+            var (installer, offered) = Assert.Single(seen);
+            Assert.EndsWith("ConditioningControlPanel-99.1.0-Setup.exe", installer);
+            Assert.Equal("99.1.0", offered);                                       // checked against the version on offer
+            Assert.False(File.Exists(installer));                                  // deleted: nothing later can run it
+            Assert.Equal("99.1.0", ReleaseFeed.GetSkippedUpdateVersion(CorePaths.UserData));   // not fetched again today
+            var box = Assert.Single(rig.Opened.OfType<MessageDialog>());           // one box, and it is not the question
+            Assert.Equal(Loc.Get("title_update_failed"), box.Title);
+            Assert.NotEqual(Loc.Get("title_ready_to_update"), box.Title);
+            Assert.DoesNotContain(rig.Opened, w => w is UpdateFailedDialog);       // no manual download of the same file
+            Assert.True(rig.Host.IsVisible);                                       // the windows the download hid are back
+        }
+        finally
+        {
+            AppUpdater.InstallerCheck = old;
+            ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+        }
+    });
+
+    // The Windows reading on real files, through the check the updater runs. A real signature from a real
+    // publisher that is not us (the .NET runtime's own coreclr.dll carries Microsoft's) is accepted by Windows
+    // and refused by name; a file with no signature and a file that is not there are refused too.
+    [Fact]
+    public void TheWindowsReadingRefusesRealFilesThatAreNotOurs()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(InstallerTrust.Outcome.Unsupported, AppUpdater.InstallerCheck("Setup.exe", "7.5.0").Outcome);
+            return;
+        }
+        var signed = Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "coreclr.dll");
+        Assert.True(File.Exists(signed), signed);
+        var verdict = AppUpdater.InstallerCheck(signed, "7.5.0");
+        Assert.Equal(InstallerTrust.Outcome.WrongSigner, verdict.Outcome);
+        Assert.Contains("Microsoft", verdict.Signer!.Value.Organization);
+
+        var unsigned = Path.Combine(Path.GetTempPath(), $"ccp-trust-{Guid.NewGuid():N}.exe");
+        File.WriteAllBytes(unsigned, new byte[4096]);
+        try { Assert.Equal(InstallerTrust.Outcome.NotSigned, AppUpdater.InstallerCheck(unsigned, "7.5.0").Outcome); }
+        finally { File.Delete(unsigned); }
+        Assert.Equal(InstallerTrust.Outcome.NotSigned, AppUpdater.InstallerCheck(unsigned, "7.5.0").Outcome);   // gone now
+    }
+
+    [Theory]
+    [InlineData(InstallerTrust.Outcome.WrongSigner, true)]
+    [InlineData(InstallerTrust.Outcome.WrongProduct, true)]
+    [InlineData(InstallerTrust.Outcome.Revoked, true)]
+    [InlineData(InstallerTrust.Outcome.NotSigned, false)]      // also a cut download or a locked file: stays on offer
+    [InlineData(InstallerTrust.Outcome.Unsupported, false)]
+    public void OnlyARefusalAboutWhatTheFileIsHoldsTheVersionBack(InstallerTrust.Outcome outcome, bool held) =>
+        Assert.Equal(held, AppUpdater.HoldsBackRefusedVersion(outcome));
+
+    // The other half: an installer the check accepts goes on to the "Ready to Update" question, with the file
+    // still in place. A gate that refused everything would fail here. The question is answered No, so nothing runs.
+    [Fact]
+    public Task AnInstallerTheSignerCheckAcceptsReachesTheReadyQuestion() => RunDownloadRig("ccp-trust-ok-", new FakeFeed(), async rig =>
+    {
+        var old = AppUpdater.InstallerCheck;
+        string? installer = null;
+        AppUpdater.InstallerCheck = (path, _) =>
+        {
+            installer = path;
+            return new InstallerTrust.Verdict(InstallerTrust.Outcome.Trusted, InstallerTrust.TrustedSigners[0], "accepted by the test");
+        };
+        ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+        try
+        {
+            var install = rig.Install = AppUpdater.InstallAsync(rig.Host);
+            MessageDialog? question = null;
+            for (var i = 0; i < 1000 && question == null; i++)
+            {
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                await Task.Delay(10);
+                question = rig.Opened.OfType<MessageDialog>().FirstOrDefault();
+            }
+            Assert.NotNull(question);
+            Assert.Equal(Loc.Get("title_ready_to_update"), question!.Title);
+            Assert.False(install.IsCompleted);                                     // waiting on the member's answer
+            Assert.True(File.Exists(installer));                                   // kept for the install
+            Assert.Null(ReleaseFeed.GetSkippedUpdateVersion(CorePaths.UserData));
+
+            question.Close();                                                      // No
+            Assert.Same(install, await Task.WhenAny(install, Task.Delay(5000)));
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Single(rig.Opened.OfType<MessageDialog>());                     // no failure box followed
+            Assert.True(rig.Host.IsVisible);
+        }
+        finally
+        {
+            AppUpdater.InstallerCheck = old;
+            ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+        }
+    });
+
+    // The gate itself, with the check the product uses: a download nobody signed is refused and deleted on every
+    // OS (off Windows there is no check, so nothing is trusted), and a file the check accepts stays where it is.
+    [Fact]
+    public async Task TheInstallerGateDeletesWhatItRefusesAndKeepsWhatItAccepts()
+    {
+        var old = AppUpdater.InstallerCheck;
+        var tmp = Directory.CreateTempSubdirectory("ccp-trust-gate-").FullName;
+        try
+        {
+            var path = Path.Combine(tmp, "ConditioningControlPanel-99.1.0-Setup.exe");
+            File.WriteAllBytes(path, new byte[4096]);
+            var ex = await Assert.ThrowsAsync<InstallerNotTrustedException>(() => AppUpdater.RequireTrustedInstallerAsync(path, "99.1.0"));
+            Assert.False(ex.Verdict.Trusted);
+            Assert.False(File.Exists(path));
+
+            File.WriteAllBytes(path, new byte[4096]);
+            AppUpdater.InstallerCheck = (_, _) => new InstallerTrust.Verdict(InstallerTrust.Outcome.Trusted, InstallerTrust.TrustedSigners[0], "accepted by the test");
+            await AppUpdater.RequireTrustedInstallerAsync(path, "99.1.0");
+            Assert.True(File.Exists(path));
+        }
+        finally
+        {
+            AppUpdater.InstallerCheck = old;
+            try { Directory.Delete(tmp, true); } catch { }
         }
     }
 
