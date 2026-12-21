@@ -1124,6 +1124,7 @@ namespace ConditioningControlPanel.Services
                         reason, sequence, Stopwatch.GetElapsedTime(started, serialized).TotalMilliseconds,
                         Stopwatch.GetElapsedTime(serialized, acquired).TotalMilliseconds,
                         Stopwatch.GetElapsedTime(acquired, flushing).TotalMilliseconds,
+                        Stopwatch.GetElapsedTime(flushing, flushed).TotalMilliseconds,
                         Stopwatch.GetElapsedTime(flushed, finished).TotalMilliseconds);
                 // Outside _saveLock (row B144): a listener may delete a crash record, and never holds up the next save.
                 RaiseSaveReachedDisk(sequence);

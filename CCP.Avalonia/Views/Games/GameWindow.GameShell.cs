@@ -41,7 +41,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// the shell runs or is starting, or the game already fell back to the in-process view and <paramref name="showInProcess"/> ran.</summary>
         internal bool StartGameShell(string? room, Action showInProcess)
         {
-            if (!UseGameShell(Spec.Id) || ShellFailedGames.Contains(Spec.Id)) return false;
+            if (!UseGameShell(Spec.Id) || ShellFailedGames.Contains(Spec.Id))
+            {
+                if (OperatingSystem.IsLinux() && GameShellGames.Contains(Spec.Id))
+                    Log.Information("[Game] {Id}: using WebKitGTK in process", Spec.Id);
+                return false;
+            }
             var server = Server();
             PrepareLoad(server, room);
             _showInProcess = showInProcess;
@@ -66,6 +71,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             finally { ClearRaceLaunch(cancel); }
             if (token.IsCancellationRequested || _closing) { shell?.Dispose(); if (!_closing) Close(); return; }
             if (shell != null) { AttachGameShell(shell, server); return; }
+            Log.Information("[Game] {Id}: Electron unavailable, using WebKitGTK in process", Spec.Id);
             ShowInProcess();
         }
 

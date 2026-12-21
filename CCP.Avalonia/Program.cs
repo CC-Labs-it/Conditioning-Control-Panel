@@ -585,6 +585,7 @@ namespace ConditioningControlPanel.Avalonia
             App.SplashOnStartup = true;
             Platform.SystemSound.Arm();   // WPF's SystemSounds on Windows: a real launch only, never a test
             Platform.SoftwareRender.Armed = true;   // a CPU-only Skia backend takes WPF's Performance-mode FX tier
+            using var linuxPerf = Platform.LinuxPerf.Start();
             app.StartWithClassicDesktopLifetime(args);
             App.StartupFailure?.Throw();   // a failed startup crashes non-zero, as it did before the splash
             return Views.Windows.MainShellWindow.TrayCheck ? Views.Windows.MainShellWindow.TrayCheckExit : 0;
