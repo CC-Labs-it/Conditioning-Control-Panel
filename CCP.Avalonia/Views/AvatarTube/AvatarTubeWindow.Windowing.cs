@@ -14,6 +14,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.AvatarTubeLayout;
@@ -116,14 +117,21 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             }, RoutingStrategies.Tunnel);
             PropertyChanged += (_, e) =>
             {
-                if (e.Property == IsVisibleProperty && !IsVisible)
+                if (e.Property != IsVisibleProperty) return;
+                if (IsVisible)
                 {
-                    _openGeneration++;
-                    _dockingReady = false;
-                    _lastArtLayout = null;
-                    SetArtLayoutSubscription(false);
-                    RestoreMadeRoom();
+                    // Show() sets IsVisible before it reads Width and Height for the size the window opens at, so a fit
+                    // made here is the size she maps with. The fit used to come in OnOpened, after the window was up at
+                    // the whole 780x1080 canvas, which left a resize on its way while she docked (see CheckFittedSize).
+                    FitToScreen();
+                    return;
                 }
+                _openGeneration++;
+                _sizeCheckGeneration++;
+                _dockingReady = false;
+                _lastArtLayout = null;
+                SetArtLayoutSubscription(false);
+                RestoreMadeRoom();
             };
             ApplyModeChrome();
             InitInputShape();
@@ -327,8 +335,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// scale; a free tube's scale is saved (#669), never during a restore.</summary>
         private void ApplyScale()
         {
-            Width = DesignWidth * _scaleFactor * _currentScale;
-            Height = DesignHeight * _scaleFactor * _currentScale;
+            ApplyFittedSize();
             if (_isAttached || _restoringPlacement) return;
             if (CoreSettings.Current.AvatarTubeScale == _currentScale) return;
             CoreSettings.Current.AvatarTubeScale = _currentScale;
@@ -418,8 +425,84 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void SetFit(double fit)
         {
             _scaleFactor = fit;
-            Width = DesignWidth * _scaleFactor * _currentScale;
-            Height = DesignHeight * _scaleFactor * _currentScale;
+            ApplyFittedSize();
+        }
+
+        /// <summary>Gives the window the fitted size. A size already within a pixel's rounding of it is left alone: the
+        /// platform rounded what it was given, and writing the figure again would send a second resize for nothing, on
+        /// its way while she docks.</summary>
+        private void ApplyFittedSize()
+        {
+            var want = FittedSize;
+            if (double.IsNaN(Width) || Math.Abs(Width - want.Width) >= 1) Width = want.Width;
+            if (double.IsNaN(Height) || Math.Abs(Height - want.Height) >= 1) Height = want.Height;
+            CheckFittedSizeSoon();
+        }
+
+        // The size check. On X11 the window manager can put her back at the size her window had before a fit. Avalonia's
+        // X11 backend writes the size hints again from the size it last heard back from the server whenever one of them
+        // changes (the first Position set is such a change), and for a window that cannot be resized those hints say
+        // minimum = maximum, so a resize that is still on its way gets undone. That is how 7.5.0 docked her at the whole
+        // 780x1080 canvas on X11: fitted to 410x536 on a 1366x768 screen, stretched back 55 ms later by the first dock,
+        // over the rail's Settings and EMI buttons and off the bottom of the screen. She is fitted before the window maps
+        // now, so the first dock has no resize under way, and this check is the net under every later fit (main moved to
+        // another monitor before her first dock, her own scale steps).
+        private const int MaxSizeRepairs = 3;
+        private const double SizeTolerance = 2;   // DIPs: the window rounds to whole pixels
+        private static readonly TimeSpan SizeCheckDelay = TimeSpan.FromMilliseconds(300);
+        private int _sizeCheckGeneration;
+
+        /// <summary>How often she had to ask for her fitted size again (tests, and the log line).</summary>
+        internal int SizeRepairs { get; private set; }
+
+        /// <summary>Seam: the size the platform window really has, in DIPs (tests stand in for a window manager).</summary>
+        internal Func<AvatarTubeWindow, Size> PlatformSizeOf { get; set; } = static w => w.ClientSize;
+
+        /// <summary>The size the last fit and her scale ask for, in DIPs, on whole pixels the way the layout pass rounds a
+        /// window's size up: a window sized before it maps then gets the very pixels one resized after the map got.</summary>
+        internal Size FittedSize
+        {
+            get
+            {
+                var size = new Size(DesignWidth * _scaleFactor * _currentScale, DesignHeight * _scaleFactor * _currentScale);
+                return UseLayoutRounding ? LayoutHelper.RoundLayoutSizeUp(size, LayoutHelper.GetLayoutScale(this)) : size;
+            }
+        }
+
+        private void CheckFittedSizeSoon(int attempt = 1)
+        {
+            int gen = ++_sizeCheckGeneration;
+            DispatcherTimer.RunOnce(() => { if (gen == _sizeCheckGeneration) CheckFittedSize(attempt); }, SizeCheckDelay);
+        }
+
+        /// <summary>Asks for the fitted size again when the window does not have it, at most <see cref="MaxSizeRepairs"/>
+        /// times a fit (a tiling window manager decides her size itself and is left alone after that).</summary>
+        internal void CheckFittedSize(int attempt = 1)
+        {
+            if (_avatarSetsClosed || PlatformImpl == null || !IsVisible) return;
+            // Minimised (hers, or main's while she is docked to it) the window has no size to compare: the next fit checks.
+            if (WindowState == WindowState.Minimized || (_isAttached && _parentWindow?.WindowState == WindowState.Minimized)) return;
+            // A display change or an interactive move is still settling: look again once it has (WPF Windowing.cs:297).
+            if (ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.RenderQuiesced) { CheckFittedSizeSoon(attempt); return; }
+            var want = FittedSize;
+            var have = PlatformSizeOf(this);
+            if (Math.Abs(have.Width - want.Width) <= SizeTolerance && Math.Abs(have.Height - want.Height) <= SizeTolerance) return;
+            if (attempt > MaxSizeRepairs)
+            {
+                Log.Warning("AvatarTube: the window stays {W:F0}x{H:F0}, the fit asks for {FW:F0}x{FH:F0}; left as the window manager has it",
+                    have.Width, have.Height, want.Width, want.Height);
+                return;
+            }
+            SizeRepairs++;
+            Log.Warning("AvatarTube: the window is {W:F0}x{H:F0}, the fit asks for {FW:F0}x{FH:F0}; asking again ({N} of {Max})",
+                have.Width, have.Height, want.Width, want.Height, attempt, MaxSizeRepairs);
+            // Width and Height may still hold the fitted size (the resize never came back) or the size the window manager
+            // forced (it did, and the window fed it into them): set both again and lay out, which sends the size once more.
+            Width = want.Width;
+            Height = want.Height;
+            InvalidateMeasure();
+            InvalidateArrange();
+            CheckFittedSizeSoon(attempt + 1);
         }
 
         /// <summary>Attached, she docks on main's monitor: when main is on another monitor than the canvas was fitted to,
