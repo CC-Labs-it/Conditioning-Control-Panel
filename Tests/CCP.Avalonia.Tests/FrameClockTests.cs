@@ -770,6 +770,8 @@ public sealed class FrameClockTests
             shell.Content = host;
             shell.Show();
             Dispatcher.UIThread.RunJobs();
+            Assert.Equal(OperatingSystem.IsLinux(), shellSrc.WatchesPressure);
+            Assert.False(shellSrc.IsCadenceControlEnabled);
             var loop = new global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop(host, _ => { });
             loop.Start();
             var clock = (FrameClock)typeof(global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop)
@@ -792,6 +794,7 @@ public sealed class FrameClockTests
             shell.Close();
             Dispatcher.UIThread.RunJobs();
             Assert.False(shellSrc.IsCadenceControlEnabled);
+            Assert.False(shellSrc.WatchesPressure);
         }
         finally
         {

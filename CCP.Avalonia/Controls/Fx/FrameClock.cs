@@ -336,16 +336,25 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         /// <summary>Opt-in cadence control for decorative shell windows (MainShellWindow only):
         /// pauses ticks while unfocused after first activation, and steps 30 Hz loops down to 15 Hz
         /// after <see cref="CalmIdleAfter"/> without pointer/key input.</summary>
-        internal void EnableWindowCadenceControl()
+        internal void EnableWindowCadenceControl() => HookWindowActivity(pressureOnly: false);
+
+        internal bool WatchesPressure { get; private set; }
+        internal void WatchIdlePressure() => HookWindowActivity(pressureOnly: true);
+
+        private void HookWindowActivity(bool pressureOnly)
         {
-            if (_closed || _cadenceEnabled) return;
+            if (_closed || _cadenceEnabled || WatchesPressure) return;
             if (!_top.TryGetTarget(out var top) || top is not Window win || top.PlatformImpl == null) return;
-            _cadenceEnabled = true;
+            _cadenceEnabled = !pressureOnly;
+            WatchesPressure = pressureOnly;
             _lastActivityStamp = CadenceTime.GetTimestamp();
             if (win.IsActive) _everActivated = true;
             win.Activated += OnWindowActivated;
-            win.Deactivated += OnWindowDeactivated;
-            win.PropertyChanged += OnCadencePropertyChanged;
+            if (!pressureOnly)
+            {
+                win.Deactivated += OnWindowDeactivated;
+                win.PropertyChanged += OnCadencePropertyChanged;
+            }
             win.AddHandler(InputElement.PointerMovedEvent, OnPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
             win.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
             win.AddHandler(InputElement.PointerWheelChangedEvent, OnPointerWheelChanged, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -354,8 +363,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         private void UnhookCadence(TopLevel? top)
         {
-            if (!_cadenceEnabled) return;
+            if (!_cadenceEnabled && !WatchesPressure) return;
             ResetPressure();
+            WatchesPressure = false;
             _cadenceEnabled = false;
             _windowInactive = false;
             _inCalmIdle = false;
@@ -392,7 +402,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         private void OnWindowActivated(object? sender, EventArgs e)
         {
-            try { SetWindowActive(true); }
+            try { if (WatchesPressure) RecordUserActivity(); else SetWindowActive(true); }
             catch (Exception ex) { Serilog.Log.Debug("FrameClock cadence handler: {E}", ex.Message); }
         }
 
@@ -466,7 +476,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         internal void RecordUserActivity()
         {
-            if (_closed || !_cadenceEnabled) return;
+            if (_closed || (!_cadenceEnabled && !WatchesPressure)) return;
             ResetPressure();
             if (!_top.TryGetTarget(out var top) || top.PlatformImpl == null) { OnTopClosed(top, EventArgs.Empty); return; }
             _lastActivityStamp = CadenceTime.GetTimestamp();
@@ -481,6 +491,14 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         private void ResetPressure()
         {
             if (_pressure.Reset()) AmbientFxCanvas.Env.SetLinuxIdlePressure(false);
+        }
+
+        private bool ExpectFastFrames()
+        {
+            foreach (var s in _snapshot)
+                if (s.Target is FrameClock c && c.IsEnabled && c.Interval.TotalMilliseconds <= 67 && !Gated(c))
+                    return true;
+            return false;
         }
 
         private TimeSpan EffectiveInterval(FrameClock clock)
@@ -862,9 +880,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                     Sleep(inactiveTop);
                 return;
             }
-            if (_cadenceEnabled && OperatingSystem.IsLinux() && !_windowInactive &&
-                _pressure.Sample(now, IsCalmIdle && CoreSettings.Current.AutoPerformanceMode))
-                AmbientFxCanvas.Env.SetLinuxIdlePressure(true);
+            if (WatchesPressure)
+            {
+                if (!CoreSettings.Current.AutoPerformanceMode) ResetPressure();
+                else if (_pressure.Sample(now, CadenceTime.GetElapsedTime(_lastActivityStamp) >= CalmIdleAfter && ExpectFastFrames()))
+                    AmbientFxCanvas.Env.SetLinuxIdlePressure(true);
+            }
             _frameSeq++;
             foreach (var s in _snapshot)
             {

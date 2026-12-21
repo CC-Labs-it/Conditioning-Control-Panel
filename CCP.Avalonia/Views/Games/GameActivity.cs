@@ -15,6 +15,10 @@ internal static class GameActivity
     internal static bool AnyGameActive => Open.Count != 0;
     internal static bool AnyHostActive => OpenHosts.Count != 0;
 
+    // Install the class handlers before the first Linux game opens, including
+    // WebKitGTK sessions where no avatar or external shell touched this type.
+    internal static void EnsureInitialized() { }
+
     static GameActivity()
     {
         if (OperatingSystem.IsLinux())

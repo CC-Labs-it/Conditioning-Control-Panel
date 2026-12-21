@@ -2,8 +2,8 @@ using System;
 
 namespace ConditioningControlPanel.Avalonia.Controls.Fx;
 
-// Only the main panel opts into idle cadence. If even its 15 Hz idle loop consistently
-// misses frames, park decorative work until the next real input or activation.
+// If the idle panel consistently misses fast beats, park decorative work until
+// the next input or activation. One-shots and the marquee keep their normal beat.
 internal sealed class IdleFramePressure
 {
     private TimeSpan? _previous;

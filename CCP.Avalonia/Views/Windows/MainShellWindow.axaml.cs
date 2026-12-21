@@ -125,6 +125,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookLauncherPanelFade();
             WirePanelDoorLink();   // declutter wave 2: Core PanelDoorLink's Lockdown check + fallback
             HookWindowChromeState();
+            if (OperatingSystem.IsLinux())
+                Opened += (_, _) => global::ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.For(this).WatchIdlePressure();
             // No window cadence control here (lane h8, WPF 7.4.5 parity): WPF never slows the panel's motion when the
             // mouse rests, and it stops only the loops that ask IsActive themselves (ChromeFx, BannerFx, DeeperFx,
             // AmbientFxCanvas and the rest, each ported with that gate); one-shots, the Home marquee and the other

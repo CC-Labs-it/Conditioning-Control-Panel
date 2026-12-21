@@ -25,6 +25,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { linuxGameRenderer } from '../../shared/linux-render.js';
 
 /** Every number the glow is made of. */
 export const TUNING = Object.freeze({
@@ -86,10 +87,15 @@ export function createBloom({ view }) {
   const T = TUNING;
   const renderer = view.renderer;
   const size = new THREE.Vector2();
-  renderer.getSize(size);
-  const pr = renderer.getPixelRatio();
+  // The Linux budget changes with the viewport. The drawing buffer already
+  // includes that ratio, so the composer must not multiply it a second time.
+  const physical = linuxGameRenderer(navigator);
+  const readSize = () => physical ? renderer.getDrawingBufferSize(size) : renderer.getSize(size);
+  readSize();
+  const pr = physical ? 1 : renderer.getPixelRatio();
   const target = new THREE.WebGLRenderTarget(size.x * pr, size.y * pr, { type: THREE.HalfFloatType, samples: T.samples });
   const composer = new EffectComposer(renderer, target);
+  if (physical) composer.setPixelRatio(1);
   composer.renderToScreen = true;
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0, T.radius, T.threshold);
   bloom.materialHighPassFilter.fragmentShader = pinkHighPass;
@@ -119,7 +125,7 @@ export function createBloom({ view }) {
       push(cost.off, performance.now() - t0);
       return;
     }
-    renderer.getSize(size);
+    readSize();
     if (size.x !== seen.x || size.y !== seen.y) { seen.copy(size); composer.setSize(size.x, size.y); }
     bloom.strength = strength;
     output.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
