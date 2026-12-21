@@ -4,6 +4,15 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
+            "v7.5.1 - Linux hotfix\n" +
+            "\n" +
+            "- Piece by Piece and the Back Room can lower their 3D resolution when frames keep taking too long. the controls stay sharp.\n" +
+            "- Bubble Pop gets Scrolller pictures ready sooner and can show a preview while a clip loads.\n" +
+            "- on Linux the Dressing Room loads the first time you open it. that first visit can take a little longer, but opening the panel uses less memory.\n" +
+            "- the 3D tube fits beside the panel on smaller Linux screens, leaving Settings and EMI in reach.\n" +
+            "- snowfall eases up when the panel struggles to keep up, and Tools opens the Deeper editor again.\n" +
+            "- you can turn off Brain Drain blur, and switching haptics off stops a running device test.\n" +
+            "\n" +
             "v7.5.0 - The Naughty List\n" +
             "\n" +
             "this is the biggest change under the hood CCP has had, and your companion steps out of it in 3D. the new things come first, with 7.4.7 and 7.4.6 recapped under them.\n" +
