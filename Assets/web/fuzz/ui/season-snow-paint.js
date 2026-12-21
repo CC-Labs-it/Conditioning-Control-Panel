@@ -1,4 +1,4 @@
-/* ui/season-snow-paint.js - how the snow is drawn on its one canvas (lane SNOW2, Christmas update round 2, 2026-12-16).
+/* ui/season-snow-paint.js - the page snow and the attached score cap (lane SNOW2, Christmas update round 2, 2026-12-16).
  * A port of CCP's SnowSprites.cs and WinterLayer.Paint / SnowScene paint (release 7.4.7), for a 2D canvas:
  *   - one small sprite atlas built once (soft flake, clumps, crystals, out-of-focus disc, sparkle, chunks, puff, a blue
  *     dust dot), each kept at 8, 16, 32 and 64 px like a hand-made mip chain, so a sprite is always drawn at 0.5 to 1 of
@@ -137,6 +137,8 @@ function sprite(g, atlas, row, x, y, size, rot, alpha, dpr) {
 }
 
 /* ---- caps ---- */
+// The score gets one small surface with room for a 32px pile, the blur and the knock wobble.
+export const CAP_PAD = 13, SCORE_TOP = 44, SCORE_HEIGHT = 68;
 let grain = null;
 function grainPattern(doc, g) {
   if (!grain) {
@@ -158,7 +160,7 @@ function grainPattern(doc, g) {
 export function renderCap(doc, l, ppd, now, { blur = true, ink = false } = {}) {
   l.urgent = false;
   l.capVersion = l.version; l.capPpd = ppd; l.capWidth = Ld.widthOf(l); l.capAt = now;
-  const pad = 13, h = l.h, n = l.n, gp = l.gnd;
+  const pad = CAP_PAD, h = l.h, n = l.n, gp = l.gnd;
   let minG = Infinity, maxG = -Infinity;
   for (let i = 0; i < n; i++) { minG = Math.min(minG, gp[i] || 0); maxG = Math.max(maxG, gp[i] || 0); }
   const W = Ld.widthOf(l), wDip = W + 2 * pad;
@@ -272,19 +274,20 @@ export function renderCap(doc, l, ppd, now, { blur = true, ink = false } = {}) {
   g.restore();
 }
 
-function drawCapImage(g, l, img, capTop, capH, capLeft, a, now, dpr) {
+function drawCapImage(g, l, img, capTop, capH, capLeft, a, now, dpr, local) {
   if (a <= 0.004 || !img) return;
-  const top = l.y + capTop;
+  const x = local ? CAP_PAD : l.x0, y = local ? SCORE_TOP : l.y;
+  const top = y + capTop;
   g.save();
   if (l.clip) { g.beginPath(); g.rect(l.clip.left, top - 2, l.clip.right - l.clip.left, capH + 4); g.clip(); }
   const since = now - l.wobbleAt;
   if (since >= 0 && since < 1.2) {
     // the cap that stayed squashes and settles after a knock
     const s = 1 + l.wobbleAmp * Math.sin(since * 2 * Math.PI * 4.2) * Math.exp(-since / 0.28);
-    g.setTransform(dpr, 0, 0, dpr * s, 0, l.y * dpr * (1 - s));
+    g.setTransform(dpr, 0, 0, dpr * s, 0, y * dpr * (1 - s));
   }
   g.globalAlpha = Math.min(1, a);
-  g.drawImage(img, l.x0 + capLeft, top, Ld.widthOf(l) - 2 * capLeft, capH);
+  g.drawImage(img, x + capLeft, top, (local ? l.capWidth : Ld.widthOf(l)) - 2 * capLeft, capH);
   g.restore();
 }
 
@@ -292,11 +295,15 @@ function drawCapImage(g, l, img, capTop, capH, capLeft, a, now, dpr) {
  * One frame. S = the scene; o = { dpr, capsA, calm, now, w, h, budget }. The caps whose heights changed re-render first
  * (the urgent ones at once, at most `budget` others, each no more than five times a second).
  */
-export function paintFrame(g, doc, atlas, S, { dpr = 1, capsA = 1, calm = false, now = 0, w = 0, h = 0, budget = 2, blur = true, ink = false, near = 1 } = {}) {
+export function paintFrame(g, doc, atlas, S, { scorePen = null, dpr = 1, capsA = 1, calm = false, now = 0, w = 0, h = 0, budget = 2, blur = true, ink = false, near = 1 } = {}) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalAlpha = 1;
   g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (scorePen) {
+    scorePen.setTransform(1, 0, 0, 1, 0, 0);
+    scorePen.clearRect(0, 0, scorePen.canvas.width, scorePen.canvas.height);
+  }
   const fl = S.fall.flakes, fa = S.fallA;
   // far dust, behind the caps
   if (fa > 0) for (const f of fl) if (f.band === 0) sprite(g, atlas, DUST, f.x, f.y, f.size * 1.6, 0, f.a * fa, dpr);
@@ -309,14 +316,23 @@ export function paintFrame(g, doc, atlas, S, { dpr = 1, capsA = 1, calm = false,
         if (!stale && !l.urgent) budget--;
         renderCap(doc, l, dpr, now, { blur, ink });
       }
+      // Physics and pointer hits stay in world coordinates. CSS stretches the cached pile to the live score.
+      const local = !!scorePen && l.key === 'counter';
+      const pen = local ? scorePen : g;
+      if (local) {
+        const pw = Math.ceil((l.capWidth + 2 * CAP_PAD) * dpr), ph = Math.ceil(SCORE_HEIGHT * dpr);
+        if (pen.canvas.width !== pw) pen.canvas.width = pw;
+        if (pen.canvas.height !== ph) pen.canvas.height = ph;
+        pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
       const a = capsA * l.alpha * (l.fade ?? 1);
       if (l.capOld && l.capSwapAt != null) {
         // a calm knock (gentle visuals): the old cap fades out over the new one, no burst
         const t = Math.min(1, Math.max(0, (now - l.capSwapAt) / 0.6));
         if (t >= 1) l.capOld = null;
-        else drawCapImage(g, l, l.capOld, l.capOldTop, l.capOldH, l.capOldLeft, a * (1 - t * t * t), now, dpr);
-        if (l.capShow) drawCapImage(g, l, l.cap, l.capTop, l.capH, l.capLeft, a * t, now, dpr);
-      } else if (l.capShow) drawCapImage(g, l, l.cap, l.capTop, l.capH, l.capLeft, a, now, dpr);
+        else drawCapImage(pen, l, l.capOld, l.capOldTop, l.capOldH, l.capOldLeft, a * (1 - t * t * t), now, dpr, local);
+        if (l.capShow) drawCapImage(pen, l, l.cap, l.capTop, l.capH, l.capLeft, a * t, now, dpr, local);
+      } else if (l.capShow) drawCapImage(pen, l, l.cap, l.capTop, l.capH, l.capLeft, a, now, dpr, local);
     }
     if (!calm) {
       // glints: a cap surface catching the light now and then (slow, never a blink)
@@ -328,7 +344,10 @@ export function paintFrame(g, doc, atlas, S, { dpr = 1, capsA = 1, calm = false,
           const x = l.x0 + gl.frac * Ld.widthOf(l), c = Ld.cellAt(l, x);
           if (c < 0 || l.h[c] < 1.5) continue;
           const k = (sn - 0.9) / 0.1;
-          sprite(g, atlas, SPARKLE, x, Ld.topAt(l, c) + l.h[c] * 0.08 - 0.5, 3 + k * 6, 0.4, capsA * l.alpha * k, dpr);
+          const local = !!scorePen && l.key === 'counter';
+          const y = Ld.topAt(l, c) + l.h[c] * 0.08 - 0.5;
+          sprite(local ? scorePen : g, atlas, SPARKLE, local ? CAP_PAD + gl.frac * l.capWidth : x,
+            local ? SCORE_TOP + y - l.y : y, 3 + k * 6, 0.4, capsA * l.alpha * k, dpr);
         }
       }
     }

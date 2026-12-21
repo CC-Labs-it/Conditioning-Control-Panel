@@ -170,7 +170,7 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
     clearTimeout(expiry); expiry = null;
     remote = []; cursors.clear(); poolId = null; expiresAt = 0;
   };
-  const releaseFeed = () => { if (scrolller?.sessionOptIn) send('scrolller-release'); };
+  const releaseFeed = () => { if (scrolller?.sessionOptIn || scrolller?.releaseOnSwitch) send('scrolller-release'); };
   let askedNiches = null;
   const currentNiches = () => feedNiches(niches());
   /* The ask: the theme niches, and the pictures choice only for a host with a catalog (CONTRACT.md scrolller-niches). */
@@ -184,6 +184,7 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
     if (current !== 'scrolller' || !consent) return;
     const frame = askFrame();
     askedNiches = askKey(frame);
+    if (scrolller.releaseOnSwitch === true) frame.releaseOnSwitch = true;
     send('scrolller-niches', frame);
   };
   /** The theme set or the pictures choice changed: ask again only when the ask differs from the last one. */

@@ -6,7 +6,7 @@
  * It copies CCP's winter snow (Services/Season, release 7.4.7): settled snow on the top edges of things as a height map
  * that flakes melt into and that slumps (ui/season-snow-ledge.js), falling snow in three layers with curl-noise air, gust
  * fronts and the pointer's wake (ui/season-snow-fall.js), the hover furrow, the press knock with chunks that bounce onto
- * the ledge below, puffs, dust and a wobble (ui/season-snow-scene.js), drawn on ONE canvas (ui/season-snow-paint.js).
+ * the ledge below, puffs, dust and a wobble (ui/season-snow-scene.js), drawn on the page and the counter (ui/season-snow-paint.js).
  *
  * Where it sits: inside #world at z-index 64, so it leans with Page Tilt like everything it lands on; over the docked toys
  * (rails 62, l-over 60/63), the stage and the shop; under the effects layer (65), toasts (70), the ending fade (80), the
@@ -33,7 +33,7 @@
 import { canvasDpr, viewSize, worldTurn, unturn, untiltRect, frameRect, tuneHost, PHONE_SHELL, LITE } from './perf.js';
 import { seeded, fullSum, place } from './season-snow-ledge.js';
 import * as Sc from './season-snow-scene.js';
-import { buildAtlas, paintFrame } from './season-snow-paint.js';
+import { buildAtlas, paintFrame, CAP_PAD, SCORE_TOP, SCORE_HEIGHT } from './season-snow-paint.js';
 
 export const SNOW_EVENT = 'tc:snow-knocked';
 /** The frame clock: at most this many frames a second. */
@@ -104,7 +104,19 @@ const CSS = `
 /* lane SNOW2, Christmas update round 2 (ui/season-snow.js): the snow's one canvas, in season only */
 #tc-snow { position: absolute; left: 0; top: 0; z-index: ${Z_PAGE}; pointer-events: none; opacity: 1; transition: opacity 1s ease-in-out; }
 #tc-snow.tc-snow-sheet { z-index: ${Z_SHEET}; }
-#tc-snow.tc-snow-off { opacity: 0; }
+#tc-snow.tc-snow-off, #counter > .tc-score-snow.tc-snow-off { opacity: 0; }
+:where(#counter) { position: relative; }
+/* The phone ticker otherwise leaves 2px above the counter. Reserve space for snow and the upward heat bounce. */
+html[data-phone-shell] body.phone-cockpit #stage[data-ticker] > #counter { margin-top: clamp(14px, 2.4vh, 18px) !important; }
+html[data-phone-shell] body.phone-cockpit #stage[data-ticker] > #counter[data-score-heat] { margin-top: clamp(20px, 4vh, 32px) !important; }
+/* The cap rides the same bounce, tilt and digit changes as the score. The extra .06em is the card rim. */
+#counter > .tc-score-snow {
+  position: absolute; z-index: 1; pointer-events: none; max-width: none; font-size: inherit; transition: opacity 1s ease-in-out;
+  left: -${CAP_PAD}px; top: -${SCORE_TOP}px; width: calc(100% + ${2 * CAP_PAD}px); height: ${SCORE_HEIGHT}px;
+}
+#counter[data-score-heat] > .tc-score-snow {
+  left: calc(-${CAP_PAD}px - .28em); top: calc(-${SCORE_TOP}px - .1em); width: calc(100% + ${2 * CAP_PAD}px + .56em);
+}
 `;
 
 /**
@@ -125,6 +137,17 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
   canvas.setAttribute('data-seat-free', '');   // ui/live-budget.js: its cost is gated here (and benched), never held mid-air
   world.insertBefore(canvas, doc.getElementById('l-fx') || null);
   const g = canvas.getContext('2d');
+  const score = doc.createElement('canvas');
+  score.className = 'tc-score-snow tc-snow-off';
+  score.setAttribute('aria-hidden', 'true');
+  score.setAttribute('data-seat-free', '');
+  // Attach before the first style pass so even a prefilled calm pile gets the page's fade.
+  doc.getElementById('counter')?.appendChild(score);
+  const scorePen = score.getContext('2d');
+  function fade(out) {
+    canvas.classList.toggle('tc-snow-off', out);
+    score.classList.toggle('tc-snow-off', out);
+  }
   const atlas = buildAtlas(doc);
   const phone = PHONE_SHELL || LITE;
   const r = seeded(Math.floor(rand() * 2 ** 31) + 1);
@@ -183,6 +206,8 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
   }
   /** The outermost face in a dock body: a visible background, border or picture, wide enough, not round. */
   function faceOf(body) {
+    // Daily Daze uses a transparent rectangular image around a round cabinet.
+    if (body.querySelector('.tc-prize-wheel')) return null;
     const q = [[body, 0]];
     for (let i = 0; i < q.length && i < 30; i++) {
       const [el, depth] = q[i];
@@ -242,6 +267,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     if (!sheet) {
       const counter = doc.getElementById('counter');
       if (counter) {
+        if (score.parentElement !== counter) counter.appendChild(score);
         const raw = counter.getBoundingClientRect();
         const cs = win.getComputedStyle(counter);
         let radius = parseFloat(cs.borderTopLeftRadius) || 0, box = raw;
@@ -306,11 +332,11 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
   function resume() {
     if (stopped) return;
     if (standingDown()) {
-      if (ending()) canvas.classList.add('tc-snow-off');
+      if (ending()) fade(true);
       if (!doc.hidden) wakeLater();
       return;
     }
-    canvas.classList.remove('tc-snow-off');
+    fade(false);
     if (calm()) startCalm(); else { stopCalm(); startLoop(); }
   }
 
@@ -319,7 +345,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     if (stopped) return;
     if (standingDown()) {
       Sc.still(scene);
-      if (ending()) canvas.classList.add('tc-snow-off');
+      if (ending()) fade(true);
       paint(clock());
       wakeLater();
       return;
@@ -344,7 +370,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     paint(now);
   }
   function paint(now) {
-    paintFrame(g, doc, atlas, scene, { dpr, capsA, calm: calm(), now, w, h, blur: !phone, ink: sheet });
+    paintFrame(g, doc, atlas, scene, { scorePen, dpr, capsA, calm: calm(), now, w, h, blur: !phone, ink: sheet });
   }
 
   /* gentle visuals / reduced motion: no frame clock; the caps are stepped and drawn once every CALM_EVERY seconds */
@@ -419,6 +445,8 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
     if (stopped || standingDown() || !scene.ledges.length) return;
     if (t?.closest?.(NOT_A_KNOCK) && !t.closest('#ck-shopgrid, #ck-ups')) return;
     const p = toPage(e.clientX, e.clientY);
+    // A calm pile stretches with the digits between the four-second walks.
+    if (!sheetOpen()) followCounter();
     const l = Sc.ledgeAt(scene, p.x, p.y);
     if (!l) return;
     const el = els.get(l.key);
@@ -484,6 +512,7 @@ export function mountSeasonSnow({ doc = globalThis.document, win = doc?.defaultV
       doc.removeEventListener('visibilitychange', onVis);
       win.removeEventListener('resize', onResize);
       canvas.remove();
+      score.remove();
       style.remove();
     },
     scene,

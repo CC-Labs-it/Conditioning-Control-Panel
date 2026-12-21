@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as Ld from '../ui/season-snow-ledge.js';
 import * as Sc from '../ui/season-snow-scene.js';
+import { paintFrame, SCORE_TOP } from '../ui/season-snow-paint.js';
 import { wantFor, DUST_PER_MP, PLANE_PER_MP, CLOSE_PER_MP, FALL_CEILING } from '../ui/season-snow-fall.js';
 import { mountSeasonSnow, SNOW_EVENT, SNOW_FPS, frameDue, knockDetail, knockShare, roomAbove, pickEdges, snowKey, PHONE_EDGES, WALK_EVERY, CALM_EVERY, CALM_SOON_MS } from '../ui/season-snow.js';
 
@@ -253,6 +254,49 @@ test('no frame clock while hidden, paused, ended or calm; a frame clock when pla
   const api = mountSeasonSnow({ doc: p.doc, win: p.win });
   p.flush();
   assert.equal(p.rafs.length, 1, 'playing: one frame clock');
+  api.stop();
+});
+
+test('the score paints in its own space as the card moves, while other piles stay on the page', () => {
+  const calls = [];
+  const pen = (id) => ({
+    canvas: {}, setTransform() {}, clearRect() {}, save() {}, restore() {},
+    drawImage(img, x, y, w) { calls.push([id, x, y, w]); },
+  });
+  const scene = Sc.createScene({ rand: Ld.seeded(3), now: 0 });
+  for (const key of ['counter', 'tile:x']) {
+    const l = Sc.saw(scene, key, { left: 150, right: 350, top: 100, height: 42 });
+    Object.assign(l, { alpha: 1, cap: {}, capShow: true, capVersion: l.version, capPpd: 2,
+      capWidth: 200, capTop: -32, capH: 50, capLeft: -13 });
+  }
+  const opts = { dpr: 2, calm: true, scorePen: pen('score') };
+  paintFrame(pen('page'), null, null, scene, opts);
+  assert.deepEqual(calls, [['score', 0, SCORE_TOP - 32, 226], ['page', 137, 68, 226]]);
+  const l = scene.byKey.get('counter');
+  Ld.place(l, 145, 355, 88, 52);
+  paintFrame(pen('page'), null, null, scene, opts);
+  assert.deepEqual(calls[2], calls[0]);
+});
+
+test('gentle mode attaches the score snow before its opening fade', () => {
+  const p = fakePage();
+  const counter = p.doc.createElement('div');
+  p.doc.getElementById = id => id === 'counter' ? counter : null;
+  const api = mountSeasonSnow({ doc: p.doc, win: p.win, gentle: () => true });
+  assert.equal(counter.children.length, 1);
+  assert.equal(counter.children[0].className, 'tc-score-snow tc-snow-off');
+  assert.equal(counter.children[0].getAttribute('aria-hidden'), 'true');
+  api.stop();
+});
+
+test('the transparent prize wheel has no rectangular snow ledge', () => {
+  const p = fakePage();
+  const body = { querySelector: (sel) => sel === '.tc-prize-wheel' ? {} : null,
+    getBoundingClientRect() { throw Error('measured transparent cabinet'); } };
+  p.doc.querySelectorAll = (sel) => sel.includes('.dk-b') ? [body] : [];
+  const api = mountSeasonSnow({ doc: p.doc, win: p.win });
+  api.walk();
+  assert.equal(api.scene.ledges.length, 0);
   api.stop();
 });
 
