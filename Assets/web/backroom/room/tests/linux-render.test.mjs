@@ -2,9 +2,21 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createLinuxScale, linuxGameRenderer} from '../../../shared/linux-render.js';
 import {createRenderBudget} from '../render-budget.js';
+import {createQuality} from '../../shared/quality.js';
 
 const gtk = {userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 Safari/605.1.15'};
 const frame = 1000 / 30;
+
+test('very slow Linux frames activate the existing lighter casino effects only in Auto', () => {
+  for (const mode of ['auto','full']) {
+    const q = createQuality(gtk);
+    q.setMode(mode);
+    for (let i=0; i<20; i++) q.sample(300,frame,true);
+    assert.equal(q.performance, mode === 'auto');
+    for (let i=0; i<1500; i++) q.sample(20,frame,true);
+    assert.equal(q.performance, false);
+  }
+});
 
 test('only desktop Linux WebKit and the Linux game shell use this policy', () => {
   assert.ok(linuxGameRenderer(gtk));

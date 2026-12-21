@@ -249,7 +249,12 @@ export function createScene({ canvas }) {
   let sampleTime = 0;
   function measureFrame(elapsed, reduced) {
     if (lowPower) {
-      if (linuxScale?.sample(elapsed * 1000, 1000 / 30)) resize();
+      if (linuxScale?.sample(elapsed * 1000, 1000 / 30)) {
+        // The pieces already have contact shadows. Skip the second geometry
+        // pass while the Linux renderer is struggling even in low power.
+        key.castShadow = linuxScale.scale === 1;
+        resize();
+      }
       return;
     }
     if (reduced) { enableLowPower(); return; }

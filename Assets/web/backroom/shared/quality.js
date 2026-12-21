@@ -1,8 +1,10 @@
 import { createRenderBudget } from '../room/render-budget.js';
+import { linuxGameRenderer } from '../../shared/linux-render.js';
 
 /** Presentation policy only. Never changes motion preferences or game state. */
 export function createQuality(device = {}, storage = null) {
   const conservative = createRenderBudget(device).mobile;
+  const maxFrame = linuxGameRenderer(device) ? 1000 : 250;
   let mode = 'auto', reduced = conservative, elapsed = 0, slow = 0, stable = 0;
   const listeners = new Set();
   try { const saved = storage?.getItem('br.quality.v1'); if (['auto','full','performance'].includes(saved)) mode = saved; } catch {}
@@ -18,7 +20,7 @@ export function createQuality(device = {}, storage = null) {
     },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     sample(ms, target, canRecover = false) {
-      if (mode !== 'auto' || !Number.isFinite(ms) || ms <= 0 || ms > 250) return;
+      if (mode !== 'auto' || !Number.isFinite(ms) || ms <= 0 || ms > maxFrame) return;
       elapsed += ms; if (ms > target * 1.45) slow += ms;
       if (elapsed < 5000) return;
       if (slow / elapsed > .3) { stable = 0; if (!reduced) { reduced = true; notify(); } }
