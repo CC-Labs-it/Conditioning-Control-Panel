@@ -313,7 +313,45 @@ public sealed class HapticDrainTests
         }
     }
 
-    private static async Task<(HapticService, RecordingProvider)> ConnectAsync(int steps = 20)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MasterOffOrPanicCancelsTheTestWithoutAParkingMove(bool turnOff)
+    {
+        var (haptics, provider) = await ConnectAsync(positionOnly: true);
+        using (haptics)
+        {
+            var test = haptics.TestDeviceAsync("rec:Toy", durationMs: 8000);
+            await provider.WaitForAsync(() => provider.Positions > 0, "test never started");
+            var beforeStop = provider.Positions;
+            if (turnOff) haptics.Settings.Enabled = false;
+            else haptics.PanicStop();
+            await haptics.Mixer.SetPositionAsync("rec:Toy", .5);
+            Assert.Same(test, await Task.WhenAny(test, Task.Delay(1500)));
+            await test;
+            await Task.Delay(650);
+            Assert.Equal(!turnOff, haptics.Mixer.IsGateOpen);
+            Assert.Equal(beforeStop, provider.Positions);
+        }
+    }
+
+    [Fact]
+    public async Task PositionScriptsCannotBorrowATestWhileMasterIsOff()
+    {
+        var (haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            haptics.Settings.Enabled = false;
+            await Task.Delay(650);
+            haptics.Mixer.AllowTestWindow(2000);
+            Assert.True(haptics.Mixer.IsGateOpen);
+            provider.ResetPeak();
+            await haptics.SetPositionAsync(.5);
+            Assert.Equal(0, provider.Positions);
+        }
+    }
+
+    private static async Task<(HapticService, RecordingProvider)> ConnectAsync(int steps = 20, bool positionOnly = false)
     {
         var settings = new HapticSettings { Enabled = true };
         settings.EnsureV2Migrated();
@@ -324,7 +362,7 @@ public sealed class HapticDrainTests
         settings.V2.MasterCap = 1.0;
         settings.GlobalIntensity = 1.0;
         var haptics = new HapticService(settings);
-        var provider = new RecordingProvider { Steps = steps };
+        var provider = new RecordingProvider { Steps = steps, PositionOnly = positionOnly };
         haptics.DeviceManager.Register(provider);
         Assert.True(await haptics.DeviceManager.ConnectAsync());
         return (haptics, provider);
@@ -338,6 +376,7 @@ public sealed class HapticDrainTests
         private int _positions;
 
         public int Steps { get; init; }
+        public bool PositionOnly { get; init; }
         public string Key => "rec";
         public string DisplayName => "Recorder";
         public bool IsConnected => _connected;
@@ -350,7 +389,9 @@ public sealed class HapticDrainTests
         {
             new HapticDevice
             {
-                Id = "Toy", ProviderKey = Key, Name = "Toy", IsConnected = true, Actuators = new List<HapticActuator>
+                Id = "Toy", ProviderKey = Key, Name = "Toy", IsConnected = true, Actuators = PositionOnly
+                    ? new List<HapticActuator> { new() { Type = ActuatorType.Position, Index = 0, Steps = 100 } }
+                    : new List<HapticActuator>
                 {
                     new() { Type = ActuatorType.Vibrate, Index = 0, Steps = this.Steps },
                     new() { Type = ActuatorType.Vibrate, Index = 1, Steps = this.Steps },

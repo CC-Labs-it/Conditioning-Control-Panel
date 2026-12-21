@@ -1178,8 +1178,9 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         {
             lock (_gate)
             {
+                Interlocked.Exchange(ref _testGateUntil, 0);
                 ClearAllInternal(completeSequences: true);
-                _panicMutedUntil = Environment.TickCount64 + PanicMuteMs;
+                Interlocked.Exchange(ref _panicMutedUntil, Environment.TickCount64 + PanicMuteMs);
             }
             Log.Warning("Haptics: PANIC STOP — all layers zeroed, all providers stopped");
             _ = PanicStopAsync();
@@ -1316,8 +1317,18 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// <summary>Targeted absolute-position write (Solace Pro). Deliberately NOT driven by the
         /// generic mixer — position is placement, not intensity. Phase F (FunScript) owns this.</summary>
         public Task SetPositionAsync(string deviceKey, double position01, CancellationToken ct = default)
+            => SendPositionAsync(deviceKey, position01, ct, isTest: false);
+
+        internal Task SetTestPositionAsync(string deviceKey, double position01, CancellationToken ct)
+            => SendPositionAsync(deviceKey, position01, ct, isTest: true);
+
+        private Task SendPositionAsync(string deviceKey, double position01, CancellationToken ct, bool isTest)
         {
-            if (_disposed || _draining || !IsGateOpen) return Task.CompletedTask;
+            // A deliberate Test can run with master off. Other position commands
+            // must never borrow its temporary permission.
+            if (ct.IsCancellationRequested || _disposed || _draining || !IsGateOpen || (!isTest && !_settings.Enabled)
+                || Environment.TickCount64 < Interlocked.Read(ref _panicMutedUntil))
+                return Task.CompletedTask;
             var device = _devices.Find(deviceKey);
             if (device == null || !device.Enabled) return Task.CompletedTask;
             var actuator = device.Actuators.FirstOrDefault(a => a.Type == ActuatorType.Position);

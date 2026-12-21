@@ -191,7 +191,8 @@ namespace ConditioningControlPanel.Services
             // Master toggle off => everything stops right now.
             if (e.PropertyName == nameof(HapticSettings.Enabled) && !Settings.Enabled)
             {
-                _mixer.PanicStop();
+                // Device tests can write directly to providers outside the mixer.
+                PanicStop();
                 return;
             }
 
@@ -433,7 +434,7 @@ namespace ConditioningControlPanel.Services
             Interlocked.Increment(ref _panicCount);   // row B91: a Test waiting on its ping reads this
             _mixer.PanicStop();
             // A per-toy test drives the provider AROUND the mixer, so the mixer's stop cannot end it:
-            // cancel it here (its finally zeroes the toy).
+            // Cancel level output here. A position test must not move again to park.
             try { System.Threading.Interlocked.Exchange(ref _aroundMixerCts, new CancellationTokenSource()).Cancel(); } catch { }
         }
 
@@ -768,7 +769,7 @@ namespace ConditioningControlPanel.Services
             {
                 for (int i = 0; i < legs; i++)
                 {
-                    await _mixer.SetPositionAsync(device.DeviceKey, i % 2 == 0 ? 1.0 : 0.0, token).ConfigureAwait(false);
+                    await _mixer.SetTestPositionAsync(device.DeviceKey, i % 2 == 0 ? 1.0 : 0.0, token).ConfigureAwait(false);
                     await Task.Delay(LegMs, token).ConfigureAwait(false);
                 }
             }
@@ -776,7 +777,11 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { Log.Debug("TestStrokeAsync failed: {E}", ex.Message); }
             finally
             {
-                try { await _mixer.SetPositionAsync(device.DeviceKey, 0, CancellationToken.None).ConfigureAwait(false); }
+                try
+                {
+                    if (!token.IsCancellationRequested)
+                        await _mixer.SetTestPositionAsync(device.DeviceKey, 0, token).ConfigureAwait(false);
+                }
                 catch { }
             }
 
