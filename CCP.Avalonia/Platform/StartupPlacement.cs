@@ -73,20 +73,36 @@ internal static class StartupPlacement
     /// <summary>WSLg's window manager (Weston's xwm) ignores where a new X window asks to be on its first map but
     /// honours a move after it (owner's PC 2026-11-07: the splash landed low-left, the shell asked for 2129,219 and
     /// was put at 1952,37; an XConfigureWindow after the map went exactly where asked). So on Linux the startup
-    /// position is sent once more after the window is shown. Window managers that honoured it see no change.</summary>
+    /// position is sent once more after the window is shown. Window managers that honoured it see no change.
+    /// A window the app has moved on purpose since (<see cref="CancelReassert"/>) is left where the app put it.</summary>
     internal static void ReassertAfterMap(Window window, PixelPoint at, bool? linux = null)
     {
         if (!(linux ?? OperatingSystem.IsLinux())) return;
+        MovedOnPurpose.Remove(window);
         EventHandler? opened = null;
         opened = (_, _) =>
         {
             window.Opened -= opened;
-            void Move() { if (window.IsVisible && window.WindowState == WindowState.Normal) window.Position = at; }
+            void Move()
+            {
+                if (MovedOnPurpose.TryGetValue(window, out _)) return;
+                if (window.IsVisible && window.WindowState == WindowState.Normal) window.Position = at;
+            }
             Dispatcher.UIThread.Post(Move, DispatcherPriority.Background);
             DispatcherTimer.RunOnce(Move, TimeSpan.FromMilliseconds(250));   // a WM that maps late
         };
         window.Opened += opened;
     }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Window, object> MovedOnPurpose = new();
+    private static readonly object Moved = new();
+
+    /// <summary>The app has moved the window on purpose after its first placement (the attached avatar tube made room
+    /// beside the panel), so the startup position is no longer the one to send again. Seen 2026-12-21 on the Linux
+    /// desk, panel opened directly on a 1366x768 screen: the tube moved the panel right to stand beside it, the
+    /// re-assert 250 ms after the map moved the panel back, the tube took that for the user's hand, gave up making
+    /// room and ended up floating over the panel's right edge.</summary>
+    internal static void CancelReassert(Window window) => MovedOnPurpose.AddOrUpdate(window, Moved);
 
     private static int IndexOfPrimary(Window window)
     {

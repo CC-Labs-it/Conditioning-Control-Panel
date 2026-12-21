@@ -33,6 +33,8 @@ public partial class AvatarTubeWindow
     private void ApplyParentRoom(Box box, double scaling)
     {
         if (_parentWindow is not { } p) return;
+        // Main is where she put it from here on: its startup position is not sent again over this move (Linux).
+        Platform.StartupPlacement.CancelReassert(p);
         _applyingRoom = true;
         try
         {

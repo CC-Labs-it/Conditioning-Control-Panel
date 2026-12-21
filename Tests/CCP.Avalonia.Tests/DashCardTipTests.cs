@@ -33,8 +33,7 @@ public sealed class DashCardTipTests
 
     private static void Hover(TopLevel host, Control target, double at = 0.5)
     {
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick(16);
-        Dispatcher.UIThread.RunJobs();
+        HeadlessInput.RenderLiveTree(host);
         var p = target.TranslatePoint(new Point(target.Bounds.Width * at, target.Bounds.Height * at), host)!.Value;
         host.MouseMove(p, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
@@ -102,31 +101,36 @@ public sealed class DashCardTipTests
         finally { window.Close(); }
     });
 
-    [Fact]
-    public void A_split_tile_says_it_too_and_is_quiet_over_both_help_buttons() => WithSettings(service =>
+    // Hover expands one half across the other button. Approach each help button from its own title.
+    [Theory]
+    [InlineData("A")]
+    [InlineData("B")]
+    public void A_split_tile_is_quiet_over_its_help_button(string side) => WithSettings(service =>
     {
-        var card = new SplitFeatureCard { DashboardDepth = true, Width = 220, Height = 220 };
+        var card = new SplitFeatureCard
+        {
+            DashboardDepth = true, Width = 220, Height = 220, TitleA = "Flash", TitleB = "Mind Wipe",
+            HelpSectionIdA = "FlashImages", HelpSectionIdB = "MindWipe"
+        };
         var window = new Window { Width = 400, Height = 300, Content = card };
         try
         {
             window.Show();
             Dispatcher.UIThread.RunJobs();
-            Hover(window, card.FindControl<TextBlock>("TxtTitleA")!);
+            Hover(window, card.FindControl<TextBlock>("TxtTitle" + side)!);
             Assert.True(Opens(card));
             Assert.Equal(Loc.Get("dash_card_tip"), ToolTip.GetTip(card));
             service.Current.DashboardInvertClicks = true;
             Assert.True(Opens(card));
             Assert.Equal(Loc.Get("dash_card_tip_inverted"), ToolTip.GetTip(card));
 
-            foreach (var name in new[] { "BtnHelpA", "BtnHelpB" })
-            {
-                var help = card.FindControl<Button>(name)!;
-                if (!help.IsEffectivelyVisible) { help.IsVisible = true; Dispatcher.UIThread.RunJobs(); }
-                Hover(window, help);
-                Assert.False(Opens(card));
-            }
+            var help = card.FindControl<Button>("BtnHelp" + side)!;
+            Assert.True(help.IsEffectivelyVisible);
+            Hover(window, help);
+            Assert.True(help.IsPointerOver);
+            Assert.False(Opens(card));
             card.DashboardDepth = false;
-            Hover(window, card.FindControl<TextBlock>("TxtTitleA")!);
+            Hover(window, card.FindControl<TextBlock>("TxtTitle" + side)!);
             Assert.False(Opens(card));
         }
         finally { window.Close(); }

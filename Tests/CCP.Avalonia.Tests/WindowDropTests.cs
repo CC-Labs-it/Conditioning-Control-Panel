@@ -527,7 +527,7 @@ public sealed class WindowDropTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task DropOverlayCoversBrowserUntilLeaveOrDrop(bool drop) => Run((shell, root, _) =>
+    public Task DropOverlayCoversBrowserUntilLeaveOrDrop(bool drop) => Run(async (shell, root, _) =>
     {
         var zip = Path.Combine(root, "pack.zip");
         File.WriteAllBytes(zip, Array.Empty<byte>());
@@ -543,12 +543,18 @@ public sealed class WindowDropTests
         var remote = shell.Named<Border>("RemoteControlOverlay")!;
         remote.IsVisible = true;
         Drop(shell, zip, drop ? RawDragEventType.Drop : RawDragEventType.DragLeave);
+        if (drop)
+        {
+            // The import reuses the drag prompt for progress until the ZIP worker finishes.
+            var summary = await WaitFor(() => shell.OwnedWindows.OfType<MessageDialog>().SingleOrDefault());
+            summary.Close();
+            Assert.False(shell._dropImport.Busy);
+        }
         Assert.False(shell.Named<Border>("GlobalDropOverlay")!.IsVisible);
         Assert.False(browser.IsVisible); // Another cover still owns the browser.
         remote.IsVisible = false;
         shell.RestoreBrowser();
         Assert.True(browser.IsVisible);
-        return Task.CompletedTask;
     });
 
     [Fact]

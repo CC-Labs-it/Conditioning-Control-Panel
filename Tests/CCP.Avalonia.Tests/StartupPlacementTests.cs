@@ -93,6 +93,28 @@ public sealed class StartupPlacementTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Linux desk 2026-12-21 (7.5.0, panel opened directly, 1366x768): the avatar tube moved the panel to
+    /// make room beside it and the startup position, sent again after the map, moved the panel back. A window the
+    /// app has moved on purpose keeps that position.</summary>
+    [Fact]
+    public Task AMoveMadeOnPurposeAfterTheMapIsNotUndoneByTheStartupPosition() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var w = new Window { Width = 400, Height = 215, WindowStartupLocation = WindowStartupLocation.Manual };
+        try
+        {
+            var at = new PixelPoint(46, 0);
+            w.Position = at;
+            StartupPlacement.ReassertAfterMap(w, at, linux: true);
+            w.Show();
+            w.Position = new PixelPoint(120, 0);   // the tube made room beside the panel
+            StartupPlacement.CancelReassert(w);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new PixelPoint(120, 0), w.Position);
+        }
+        finally { w.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void TheShellCentresOnThePrimaryAsWpfAndOnThePointersScreenWhenThereIsNone()
     {

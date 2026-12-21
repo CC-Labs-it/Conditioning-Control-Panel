@@ -341,10 +341,12 @@ public sealed partial class GameWindowTests
     public void DressingRoom_WarmsBehindTheScenes_OpensWithoutALoad_LetsAnUnusedRoomGo() => RunSheet((shell, launcher, sent) =>
     {
         var (oldPanel, oldUrl, oldAllowed, oldSchedule) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.WarmAllowed, DressingRoomHost.Schedule);
+        var oldWarms = DressingRoomHost.WarmsBehindTheScenes;
         var steps = new List<(TimeSpan After, Action Step)>();
         bool allowed = false;
         try
         {
+            DressingRoomHost.WarmsBehindTheScenes = () => true;   // the Windows rule, whatever this test runs on
             DressingRoomHost.PanelDoor = () => shell;
             DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
             DressingRoomHost.WarmAllowed = () => allowed;
@@ -398,6 +400,46 @@ public sealed partial class GameWindowTests
             DressingRoomHost.CloseForPanic();
             DressingRoomHost.DoorShown(false);
             (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.WarmAllowed, DressingRoomHost.Schedule) = (oldPanel, oldUrl, oldAllowed, oldSchedule);
+            DressingRoomHost.WarmsBehindTheScenes = oldWarms;
+        }
+    });
+
+    /// <summary>Linux desk 2026-12-21 (7.5.0): the hidden warm-up cost 4 GB of memory and a core and a half 18 s after
+    /// every start. Where the room is not warmed behind the scenes the hanger loads nothing and tries nothing later,
+    /// and the first press loads the page itself.</summary>
+    [Fact]
+    public void DressingRoom_WhereItIsNotWarmedBehindTheScenes_LoadsOnlyOnThePress() => RunSheet((shell, launcher, sent) =>
+    {
+        var (oldPanel, oldUrl, oldAllowed, oldSchedule) = (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.WarmAllowed, DressingRoomHost.Schedule);
+        var oldWarms = DressingRoomHost.WarmsBehindTheScenes;
+        var steps = new List<(TimeSpan After, Action Step)>();
+        try
+        {
+            DressingRoomHost.WarmsBehindTheScenes = () => false;   // the Linux rule
+            DressingRoomHost.PanelDoor = () => shell;
+            DressingRoomHost.PageUrl = () => new Uri("http://127.0.0.1/dressing/room/index.html");
+            DressingRoomHost.WarmAllowed = () => true;
+            DressingRoomHost.Schedule = (after, step) => { steps.Add((after, step)); return null; };
+            launcher.Hide();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            var view = ((IDressingRoomDoor)shell).DressingSheet!;
+
+            DressingRoomHost.DoorShown(true);
+            var warm = Assert.Single(steps);
+            warm.Step();
+            Assert.Equal(0, view.PageLoads);                                   // nothing loaded hidden
+            Assert.Single(steps);                                              // and nothing tried later
+
+            Assert.True(DressingRoomHost.Open());
+            Assert.Equal(1, view.PageLoads);                                   // the press loads it
+        }
+        finally
+        {
+            DressingRoomHost.CloseForPanic();
+            DressingRoomHost.DoorShown(false);
+            (DressingRoomHost.PanelDoor, DressingRoomHost.PageUrl, DressingRoomHost.WarmAllowed, DressingRoomHost.Schedule) = (oldPanel, oldUrl, oldAllowed, oldSchedule);
+            DressingRoomHost.WarmsBehindTheScenes = oldWarms;
         }
     });
 }
