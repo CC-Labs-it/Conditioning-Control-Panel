@@ -35,6 +35,13 @@ namespace ConditioningControlPanel.Services
         /// timed effect) are NOT covered - they carry their own strength and their own holds.
         /// </summary>
         internal static bool WantsBlur(bool featureEnabled, int blurStrength) =>
-            featureEnabled && !IsSilent(blurStrength);
+            WantsBlur(featureEnabled, blurStrength, visualDisabled: false);
+
+        /// <summary>
+        /// Same as <see cref="WantsBlur(bool, int)"/>, also honoring the comfort override that
+        /// disables all Brain Drain screen blur visuals while keeping audio clips active.
+        /// </summary>
+        internal static bool WantsBlur(bool featureEnabled, int blurStrength, bool visualDisabled) =>
+            !visualDisabled && featureEnabled && !IsSilent(blurStrength);
     }
 }

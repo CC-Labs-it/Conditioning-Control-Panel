@@ -6657,6 +6657,8 @@
   "st4_braindrain_blur_strength_hint": "Com que força o desfoque de tela aperta. Este é o controle VISUAL; a frequência acima só muda de quanto em quanto tempo o áudio toca. A tela sempre transparece, então mais alto é uma névoa mais densa, nunca um branco total. Aplica na hora. Em 0 o desfoque do Brain Drain fica desligado e só o áudio toca.",
   "st4_braindrain_melt": "Modo derretido",
   "st4_braindrain_melt_hint": "Adiciona uma distorção líquida e lenta por cima do desfoque, como se a tela virasse vidro derretendo. Um pouquinho mais de CPU.",
+  "st4_braindrain_disable_blur": "Desativar desfoque de tela",
+  "st4_braindrain_disable_blur_hint": "Desativa todas as camadas de desfoque de tela do Brain Drain em todos os lugares, inclusive em sessões bloqueadas, bolhas e Deeper, mantendo os clipes de áudio do Brain Drain funcionando. Útil em monitores OLED ou quando o desfoque causa artefatos visuais. Aplica na hora.",
   "st4_braindrain_keep_clear": "Manter imagens nítidas",
   "st4_braindrain_keep_clear_hint": "Desfoca tudo menos as coisas do próprio CCP. Flashes, vídeos, cartões de bloqueio, subliminares e bolhas ficam nítidos por cima.",
   "st4_braindrain_high_refresh": "Atualização rápida",

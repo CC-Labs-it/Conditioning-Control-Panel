@@ -6657,6 +6657,8 @@
   "st4_braindrain_blur_strength_hint": "Cuánto aprieta el desenfoque de pantalla. Este es el control VISUAL; la frecuencia de arriba solo cambia cada cuánto suena el audio. La pantalla siempre se transparenta, así que más alto es una neblina más densa, nunca un blanco total. Se aplica al instante. En 0 el desenfoque de Brain Drain se apaga y solo suena el audio.",
   "st4_braindrain_melt": "Modo derretido",
   "st4_braindrain_melt_hint": "Añade una deformación líquida y lenta sobre el desenfoque, como si la pantalla fuera cristal derritiéndose. Un poco más de CPU.",
+  "st4_braindrain_disable_blur": "Desactivar desenfoque de pantalla",
+  "st4_braindrain_disable_blur_hint": "Desactiva todas las capas de desenfoque de Brain Drain en todas partes, incluso durante sesiones bloqueadas, burbujas y Deeper, manteniendo los clips de audio de Brain Drain activos. Útil en monitores OLED o si el desenfoque causa artefactos visuales. Se aplica al instante.",
   "st4_braindrain_keep_clear": "Mantener nítidas las imágenes",
   "st4_braindrain_keep_clear_hint": "Desenfoca todo salvo lo de CCP. Los flashes, videos, tarjetas de bloqueo, subliminales y burbujas se quedan nítidos por encima.",
   "st4_braindrain_high_refresh": "Refresco alto",

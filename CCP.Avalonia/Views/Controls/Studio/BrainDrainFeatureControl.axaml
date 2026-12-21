@@ -152,6 +152,19 @@
                             </feat:OptionSection>
 
                             <feat:OptionSection Key="braindrain.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
+                            <!-- Disable screen blur (BrainDrainDisableVisualBlur): comfort/OLED override,
+                                 NOT SessionLock-owned so it can turn blur off mid-session while keeping audio. -->
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_disable_blur_hint}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str st4_braindrain_disable_blur}" Emblem="Safe"
+                                               IsOn="{Binding #ChkDisableBlur.IsChecked}"/>
+                                <CheckBox Grid.Column="1" x:Name="ChkDisableBlur"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </Grid>
+
                             <!-- Keep pictures clear (BrainDrainKeepPicturesClear): the blur tucks under
                                  CCP's own windows. Comfort knob, editable mid-session. -->
                             <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_keep_clear_hint}">
