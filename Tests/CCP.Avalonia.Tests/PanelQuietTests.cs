@@ -21,6 +21,30 @@ namespace CCP.Avalonia.Tests;
 /// level-only gate and keep moving.</summary>
 public sealed class PanelQuietTests
 {
+    [Fact]
+    public void LinuxIdlePressureLeavesTheMarqueeRunningAndRespectsGameAndShowGates() => Run(() =>
+    {
+        try
+        {
+            Env.SetLinuxIdlePressure(true);
+            Assert.False(Env.AllowAmbientLoops);
+            Assert.True(Env.AllowMarqueeScroll);
+            Env.SetLinuxGame(true);
+            Assert.False(Env.AllowMarqueeScroll);
+            Env.SetLinuxIdlePressure(false);
+            Assert.True(Env.PanelQuiet);
+            Env.SetLinuxGame(false);
+            Assert.False(Env.PanelQuiet);
+            Env.SetShowRunning(true);
+            Assert.False(Env.AllowMarqueeScroll);
+        }
+        finally
+        {
+            Env.SetLinuxIdlePressure(false);
+            Env.SetLinuxGame(false);
+        }
+    });
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, true)]

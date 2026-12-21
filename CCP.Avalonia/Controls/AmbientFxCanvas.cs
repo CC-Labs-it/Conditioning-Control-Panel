@@ -1577,7 +1577,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             /// it exactly as WPF's MainWindow.Marquee.cs does.
             /// </summary>
             public static bool AllowMarqueeScroll =>
-                Level == MotionLevel.Full && AllowAmbientMotion(SettingsTier) && !PanelQuiet;
+                Level == MotionLevel.Full && AllowAmbientMotion(SettingsTier) && !ShowOnScreen && !_linuxGame;
 
             /// <summary>
             /// True while the lighter tier for the CPU path applies (<see cref="Platform.SoftwareRender.FloorActive"/>).
