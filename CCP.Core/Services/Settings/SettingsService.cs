@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,7 +17,10 @@ namespace ConditioningControlPanel.Services
         private readonly string _settingsPath;
         private long _lastBackupAttemptTicks = 0;
         private System.Threading.Timer? _saveDebounceTimer;
-        private volatile bool _savePending;
+        // Only timer callbacks use this gate. A synchronous checkpoint never waits for a
+        // timer to marshal a snapshot to the UI thread.
+        private readonly object _scheduledSaveGate = new();
+        private int _saveGeneration, _xpGeneration;
         private System.Threading.Timer? _xpDeadline;
         internal bool HasPendingXp { get { lock (_timerLock) return _xpDeadline != null; } }
         internal int XpDeadlineMs { get; set; } = 30_000;
@@ -29,24 +33,49 @@ namespace ConditioningControlPanel.Services
             lock (_timerLock)
             {
                 if (_sealed || _xpDeadline != null) return;
-                _xpDeadline = new System.Threading.Timer(state =>
-                {
-                    Interlocked.Increment(ref _debouncedSavesInFlight);
-                    try { FlushXp(); }
-                    catch (Exception ex) { Log.Warning(ex, "XP checkpoint failed"); }
-                    finally { Interlocked.Decrement(ref _debouncedSavesInFlight); }
-                }, null, XpDeadlineMs, Timeout.Infinite);
+                var generation = ++_xpGeneration;
+                _xpDeadline = new System.Threading.Timer(_ => RunScheduledSave(generation, xp: true),
+                    null, XpDeadlineMs, Timeout.Infinite);
                 Armed[this] = 0;
             }
         }
 
         internal void FlushXp()
         {
+            long sequence;
+            bool suppress;
             lock (_timerLock)
             {
                 if (_sealed || _xpDeadline == null) return;
+                suppress = _suppressCloudBackupPending;
+                sequence = ClaimSave();
             }
-            SaveImmediate(_suppressCloudBackupPending);
+            WriteSnapshot(sequence, suppress, "xp-exit");
+        }
+
+        private void RunScheduledSave(int generation, bool xp)
+        {
+            Interlocked.Increment(ref _debouncedSavesInFlight);
+            try
+            {
+                lock (_scheduledSaveGate)
+                {
+                    bool suppress;
+                    long sequence;
+                    lock (_timerLock)
+                    {
+                        // A disposed timer may already be queued. Only the current request
+                        // can consume newer changes and their cloud suppression flag.
+                        if (_sealed || (xp ? _xpDeadline == null || generation != _xpGeneration
+                                          : _saveDebounceTimer == null || generation != _saveGeneration)) return;
+                        suppress = _suppressCloudBackupPending;
+                        sequence = ClaimSave();
+                    }
+                    var saved = WriteSnapshot(sequence, suppress, xp ? "xp" : "debounce");
+                    if (!xp) DebouncedSaveCompletedForTest?.Invoke(saved);
+                }
+            }
+            finally { Interlocked.Decrement(ref _debouncedSavesInFlight); }
         }
         private volatile bool _suppressCloudBackupPending;
         // One-way kill switch, set by SealForReset() just before the factory reset moves
@@ -87,7 +116,6 @@ namespace ConditioningControlPanel.Services
             var fired = new List<WaitHandle>();
             foreach (var s in Armed.Keys)
             {
-                s._savePending = false;
                 s._suppressCloudBackupPending = false;
                 lock (s._timerLock)
                 {
@@ -928,29 +956,14 @@ namespace ConditioningControlPanel.Services
         public void Save(bool suppressCloudBackup = false)
         {
             if (_sealed) return;   // factory reset in progress — see SealForReset
-            _savePending = true;
-            if (suppressCloudBackup)
-                _suppressCloudBackupPending = true;
-
             lock (_timerLock)
             {
+                if (_sealed) return;
+                _suppressCloudBackupPending |= suppressCloudBackup;
                 _saveDebounceTimer?.Dispose();
-                _saveDebounceTimer = new System.Threading.Timer(_ =>
-                {
-                    Interlocked.Increment(ref _debouncedSavesInFlight);
-                    try
-                    {
-                        if (_savePending)
-                        {
-                            _savePending = false;
-                            var suppress = _suppressCloudBackupPending;
-                            _suppressCloudBackupPending = false;
-                            var saved = TrySaveImmediate(suppress);
-                            DebouncedSaveCompletedForTest?.Invoke(saved);
-                        }
-                    }
-                    finally { Interlocked.Decrement(ref _debouncedSavesInFlight); }
-                }, null, SaveDebounceDueTimeMilliseconds, Timeout.Infinite);
+                var generation = ++_saveGeneration;
+                _saveDebounceTimer = new System.Threading.Timer(_ => RunScheduledSave(generation, xp: false),
+                    null, SaveDebounceDueTimeMilliseconds, Timeout.Infinite);
                 Armed[this] = 0;
             }
         }
@@ -974,7 +987,6 @@ namespace ConditioningControlPanel.Services
         public void SealForReset()
         {
             _sealed = true;
-            _savePending = false;
             _suppressCloudBackupPending = false;
             lock (_timerLock)
             {
@@ -1014,18 +1026,25 @@ namespace ConditioningControlPanel.Services
         {
             if (_sealed) return false;   // factory reset in progress; see SealForReset
 
-            // Cancel any pending debounce — we're flushing now
-            _savePending = false;
-            _suppressCloudBackupPending = false;
-            lock (_timerLock)
-            {
-                _saveDebounceTimer?.Dispose();
-                _saveDebounceTimer = null;
-                _xpDeadline?.Dispose();
-                _xpDeadline = null;
-                Armed.TryRemove(this, out _);
-            }
+            long sequence;
+            lock (_timerLock) sequence = ClaimSave();
+            return WriteSnapshot(sequence, suppressCloudBackup, "checkpoint");
+        }
 
+        // Called with _timerLock held. A request arriving after this point arms a new save.
+        private long ClaimSave()
+        {
+            _suppressCloudBackupPending = false;
+            _saveDebounceTimer?.Dispose();
+            _saveDebounceTimer = null;
+            _xpDeadline?.Dispose();
+            _xpDeadline = null;
+            Armed.TryRemove(this, out _);
+            return Interlocked.Increment(ref _saveSequence);
+        }
+
+        private bool WriteSnapshot(long sequence, bool suppressCloudBackup, string reason)
+        {
             try
             {
                 // Debug-level: this fires every time settings change during normal play (XP
@@ -1038,8 +1057,9 @@ namespace ConditioningControlPanel.Services
                 // Serialized OUTSIDE _saveLock: the snapshot can hop to the UI thread, and holding
                 // the write lock across that hop deadlocks against a UI-thread SaveImmediate.
                 // The sequence number keeps an older snapshot from landing after a newer one.
-                var sequence = Interlocked.Increment(ref _saveSequence);
+                long started = Stopwatch.GetTimestamp();
                 var json = SerializeCurrentSnapshot();
+                long serialized = Stopwatch.GetTimestamp(), acquired, flushed, flushing;
 
                 // The service owns its folder. The WPF head happens to create UserData at startup;
                 // a head that does not (the Linux one, the smoke runner) must still be able to
@@ -1049,6 +1069,7 @@ namespace ConditioningControlPanel.Services
 
                 lock (_saveLock)
                 {
+                    acquired = Stopwatch.GetTimestamp();
                     // Sealed while this snapshot was being serialized: the reset owns the file now.
                     if (_sealed) return false;
                     if (sequence < Interlocked.Read(ref _lastWrittenSaveSequence))
@@ -1079,7 +1100,9 @@ namespace ConditioningControlPanel.Services
                         {
                             writer.Write(json);
                             writer.Flush();
+                            flushing = Stopwatch.GetTimestamp();
                             stream.Flush(true);
+                            flushed = Stopwatch.GetTimestamp();
                         }
                         BeforeAtomicPublishForTest?.Invoke();
                         BeforeAtomicPublishForTests?.Invoke(tempPath);
@@ -1094,6 +1117,14 @@ namespace ConditioningControlPanel.Services
 
                     Interlocked.Exchange(ref _lastWrittenSaveSequence, sequence);
                 }
+                var finished = Stopwatch.GetTimestamp();
+                if (Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds >= 100 ||
+                    Environment.GetEnvironmentVariable("CCP_FRAME_STATS") == "1")
+                    Log.Information("[SettingsPerf] {Reason} #{Sequence} ms: serialize={Serialize:F1} wait={Wait:F1} write={Write:F1} flush={Flush:F1} publish={Publish:F1}",
+                        reason, sequence, Stopwatch.GetElapsedTime(started, serialized).TotalMilliseconds,
+                        Stopwatch.GetElapsedTime(serialized, acquired).TotalMilliseconds,
+                        Stopwatch.GetElapsedTime(acquired, flushing).TotalMilliseconds,
+                        Stopwatch.GetElapsedTime(flushed, finished).TotalMilliseconds);
                 // Outside _saveLock (row B144): a listener may delete a crash record, and never holds up the next save.
                 RaiseSaveReachedDisk(sequence);
 
