@@ -188,6 +188,8 @@ namespace ConditioningControlPanel.Services.Companion.Brain
                 ConditioningControlPanel.Models.AiProviderType.OpenAiCompatible =>
                     ConditioningControlPanel.Services.AIService.OwnEndpointContextFit.BudgetFor(
                         ConditioningControlPanel.Services.AIService.OpenAiCompatibleService.CurrentEndpointKey()),
+                ConditioningControlPanel.Models.AiProviderType.Local =>
+                    ConditioningControlPanel.Services.LocalLlm.LocalEndpointSource.Shared?.PromptBudget ?? LocalContextFitTokenBudget,
                 _ => LocalContextFitTokenBudget,
             };
 
