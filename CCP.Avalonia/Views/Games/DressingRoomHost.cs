@@ -453,8 +453,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         // loading card. A released room is warmed again only when the hanger shows anew.
 
         /// <summary>How long the hanger shows before the room is warmed, and how long a kept room waits unused before it
-        /// is let go.</summary>
-        internal static readonly TimeSpan WarmAfter = TimeSpan.FromSeconds(15), ReleaseAfter = TimeSpan.FromMinutes(10);
+        /// is let go: ten minutes, one on Linux, where the kept page is the weight measured below.</summary>
+        internal static readonly TimeSpan WarmAfter = TimeSpan.FromSeconds(15),
+            ReleaseAfter = TimeSpan.FromMinutes(OperatingSystem.IsLinux() ? 1 : 10);
+
+        /// <summary>Whether the room is warmed behind the scenes at all (a seam for tests). Not on Linux. Measured on the
+        /// Linux desk with the published 7.5.0 (2026-12-21, WebKitGTK, panel idle on Home): 18 s after the start the
+        /// hidden page's web process took about a core and a half for 20 s and grew to 4 GB of memory, then held it for
+        /// the ten minutes of <see cref="ReleaseAfter"/>, in every run, for a room most runs never open. A member's
+        /// report of the same build (ccp-bugs #1979, "extremely laggy" after the update, a 17.9 s stall of the idle
+        /// panel five minutes in) carries this warm-up in its log. On Linux the first press opens the room cold, behind
+        /// the page's own loading card.</summary>
+        internal static Func<bool> WarmsBehindTheScenes { get; set; } = static () => !OperatingSystem.IsLinux();
 
         /// <summary>Whether a warm-up may start now (a seam for tests): never while the show is on screen.</summary>
         internal static Func<bool> WarmAllowed { get; set; } = () => !ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.PanelQuiet;
@@ -491,7 +501,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static void WarmStep()
         {
             _warmTimer = null;
-            if (!_doorShown || IsOpen) return;
+            if (!_doorShown || IsOpen || !WarmsBehindTheScenes()) return;
             // On Linux with the Electron 3D shell installed, skip hidden WebKitGTK pre-warming.
             if (UseLinuxShell() && !_shellFailedThisRun && LinuxRaceHost.IsElectronInstalled) return;
             if (!WarmAllowed() || PanelDoor() is not { IsVisible: true } panel || panel.WindowState == WindowState.Minimized)
