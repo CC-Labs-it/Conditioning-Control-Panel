@@ -59,7 +59,10 @@ trap 'rm -rf "$WORK"' EXIT
 # resolves; Tests/CCP.Core.Tests/AwarenessAngleCardTests.TheEmbeddedDeckIsPresentAndRich fails without it.
 # Linux-only statx checks licence file type; the call is guarded by OperatingSystem.IsLinux().
 # CCP.Core/Services/Race/RaceEngineFetcher.cs:155
+# CCP.Core/Services/LocalLlm/LocalModelCatalog.cs:64 - the embedded model catalog; its <EmbeddedResource> is in CCP.Core.csproj,
+# and LocalModelCatalogTests.ShippedCatalogIsCompleteUniqueAndPinned fails without it.
 cat > "$WORK/baseline.txt" <<'EOF'
+CCP.Core/Services/LocalLlm/LocalModelCatalog.cs:64
 CCP.Core/Models/Quest.cs:336
 CCP.Core/Services/Race/RaceEngineFetcher.cs:155
 CCP.Core/Services/Awareness/AwarenessAngleCards.cs:247

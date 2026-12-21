@@ -122,6 +122,8 @@
          typeof(AwarenessAngleCards).Assembly, so it lives in the same assembly as that class.
          Each head still ships the on-disk override copy as Content. -->
     <EmbeddedResource Include="..\Assets\sounds\companion_audio\awareness_angles.json" Link="Resources\sounds\companion_audio\awareness_angles.json" />
+    <!-- Local AI model list, read by LocalModelCatalog in this assembly. -->
+    <EmbeddedResource Include="Services\LocalLlm\local-ai-models.json" LogicalName="local-ai-models.json" />
   </ItemGroup>
 
 </Project>
