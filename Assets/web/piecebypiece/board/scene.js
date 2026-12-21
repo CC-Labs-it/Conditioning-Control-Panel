@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { createCameraRig } from './camera.js';
 import { fovForAspect } from './frame.js';
+import { createLinuxScale, linuxGameRenderer } from '../../shared/linux-render.js';
 
 export const SQUARE = 1.0;
 export const FILES = 'abcdefgh';
@@ -85,6 +86,8 @@ export function createScene({ canvas }) {
     catch { return null; }
   })();
   const renderer = new THREE.WebGLRenderer({ canvas, ...(glCtx ? { context: glCtx } : {}), antialias: true, alpha: false, powerPreference: 'high-performance' });
+  const linuxScale = linuxGameRenderer(navigator) ? createLinuxScale() : null;
+  let lowPower = false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -228,6 +231,11 @@ export function createScene({ canvas }) {
   function resize() {
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
+    if (linuxScale) {
+      const ratio = Math.min(window.devicePixelRatio || 1, lowPower ? 1 : 2,
+        Math.sqrt(1500000 / Math.max(1, w * h))) * linuxScale.scale;
+      if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+    }
     renderer.setSize(w, h, false);
     camera.aspect = w / Math.max(1, h);
     camera.fov = fovForAspect(camera.aspect);   // opens up on a phone held upright
@@ -237,11 +245,13 @@ export function createScene({ canvas }) {
   resize();
 
   // Use a full two seconds of frame intervals; one long pause is not a slow device.
-  let lowPower = false;
   let samples = [];
   let sampleTime = 0;
   function measureFrame(elapsed, reduced) {
-    if (lowPower) return;
+    if (lowPower) {
+      if (linuxScale?.sample(elapsed * 1000, 1000 / 30)) resize();
+      return;
+    }
     if (reduced) { enableLowPower(); return; }
     if (!(elapsed > 0) || elapsed > 1) { samples = []; sampleTime = 0; return; }
     samples.push(elapsed); sampleTime += elapsed;
@@ -255,7 +265,7 @@ export function createScene({ canvas }) {
     renderer.shadowMap.type = THREE.BasicShadowMap;
     key.shadow.mapSize.set(512, 512);
     if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; }
-    renderer.setPixelRatio(1);
+    if (!linuxScale) renderer.setPixelRatio(1);
     resize();
   }
   function update(dt) {

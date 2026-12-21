@@ -1,5 +1,8 @@
-/** Conservative defaults plus a one-way resolution fallback for slow devices. */
+import { createLinuxScale, linuxGameRenderer } from '../../shared/linux-render.js';
+
+/** Conservative defaults plus a resolution fallback for slow devices. */
 export function createRenderBudget(device = {}, pixelRatio = 1) {
+  const adaptive = linuxGameRenderer(device) ? createLinuxScale() : null;
   const mobile = /Android|iPhone|iPad|Mobile/i.test(device.userAgent || '') ||
     (device.maxTouchPoints > 1 && /Macintosh/i.test(device.userAgent || '')) ||
     (device.deviceMemory > 0 && device.deviceMemory <= 4) ||
@@ -11,7 +14,15 @@ export function createRenderBudget(device = {}, pixelRatio = 1) {
       const pixels = mobile ? 900000 : 1500000;
       return Math.min(pixelRatio, mobile ? 1 : 1.25, Math.sqrt(pixels / Math.max(1, width * height))) * scale;
     },
-    sample(elapsed, target) {
+    sample(elapsed, target, mode = 'auto') {
+      if (adaptive) {
+        if (mode === 'full') {
+          if (scale === 1) return false;
+          adaptive.reset();
+        } else if (!adaptive.sample(elapsed, Math.max(target, 1000 / 30))) return false;
+        scale = adaptive.scale;
+        return true;
+      }
       // Ignore loading/resume stalls; avoid oscillating quality and allocation churn.
       if (elapsed > 250 || elapsed <= 0) return false;
       samples++; if (elapsed > target * 1.45) slow++;

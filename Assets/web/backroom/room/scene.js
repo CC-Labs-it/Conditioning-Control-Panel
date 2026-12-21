@@ -487,7 +487,7 @@ export async function createScene(o) {
     last = raw < gap ? now : now - (raw % gap);
     if (document.hidden) return;
     quality.sample(now - lastTick, gap, !seated && !transition);
-    if (budget.sample(now - lastTick, gap)) resize();
+    if (budget.sample(now - lastTick, gap, quality.mode)) resize();
     const dt = Math.min(0.1, Math.max(0, (now - lastTick) / 1000));
     const frameElapsed = now - lastTick;
     lastTick = now;
