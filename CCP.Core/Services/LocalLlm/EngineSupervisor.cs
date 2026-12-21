@@ -1,0 +1,192 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Serilog;
+
+namespace ConditioningControlPanel.Services.LocalLlm;
+
+public enum EngineState { Stopped, Starting, Ready, Restarting, Broken }
+
+public enum EngineFault { None, CouldNotStart, ExitedEarly, StartTimeout, Crashed, Stuck, CouldNotStop }
+
+/// <summary><paramref name="Output"/> holds the server's last lines at the moment of the fault: for the screen, never for the log.</summary>
+public sealed record EngineStatus(EngineState State, EngineFault Fault = EngineFault.None, int? ExitCode = null,
+    IReadOnlyList<string>? Output = null);
+
+public sealed record EngineTimings
+{
+    /// <summary>Generous: a 20 GB model on a slow disk takes minutes to load.</summary>
+    public TimeSpan StartTimeout { get; init; } = TimeSpan.FromMinutes(5);
+    public TimeSpan HealthTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(500);
+    public TimeSpan StopGrace { get; init; } = TimeSpan.FromSeconds(2);
+}
+
+/// <summary>Keeps one engine server running: ready only once it answers, restarted when it crashes or hangs, broken when that
+/// does not help. A server that never became ready is not retried: a missing library or too little VRAM fails the same way again.</summary>
+public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, EngineTimings? timings = null, TimeProvider? time = null)
+{
+    public const int MaxRestarts = 3;
+    public static readonly TimeSpan RestartWindow = TimeSpan.FromMinutes(10);
+
+    private readonly EngineTimings _timings = timings ?? new();
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly object _lock = new();
+    private CancellationTokenSource? _stop;   // non-null while a run is active
+    private Task _run = Task.CompletedTask;
+    private TaskCompletionSource<EngineStatus> _settled = NewSignal<EngineStatus>();
+    private (Uri Health, TaskCompletionSource<bool> Stuck)? _ready;   // the server that is ready now
+
+    public EngineStatus Status { get; private set; } = new(EngineState.Stopped);
+
+    /// <summary>May be raised on any thread.</summary>
+    public event Action<EngineStatus>? Changed;
+
+    /// <summary>Starts the server and returns the first Ready, Broken or Stopped status. Stop a running one first.</summary>
+    public Task<EngineStatus> StartAsync(EngineLaunch launch)
+    {
+        if (!Path.IsPathFullyQualified(launch.Executable)) throw new ArgumentException("The engine path must be absolute.", nameof(launch));
+        if (!SandboxNet.IsLoopbackLiteral(launch.HealthUrl)) throw new ArgumentException("The engine must listen on this PC only.", nameof(launch));
+        lock (_lock)
+        {
+            if (_stop != null) throw new InvalidOperationException("The engine is already running.");
+            var stop = (_stop = new CancellationTokenSource()).Token;
+            _settled = NewSignal<EngineStatus>();
+            _run = Task.Run(() => RunAsync(launch, stop));
+            return _settled.Task;
+        }
+    }
+
+    /// <summary>Completes when the server is gone. Works in every state, also during a start.</summary>
+    public async Task StopAsync()
+    {
+        CancellationTokenSource? stop;
+        Task run;
+        lock (_lock) { stop = _stop; run = _run; }
+        if (stop != null)
+            try { await stop.CancelAsync().ConfigureAwait(false); }
+            catch (Exception ex) { Log.Warning(ex, "Local AI engine: stop cancellation failed"); }
+        await run.ConfigureAwait(false);
+        bool clear;
+        lock (_lock) clear = _stop == null && Status is { State: EngineState.Broken, Fault: not EngineFault.CouldNotStop };
+        if (clear) Set(new(EngineState.Stopped));
+    }
+
+    /// <summary>A caller waited too long for a reply. True when the server was stuck and is being replaced; false when it
+    /// still answers its health check (so the reply is only slow) or was not ready.</summary>
+    public async Task<bool> ReplyTimedOutAsync()
+    {
+        (Uri Health, TaskCompletionSource<bool> Stuck)? asked;
+        lock (_lock) asked = _ready;
+        if (asked is not { } server || await HealthyAsync(server.Health, CancellationToken.None).ConfigureAwait(false)) return false;
+        server.Stuck.TrySetResult(true);
+        return true;
+    }
+
+    private async Task RunAsync(EngineLaunch launch, CancellationToken stop)
+    {
+        var restarts = new Queue<long>();
+        bool wasReady = false;
+        EngineStatus end;
+        Set(new(EngineState.Starting));
+        while (true)
+        {
+            IEngineProcess? process = null;
+            EngineStatus failure;
+            try
+            {
+                stop.ThrowIfCancellationRequested();
+                process = host.Start(launch);
+                failure = await WatchAsync(process, launch.HealthUrl, () => wasReady = true, stop).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { failure = new(EngineState.Stopped); }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Local AI engine: could not start or watch the server");
+                failure = new(EngineState.Broken, EngineFault.CouldNotStart, Output: new[] { ex.Message });
+            }
+            finally { lock (_lock) _ready = null; }
+
+            while (restarts.TryPeek(out var oldest) && _time.GetElapsedTime(oldest) >= RestartWindow) restarts.Dequeue();
+            bool restart = failure.State != EngineState.Stopped && wasReady && restarts.Count < MaxRestarts;
+            if (restart)
+            {
+                restarts.Enqueue(_time.GetTimestamp());
+                Set(failure with { State = EngineState.Restarting });
+            }
+            try
+            {
+                if (process != null)
+                    await process.StopAsync(failure.State == EngineState.Stopped ? _timings.StopGrace : TimeSpan.Zero).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // A second server beside one that will not die would take the VRAM twice.
+                Log.Warning(ex, "Local AI engine: the server could not be stopped");
+                end = new(EngineState.Broken, EngineFault.CouldNotStop, Output: process!.OutputTail);
+                break;
+            }
+            if (restart) continue;
+            end = stop.IsCancellationRequested ? new(EngineState.Stopped) : failure;
+            break;
+        }
+        // Before the event, so that a handler can start again at once.
+        lock (_lock) _stop = null;
+        Set(end);
+    }
+
+    private async Task<EngineStatus> WatchAsync(IEngineProcess process, Uri health, Action onReady, CancellationToken stop)
+    {
+        EngineStatus Failed(EngineFault fault) => new(EngineState.Broken, fault,
+            process.Exited.IsCompleted ? process.Exited.Result : null, process.OutputTail);
+
+        var started = _time.GetTimestamp();
+        while (true)
+        {
+            bool healthy = await HealthyAsync(health, stop).ConfigureAwait(false);
+            if (process.Exited.IsCompleted) return Failed(EngineFault.ExitedEarly);
+            if (healthy) break;
+            if (_time.GetElapsedTime(started) >= _timings.StartTimeout) return Failed(EngineFault.StartTimeout);
+            await Task.WhenAny(process.Exited, Task.Delay(_timings.PollInterval, stop)).ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested();
+        }
+
+        var stuck = NewSignal<bool>();
+        process.MarkReady();
+        onReady();
+        lock (_lock) _ready = (health, stuck);
+        Set(new(EngineState.Ready));
+        await Task.WhenAny(process.Exited, stuck.Task).WaitAsync(stop).ConfigureAwait(false);
+        return Failed(process.Exited.IsCompleted ? EngineFault.Crashed : EngineFault.Stuck);
+    }
+
+    private async Task<bool> HealthyAsync(Uri url, CancellationToken stop)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        limit.CancelAfter(_timings.HealthTimeout);
+        try
+        {
+            using var answer = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
+            return answer.IsSuccessStatusCode;   // llama.cpp answers 503 while the model loads
+        }
+        catch (HttpRequestException) { return false; }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { return false; }
+    }
+
+    private void Set(EngineStatus status)
+    {
+        lock (_lock)
+        {
+            Status = status;
+            if (status.State is not (EngineState.Starting or EngineState.Restarting)) _settled.TrySetResult(status);
+        }
+        Log.Information("Local AI engine: {State} {Fault} {ExitCode}", status.State, status.Fault, status.ExitCode);
+        try { Changed?.Invoke(status); }
+        catch (Exception ex) { Log.Warning(ex, "Local AI engine: a status listener failed"); }
+    }
+
+    private static TaskCompletionSource<T> NewSignal<T>() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+}
