@@ -26,7 +26,7 @@ internal readonly record struct GcMark(int Gen0, int Gen1, int Gen2, long PauseM
 }
 
 /// <summary>Machine-wide memory: load percent and the commit the process can still get.</summary>
-internal readonly record struct MemFacts(uint LoadPct, ulong CommitLimitBytes, ulong CommitAvailBytes, ulong PhysAvailBytes);
+internal readonly record struct MemFacts(uint LoadPct, ulong CommitLimitBytes, ulong CommitAvailBytes, ulong PhysAvailBytes, ulong PhysTotalBytes = 0);
 
 internal static class StallFacts
 {
@@ -68,7 +68,7 @@ internal static class StallFacts
             {
                 var st = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
                 if (!GlobalMemoryStatusEx(ref st)) return null;
-                return new MemFacts(st.dwMemoryLoad, st.ullTotalPageFile, st.ullAvailPageFile, st.ullAvailPhys);
+                return new MemFacts(st.dwMemoryLoad, st.ullTotalPageFile, st.ullAvailPageFile, st.ullAvailPhys, st.ullTotalPhys);
             }
             if (OperatingSystem.IsLinux()) return FromMeminfo(File.ReadAllLines("/proc/meminfo"));
             return null;
@@ -94,7 +94,7 @@ internal static class StallFacts
         }
         if (total == 0) return null;
         var load = (uint)Math.Round(100.0 * (total - Math.Min(avail, total)) / total);
-        return new MemFacts(load, limit, limit > committed ? limit - committed : 0, avail);
+        return new MemFacts(load, limit, limit > committed ? limit - committed : 0, avail, total);
     }
 
     private const ulong Mb = 1024 * 1024;

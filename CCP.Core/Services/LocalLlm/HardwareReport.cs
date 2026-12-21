@@ -1,0 +1,37 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace ConditioningControlPanel.Services.LocalLlm;
+
+public enum HostOs { Unknown, Windows, Linux }
+
+public enum GpuVendor { Unknown, Nvidia, Amd, Intel }
+
+/// <summary>One graphics card. A null size means it could not be read; zero means it was read as zero.</summary>
+public sealed record GpuInfo(
+    GpuVendor Vendor,
+    string Name,
+    long? TotalVramMib,
+    long? FreeVramMib,
+    bool IsBlackwell,
+    bool IsIntegrated,
+    int? Index = null);
+
+/// <summary>What local AI needs to know about this PC. <see cref="Gpus"/> holds the strongest discrete card first.</summary>
+public sealed record HardwareReport(
+    HostOs Os,
+    IReadOnlyList<GpuInfo> Gpus,
+    long? TotalRamMib,
+    long? AvailableRamMib)
+{
+    /// <summary>Discrete before integrated, then the most VRAM; a card of unknown size follows the known ones.</summary>
+    public static IReadOnlyList<GpuInfo> StrongestFirst(IEnumerable<GpuInfo> gpus) =>
+        gpus.OrderBy(g => g.IsIntegrated).ThenByDescending(g => g.TotalVramMib ?? -1).ToList();
+}
+
+public interface IHardwareProbe
+{
+    /// <summary>Reads the hardware off the calling thread. Never throws: what cannot be read is null or absent.</summary>
+    Task<HardwareReport> ReadAsync();
+}
