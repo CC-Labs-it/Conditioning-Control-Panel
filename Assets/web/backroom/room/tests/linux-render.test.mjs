@@ -11,9 +11,12 @@ test('very slow Linux frames activate the existing lighter casino effects only i
   for (const mode of ['auto','full']) {
     const q = createQuality(gtk);
     q.setMode(mode);
-    for (let i=0; i<20; i++) q.sample(300,frame,true);
+    // Close the first 5 s window exactly on the frame that trips it.
+    for (let i=0; i<17; i++) q.sample(300,frame,true);
     assert.equal(q.performance, mode === 'auto');
-    for (let i=0; i<1500; i++) q.sample(20,frame,true);
+    for (let i=0; i<1499; i++) q.sample(20,frame,true);
+    assert.equal(q.performance, mode === 'auto');
+    q.sample(20,frame,true);
     assert.equal(q.performance, false);
   }
 });
