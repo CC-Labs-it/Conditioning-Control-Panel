@@ -107,7 +107,8 @@ public sealed partial class DeeperFollowupTests
         try
         {
             shell.Show();
-            shell.ShowDeeperEditorLayout();
+            LauncherWindow.Destinations["deepereditor"].Open(shell);
+            Assert.False(shell.DeeperPlayOnly);
             Dispatcher.UIThread.RunJobs();
             shell.DeeperPlayerFactory = () => throw new IOException("player failed");
             var tab = shell.Named<DeeperTabView>("DeeperTab")!;

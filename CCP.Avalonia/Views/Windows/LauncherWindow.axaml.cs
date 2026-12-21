@@ -64,7 +64,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // WPF LauncherCatalogue.cs:330: free Goon launch once its host is registered.
                 ["goon"] = (() => false, _ => Games.GameWindow.Launch("goon")),
                 // The Tools door (WPF LauncherCatalogue.BuildTools): two panel tabs, the Mod Manager, two windows.
-                ["deepereditor"] = (() => false, panel => panel.ShowTab("deeper")),
+                ["deepereditor"] = (() => false, panel => panel.ShowDeeperEditorLayout()),
                 ["sessioneditor"] = (() => false, panel => panel.ShowTab("presets")),
                 ["modcreator"] = (() => false, panel => panel.OpenModManagerFromLauncher()),
                 [Games.GameWindow.JustDropId] = (() => false, _ => Games.GameWindow.Launch(Games.GameWindow.JustDropId)),
