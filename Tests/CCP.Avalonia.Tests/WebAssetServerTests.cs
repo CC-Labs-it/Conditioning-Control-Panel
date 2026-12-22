@@ -734,7 +734,7 @@ public class WebAssetServerTests
         finally { Directory.Delete(dir, true); }
     }
 
-    static byte[] MakeExifJpeg(int width, int height, int orientation, Func<int, int, SKColor> pixelAt)
+    internal static byte[] MakeExifJpeg(int width, int height, int orientation, Func<int, int, SKColor> pixelAt)
     {
         using var bmp = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
         for (int y = 0; y < height; y++)

@@ -322,7 +322,11 @@ namespace ConditioningControlPanel.Services.WallpaperEngine
                 {
                     using var codec = SKCodec.Create(path);
                     if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0) continue;
-                    picked.Add(new Source { Path = path, W = codec.Info.Width, H = codec.Info.Height, FrameCount = codec.FrameCount });
+                    int frames = codec.FrameCount;
+                    // Only stills are turned upright, so only they are sized by their upright shape.
+                    bool turned = frames <= 1 && ImageOrientation.SwapsAxes(codec.EncodedOrigin);
+                    var (w, h) = turned ? (codec.Info.Height, codec.Info.Width) : (codec.Info.Width, codec.Info.Height);
+                    picked.Add(new Source { Path = path, W = w, H = h, FrameCount = frames });
                 }
                 catch (Exception ex) { Diag.Swallowed(ex, "dynamic header read"); }
             }

@@ -371,7 +371,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                         using Stream? fs = item.PackFile != null
                             ? item.PackStore?.GetPackFileStream(item.PackId!, item.PackFile)
                             : File.OpenRead(item.FullPath);
-                        return fs == null ? null : Bitmap.DecodeToWidth(fs, 100);
+                        return fs == null ? null : Helpers.UprightBitmap.DecodeToWidth(fs, 100);
                     }
                     catch { return null; }   // unreadable/unsupported: no thumbnail, as WPF
                     finally { _thumbGate.Release(); }
