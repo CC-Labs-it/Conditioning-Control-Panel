@@ -171,7 +171,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>The account whose sync answer has been through the cloud-loadout fill (WPF: the sync precedes
         /// ProfileLoaded). The frame/avatar equip pull waits for it, so it never makes an empty loadout non-empty first.</summary>
         public string? CosmeticsAccount { get; private set; }
-        /// <summary>Raised (on the sync's thread) the first time <see cref="CosmeticsAccount"/> becomes an account.</summary>
+        /// <summary>Raised (on the sync's thread) on first load, a changed Studio look or an owed Studio save.</summary>
         public event Action? CosmeticsReady;
         internal int SessionVersion => Volatile.Read(ref _sessionVersion);
         private Descent.DescentCountdownService? _countdown;
@@ -663,12 +663,14 @@ namespace ConditioningControlPanel.Services
                             && achievements.All(a => a.Type == JTokenType.String))
                             RestoreCloudAchievements(s, achievements.Values<string>().Select(a => a!), session, id);
                         AdoptMobileQuestTotals(s, reply);
+                        var priorRevision = s.ProfileStudioRevision;
                         if (AdoptFromResponse(s, reply, id, sentSp)) _adopted = true;
                         // WPF ProfileSyncService.cs:1932-2015, ahead of the season adopt in ApplyReplyAck below.
                         AdoptAccountFields(s, reply, UtcNow());
                         // #3898: the loadout fill has run for this account (an answer that carries cosmetics, even null).
                         if (_sanitizeCosmetics != null
-                            && (reply["cosmetics"] is JObject || reply["cosmetics"]?.Type == JTokenType.Null) && CosmeticsAccount != id)
+                            && (reply["cosmetics"] is JObject || reply["cosmetics"]?.Type == JTokenType.Null)
+                            && (CosmeticsAccount != id || s.ProfileStudioRevision != priorRevision || s.ProfileStudioPushOwed))
                         {
                             CosmeticsAccount = id;
                             try { CosmeticsReady?.Invoke(); } catch (Exception ex) { Log.Debug("V2 Sync: CosmeticsReady handler threw: {Error}", ex.Message); }
@@ -982,7 +984,20 @@ namespace ConditioningControlPanel.Services
             {
                 // WPF AdoptCloudCosmetics (ProfileSyncService.cs:2845): an unequip still owed to /v2/equip means the
                 // echo's frame and avatar are what the player just took off.
-                if (_sanitizeCosmetics != null && reply["cosmetics"] is JObject c && s.ProfileCosmetics.IsEmpty && !s.ProfileEquipPushOwed)
+                // A revisioned Studio edit from another device supersedes a nonempty local look,
+                // including a deliberate clear. No background sync may overwrite an unsent local edit.
+                if (_sanitizeCosmetics != null && !s.ProfileEquipPushOwed && !string.IsNullOrEmpty(syncAccount)
+                    && syncAccount == s.UnifiedId && reply["studio_revision"] is JValue { Type: JTokenType.Integer } revision
+                    && revision.Value<long>() > 0 && (s.ProfileEquipAccount != syncAccount || revision.Value<long>() > s.ProfileStudioRevision)
+                    && (reply["cosmetics"] is JObject || reply["cosmetics"]?.Type == JTokenType.Null))
+                {
+                    s.ProfileCosmetics = _sanitizeCosmetics(reply["cosmetics"]?.ToObject<ProfileCosmetics>());
+                    s.ProfileEquipAccount = syncAccount;
+                    s.ProfileStudioRevision = revision.Value<long>();
+                }
+                else if (_sanitizeCosmetics != null && reply["studio_revision"] == null
+                    && reply["cosmetics"] is JObject c && s.ProfileCosmetics.IsEmpty && !s.ProfileEquipPushOwed
+                    && s.ProfileStudioRevision == 0)
                 {
                     var clean = _sanitizeCosmetics(c.ToObject<ProfileCosmetics>());
                     if (!clean.IsEmpty)

@@ -12,13 +12,12 @@ using Serilog;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.BackRoom;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
-/// <summary>WPF Services/Profile/ProfileEquipSync.cs (app half) on this head: the profile frame and avatar through
-/// /v2/equip family <c>profile</c>. updatedAt is shared by families, so slots are compared too; an owed push beats
-/// adoption; an unowned id answers ok:true with the OLD value, so a PUT settles on the answer's slots. One GET per
-/// account per run (after the sync answer), a PUT only on a real frame/avatar change; no poll, no retry loop.</summary>
+/// <summary>Account-wide profile edits. Older servers understand just the two portrait slots.
+/// A Studio-capable server supplies a separate revision, since updatedAt also moves on unrelated purchases.</summary>
 public static class ProfileEquipSync
 {
     public const string Family = "profile";
@@ -26,6 +25,7 @@ public static class ProfileEquipSync
 
     internal static HttpClient Http = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromSeconds(10) };
     private static string? _pulledFor;
+    private static readonly SemaphoreSlim Writes = new(1, 1);
     private static CancellationTokenSource _pending = new();
     internal static Action<Action>? PostForTests;
     internal static Func<string, bool>? ReadyForTests;
@@ -53,13 +53,29 @@ public static class ProfileEquipSync
         catch (Exception ex) { Log.Debug("ProfileEquipSync own look listeners failed: {E}", ex.Message); }
     }
 
-    /// <summary>Send a real slot change after the settings save, on the UI thread.</summary>
+    /// <summary>Called after a deliberate local save. Persist the debt before attempting the write.</summary>
+    public static void SavedLook(ProfileCosmetics before, ProfileCosmetics chosen)
+    {
+        if (JToken.DeepEquals(JObject.FromObject(before), JObject.FromObject(chosen))) return;
+        var s = CoreSettings.Current;
+        if (s == null) return;
+        if (!string.IsNullOrEmpty(s.UnifiedId) && s.ProfileEquipAccount != s.UnifiedId)
+            s.ProfileStudioRevision = 0;
+        s.ProfileStudioPushOwed = true;
+        Send(chosen);
+    }
+
+    /// <summary>Older two-slot callers and pending picks retain their partial-write semantics.</summary>
     public static void Saved(ProfileSlots before, ProfileCosmetics chosen)
+    {
+        if (ProfileSlots.Of(chosen) != before) Send(chosen);
+    }
+
+    private static void Send(ProfileCosmetics chosen)
     {
         try
         {
             var now = ProfileSlots.Of(chosen);
-            if (now == before) return;
             var s = CoreSettings.Current;
             if (s == null) return;
             if (!string.IsNullOrEmpty(s.UnifiedId)) s.ProfileEquipAccount = s.UnifiedId;
@@ -78,7 +94,7 @@ public static class ProfileEquipSync
         if (id == null) return;
         var account = id.Value.UnifiedId;
         var token = _pending.Token;
-        if (!Ready(account) || _pulledFor == account) return;
+        if (!Ready(account) || (_pulledFor == account && CoreSettings.Current?.ProfileStudioPushOwed != true)) return;
         _pulledFor = account;
         try
         {
@@ -99,7 +115,8 @@ public static class ProfileEquipSync
             var o = ParseObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false));
             if (!IsEquipReply(o)) { _pulledFor = null; return; }
             var server = ReadProfile(o);
-            UiPost(() => { if (!token.IsCancellationRequested) Settle(account, server?.Slots, server?.UpdatedMs ?? 0); });
+            var studio = ReadStudio(o);
+            UiPost(() => { if (!token.IsCancellationRequested) Settle(account, server?.Slots, server?.UpdatedMs ?? 0, studio); });
         }
         catch (Exception ex)
         {
@@ -108,12 +125,28 @@ public static class ProfileEquipSync
         }
     }
 
-    private static void Settle(string account, ProfileSlots? server, long serverMs)
+    private static void Settle(string account, ProfileSlots? server, long serverMs,
+        (ProfileCosmetics Look, long Revision)? studio)
     {
         try
         {
             var s = CoreSettings.Current;
             if (s == null || !Ready(account) || BackRoomApi.AppIdentity()?.UnifiedId != account) return;
+            if (s.ProfileEquipAccount != null && s.ProfileEquipAccount != account)
+            {
+                s.ProfileStudioRevision = 0;
+                s.ProfileStudioPushOwed = false;
+                s.ProfileEquipPushOwed = false;
+            }
+            if (studio is { } full)
+            {
+                if (!s.ProfileEquipPushOwed && full.Revision >= s.ProfileStudioRevision)
+                {
+                    AdoptStudio(s, account, full.Look, full.Revision, serverMs);
+                    CoreSettings.Save();
+                }
+                return;
+            }
             var step = Decide(s.ProfileEquipAccount, account, s.ProfileEquipPushOwed, OwnSlots(s), server, serverMs, s.ProfileEquipUpdatedMs);
             if (step == ProfileEquipStep.Push && !s.ProfileEquipPushOwed)
             {
@@ -135,6 +168,16 @@ public static class ProfileEquipSync
             CoreSettings.Save();
         }
         catch (Exception ex) { Log.Debug("ProfileEquipSync settle failed: {E}", ex.Message); }
+    }
+
+    private static void AdoptStudio(AppSettings s, string account, ProfileCosmetics look, long revision, long serverMs)
+    {
+        s.ProfileCosmetics = MainShellWindow.SanitizeOwnWardrobe(look);
+        s.ProfileStudioRevision = revision;
+        s.ProfileEquipAccount = account;
+        if (serverMs > 0) s.ProfileEquipUpdatedMs = serverMs;
+        Adopted?.Invoke();
+        RaiseOwnLook();
     }
 
     /// <summary>Through SanitizeOwn, on the two slots alone, so nothing else in the loadout can be dropped.</summary>
@@ -159,11 +202,19 @@ public static class ProfileEquipSync
         if (id == null) return false;
         var account = id.Value.UnifiedId;
         var token = _pending.Token;
+        await Writes.WaitAsync();
         try
         {
+            var state = CoreSettings.Current;
+            if (token.IsCancellationRequested || state == null || state.UnifiedId != account || !Ready(account)
+                || state.ProfileEquipUpdatedMs != stamp || (!firstRun && !state.ProfileEquipPushOwed)) return false;
+            var full = !firstRun && state.ProfileStudioPushOwed;
+            var body = full
+                ? BuildStudioPut(account, MainShellWindow.SanitizeOwnWardrobe(state.ProfileCosmetics), state.ProfileStudioRevision)
+                : BuildPut(account, slots, keepEmpty: firstRun);
             using var req = new HttpRequestMessage(HttpMethod.Put, BackRoomApi.BaseUrl + Path)
             {
-                Content = new StringContent(BuildPut(account, slots, keepEmpty: firstRun).ToString(Formatting.None), Encoding.UTF8, "application/json"),
+                Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json"),
             };
             req.Headers.Add("X-Auth-Token", id.Value.Token);
             using var res = await Http.SendAsync(req, token).ConfigureAwait(false);
@@ -172,26 +223,46 @@ public static class ProfileEquipSync
                 Log.Debug("ProfileEquipSync PUT answered {Status}; keeping the local pick", (int)res.StatusCode);
                 return false;
             }
-            if (ReadProfile(ParseObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false))) is not { } stored) return false;
-            UiPost(() =>
+            var reply = ParseObject(await res.Content.ReadAsStringAsync().ConfigureAwait(false));
+            var stale = (string?)reply?["reason"] == "studio_stale";
+            var studio = ReadStudio(reply);
+            var stored = ReadProfile(reply);
+            if (stored == null && !(stale && studio != null)) return false;
+            // Settle before releasing the next queued save so the latter carries the new revision.
+            void SettleWrite()
             {
                 try
                 {
                     var s = CoreSettings.Current;
                     // Unless the pick changed again while this PUT was out: that one still owes its own.
-                    if (token.IsCancellationRequested || s == null || !Ready(account) || s.UnifiedId != account || s.ProfileEquipUpdatedMs != stamp) return;
+                    if (token.IsCancellationRequested || s == null || !Ready(account) || s.UnifiedId != account) return;
+                    if (s.ProfileEquipUpdatedMs != stamp)
+                    {
+                        if (!stale && studio is { } earlier && s.ProfileStudioPushOwed && s.ProfileEquipAccount == account)
+                        {
+                            s.ProfileStudioRevision = Math.Max(s.ProfileStudioRevision, earlier.Revision);
+                            CoreSettings.Save();
+                        }
+                        return;
+                    }
                     if (!firstRun && !s.ProfileEquipPushOwed) return;
                     s.ProfileEquipPushOwed = false;
+                    s.ProfileStudioPushOwed = false;
                     s.ProfileEquipAccount = account;
                     // Settle on the server answer, including its clock.
-                    Adopt(s, stored.Slots, stored.UpdatedMs);
+                    if (studio is { } result)
+                        AdoptStudio(s, account, result.Look, result.Revision, stored?.UpdatedMs ?? 0);
+                    else if (stored is { } legacy) Adopt(s, legacy.Slots, legacy.UpdatedMs);
                     CoreSettings.Save();
                 }
                 catch (Exception ex) { Log.Debug("ProfileEquipSync PUT settle failed: {E}", ex.Message); }
-            });
+            }
+            if (PostForTests is { } post) post(SettleWrite);
+            else await Dispatcher.UIThread.InvokeAsync(SettleWrite);
             return true;
         }
         catch (Exception ex) { Log.Debug("ProfileEquipSync PUT failed soft: {E}", ex.Message); return false; }
+        finally { Writes.Release(); }
     }
 
     private static void UiPost(Action a)

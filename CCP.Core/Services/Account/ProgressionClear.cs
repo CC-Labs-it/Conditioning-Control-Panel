@@ -21,6 +21,8 @@ namespace ConditioningControlPanel.Services
                 s.CompanionProgressData = new();
                 s.ProfileCosmetics = new();
                 s.ProfileEquipAccount = null;
+                s.ProfileStudioRevision = 0;
+                s.ProfileStudioPushOwed = false;
                 s.ProfileEquipUpdatedMs = 0;
                 s.ProfileEquipPushOwed = false;
             }

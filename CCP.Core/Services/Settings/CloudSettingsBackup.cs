@@ -132,6 +132,8 @@ namespace ConditioningControlPanel.Services
             nameof(AppSettings.RainPackHash),
             // Frame and avatar equip state: what THIS PC owes the server and last saw of it.
             nameof(AppSettings.ProfileEquipAccount),
+            nameof(AppSettings.ProfileStudioRevision),
+            nameof(AppSettings.ProfileStudioPushOwed),
             nameof(AppSettings.ProfileEquipUpdatedMs),
             nameof(AppSettings.ProfileEquipPushOwed),
             // Rain look sync state: what THIS PC owes the server and last agreed with it (WPF ProfileSyncService).
@@ -219,6 +221,8 @@ namespace ConditioningControlPanel.Services
             restored.ScrolllerOfficialNoteSeen = current.ScrolllerOfficialNoteSeen;
             restored.RainPackHash = current.RainPackHash;
             restored.ProfileEquipAccount = current.ProfileEquipAccount;
+            restored.ProfileStudioRevision = current.ProfileStudioRevision;
+            restored.ProfileStudioPushOwed = current.ProfileStudioPushOwed;
             restored.ProfileEquipUpdatedMs = current.ProfileEquipUpdatedMs;
             restored.ProfileEquipPushOwed = current.ProfileEquipPushOwed;
             restored.RainLookPushOwed = current.RainLookPushOwed;
