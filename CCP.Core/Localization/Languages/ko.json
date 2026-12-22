@@ -5273,6 +5273,7 @@
   "local_ai_basalt_system": "Basalt 모델은 쓸 수 없어요: 이 Linux 버전은 너무 오래됐어요. glibc 2.38 이상이 필요해요.",
   "local_ai_exl3_card": "ExLlamaV3 모델은 쓸 수 없어요: 이 그래픽카드는 너무 오래됐어요.",
   "local_ai_exl3_driver_fmt": "ExLlamaV3 모델은 쓸 수 없어요: NVIDIA 드라이버 {0} 이상이 필요해요. 드라이버를 업데이트하고 PC를 다시 시작하세요.",
+  "local_ai_exl3_amd_untested": "AMD Linux의 ExLlamaV3는 아직 테스트되지 않았어요. 모델이 작동하지 않으면 llama.cpp 모델을 선택하거나 Discord에 알려 주세요.",
   "local_ai_llama_card": "이 그래픽카드는 CUDA를 쓰기에 너무 오래돼서 llama.cpp 모델은 Vulkan으로 작동해요.",
   "local_ai_llama_driver_fmt": "llama.cpp 모델은 지금 Vulkan으로 작동해요. NVIDIA 드라이버 {0} 이상이면 CUDA를 써요.",
   "local_ai_terms": "이 다운로드에는 NVIDIA 소프트웨어가 들어 있어요. 다운로드하면 성인일 것을 요구하는 NVIDIA 약관에 동의하게 돼요.",

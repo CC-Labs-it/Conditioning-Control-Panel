@@ -504,7 +504,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         {
             { Vendor: GpuVendor.Nvidia, IsBlackwell: true } => [LocalEngineKind.Basalt, LocalEngineKind.ExLlamaV3, LocalEngineKind.LlamaCpp],
             { Vendor: GpuVendor.Nvidia } => [LocalEngineKind.ExLlamaV3, LocalEngineKind.LlamaCpp],
-            { Vendor: GpuVendor.Amd } => [LocalEngineKind.LlamaCpp],
+            { Vendor: GpuVendor.Amd } => [LocalEngineKind.ExLlamaV3, LocalEngineKind.LlamaCpp],
             _ => [],
         };
         return rule.Where(kind => engines.Any(e => e.Kind == kind && e.PackagesFor(pc) != null)).ToList();

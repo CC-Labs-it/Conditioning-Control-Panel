@@ -265,6 +265,28 @@ public sealed class LocalAiSectionTests : IDisposable
         finally { window.Close(); }
     });
 
+    [Theory]
+    [InlineData(HostOs.Linux, true, true)]
+    [InlineData(HostOs.Linux, false, false)]
+    [InlineData(HostOs.Windows, true, false)]
+    public Task AmdLinuxWithExLlamaV3ShowsUntestedNoticeAndFallbackHidesIt(HostOs os, bool exl3Allowed, bool shown) => OnUi(() =>
+    {
+        var engines = exl3Allowed ? Nvidia : [LocalEngineKind.LlamaCpp];
+        var now = Base(engines: engines) with
+        {
+            Hardware = new(os, [new GpuInfo(GpuVendor.Amd, "AMD Radeon RX 7900 XTX", 24560, 23000, false, false, 0) { GfxTarget = "gfx1100" }], 64000, 32000),
+        };
+        var section = new LocalAiSection(_manager) { Read = _ => now };
+        var window = Show(section);
+        try
+        {
+            Assert.Equal(shown ? Loc.Get("local_ai_exl3_amd_untested") : "", Text(section, "CudaNote"));
+            Assert.Equal(shown, Get<TextBlock>(section, "CudaNote").IsVisible);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task TheTermsShowOnlyWhereADownloadWouldAcceptThem() => OnUi(async () =>
     {

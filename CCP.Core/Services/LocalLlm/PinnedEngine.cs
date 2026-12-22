@@ -17,11 +17,15 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 /// <param name="resource">The embedded package list.</param>
 public abstract class PinnedEngine(HttpClient http, string root, string resource) : ILocalEngine
 {
+    /// <summary>Per-GPU-architecture delta packages (for example AMD ROCm gfx targets).</summary>
+    internal sealed record Target(long UnpackedBytes, IReadOnlyList<DownloadFile> Packages);
+
     /// <summary>The packages for one system and card. Paths are relative to <paramref name="Folder"/>.</summary>
     /// <param name="WheelFolder">Where Python wheels are unpacked: Python's own site-packages.</param>
     /// <param name="Vulkan">Needs no CUDA, so an NVIDIA card that cannot run CUDA gets it too.</param>
     internal sealed record Variant(string Folder, HostOs Os, GpuVendor Gpu, string Server, IReadOnlyList<string> LibraryFolders,
-        long UnpackedBytes, IReadOnlyList<DownloadFile> Packages, string WheelFolder = "", bool Vulkan = false);
+        long UnpackedBytes, IReadOnlyList<DownloadFile> Packages, string WheelFolder = "", bool Vulkan = false,
+        IReadOnlyDictionary<string, Target>? Targets = null);
 
     private IReadOnlyList<Variant>? _variants;
     private volatile string? _started;   // the folder of the last start: it may be running
@@ -75,6 +79,7 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
                 await ArchiveExtractor.ExtractAsync(Path.Combine(downloads, package.Path),
                     package.Path.EndsWith(".whl", StringComparison.Ordinal) ? wheels : unpacking, ct).ConfigureAwait(false);
             PlaceWheelData(wheels);
+            PlaceSdistPackages(unpacking, wheels);
             if (!File.Exists(Path.Combine(unpacking, variant.Server)))
                 throw new InvalidDataException($"The packages hold no {variant.Server}.");
             // Before the move: after a power cut an empty file would count as installed. In parallel: 10,000 small
@@ -118,10 +123,44 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
                 }
     }
 
+    /// <summary>Moves pre-built src-layout Python sdists (such as AMD's rocm_sdk) into site-packages.</summary>
+    private static void PlaceSdistPackages(string unpacking, string wheels)
+    {
+        if (string.Equals(unpacking, wheels, StringComparison.Ordinal) || !Directory.Exists(wheels)) return;
+        foreach (var dir in Directory.GetDirectories(unpacking))
+        {
+            var src = Path.Combine(dir, "src");
+            if (!Directory.Exists(src) || Directory.GetDirectories(src, "*.egg-info").Length == 0) continue;
+            foreach (var entry in Directory.GetFileSystemEntries(src))
+            {
+                var place = Path.Combine(wheels, Path.GetFileName(entry));
+                if (Directory.Exists(entry))
+                {
+                    DeleteFolder(place);
+                    Directory.Move(entry, place);
+                }
+                else File.Move(entry, place, overwrite: true);
+            }
+        }
+    }
+
     // The strongest card decides.
-    private Variant? Find(HardwareReport pc) =>
-        pc.Gpus.Count == 0 || !IsFor(pc.Gpus[0]) ? null : Variants.FirstOrDefault(v => v.Os == pc.Os
+    private Variant? Find(HardwareReport pc)
+    {
+        if (pc.Gpus.Count == 0 || !IsFor(pc.Gpus[0])) return null;
+        var variant = Variants.FirstOrDefault(v => v.Os == pc.Os
             && (CudaProblem(pc) == null ? v.Gpu == pc.Gpus[0].Vendor : v.Vulkan));
+        if (variant?.Targets == null) return variant;
+        var gfx = pc.Gpus[0].GfxTarget;
+        if (string.IsNullOrEmpty(gfx) || !variant.Targets.TryGetValue(gfx, out var target)) return null;
+        return variant with
+        {
+            Folder = $"{variant.Folder}-{gfx}",
+            UnpackedBytes = variant.UnpackedBytes + target.UnpackedBytes,
+            Packages = [.. variant.Packages, .. target.Packages],
+            Targets = null,
+        };
+    }
 
     private Variant Require(HardwareReport pc) =>
         Find(pc) ?? throw new InvalidOperationException($"{Kind} has no package for this PC.");

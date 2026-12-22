@@ -27,6 +27,9 @@ public sealed record GpuInfo(
 
     /// <summary>The whole NVIDIA driver version. Null when it could not be read.</summary>
     public Version? DriverVersion { get; init; }
+
+    /// <summary>AMD ROCm ISA target from Linux KFD (for example gfx1100). Null when unavailable.</summary>
+    public string? GfxTarget { get; init; }
 }
 
 /// <summary>What local AI needs to know about this PC. <see cref="Gpus"/> holds the strongest discrete card first.</summary>

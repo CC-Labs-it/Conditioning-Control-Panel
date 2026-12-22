@@ -921,9 +921,29 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         Assert.Equal(why, manager.CudaProblem(LocalEngineKind.Basalt)?.Kind);
     }
 
+    [Theory]
+    [InlineData(HostOs.Linux, "gfx1100", "exl3")]
+    [InlineData(HostOs.Linux, "gfx90a", "big")]
+    [InlineData(HostOs.Linux, null, "big")]
+    [InlineData(HostOs.Windows, "gfx1100", "big")]
+    public async Task An_amd_card_gets_exllamav3_only_on_supported_linux_rdna(HostOs os, string? gfx, string recommended)
+    {
+        _pc.Os = os;
+        _pc.Card = new(GpuVendor.Amd, "AMD Radeon RX 7900 XTX", 24560, 23000, false, false, 0) { GfxTarget = gfx };
+        var http = new HttpClient(_net);
+        var manager = new LocalAiManager([new ExLlamaV3Engine(http, Path.Combine(_root, "engines")), _engine], Models, _pc,
+            new EngineSupervisor(_host, http), http, () => _read(), () => _save(), _root, () => true);
+        _all.Add(manager);
+        await manager.RefreshAsync();
+        Assert.Equal(recommended, manager.Snapshot().Recommended!.Build.Id);
+        Assert.Equal(recommended == "exl3" ? LocalBuildVerdict.Fits : LocalBuildVerdict.EngineNotAllowed,
+            manager.Snapshot().Options.Single(o => o.Build.Id == "exl3").Verdict);
+    }
+
     private sealed class FakePc : IHardwareProbe
     {
         public volatile int Reads;
+        public HostOs Os = HostOs.Linux;
         public GpuInfo Card = new(GpuVendor.Nvidia, "card", 12000, 12000, false, false);
         public long? Ram = 16000;
         public long? TotalRam = 32000;
@@ -932,7 +952,7 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         public Task<HardwareReport> ReadAsync()
         {
             Interlocked.Increment(ref Reads);
-            return Task.FromResult(new HardwareReport(HostOs.Linux, [Card], TotalRam, Ram) { HasAvx2AndFma = Avx2, Glibc = Glibc });
+            return Task.FromResult(new HardwareReport(Os, [Card], TotalRam, Ram) { HasAvx2AndFma = Avx2, Glibc = Glibc });
         }
     }
 

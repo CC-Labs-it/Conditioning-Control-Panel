@@ -158,7 +158,16 @@ public partial class LocalAiSection : UserControl
                 ? Loc.GetF("local_ai_card_fmt", gpu.Name, Gb(free), Gb(total)) : gpu?.Name;
 
             PaintStatus(now);
-            CudaNote.Text = string.Join("\n", new[] { CudaText(LocalEngineKind.Basalt, "local_ai_basalt"), CudaText(LocalEngineKind.ExLlamaV3, "local_ai_exl3"), CudaText(LocalEngineKind.LlamaCpp, "local_ai_llama") }.OfType<string>());
+            var notes = new List<string?>
+            {
+                CudaText(LocalEngineKind.Basalt, "local_ai_basalt"),
+                CudaText(LocalEngineKind.ExLlamaV3, "local_ai_exl3"),
+                CudaText(LocalEngineKind.LlamaCpp, "local_ai_llama"),
+            };
+            if (now.Hardware is { Os: HostOs.Linux } && gpu?.Vendor == GpuVendor.Amd
+                && now.Options.Any(o => o.Build.Engine == LocalEngineKind.ExLlamaV3 && o.Verdict != LocalBuildVerdict.EngineNotAllowed))
+                notes.Add(Loc.Get("local_ai_exl3_amd_untested"));
+            CudaNote.Text = string.Join("\n", notes.OfType<string>());
             CudaNote.IsVisible = CudaNote.Text.Length > 0;
             var usable = now.Hardware != null && !NoEngine(now);
             ModelPanel.IsVisible = TuningPanel.IsVisible = usable;

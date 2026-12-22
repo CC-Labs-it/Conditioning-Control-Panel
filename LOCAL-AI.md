@@ -29,7 +29,8 @@ What your card can run:
 | NVIDIA RTX 50 | All models that fit. ExLlamaV3 and Basalt models need NVIDIA driver 580 or newer, and Basalt on Linux also needs glibc 2.38 or newer and driver 580.95.05 or newer. On Linux, Basalt does not work with 615 drivers older than 615.71.09. | Only an RTX 5070 laptop on Linux, without the Basalt model |
 | Other NVIDIA from GTX 16 or RTX 20 | All models that fit, except Basalt models. ExLlamaV3 models need NVIDIA driver 580 or newer. | No |
 | Older NVIDIA | Only the llama.cpp models | No |
-| AMD | Only the llama.cpp models | No |
+| AMD (Linux) | ExLlamaV3 (via ROCm) and llama.cpp models on supported RDNA cards (gfx10 to gfx12). Needs `/dev/kfd` and `video` or `render` group access; older or unknown cards fall back to llama.cpp (Vulkan). | No (untested) |
+| AMD (Windows) | Only the llama.cpp models (Vulkan) | No |
 
 ExLlamaV3, llama.cpp and Basalt are the engines. Each row in the model list belongs to one, and the app downloads it for you. The Basalt model needs a card with 24 GB and has never been run by us.
 

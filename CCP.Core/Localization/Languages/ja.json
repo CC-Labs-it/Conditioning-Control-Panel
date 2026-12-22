@@ -5273,6 +5273,7 @@
   "local_ai_basalt_system": "Basaltのモデルは選べません：このLinuxのバージョンは古すぎます。glibc 2.38 以降が必要です。",
   "local_ai_exl3_card": "ExLlamaV3のモデルは選べません：このグラフィックカードは古すぎます。",
   "local_ai_exl3_driver_fmt": "ExLlamaV3のモデルは選べません：NVIDIAドライバー {0} 以降が必要です。ドライバーを更新してPCを再起動してください。",
+  "local_ai_exl3_amd_untested": "AMD Linux での ExLlamaV3 は未検証です。モデルが動かない場合は llama.cpp のモデルを選ぶか、Discord で報告してください。",
   "local_ai_llama_card": "このグラフィックカードはCUDAには古すぎるため、llama.cppのモデルはVulkanで動きます。",
   "local_ai_llama_driver_fmt": "llama.cppのモデルは今はVulkanで動きます。NVIDIAドライバー {0} 以降ならCUDAを使います。",
   "local_ai_terms": "このダウンロードにはNVIDIAのソフトウェアが含まれます。ダウンロードすると、成人であることを求めるNVIDIAの規約に同意したことになります。",

@@ -2891,6 +2891,7 @@
   "local_ai_basalt_system": "不提供 Basalt 模型：这个 Linux 版本太旧，需要 glibc 2.38 或更新版本。",
   "local_ai_exl3_card": "不提供 ExLlamaV3 模型：这块显卡太旧，无法运行。",
   "local_ai_exl3_driver_fmt": "不提供 ExLlamaV3 模型：需要 NVIDIA 驱动 {0} 或更新版本。请更新驱动并重启电脑。",
+  "local_ai_exl3_amd_untested": "AMD Linux 上的 ExLlamaV3 尚未经过测试。如果模型无法运行，请选择 llama.cpp 模型或在 Discord 中反馈。",
   "local_ai_llama_card": "这块显卡太旧，不支持 CUDA，因此 llama.cpp 模型在这里通过 Vulkan 运行。",
   "local_ai_llama_driver_fmt": "llama.cpp 模型目前通过 Vulkan 运行。使用 NVIDIA 驱动 {0} 或更新版本时会改用 CUDA。",
   "local_ai_terms": "此下载包含 NVIDIA 软件。下载即表示你接受 NVIDIA 的条款，其中要求你是成年人。",
