@@ -412,7 +412,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             exit ??= Environment.Exit;
             Services.Reset.UiThreadExit.Begin(0,
                 beforeTerminate: global::ConditioningControlPanel.Avalonia.Platform.ToyLastStop.Run,
-                exit: code => { global::ConditioningControlPanel.Avalonia.Platform.ToyLastStop.Run(); exit(code); },
+                exit: code =>
+                {
+                    global::ConditioningControlPanel.Avalonia.Platform.ToyLastStop.Run();
+                    // A stress test that this exit cuts off would count as a crash at the next start.
+                    try { global::ConditioningControlPanel.Avalonia.Platform.LocalAiHead.StopOnExit(); }
+                    catch (Exception ex) { Log.Warning(ex, "[RESET] the local AI stop failed"); }
+                    exit(code);
+                },
                 terminate: terminate, graceMs: graceMs);
         }
 

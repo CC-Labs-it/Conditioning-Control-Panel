@@ -118,6 +118,17 @@ public sealed class ExitBackstopTests
             "ccp-bugs #1879: restore other apps' ducked audio first after arming backstop, before wallpaper/video/playlist disposal");
     }
 
+    /// <summary>What that call does to a running test is in LocalAiManagerTests (WhateverStopsATest...): cancelled, saved, no crash.</summary>
+    [Fact]
+    public void OnDesktopExit_EndsAStressTestBeforeTheBackstopAndTheSlowSteps()
+    {
+        var src = File.ReadAllText(Path.Combine(Root(), "CCP.Avalonia", "App.axaml.cs"));
+        var exit = src[src.IndexOf("private void OnDesktopExit", StringComparison.Ordinal)..];
+        int stop = exit.IndexOf("LocalAiHead.Manager.Panic(); Platform.LocalStressLoad.StopCurrent();", StringComparison.Ordinal);
+        Assert.True(stop > 0 && stop < exit.IndexOf("FinishPackMoveOnExit()", StringComparison.Ordinal)
+            && stop < exit.IndexOf("ArmExitBackstop()", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ArmExitBackstop_RestoresDuckedAudioBeforeTerminating()
     {

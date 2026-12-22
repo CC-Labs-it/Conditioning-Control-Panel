@@ -46,7 +46,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     {
         // FlashService.ResolveFlashCap (:75-76): 30 on a shared host (the unified renderer or solid mode), 10 for
         // classic per-flash windows.
-        private const int MaxConcurrent = 30, MaxConcurrentWindows = 10;
+        internal const int MaxConcurrent = 30, MaxConcurrentWindows = 10;
         private const int StaggerMs = 300;
 
         internal sealed class HostedFlash

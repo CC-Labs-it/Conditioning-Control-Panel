@@ -2642,6 +2642,9 @@ namespace ConditioningControlPanel.Avalonia
             // server-side watchdog, so a toy not countermanded here keeps running after the app is gone.
             Services.Haptics.Core.MockProviderV2.Toast = null;
             StopHapticsForExit();
+            // Before the slow steps: a stress test that a kill cuts off counts as a crash at the next start.
+            try { Platform.LocalAiHead.Manager.Panic(); Platform.LocalStressLoad.StopCurrent(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the local AI stop failed"); }
             Views.Windows.MainShellWindow.FinishPackMoveOnExit();
             try { Views.Overlays.HapticMockToast.Close(); } catch (Exception ex) { Serilog.Log.Debug(ex, "Mock haptics feedback close failed"); }
 

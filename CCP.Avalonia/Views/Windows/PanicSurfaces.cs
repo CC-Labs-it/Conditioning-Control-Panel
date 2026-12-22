@@ -92,6 +92,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ?.FindControl<Controls.Companion.V2.ConversationPage>("Conversation")?.StopForPanic()),
             new("ai-followups", _ => MainShellWindow.CancelPendingAi(), After: ["voice-capture", "first-show"]),
             new("local-ai", _ => Platform.LocalAiHead.Manager.Panic()),   // the engine and any download; stays off until the user acts
+            // The line above cancels the test, so that no next step follows this one's stop.
+            new("local-ai-stress", _ => Platform.LocalStressLoad.StopCurrent(), After: ["local-ai"]),
             // WPF MainWindow.xaml.cs:1732: standalone Lab minigames first; the engine stop never reaches them.
             new("blink-trainer", _ => Overlays.BlinkTrainerSession.Stop()),
             new("gaze-minigame", _ => Lab.GazeMinigame.GazeMinigameWindow.CloseAllForPanic(), Lab.GazeMinigame.GazeMinigameWindow.IsAnyRunning),   // ends before the camera stop below
