@@ -89,8 +89,8 @@ public static class LocalModelCatalog
     //   Qwen4 also keeps 320 bytes per layer and token for its indexer: 660 x 1.23 = 812 MiB.
     // Offload: each choice leaves 1024 MiB free beside a desktop that takes 650 MiB on an 8 GB card and 1528 on 12 and 16 GB (both seen).
     //   One expert per layer is 53.09 MiB for Qwen4 and 116.63 for MeroMero.
-    //   Qwen4 VRAM: 6454 measured with 207 experts at 16k. The rest is 6614 + 53 for each expert fewer, + 812 at 64k: 160 above
-    //   the measured line, because runs with 200 and 205 peaked that much higher.
+    //   Qwen4 VRAM: measured on one 8 GB laptop, peak minus the 444 in use before. 6298 with 212 experts at 16k (7k prompt), 6318
+    //   with 225 at 64k (57k prompt). 12 and 16 GB: the figure of the same context + 53 for each expert fewer.
     //   MeroMero VRAM: nothing measured, so the full build's figure minus 116 per expert, with 500 overhead.
     //   Free RAM: experts + 3262 for the engine's two processes (measured with Qwen4) + 512 checkpoints + 2048 for CCP, video and
     //   the system, which the engine itself also refuses to touch.
@@ -152,7 +152,8 @@ public static class LocalModelCatalog
 
     // Two rising points are the least that says what more context costs.
     private static bool Rising(IReadOnlyList<LocalVramPoint> points) => points.Count >= 2 && points.All(p => p is { Context: > 0, Mib: > 0 })
-        && points.Zip(points.Skip(1)).All(p => p.Second.Context > p.First.Context && p.Second.Mib >= p.First.Mib
+        && points.Zip(points.Skip(1)).All(p => p.Second.Context > p.First.Context
+            && (p.Second.Mib >= p.First.Mib || p.Second.CpuExperts > p.First.CpuExperts)   // more in RAM can outweigh the longer context
             && p.Second.RamMib >= p.First.RamMib && p.Second.FreeRamMib >= p.First.FreeRamMib
             && p.Second.CpuExperts >= p.First.CpuExperts);
 

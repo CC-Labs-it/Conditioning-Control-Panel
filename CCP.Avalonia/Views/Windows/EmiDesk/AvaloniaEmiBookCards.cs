@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.EmiDesk;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
@@ -13,6 +14,10 @@ internal static class AvaloniaEmiBookCards
         .Where(card => card.Id != "prize-counter").ToArray();
 
     internal static IReadOnlyList<EmiBookCard> All => Cards;
+
+    /// <summary>The card's nudges. The companion's last one names Ollama in the shared deck, which only WPF still uses.</summary>
+    internal static IReadOnlyList<string> Nudges(EmiBookCard card) => card.Id != "companion" ? card.Nudges
+        : [.. card.Nudges.SkipLast(1), Loc.Get("emi_book_companion_nudge4_local")];
 
     internal static int IndexOf(string? id) => Array.FindIndex(Cards,
         card => string.Equals(card.Id, id, StringComparison.Ordinal));

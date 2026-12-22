@@ -433,7 +433,7 @@ public sealed class LocalAiSectionTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(rows, Rows(section, "ModelList"));
             Assert.Equal(sizes, Sizes());
-            Assert.Contains("≈ 11.7 GB", Cells(qwen[0]));
+            Assert.Contains("11.7 GB", Cells(qwen[0]));
             Assert.True(Get<StackPanel>(section, "RamPanel").IsVisible);
             Assert.Equal($"{Gb(at32.RamMib)} ({Loc.Get("local_ai_estimated")})", Text(section, "RamText"));
         }

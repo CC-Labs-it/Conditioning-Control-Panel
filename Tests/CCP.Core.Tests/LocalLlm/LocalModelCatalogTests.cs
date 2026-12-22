@@ -55,10 +55,24 @@ public sealed class LocalModelCatalogTests : IDisposable
                 var need = LocalVramPoint.At(offload.Vram, context);
                 Assert.InRange(need.Mib, 1, freeMib - 1024);
                 Assert.True(need.FreeRamMib >= need.RamMib + 3262 + 512 + 2048, $"{build.Id}@{cardGb}");
-                // The only completed run that kept 1 GB free.
-                Assert.Equal((build.Id, cardGb, context) == ("qwen4-35b-unbound-exl3", 8, 16384), need.Measured);
+                Assert.Equal((build.Id, cardGb) == ("qwen4-35b-unbound-exl3", 8) && context != 32768, need.Measured);
             }
         }
+    }
+
+    [Fact]
+    public void Qwen4OffloadFiguresFollowTheTwoMeasuredRuns()
+    {
+        var offload = Shipped("qwen4-35b-unbound-exl3").Offload!;
+        var measured = offload.Single(o => o.CardGb == 8).Vram;
+        // Peak minus the 444 MiB in use before.
+        Assert.Equal([new(16384, 6742 - 444, true, 11255, 17077, 212), new(65536, 6762 - 444, true, 11945, 17767, 225)], measured);
+        foreach (var points in offload.Select(o => o.Vram))
+            for (var i = 0; i < points.Count; i++)
+            {
+                Assert.Equal(measured[i].Mib + 53 * (measured[i].CpuExperts - points[i].CpuExperts), points[i].Mib);
+                Assert.Equal((int)Math.Ceiling(points[i].CpuExperts * 13590 / 256.0), points[i].RamMib);
+            }
     }
 
     [Theory]
@@ -127,6 +141,15 @@ public sealed class LocalModelCatalogTests : IDisposable
         Assert.Equal(new LocalVramPoint(150, 1, false, 20, 30, 7), LocalVramPoint.At(offload[0].Vram, 150));
         Assert.Equal(new LocalVramPoint(200, 1, true, 30, 40, 8), LocalVramPoint.At(offload[0].Vram, 200));
         Assert.Equal(new LocalVramPoint(50, 1, false, 10, 20, 5), LocalVramPoint.At(offload[0].Vram, 50));
+    }
+
+    [Fact]
+    public void MoreContextMayTakeLessVramOnlyWhenMoreExpertsLeaveTheCard()
+    {
+        var falling = Split().Replace("\"context\":100,\"mib\":1", "\"context\":100,\"mib\":9");
+        var build = LocalModelCatalog.Parse(Catalog(Model("m", Exl3($"[{falling}]"))))[0].Builds[0];
+        Assert.Equal(new LocalVramPoint(150, 5, false, 20, 30, 7), LocalVramPoint.At(build.Offload![0].Vram, 150));
+        Assert.Empty(LocalModelCatalog.Parse(Catalog(Model("m", Exl3($"[{falling.Replace("\"cpuExperts\":8", "\"cpuExperts\":5")}]")))));
     }
 
     public static TheoryData<string> BadBuilds() =>

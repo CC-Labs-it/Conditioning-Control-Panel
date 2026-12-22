@@ -12,8 +12,9 @@ This guide is for the new app, for Linux and Windows. The older Windows app uses
 2. [Install it](#install-it)
 3. [Choose a model](#choose-a-model)
 4. [Memory: the two sliders](#memory-the-two-sliders)
-5. [When something goes wrong](#when-something-goes-wrong)
-6. [Start over](#start-over)
+5. [Test on this PC](#test-on-this-pc)
+6. [When something goes wrong](#when-something-goes-wrong)
+7. [Start over](#start-over)
 
 ## What you need
 
@@ -25,7 +26,7 @@ What your card can run:
 
 | Card | Models | Tested |
 |---|---|---|
-| NVIDIA RTX 50 | All models that fit. ExLlamaV3 and Basalt models need NVIDIA driver 580 or newer, and Basalt on Linux also needs glibc 2.38 or newer. | Only an RTX 5070 laptop on Linux, without the Basalt model |
+| NVIDIA RTX 50 | All models that fit. ExLlamaV3 and Basalt models need NVIDIA driver 580 or newer, and Basalt on Linux also needs glibc 2.38 or newer and driver 580.95.05 or newer. On Linux, Basalt does not work with 615 drivers older than 615.71.09. | Only an RTX 5070 laptop on Linux, without the Basalt model |
 | Other NVIDIA from GTX 16 or RTX 20 | All models that fit, except Basalt models. ExLlamaV3 models need NVIDIA driver 580 or newer. | No |
 | Older NVIDIA | Only the llama.cpp models | No |
 | AMD | Only the llama.cpp models | No |
@@ -70,12 +71,12 @@ The recommended model is the safe choice. To try another, select it in the list 
 | 6 GB | Castor E4B v1a | 3.5 GB | 4.3 GB | - | - | 5.0 GB |
 | 8 GB | Nyx-RP-9B V2 Preview | 5.6 GB | 7.1 GB | - | - | 5.3 GB |
 | 8 GB | MeroMero 26B uncensored | ≈ 6.2 GB | ≈ 6.2 GB | ≈ 13.9 GB | ≈ 19.6 GB | 18.4 GB |
-| 8 GB | Qwen4 35B Unbound v2.0 | 6.3 GB | ≈ 6.3 GB | ≈ 10.7 GB | ≈ 16.4 GB | 36.2 GB |
+| 8 GB | Qwen4 35B Unbound v2.0 | 6.2 GB | 6.2 GB | ≈ 11.0 GB | ≈ 16.7 GB | 36.2 GB |
 | 12 GB | Gemma 4 12B StyleTune | ≈ 9.2 GB | ≈ 9.7 GB | - | - | 7.8 GB |
 | 12 GB | MeroMero 26B uncensored | ≈ 9.3 GB | ≈ 9.4 GB | ≈ 10.7 GB | ≈ 16.4 GB | 18.4 GB |
-| 12 GB | Qwen4 35B Unbound v2.0 | ≈ 9.5 GB | ≈ 9.5 GB | ≈ 7.7 GB | ≈ 13.4 GB | 36.2 GB |
+| 12 GB | Qwen4 35B Unbound v2.0 | ≈ 9.4 GB | ≈ 9.5 GB | ≈ 7.8 GB | ≈ 13.5 GB | 36.2 GB |
 | 16 GB | MeroMero 26B uncensored | ≈ 13.3 GB | ≈ 13.4 GB | ≈ 6.7 GB | ≈ 12.4 GB | 18.4 GB |
-| 16 GB | Qwen4 35B Unbound v2.0 | ≈ 13.4 GB | ≈ 13.4 GB | ≈ 3.8 GB | ≈ 9.5 GB | 36.2 GB |
+| 16 GB | Qwen4 35B Unbound v2.0 | ≈ 13.3 GB | ≈ 13.5 GB | ≈ 3.8 GB | ≈ 9.5 GB | 36.2 GB |
 | 24 GB | Dark Thoughts V2 31B | ≈ 19.2 GB | ≈ 21.6 GB | - | - | 17.7 GB |
 | 24 GB | MeroMero 26B uncensored | ≈ 19.9 GB | ≈ 20.5 GB | - | - | 18.4 GB |
 | 24 GB | Qwen4 35B Unbound v2.0 | ≈ 18.2 GB | ≈ 19.0 GB | - | - | 36.2 GB |
@@ -86,17 +87,21 @@ The RAM figures are for 16k. At 64k it is up to 1 GB more.
 
 **Licence** is what the model's maker allows. "None listed" means we found no licence for it. Each model name links to its page.
 
-**About models that run partly from RAM:** all their RAM figures are estimates, and their speed on your PC is not known beforehand. That is why they are not recommended for you. They also need a processor with AVX2 and FMA (two built-in features that old or very cheap processors can lack). We ran only one of them, Qwen4 on the 8 GB laptop. It wrote 5 to 17 tokens per second while the laptop was also busy with other work.
+**About models that run partly from RAM:** their RAM figures are calculated, and their speed on your PC is not known beforehand. That is why they are not recommended for you until you test them. They also need a processor with AVX2 and FMA (two built-in features that old or very cheap processors can lack). The app leaves two physical processor cores free for video and the desktop, using up to 8 threads for offloaded experts. We ran only one of them, Qwen4, on one Linux laptop with an RTX 5070 (8 GB). With as much in RAM and as many processor threads as the app uses, it wrote 42 to 60 tokens per second while nothing else was running. In earlier runs, on a busy laptop, it was 5 to 17.
 
 **Speed:** a token is a piece of a word. While a model runs, the page shows its reply speed after the first reply. 15 tokens per second or more is recommended. Below that, a smaller model is faster.
 
 ## Memory: the two sliders
 
-**How much it remembers** sets how much of the chat the model can look back on. It starts at 16k, about 16,000 tokens, and goes up to 64k. More takes more graphics memory. Below the slider you see "Graphics memory needed", "Extra compared with 16k" and "Left after that".
+**How much it remembers** sets how much of the chat the model can look back on. It starts at 16k, about 16,000 tokens, and goes up to 64k. More takes more graphics memory, or more RAM if the model runs partly from RAM. Below the slider you see "Graphics memory needed", "Extra compared with 16k" and "Left after that".
 
-**Keep free for games** is graphics memory the model must leave alone. It starts at 1.0 GB. Raise it if you play a game or run other heavy programs at the same time. A higher value can mean that fewer models fit.
+**Keep free for games** is graphics memory the model must leave alone. It starts at 1.0 GB and is passed directly to the engine when it starts. Raise it if you play a game or run other heavy programs at the same time. If raising it leaves too little room for the current model, the app switches to a smaller model that fits or stops local AI.
 
 If the model is running, changing a slider loads it again.
+
+## Test on this PC
+
+Once a model is running, you can test it beside real app load (videos, overlays and screen reading) from the **Local AI** section. The test sends prompts scaled to your chosen context length, checks reply speed, dropped frames and lowest free memory, and saves the result for that model, context and PC. If the app or PC goes down during a test, the next launch reports which step failed and offers a lighter choice. **Reset local AI** clears saved test results too.
 
 ## When something goes wrong
 
@@ -114,7 +119,7 @@ Read the message in the **Local AI** section first. It usually has a **Try Again
 | The download did not work | Press **Try Again**, or pick another model. |
 | Local AI cannot save its files | The disk is full, or the app's folder is read-only. Fix that, then press **Try Again**. |
 | Another copy of the app is using local AI | Close the other copy, then press **Try Again**. |
-| ExLlamaV3 or Basalt models are not offered | If the message names a driver version, update the NVIDIA driver and restart the PC. If it says the card is too old, use a llama.cpp model. If it says your Linux version is too old, use another model. |
+| ExLlamaV3 or Basalt models are not offered | If the message names a driver version, update the NVIDIA driver and restart the PC. The exact limits are under [What you need](#what-you-need). If it says the card is too old, use a llama.cpp model. If it says your Linux version is too old, use another model. |
 | It stopped answering and is restarting | Wait, this can take a few minutes. |
 | Local AI could not run | Press **Try Again**. If it keeps failing, close other programs or pick a smaller model. If it says it did not stop, restart the PC. |
 | Stopped by panic | The panic key also stops local AI. Press **Start** when you want it back. Your downloads are kept. After a restart of the app it can start by itself: press **Stop** if you do not want that. |
