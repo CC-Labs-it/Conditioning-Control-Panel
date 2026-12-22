@@ -14,7 +14,8 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 /// <param name="LeftMib">Free afterwards, on top of the reserve. Negative: too little. Null: this PC's VRAM is unknown.</param>
 /// <param name="LeftEstimated">Free VRAM could not be read, so <paramref name="LeftMib"/> counts from the card's total.</param>
 /// <param name="RamMib">What offload keeps in RAM, 0 without offload. As estimated as <paramref name="NeededMib"/>.</param>
-public sealed record LocalVramFigure(int NeededMib, bool NeededEstimated, long? LeftMib, bool LeftEstimated, int RamMib = 0);
+/// <param name="LeftMeasured"><paramref name="LeftMib"/> is what the stress test left at its lowest, so no estimate is part of it.</param>
+public sealed record LocalVramFigure(int NeededMib, bool NeededEstimated, long? LeftMib, bool LeftEstimated, int RamMib = 0, bool LeftMeasured = false);
 
 /// <param name="BuildId">The <see cref="LocalBuildOption.Id"/> it was started for.</param>
 /// <param name="Error">Why the last download stopped, a <see cref="DownloadException"/> when expected. Null after a cancel.</param>
@@ -36,10 +37,12 @@ public sealed record LocalResetState(bool Active, IReadOnlyList<string> Left);
 /// <param name="Panicked">A panic stopped everything, and the user has not turned local AI on since.</param>
 /// <param name="FolderBlocked">The local AI folder cannot be written: read-only, or the disk is full. Nothing starts or downloads.</param>
 /// <param name="Reset">Null when none ran, or the last one removed everything.</param>
+/// <param name="Stress">Never null from the manager.</param>
 public sealed record LocalAiSnapshot(HardwareReport? Hardware, IReadOnlyList<LocalBuildOption> Options, LocalBuildOption? Recommended,
     LocalBuildOption? Selected, bool SelectedInstalled, int Context, int ReserveMib, LocalVramFigure? Vram, EngineStatus Engine,
     LocalDownloadState? Download, double? TokensPerSecond, bool InUseElsewhere,
-    bool IsProvider = false, bool Panicked = false, bool FolderBlocked = false, LocalResetState? Reset = null)
+    bool IsProvider = false, bool Panicked = false, bool FolderBlocked = false, LocalResetState? Reset = null,
+    LocalStressState? Stress = null)
 {
     /// <summary>Cached build ids whose model files are complete on disk (avoids UI-thread disk stat calls).</summary>
     public IReadOnlySet<string>? InstalledBuilds { get; init; }
@@ -62,8 +65,8 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     private readonly SemaphoreSlim _gate = new(1, 1);   // one stop-and-start at a time
     private Wish? _wish;
     private bool _held, _closed, _inUse, _blocked, _hooked, _resetting;
-    private CancellationTokenSource? _settling, _downloading, _polling;
-    private Task _download = Task.CompletedTask, _started = Task.CompletedTask, _reset = Task.CompletedTask;
+    private CancellationTokenSource? _settling, _downloading, _polling, _testing;
+    private Task _download = Task.CompletedTask, _started = Task.CompletedTask, _reset = Task.CompletedTask, _test = Task.CompletedTask;
     private int _watchers;
     private FileStream? _folderLock;
     private volatile Running? _running;
@@ -78,6 +81,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     internal TimeSpan SettleTime { get; init; } = TimeSpan.FromSeconds(1);
     internal TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(3);
     internal Func<string, long?> Free { get; init; } = FileSetDownloader.FreeBytes;
+    internal LocalStressTest StressTest { get; } = new(Path.Combine(root, "local-ai-stress.json"), probe);
 
     /// <summary>Raised on any thread, several times a second during a download. Read <see cref="Snapshot"/> again.</summary>
     public event Action? Changed;
@@ -112,8 +116,9 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             : ContextFor(null, prompt.LocalAiContext);
         long? freeRam = reading?.Pc.AvailableRamMib is { } avail
             ? Math.Min(avail + reading.HeldRamMib, reading.Pc.TotalRamMib ?? long.MaxValue) : null;
+        var measured = reading == null ? null : StressTest.Measured(reading.Pc, LocalModelPicker.Choices(models, evalAt), evalAt);
         var pick = LocalModelPicker.Pick(models, reading == null ? [] : Allowed(reading.Pc),
-            (int)Math.Clamp(budget ?? int.MaxValue, int.MinValue, int.MaxValue), evalAt,
+            (int)Math.Clamp(budget ?? int.MaxValue, int.MinValue, int.MaxValue), evalAt, measured,
             // shortcut: this counts the room kept beside our own engine as its own, so while it runs other offload rows look up to 2.5 GB better; split the figure if that misleads
             freeRamMib: freeRam, canOffload: reading?.Pc.HasAvx2AndFma == true, totalRamMib: reading?.Pc.TotalRamMib);
         var recommended = budget == null ? null : pick.Recommended;
@@ -121,11 +126,20 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         var context = ContextFor(selected?.Model, prompt.LocalAiContext);
         var needed = selected?.VramAt(context);
         var installed = _installedModels;
+        var vram = needed == null ? null : new LocalVramFigure(needed.Mib, !needed.Measured, budget - needed.Mib, estimated, needed.RamMib);
+        var result = selected == null || reading == null ? null : StressTest.Find(reading.Pc, selected, context);
+        // The lower of the two: the test ran beside the videos, but a game may be open now.
+        if (result is { End: LocalStressEnd.Completed } && result.LowestFreeVramMib - prompt.LocalAiReserveMib is { } left
+            && (vram!.LeftMib == null || vram.LeftEstimated || left <= vram.LeftMib))
+            vram = vram with { LeftMib = left, LeftEstimated = false, LeftMeasured = true };
+        var unfinished = Volatile.Read(ref _inUse) ? null : StressTest.Unfinished;   // the other copy may be testing right now
         return new(reading?.Pc, pick.Options, recommended, selected,
             selected != null && reading != null && IsInstalled(selected.Build, reading.Pc), context, prompt.LocalAiReserveMib,
-            needed == null ? null : new(needed.Mib, !needed.Measured, budget - needed.Mib, estimated, needed.RamMib),
+            vram,
             supervisor.Status, _downloadState, Source.TokensPerSecond, Volatile.Read(ref _inUse),
-            IsProvider, Volatile.Read(ref _held), Volatile.Read(ref _blocked), _resetState)
+            IsProvider, Volatile.Read(ref _held), Volatile.Read(ref _blocked), _resetState,
+            new(!Volatile.Read(ref _test).IsCompleted, StressTest.Progress, StressTest.LastEnd, result, unfinished,
+                unfinished == null || measured == null ? null : LocalStressTest.Lighter(unfinished, pick.Options, measured, prompt.LocalAiReserveMib), measured))
         { InstalledBuilds = installed };
     }
 
@@ -228,6 +242,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             _resetting = true;
             _held = false;   // a panic from here on counts again
             CancelDownload();
+            CancelStress();
             _endpoint = null;
             CancelSafely(_settling);
             _ = supervisor.StopAsync();
@@ -248,6 +263,27 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
 
     public void CancelDownload() { lock (_lock) CancelSafely(_downloading); }
 
+    /// <summary>Tests the running model beside <paramref name="load"/>, step by step. Does nothing unless the engine is ready and no
+    /// download runs; a call during a test returns that one. Never throws: see <see cref="LocalAiSnapshot.Stress"/>.</summary>
+    public Task StressAsync(ILocalStressLoad load)
+    {
+        lock (_lock)
+        {
+            if (_held || _closed || _resetting || !_test.IsCompleted || !_download.IsCompleted
+                || _running is not { } model || Source.Current is not { } endpoint) return _test;
+            var stop = (_testing = new CancellationTokenSource()).Token;
+            var option = LocalModelPicker.Choices(models, model.Context).First(o => o.Id == model.Build);
+            _test = Task.Run(() => StressTest.RunAsync(load, option, model.Context, ct => LocalStressTest.AskAsync(Source, endpoint, ct), Raise, stop));
+            _ = _test.ContinueWith(_ => Raise(), TaskScheduler.Default);   // after the end, so that a snapshot no longer says Active
+            return _test;
+        }
+    }
+
+    public void CancelStress() { lock (_lock) CancelSafely(_testing); }
+
+    /// <summary>The user has read about the unfinished test. Its model stays off the recommendation until a test completes.</summary>
+    public void DismissUnfinishedStress() { StressTest.Dismiss(); Raise(); }
+
     // ---- What the app does ----
 
     /// <summary>Call it at startup and after every settings save: it does nothing unless local AI's own settings changed.</summary>
@@ -264,7 +300,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         }
     }
 
-    /// <summary>Stops the engine and any download now, without waiting. Both stay off until the user turns local AI on, downloads
+    /// <summary>Stops the engine, any stress test and any download now, without waiting. Both stay off until the user turns local AI on, downloads
     /// a model or restarts the app; what was downloaded stays.</summary>
     public void Panic()
     {
@@ -274,6 +310,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             _wish = ReadWish();   // a save still on its way must not look like the user turning it on
             _running = null;
             CancelDownload();
+            CancelStress();
             if (_downloadState is { Error: not null }) _downloadState = null;   // older than the panic, so it must not hide it
         }
         _endpoint = null;
@@ -286,6 +323,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     {
         lock (_lock) { _closed = true; CancelSafely(_polling); }
         Panic();
+        await _test.ConfigureAwait(false);   // first: the app waits only briefly, and this saves that it was no crash
         await supervisor.StopAsync().ConfigureAwait(false);
         await _download.ConfigureAwait(false);
         await _reset.ConfigureAwait(false);
@@ -356,13 +394,13 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             // Free VRAM only matters to a recommendation; the card itself does not change.
             if (wish.On && (_reading == null || wish.Build == null)) await RefreshAsync().ConfigureAwait(false);
             var now = wish.On ? Snapshot() : null;
-            var next = now is { SelectedInstalled: true, Selected: { Verdict: not LocalBuildVerdict.NotEnoughVram } s }
+            var next = now is { SelectedInstalled: true, Selected: { } s }
                 ? new Running(s.Id, now.Context, wish.ReserveMib, s.VramAt(now.Context)) : null;
             // The supervisor still says Stopped for a moment after a start, so its start must have settled too.
             var ended = _started.IsCompleted && supervisor.Status.State is EngineState.Stopped or EngineState.Broken;
             if (next == _running && (next == null || !ended)) return;
 
-            _endpoint = null;
+            lock (_lock) { CancelStress(); _endpoint = null; }   // together, or a test would take this for an engine failure
             await supervisor.StopAsync().ConfigureAwait(false);
             _running = null;
             if (next == null || !TakeFolder()) return;
@@ -552,6 +590,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         try
         {
             await _download.ConfigureAwait(false);   // it may still choose its model
+            await _test.ConfigureAwait(false);
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -561,6 +600,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
                 Source.ForgetSpeed();
                 RestoreSettings(on: false);   // until all is gone, half an engine must not start with the app
                 var ours = TakeFolder();
+                if (ours) StressTest.Clear();
                 foreach (var folder in engines.SelectMany(e => e.Folders)) left.AddRange(ours ? RemoveEngine(folder) : [folder]);
                 foreach (var folder in ModelFolders().Where(f => deleteModels || f.Unfinished).Select(f => f.Path))
                     if (!ours || !Remove(folder)) left.Add(folder);

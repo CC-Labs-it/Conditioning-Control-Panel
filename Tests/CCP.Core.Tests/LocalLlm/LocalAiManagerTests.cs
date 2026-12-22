@@ -61,6 +61,7 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
     {
         _net.Hold = null;
         foreach (var manager in _all) await manager.CloseAsync().WaitAsync(Patience);
+        foreach (var server in _engine.Servers) server.Close();
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
 
@@ -752,6 +753,128 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         Assert.True(Directory.Exists(_engine.Has[0]) && first.HasModels);
     }
 
+    // ---- Stress test ----
+
+    private static readonly LocalModel[] Split =
+        [Models[0] with { Builds = [Models[0].Builds[0] with { Offload = [new(8, [new(16384, 2000, false, 3000, 5000), new(65536, 2100, false, 3500, 5500)])] }] }];
+
+    private async Task<LocalAiManager> Testing(TimeSpan step, LocalModel[]? models = null, string build = "small")
+    {
+        Install(build.Split('@')[0]);
+        var manager = Create(models: models);
+        (manager.StressTest.StepTime, manager.StressTest.SampleInterval) = (step, TimeSpan.FromMilliseconds(5));
+        manager.Choose(build);
+        await Ready(manager);
+        return manager;
+    }
+
+    [Theory, InlineData(15, 0, "small@8"), InlineData(14, 0, null), InlineData(15, 50, null)]
+    public async Task ATestedOffloadBuildIsRecommendedWhenFastAndSmooth(int speed, int dropped, string? recommended)
+    {
+        _engine.Reply = "{\"choices\":[{\"message\":{\"content\":\"secret reply\"}}],\"timings\":{\"predicted_per_second\":" + speed + "}}";
+        _pc.Card = _pc.Card with { FreeVramMib = 2500 };   // with the 2000 it holds, minus the reserve: too little for the whole model
+        var manager = await Testing(TimeSpan.Zero, Split, "small@8");
+        await manager.RefreshAsync();
+        Assert.Null(manager.Snapshot().Recommended);
+        var before = System.Text.Json.JsonSerializer.Serialize(_settings.CompanionPrompt);
+        _save = () => Assert.Fail("a test never saves the settings");
+
+        _pc.Card = _pc.Card with { FreeVramMib = 1300 };
+        await manager.StressAsync(new Load { Frames = new(100 - dropped, dropped) }).WaitAsync(Patience);
+        _pc.Card = _pc.Card with { FreeVramMib = 2500 };
+        await manager.RefreshAsync();
+        var now = manager.Snapshot();
+        Assert.Equal((false, null, LocalStressEnd.Completed), (now.Stress!.Active, now.Stress.Progress, now.Stress.LastEnd));
+        Assert.Equal((double)speed, now.Stress.Result!.TokensPerSecond);
+        Assert.Equal((300L, false, true), (now.Vram!.LeftMib!.Value, now.Vram.LeftEstimated, now.Vram.LeftMeasured));   // 1300 minus the reserve
+        Assert.Equal(recommended, now.Recommended?.Id);
+        Assert.Equal(before, System.Text.Json.JsonSerializer.Serialize(_settings.CompanionPrompt));
+        Assert.DoesNotContain("secret", File.ReadAllText(Path.Combine(_root, "local-ai-stress.json")));
+    }
+
+    [Theory, InlineData("panic"), InlineData("cancel"), InlineData("model"), InlineData("exit")]
+    public async Task WhateverStopsATestTakesTheLoadDownAndIsNoCrash(string how)
+    {
+        var manager = await Testing(TimeSpan.FromMinutes(1));
+        var load = new Load();
+        var test = manager.StressAsync(load);
+        await Until(() => load.Up);
+        Assert.Equal((true, new LocalStressProgress("light", 0, 2)), (manager.Snapshot().Stress!.Active, manager.Snapshot().Stress!.Progress));
+        Assert.Same(test, manager.StressAsync(new Load()));
+        switch (how)
+        {
+            case "panic": manager.Panic(); break;
+            case "cancel": manager.CancelStress(); break;
+            case "model": manager.SetContext(32768); break;   // the engine restarts for it
+            default: await manager.CloseAsync().WaitAsync(Patience); Assert.True(test.IsCompleted); break;
+        }
+        await test.WaitAsync(Patience);
+        Assert.False(load.Up);
+        Assert.Equal(LocalStressEnd.Cancelled, manager.Snapshot().Stress!.LastEnd);
+        Assert.Null(Create().Snapshot().Stress!.Unfinished);
+
+        if (how != "panic") return;
+        await manager.StressAsync(load).WaitAsync(Patience);
+        Assert.Equal((1, true), (load.Starts, manager.Snapshot().Panicked));
+    }
+
+    [Fact]
+    public async Task AResetClearsSavedStressResultsAndWaitsForAnActiveTest()
+    {
+        var manager = await Testing(TimeSpan.Zero);
+        await manager.StressAsync(new Load()).WaitAsync(Patience);
+        Assert.True(File.Exists(Path.Combine(_root, "local-ai-stress.json")));
+        Assert.NotNull(manager.Snapshot().Stress!.Result);
+
+        await manager.ResetAsync(false).WaitAsync(Patience);
+        Assert.False(File.Exists(Path.Combine(_root, "local-ai-stress.json")));
+        Assert.Null(manager.Snapshot().Stress!.Result);
+        Assert.Null(manager.Snapshot().Stress!.LastEnd);
+        Assert.Null(Create().Snapshot().Stress!.Unfinished);
+    }
+
+    [Fact]
+    public async Task AfterACrashTheNextStartNamesTheStepAndSomethingLighterUntilDismissed()
+    {
+        var manager = await Testing(TimeSpan.FromMinutes(1));
+        await manager.RefreshAsync();
+        var (load, file) = (new Load(), Path.Combine(_root, "local-ai-stress.json"));
+        var test = manager.StressAsync(load);
+        await Until(() => load.Up);
+        var crashed = File.ReadAllText(file);
+        manager.CancelStress();
+        await test.WaitAsync(Patience);
+        await manager.CloseAsync().WaitAsync(Patience);
+        File.WriteAllText(file, crashed);
+
+        var next = Create();
+        Assert.Equal(("light", null), (next.Snapshot().Stress!.Unfinished!.At, next.Snapshot().Stress!.Lighter));
+        await next.RefreshAsync();
+        Assert.Equal(new LocalStressAdvice(ReserveMib: 2024), next.Snapshot().Stress!.Lighter);   // the smallest model at the shortest context
+        Assert.Equal("big", next.Snapshot().Recommended!.Id);
+        next.DismissUnfinishedStress();
+        Assert.Equal((null, null), (next.Snapshot().Stress!.Unfinished, next.Snapshot().Stress!.Lighter));
+    }
+
+    [Fact]
+    public async Task WithoutARunningEngineNoTestStarts()
+    {
+        var (manager, load) = (Create(), new Load());
+        await manager.StressAsync(load).WaitAsync(Patience);
+        Assert.Equal((0, null), (load.Starts, manager.Snapshot().Stress!.LastEnd));
+    }
+
+    private sealed class Load : ILocalStressLoad
+    {
+        public volatile bool Up;
+        public volatile int Starts;
+        public IReadOnlyList<string> Steps => ["light", "heavy"];
+        public LocalStressFrames Frames { get; init; } = new(100, 0);
+        public LocalStressParts Parts => new(3, true, true);
+        public Task StartAsync(string step, CancellationToken stop) { Starts++; Up = true; return Task.CompletedTask; }
+        public void Stop() => Up = false;
+    }
+
     [Fact]
     public void ACloneKeepsTheChoices()
     {
@@ -794,8 +917,10 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
     private sealed class FakeEngine : ILocalEngine
     {
         public readonly System.Collections.Concurrent.ConcurrentQueue<LocalOffload?> Offloads = new();
+        public readonly System.Collections.Concurrent.ConcurrentBag<HttpListener> Servers = [];
         public volatile bool Installed;
         public volatile int LastReserveMib;
+        public string Reply = "{\"choices\":[{\"message\":{\"content\":\"x\"}}]}";
         public long Left = 500;
         public IReadOnlyList<string> Has = [];
         public IReadOnlyList<string> Folders => Has.Where(Directory.Exists).ToList();
@@ -817,8 +942,28 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         {
             LastReserveMib = reserveMib;
             Offloads.Enqueue(offload);
+            _ = ChatAsync(port);
             return new(new EngineLaunch(Path.GetFullPath("engine"), [], new Dictionary<string, string>(), modelFolder, new Uri($"http://127.0.0.1:{port}/health")),
                 new LocalEndpoint(new Uri($"http://127.0.0.1:{port}/v1"), "key", build.Id, context));
+        }
+
+        private async Task ChatAsync(int port)
+        {
+            var server = new HttpListener();
+            Servers.Add(server);
+            server.Prefixes.Add($"http://127.0.0.1:{port}/");
+            try
+            {
+                server.Start();
+                while (true)
+                {
+                    var call = await server.GetContextAsync();
+                    await Task.Delay(5);
+                    await call.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(Reply));
+                    call.Response.Close();
+                }
+            }
+            catch (Exception ex) when (ex is HttpListenerException or IOException or ObjectDisposedException) { }
         }
     }
 

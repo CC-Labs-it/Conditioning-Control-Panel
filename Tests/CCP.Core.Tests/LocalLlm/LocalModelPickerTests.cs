@@ -100,6 +100,14 @@ public sealed class LocalModelPickerTests
             new Dictionary<string, LocalBuildMeasurement> { ["m@8"] = new(speed) }).Recommended?.Id);
 
     [Fact]
+    public void ABuildThatBrokeTheStressTestStaysUsableButIsNotRecommended()
+    {
+        var pick = Pick(measured: ("big-basalt", new(Unsafe: true)));
+        Assert.Equal("big-exl3", pick.Recommended!.Build.Id);
+        Assert.Equal(LocalBuildVerdict.Fits, Verdict(pick, "big-basalt"));
+    }
+
+    [Fact]
     public void AWorseModelThatFitsOnTheCardComesBeforeAFastOffloadedOne() =>
         Assert.Equal("small", LocalModelPicker.Pick([Splits[0] with { RpScore = 90 }, Models[0]], [ExLlamaV3, LlamaCpp], 7000, 1000,
             new Dictionary<string, LocalBuildMeasurement> { ["m@8"] = new(50) }).Recommended!.Id);
