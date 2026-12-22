@@ -50,7 +50,7 @@ public sealed class ExLlamaV3EngineTests : IDisposable
         return new("https://example.test/" + name, name, data.Length, Convert.ToHexString(SHA256.HashData(data.ToArray())));
     }
 
-    private async Task<(LocalEngineStart Start, string Folder)> InstallAndDescribe(HardwareReport pc, int reserveMib = 1024)
+    private async Task<(LocalEngineStart Start, string Folder)> InstallAndDescribe(HardwareReport pc, int context = 16384, int reserveMib = 1024, LocalOffload? offload = null)
     {
         var engine = new ExLlamaV3Engine(new HttpClient(_server), _dir)
         {
@@ -60,7 +60,7 @@ public sealed class ExLlamaV3EngineTests : IDisposable
         };
         await engine.InstallAsync(pc);
         Assert.True(engine.IsInstalled(pc));
-        return (engine.Describe(pc, Build, Path.Combine(_dir, "models", "nyx"), 16384, 4242, reserveMib), Path.Combine(_dir, "fake"));
+        return (engine.Describe(pc, Build, Path.Combine(_dir, "models", "nyx"), context, 4242, reserveMib, offload), Path.Combine(_dir, "fake"));
     }
 
     [Fact]
@@ -132,6 +132,20 @@ public sealed class ExLlamaV3EngineTests : IDisposable
         Assert.DoesNotContain(endpoint.ApiKey, string.Join(' ', launch.Arguments.Concat(launch.Environment.Values)));
         if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
         Assert.NotEqual(endpoint.ApiKey, (await InstallAndDescribe(Linux)).Start.Endpoint.ApiKey);   // and a restart replaces it
+    }
+
+    [Theory]
+    [InlineData(16384, 24, "207", "8")]   // capped at 8 threads
+    [InlineData(16384, 8, "207", "6")]    // 8-core CPU gets 6 threads instead of 4
+    [InlineData(17000, 1, "208", "1")]    // rounded up: less VRAM, not more
+    [InlineData(65536, 9, "225", "7")]
+    public async Task Offload_adds_the_split_for_the_context_and_listens_only_when_the_experts_are_loaded(int context, int cores, string experts, string threads)
+    {
+        var offload = new LocalOffload(8, [new(16384, 1, false, 1, 1, 207), new(65536, 1, false, 1, 1, 225)]);
+        var plain = (await InstallAndDescribe(Linux, context)).Start.Launch.Arguments;
+        var split = (await InstallAndDescribe(Linux with { PhysicalCores = cores }, context, offload: offload)).Start.Launch.Arguments;
+        Assert.Equal([.. plain, "--cpu-moe-split-experts", experts, "--cpu-moe-threads", threads, "--warmup", "true",
+            "--embed-stream-from-disk", "true", "--sysmem-recurrent-cache", "512"], split);
     }
 
     [Fact]

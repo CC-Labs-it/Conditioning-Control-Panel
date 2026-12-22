@@ -78,16 +78,42 @@ public sealed class LocalModelPickerTests
             new(12, [new(1000, 11000, false, 8000, 12000), new(2000, 11100, false, 9000, 13000)])] }])];
 
     [Theory]
-    [InlineData(20000, "m")]      // all of it on the card before any offload
-    [InlineData(19999, "m@12")]   // then the least offload
-    [InlineData(10999, "m@8")]
-    [InlineData(6999, null)]
-    public void EveryOffloadChoiceIsItsOwnOption(int budget, string? recommended)
+    [InlineData(20000, "m", "m")]      // all of it on the card before any offload
+    [InlineData(19999, "m@12", null)]  // then the least offload, but its speed here is not known
+    [InlineData(10999, "m@8", null)]
+    [InlineData(6999, null, null)]
+    public void EveryOffloadChoiceIsItsOwnOption(int budget, string? first, string? recommended)
     {
         var pick = LocalModelPicker.Pick(Splits, [ExLlamaV3], budget, 1000);
+        Assert.Equal(first, pick.Options.FirstOrDefault(o => o.Verdict == LocalBuildVerdict.Fits)?.Id);
         Assert.Equal(recommended, pick.Recommended?.Id);
         Assert.Equal(["m", "m@12", "m@8"], pick.Options.OrderByDescending(o => o.Vram.Mib).Select(o => o.Id));
         Assert.Equal(new LocalVramPoint(1000, 7000, false, 12000, 16000), pick.Options.Single(o => o.Id == "m@8").Vram);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(14.9, null)]
+    [InlineData(15.0, "m@8")]
+    public void OffloadIsRecommendedOnlyAfterItWasFastEnoughHere(double? speed, string? recommended) =>
+        Assert.Equal(recommended, LocalModelPicker.Pick(Splits, [ExLlamaV3], 7000, 1000,
+            new Dictionary<string, LocalBuildMeasurement> { ["m@8"] = new(speed) }).Recommended?.Id);
+
+    [Fact]
+    public void AWorseModelThatFitsOnTheCardComesBeforeAFastOffloadedOne() =>
+        Assert.Equal("small", LocalModelPicker.Pick([Splits[0] with { RpScore = 90 }, Models[0]], [ExLlamaV3, LlamaCpp], 7000, 1000,
+            new Dictionary<string, LocalBuildMeasurement> { ["m@8"] = new(50) }).Recommended!.Id);
+
+    [Theory]
+    [InlineData(16000L, true, LocalBuildVerdict.Fits)]   // exactly enough
+    [InlineData(15999L, true, LocalBuildVerdict.NotEnoughRam)]
+    [InlineData(null, true, LocalBuildVerdict.Fits)]     // unknown rules nothing out
+    [InlineData(64000L, false, LocalBuildVerdict.EngineNotAllowed)]
+    public void OffloadNeedsRamAndTheRightCpu(long? freeRam, bool canOffload, LocalBuildVerdict expected)
+    {
+        var pick = LocalModelPicker.Pick(Splits, [ExLlamaV3], 20000, 1000, null, freeRam, canOffload);
+        Assert.Equal(expected, pick.Options.Single(o => o.Id == "m@8").Verdict);
+        Assert.Equal(LocalBuildVerdict.Fits, pick.Options.Single(o => o.Id == "m").Verdict);
     }
 
     [Theory]

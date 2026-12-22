@@ -47,5 +47,6 @@ public interface ILocalEngine
     /// which chooses the port.</summary>
     /// <param name="modelFolder">The folder that holds the build's files.</param>
     /// <param name="reserveMib">VRAM in MiB to keep free for games and other apps (0 means engine default).</param>
-    LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib);
+    /// <param name="offload">One of the build's own choices. Null: all of it on the card.</param>
+    LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib = 0, LocalOffload? offload = null);
 }

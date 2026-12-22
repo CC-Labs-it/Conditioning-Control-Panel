@@ -40,8 +40,25 @@ public sealed class LocalModelCatalogTests : IDisposable
         Assert.All(builds, b => Assert.Matches("^[0-9a-f]{40}$", b.Revision));
         Assert.All(builds.SelectMany(b => b.Files), f => Assert.NotNull(f.Sha256));
         Assert.Equal(5390342176, Shipped("castor-e4b-gguf").DownloadBytes);
-        // The engines cannot offload yet, and the page would offer it.
-        Assert.All(builds, b => Assert.Null(b.Offload));
+        Assert.Equal(["meromero-26b-exl3", "qwen4-35b-unbound-exl3"], builds.Where(b => b.Offload != null).Select(b => b.Id));
+    }
+
+    // Free on a real desktop: 7707 on this 8 GB laptop, 14848 on a 16 GB card. The 12 GB one takes as much as the 16 GB one.
+    [Theory, InlineData(8, 7707), InlineData(12, 10760), InlineData(16, 14848)]
+    public void EveryShippedOffloadChoiceFitsItsCardBesideADesktopAndTheReserve(int cardGb, int freeMib)
+    {
+        foreach (var build in LocalModelCatalog.Models.SelectMany(m => m.Builds).Where(b => b.Offload != null))
+        {
+            var offload = build.Offload!.Single(o => o.CardGb == cardGb);
+            foreach (var context in new[] { 16384, 32768, 65536 })
+            {
+                var need = LocalVramPoint.At(offload.Vram, context);
+                Assert.InRange(need.Mib, 1, freeMib - 1024);
+                Assert.True(need.FreeRamMib >= need.RamMib + 3262 + 512 + 2048, $"{build.Id}@{cardGb}");
+                // The only completed run that kept 1 GB free.
+                Assert.Equal((build.Id, cardGb, context) == ("qwen4-35b-unbound-exl3", 8, 16384), need.Measured);
+            }
+        }
     }
 
     [Theory]
@@ -97,17 +114,19 @@ public sealed class LocalModelCatalogTests : IDisposable
 
     private static string Catalog(params string[] models) => $$"""{"models":[{{string.Join(",", models)}}]}""";
 
-    private static string Split(int gb = 8, string first = "\"ramMib\":10,\"freeRamMib\":20", string second = "\"ramMib\":30,\"freeRamMib\":40") =>
+    private static string Split(int gb = 8, string first = "\"ramMib\":10,\"freeRamMib\":20,\"cpuExperts\":5", string second = "\"ramMib\":30,\"freeRamMib\":40,\"cpuExperts\":8") =>
         $$"""{"cardGb":{{gb}},"vram":[{"context":100,"mib":1,"measured":false,{{first}}},{"context":200,"mib":1,"measured":true,{{second}}}]}""";
+
+    private static string Exl3(string offload) => Build(engine: "\"exllamav3\"", offload: offload);
 
     [Fact]
     public void AnOffloadChoiceHasItsOwnFiguresAtEveryContext()
     {
-        var offload = LocalModelCatalog.Parse(Catalog(Model("m", Build(offload: $"[{Split(8)},{Split(12)}]"))))[0].Builds[0].Offload!;
+        var offload = LocalModelCatalog.Parse(Catalog(Model("m", Exl3($"[{Split(8)},{Split(12)}]"))))[0].Builds[0].Offload!;
         Assert.Equal([8, 12], offload.Select(o => o.CardGb));
-        Assert.Equal(new LocalVramPoint(150, 1, false, 20, 30), LocalVramPoint.At(offload[0].Vram, 150));
-        Assert.Equal(new LocalVramPoint(200, 1, true, 30, 40), LocalVramPoint.At(offload[0].Vram, 200));
-        Assert.Equal(new LocalVramPoint(50, 1, false, 10, 20), LocalVramPoint.At(offload[0].Vram, 50));
+        Assert.Equal(new LocalVramPoint(150, 1, false, 20, 30, 7), LocalVramPoint.At(offload[0].Vram, 150));
+        Assert.Equal(new LocalVramPoint(200, 1, true, 30, 40, 8), LocalVramPoint.At(offload[0].Vram, 200));
+        Assert.Equal(new LocalVramPoint(50, 1, false, 10, 20, 5), LocalVramPoint.At(offload[0].Vram, 50));
     }
 
     public static TheoryData<string> BadBuilds() =>
@@ -119,9 +138,11 @@ public sealed class LocalModelCatalogTests : IDisposable
         Build(vram: "[]"), Build(vram: "[null,null]"), Build(vram: """[{"context":1,"mib":1,"measured":true}]"""),
         Build(vram: """[{"context":1,"mib":2,"measured":true},{"context":2,"mib":1,"measured":true}]"""),
         Build(id: "a@8"), Build(vram: Points.Replace("\"mib\":2", "\"mib\":2,\"ramMib\":5")),   // RAM belongs to an offload choice
-        Build(offload: "[null]"), Build(offload: Split()), Build(offload: $"[{Split(0)}]"), Build(offload: $"[{Split()},{Split()}]"),
-        Build(offload: $"[{Split(first: "\"ramMib\":0")}]"), Build(offload: $"[{Split(second: "\"ramMib\":9,\"freeRamMib\":40")}]"),
-        Build(offload: $"[{Split(second: "\"ramMib\":30,\"freeRamMib\":29")}]"), Build(offload: """[{"cardGb":8,"vram":[]}]"""),
+        Exl3("[null]"), Exl3(Split()), Exl3($"[{Split(0)}]"), Exl3($"[{Split()},{Split()}]"),
+        Build(offload: $"[{Split()}]"),   // llama.cpp gets no offload options
+        Exl3($"[{Split(first: "\"ramMib\":0,\"cpuExperts\":5")}]"), Exl3($"[{Split(second: "\"ramMib\":9,\"freeRamMib\":40,\"cpuExperts\":8")}]"),
+        Exl3($"[{Split(first: "\"ramMib\":10,\"freeRamMib\":20")}]"), Exl3($"[{Split(second: "\"ramMib\":30,\"freeRamMib\":40,\"cpuExperts\":4")}]"),
+        Exl3($"[{Split(second: "\"ramMib\":30,\"freeRamMib\":29,\"cpuExperts\":8")}]"), Exl3("""[{"cardGb":8,"vram":[]}]"""),
     ];
 
     [Theory, MemberData(nameof(BadBuilds))]

@@ -30,7 +30,7 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
 
     public abstract LocalEngineKind Kind { get; }
 
-    public abstract LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib);
+    public abstract LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib = 0, LocalOffload? offload = null);
 
     public IReadOnlyList<DownloadFile>? PackagesFor(HardwareReport pc) => Find(pc)?.Packages;
 

@@ -115,11 +115,21 @@ public sealed class HardwareProbeTests
     }
 
     [Fact]
+    public void CoresAreCountedOnceForAllTheirThreads()
+    {
+        const string twoSockets = "physical id\t: 0\ncore id\t: 0\nphysical id\t: 0\ncore id\t: 0\nphysical id\t: 0\ncore id\t: 4\nphysical id\t: 1\ncore id\t: 0\n";
+        Assert.Equal(3, HardwareProbe.LinuxCores(twoSockets));
+        Assert.Null(HardwareProbe.LinuxCores(null));
+        Assert.Null(HardwareProbe.LinuxCores("processor\t: 0\n"));   // some virtual machines say no more
+    }
+
+    [Fact]
     public async Task RealReadNeverThrows()
     {
         var report = await new HardwareProbe().ReadAsync();
         Assert.Equal(OperatingSystem.IsWindows() ? HostOs.Windows : OperatingSystem.IsLinux() ? HostOs.Linux : HostOs.Unknown, report.Os);
         Assert.True(report.TotalRamMib > 256);
+        Assert.InRange(report.PhysicalCores, 1, Environment.ProcessorCount);
         Assert.True(report.AvailableRamMib is null || report.AvailableRamMib <= report.TotalRamMib);
     }
 }

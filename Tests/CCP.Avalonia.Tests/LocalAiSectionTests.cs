@@ -34,20 +34,6 @@ public sealed class LocalAiSectionTests : IDisposable
     private static readonly GpuInfo Card = new(GpuVendor.Nvidia, "GeForce RTX 4080", 16376, 14800, false, false);
     private static readonly LocalModelBuild Small = Build("castor-e4b-gguf"), Other = Build("nyx-rp-9b-gguf"), Big = Build("dark-thoughts-v2-31b-exl3");
 
-    // The shipped catalog plus offload choices, which it does not have yet. Calculated figures, so all estimated.
-    private static readonly IReadOnlyList<LocalModel> WithOffload = LocalModelCatalog.Models.Select(m => m with
-    {
-        Builds = m.Builds.Select(b => b.Id switch
-        {
-            "qwen4-35b-unbound-exl3" => b with { Offload = [Split(8, 7075, 7099, 12206, 13002, 16302, 17098), Split(12, 11222, 11246, 8012, 8808, 12108, 12904), Split(16, 15317, 15341, 3871, 4667, 7967, 8763)] },
-            "meromero-26b-exl3" => b with { Offload = [Split(8, 7017, 7062, 14937, 15520, 19033, 19616), Split(12, 11194, 11239, 10738, 11322, 14834, 15418), Split(16, 15254, 15299, 6656, 7240, 10752, 11336)] },
-            _ => b,
-        }).ToList(),
-    }).ToList();
-
-    private static LocalOffload Split(int card, int vram16, int vram64, int ram16, int ram64, int free16, int free64) =>
-        new(card, [new(16384, vram16, false, ram16, free16), new(65536, vram64, false, ram64, free64)]);
-
     private readonly List<string> _dirs = [];
     private readonly List<LocalAiManager> _managers = [];
     private readonly AppSettings _settings = new() { AiChatEnabled = true };
@@ -77,13 +63,21 @@ public sealed class LocalAiSectionTests : IDisposable
 
     /// <summary>The recommended model, installed and stopped, on a card with room. Each state changes what it needs.</summary>
     private static LocalAiSnapshot Base(LocalModelBuild? selected = null, IReadOnlyList<LocalEngineKind>? engines = null, int budget = 13776,
-        IReadOnlyList<LocalModel>? models = null, string? id = null)
+        string? id = null, long freeRam = 32000)
     {
-        var pick = LocalModelPicker.Pick(models ?? LocalModelCatalog.Models, engines ?? [LocalEngineKind.LlamaCpp], budget, 32768);
+        var pick = LocalModelPicker.Pick(LocalModelCatalog.Models, engines ?? [LocalEngineKind.LlamaCpp], budget, 32768, freeRamMib: freeRam);
         var chosen = pick.Options.FirstOrDefault(o => id != null ? o.Id == id : o.Build == selected) ?? pick.Recommended;
-        return new(new HardwareReport(HostOs.Linux, [Card], 64000, 32000), pick.Options, pick.Recommended, chosen, true, 32768, 1024,
+        return new(new HardwareReport(HostOs.Linux, [Card], 64000, freeRam), pick.Options, pick.Recommended, chosen, true, 32768, 1024,
             chosen == null ? null : new(chosen.Vram.Mib, true, budget - chosen.Vram.Mib, false, chosen.Vram.RamMib), new(EngineState.Stopped), null, null, false, IsProvider: true);
     }
+
+    /// <summary>The Qwen4 offload choice for this card picked, on a PC with 32 GB of RAM.</summary>
+    private static LocalAiSnapshot OnCard(int gb, int freeVram, long freeRam) =>
+        Base(engines: Nvidia, budget: freeVram - 1024, id: $"qwen4-35b-unbound-exl3@{gb}", freeRam: freeRam) with
+        {
+            SelectedInstalled = false,
+            Hardware = new(HostOs.Linux, [Card with { Name = $"GeForce RTX, {gb} GB", TotalVramMib = gb * 1024, FreeVramMib = freeVram }], 32000, freeRam),
+        };
 
     private static LocalAiSnapshot Failed(DownloadFailure why) => Base() with
     { SelectedInstalled = false, Download = new(Small.Id, new(1_000_000_000, 5_400_000_000), false, new DownloadException(why, "")) };
@@ -119,7 +113,11 @@ public sealed class LocalAiSectionTests : IDisposable
         ["panic-offline"] = (Failed(DownloadFailure.Network) with { Panicked = true }, "local_ai_offline", "btn_try_again"),
         ["panic-stuck"] = (Base() with { Panicked = true, Engine = new(EngineState.Broken, EngineFault.CouldNotStop) }, "local_ai_broken", "btn_try_again"),
         ["table-shipped"] = (Base(engines: Nvidia) with { SelectedInstalled = false }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
-        ["table-offload"] = (Base(engines: Nvidia, models: WithOffload, id: "qwen4-35b-unbound-exl3@12") with { SelectedInstalled = false }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
+        ["table-offload"] = (Base(engines: Nvidia, id: "qwen4-35b-unbound-exl3@12") with { SelectedInstalled = false }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
+        ["card-8"] = (OnCard(8, 7707, 24000), "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
+        ["card-12"] = (OnCard(12, 10760, 24000), "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
+        ["card-16"] = (OnCard(16, 14848, 24000), "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
+        ["card-8-no-ram"] = (OnCard(8, 7707, 12000), "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
         ["in-use"] = (Base() with { InUseElsewhere = true }, "local_ai_in_use", "btn_try_again"),
         ["resetting"] = (Base() with { Reset = new(true, []), Download = new(Small.Id, new(1, 2), true) }, "local_ai_reset_busy", null),
         ["reset-left"] = (Base() with { SelectedInstalled = false, Reset = new(false, ["/home/user/.local/share/ConditioningControlPanel/engines/exllamav3-1.7.5-29d9c46a-linux.removing"]) }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
@@ -305,11 +303,11 @@ public sealed class LocalAiSectionTests : IDisposable
         {
             var (offered, others) = (Get<StackPanel>(section, "ModelList").Children, Get<StackPanel>(section, "OtherList").Children);
             var rows = now.Options.Select(o => offered.Concat(Get<StackPanel>(section, "OtherList").Children).Cast<RadioButton>()
-                .Single(r => AutomationProperties.GetName(r)!.StartsWith(NameOf(o)))).ToList();
+                .Single(r => AutomationProperties.GetName(r)!.StartsWith(NameOf(o)) && Cells(r)[0] == $"{o.CardGb} GB")).ToList();
             Assert.False(Get<Expander>(section, "Others").IsExpanded);
             Assert.Equal(Loc.GetF("local_ai_others_fmt", others.Count), Get<Expander>(section, "Others").Header);
             Assert.Equal(now.Options.Count, rows.Count);
-            string[] texts = ["local_ai_fits", "local_ai_no_engine", "local_ai_context_long", "local_ai_no_fit", "local_ai_slow", "local_ai_drops"];
+            string[] texts = ["local_ai_fits", "local_ai_no_engine", "local_ai_context_long", "local_ai_no_fit", "local_ai_slow", "local_ai_drops", "local_ai_no_ram"];
             for (var i = 0; i < rows.Count; i++)
             {
                 Assert.Contains(Loc.Get(texts[(int)now.Options[i].Verdict]), AutomationProperties.GetName(rows[i]));
@@ -317,6 +315,64 @@ public sealed class LocalAiSectionTests : IDisposable
                 Assert.Equal(now.Options[i].Verdict == LocalBuildVerdict.Fits || now.Options[i].Build.Id == now.Selected!.Build.Id, offered.Contains(rows[i]));
                 Assert.Equal(now.Options[i].Build.Id == now.Selected!.Build.Id, rows[i].IsChecked);
             }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task TooLittleRamHasItsOwnTextAndAnOffloadedModelSaysItsSpeedIsUnknown() => OnUi(() =>
+    {
+        var section = new LocalAiSection(_manager) { Read = _ => States["card-8-no-ram"].Now };
+        var window = Show(section);
+        try
+        {
+            Assert.StartsWith(Loc.Get("local_ai_no_ram_detail"), Text(section, "StatusDetail"));
+            var picked = Assert.Single(Rows(section, "ModelList"), r => r.IsChecked == true);
+            Assert.Contains($"{Loc.Get("local_ai_no_ram")} · {Loc.Get("local_ai_speed_unknown")}", Cells(picked));
+            Assert.All(Rows(section, "ModelList").Where(r => r != picked), r => Assert.DoesNotContain(Loc.Get("local_ai_speed_unknown"), AutomationProperties.GetName(r)));
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task PreviewingUndownloadedOffloadWhileAnotherRunsDoesNotMisattributeSpeedAndShowsExtraRam() => OnUi(() =>
+    {
+        var now = Base(engines: Nvidia, budget: 15000, id: "qwen4-35b-unbound-exl3@8", freeRam: 24000) with
+        {
+            SelectedInstalled = false,
+            Context = 65536,
+            Vram = new(LocalModelCatalog.Models.SelectMany(m => m.Builds).Single(b => b.Id == "qwen4-35b-unbound-exl3").Offload!.Single(o => o.CardGb == 8).Vram.Last().Mib,
+                true, 5000, false, LocalModelCatalog.Models.SelectMany(m => m.Builds).Single(b => b.Id == "qwen4-35b-unbound-exl3").Offload!.Single(o => o.CardGb == 8).Vram.Last().RamMib),
+            Engine = new(EngineState.Ready),
+            TokensPerSecond = 41.6,
+        };
+        var section = new LocalAiSection(_manager) { Read = _ => now };
+        var window = Show(section);
+        try
+        {
+            Assert.False(Get<TextBlock>(section, "SpeedText").IsVisible);
+            var picked = Assert.Single(Rows(section, "ModelList"), r => r.IsChecked == true);
+            Assert.Contains(Loc.Get("local_ai_speed_unknown"), AutomationProperties.GetName(picked));
+            Assert.Contains(Loc.Get("local_ai_col_ram"), Text(section, "ExtraText"));
+            Assert.DoesNotContain("-", Text(section, "ExtraText"));
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task UnknownAvailableRamMarksOffloadRowAsFitUnknown() => OnUi(() =>
+    {
+        var baseNow = Base(engines: Nvidia, budget: 15000, id: "qwen4-35b-unbound-exl3@8", freeRam: 24000);
+        var now = baseNow with { Hardware = baseNow.Hardware! with { AvailableRamMib = null } };
+        var section = new LocalAiSection(_manager) { Read = _ => now };
+        var window = Show(section);
+        try
+        {
+            var picked = Assert.Single(Rows(section, "ModelList"), r => r.IsChecked == true);
+            Assert.Contains(Loc.Get("local_ai_fit_unknown"), AutomationProperties.GetName(picked));
         }
         finally { window.Close(); }
         return Task.CompletedTask;
@@ -332,7 +388,7 @@ public sealed class LocalAiSectionTests : IDisposable
     public Task AModelThatOffloadsHasARowForEachCardSizeAndTheRowsStayWhenASliderMoves() => OnUi(() =>
     {
         string? asked = null;
-        var now = Base(engines: Nvidia, budget: 40000, models: WithOffload) with { SelectedInstalled = false };
+        var now = Base(engines: Nvidia, budget: 40000) with { SelectedInstalled = false };
         var section = new LocalAiSection(_manager) { Read = preview => { asked = preview; return now; } };
         var window = Show(section);
         try
@@ -354,13 +410,13 @@ public sealed class LocalAiSectionTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("qwen4-35b-unbound-exl3@8", asked);
 
-            now = Base(engines: Nvidia, budget: 40000, models: WithOffload, id: asked) with { SelectedInstalled = false };
-            now = now with { Options = LocalModelPicker.Pick(WithOffload, Nvidia, 40000, 65536).Options };
+            now = Base(engines: Nvidia, budget: 40000, id: asked) with { SelectedInstalled = false };
+            now = now with { Options = LocalModelPicker.Pick(LocalModelCatalog.Models, Nvidia, 40000, 65536).Options };
             _manager.SetReserve(1024);   // raises Changed
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(rows, Rows(section, "ModelList"));
             Assert.Equal(sizes, Sizes());
-            Assert.Contains("≈ 12.7 GB", Cells(qwen[0]));
+            Assert.Contains("≈ 11.7 GB", Cells(qwen[0]));
             Assert.True(Get<StackPanel>(section, "RamPanel").IsVisible);
             Assert.Equal($"{Gb(at32.RamMib)} ({Loc.Get("local_ai_estimated")})", Text(section, "RamText"));
         }
@@ -372,7 +428,7 @@ public sealed class LocalAiSectionTests : IDisposable
     public Task TheKeyboardReachesEveryRowAndSpacePicksIt() => OnUi(() =>
     {
         string? asked = null;
-        var section = new LocalAiSection(_manager) { Read = p => { asked = p; return Base(engines: Nvidia, models: WithOffload, id: p) with { SelectedInstalled = false }; } };
+        var section = new LocalAiSection(_manager) { Read = p => { asked = p; return Base(engines: Nvidia, id: p) with { SelectedInstalled = false }; } };
         var window = Show(section);
         try
         {
@@ -715,7 +771,7 @@ public sealed class LocalAiSectionTests : IDisposable
         public long UnpackedBytes(HardwareReport pc) => Unpacked;
         public bool IsInstalled(HardwareReport pc) => Installed;
         public Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
-        public LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib) => throw new NotSupportedException();
+        public LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib = 0, LocalOffload? offload = null) => throw new NotSupportedException();
     }
 
     private sealed class NoHost : IEngineProcessHost

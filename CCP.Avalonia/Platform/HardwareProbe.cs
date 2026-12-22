@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Avalonia.Views.Games;
@@ -44,8 +46,45 @@ internal sealed class HardwareProbe : IHardwareProbe
         return new HardwareReport(
             OperatingSystem.IsWindows() ? HostOs.Windows : OperatingSystem.IsLinux() ? HostOs.Linux : HostOs.Unknown,
             Merge(cards, nvidia),
-            totalRam, availableRam);
+            totalRam, availableRam)
+        {
+            HasAvx2AndFma = Avx2.IsSupported && Fma.IsSupported,
+            // Two threads per core is the usual case when the system does not say.
+            PhysicalCores = (OperatingSystem.IsWindows() ? WindowsCores() : LinuxCores(ReadText("/proc/cpuinfo"))) ?? Math.Max(1, Environment.ProcessorCount / 2),
+        };
     });
+
+    /// <summary>Counts the different pairs of socket and core.</summary>
+    internal static int? LinuxCores(string? cpuInfo)
+    {
+        var (socket, cores) = ("", new HashSet<string>());
+        foreach (var line in (cpuInfo ?? "").Split('\n'))
+        {
+            if (line.StartsWith("physical id")) socket = line;
+            else if (line.StartsWith("core id")) cores.Add(socket + line);
+        }
+        return cores.Count > 0 ? cores.Count : null;
+    }
+
+    private static int? WindowsCores()
+    {
+        try
+        {
+            uint bytes = 0;
+            GetLogicalProcessorInformation(null, ref bytes);   // says how much room it needs
+            var entries = new ProcessorEntry[bytes / Marshal.SizeOf<ProcessorEntry>()];
+            return GetLogicalProcessorInformation(entries, ref bytes) && entries.Count(e => e.Relationship == 0) is > 0 and var cores ? cores : null;
+        }
+        catch (Exception ex) { Log.Warning(ex, "Local AI: processor cores unavailable"); return null; }
+    }
+
+    /// <summary>SYSTEM_LOGICAL_PROCESSOR_INFORMATION. Relationship 0 is one physical core.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessorEntry { public nuint Mask; public int Relationship; public ulong Detail1, Detail2; }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLogicalProcessorInformation([Out] ProcessorEntry[]? buffer, ref uint bytes);
 
     internal static (long? Total, long? Available) RamMib(string? memInfo)
     {

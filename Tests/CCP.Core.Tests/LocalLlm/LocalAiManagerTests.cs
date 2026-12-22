@@ -161,6 +161,35 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         await Ready(manager);
         manager.Choose("small");   // another split is another start
         await Until(() => _host.All.Count == 2);
+        Assert.Equal([split.Builds[0].Offload![0], null], _engine.Offloads);
+    }
+
+    [Fact]
+    public async Task OffloadFollowsTheFreeRamTheCpuAndWhatOurOwnEngineHolds()
+    {
+        var manager = Create(models: [Models[0] with { Builds = [Models[0].Builds[0] with { Offload = [new(8, [new(16384, 2000, false, 3000, 5000), new(65536, 2100, false, 3500, 5500)])] }] }]);
+        LocalBuildVerdict Verdict() => manager.Snapshot().Options.Single(o => o.Id == "small@8").Verdict;
+        _pc.Ram = 4999;
+        await manager.RefreshAsync();
+        Assert.Equal(LocalBuildVerdict.NotEnoughRam, Verdict());
+        _pc.Avx2 = false;
+        await manager.RefreshAsync();
+        Assert.Equal(LocalBuildVerdict.EngineNotAllowed, Verdict());
+
+        (_pc.Ram, _pc.Avx2) = (5000, true);
+        await manager.RefreshAsync();
+        Install("small");
+        manager.Choose("small@8");
+        await Ready(manager);
+        _pc.Ram = 1000;   // the experts are in it now
+        await manager.RefreshAsync();
+        Assert.Equal(LocalBuildVerdict.Fits, Verdict());
+
+        // Unknown AvailableRamMib stays distinct from TotalRamMib (only rules out when TotalRamMib itself is too small).
+        _pc.TotalRam = 4000;
+        _pc.Ram = null;
+        await manager.RefreshAsync();
+        Assert.Equal(LocalBuildVerdict.NotEnoughRam, Verdict());
     }
 
     [Fact]
@@ -689,15 +718,19 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
     {
         public volatile int Reads;
         public GpuInfo Card = new(GpuVendor.Nvidia, "card", 12000, 12000, false, false);
+        public long? Ram = 16000;
+        public long? TotalRam = 32000;
+        public bool Avx2 = true;
         public Task<HardwareReport> ReadAsync()
         {
             Interlocked.Increment(ref Reads);
-            return Task.FromResult(new HardwareReport(HostOs.Linux, [Card], 32000, 16000));
+            return Task.FromResult(new HardwareReport(HostOs.Linux, [Card], TotalRam, Ram) { HasAvx2AndFma = Avx2 });
         }
     }
 
     private sealed class FakeEngine : ILocalEngine
     {
+        public readonly System.Collections.Concurrent.ConcurrentQueue<LocalOffload?> Offloads = new();
         public volatile bool Installed;
         public volatile int LastReserveMib;
         public long Left = 500;
@@ -717,9 +750,10 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
             if (Hold != null) await Hold.Task;
             Installed = true;
         }
-        public LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib)
+        public LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib = 0, LocalOffload? offload = null)
         {
             LastReserveMib = reserveMib;
+            Offloads.Enqueue(offload);
             return new(new EngineLaunch(Path.GetFullPath("engine"), [], new Dictionary<string, string>(), modelFolder, new Uri($"http://127.0.0.1:{port}/health")),
                 new LocalEndpoint(new Uri($"http://127.0.0.1:{port}/v1"), "key", build.Id, context));
         }
