@@ -1331,6 +1331,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // Pre-announce picks decode first; unreadable ones are replaced as in WPF LoadImagesUntilAsync.
             var pending = new Queue<(string Path, RemoteFlashItem? Remote)>(picks ?? new());
             var clock = System.Diagnostics.Stopwatch.StartNew();
+            TimeSpan Remaining() => DecodeBudget - clock.Elapsed;
             List<string>? late = null;   // set when the time ran out: the picks that were not decoded
 
             try
@@ -1339,8 +1340,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     if (cancellationToken.IsCancellationRequested) break;
                     // Out of time: show what is ready, so slow files cannot hold up the schedule.
-                    var left = DecodeBudget - clock.Elapsed;
-                    if (left <= TimeSpan.Zero) { late = pending.Select(p => p.Path).ToList(); break; }
+                    if (Remaining() <= TimeSpan.Zero) { late = pending.Select(p => p.Path).ToList(); break; }
                     // WPF FlashService.cs:809: never substitute another picture for the face the user saw.
                     var leadTurn = lead != null && result.Count == 0;
                     if (leadTurn && leadTried) break;
@@ -1374,9 +1374,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             : Place(screen.Bounds, screen.Scaling, w, h, s, Rng, occupied, size);
                         if (leadTurn) rect = AtBubble(rect, screen.Bounds, lead!.Value.Request.X, lead!.Value.Request.Y);
                         Bitmap? bmp = animated
-                            ? DecodeAnimated(path, rect, decodeMax, cancellationToken, PictureDecodeBudget, left)
+                            ? DecodeAnimated(path, rect, decodeMax, cancellationToken, PictureDecodeBudget, Remaining)
                             : null;
-                        bmp ??= DecodeStill(path, info.Width, info.Height, rect, decodeMax, cancellationToken, left);
+                        bmp ??= DecodeStill(path, info.Width, info.Height, rect, decodeMax, cancellationToken, Remaining);
                         if (cancellationToken.IsCancellationRequested) { Drop(bmp); break; }
                         result.Add((bmp, rect, remote?.Url ?? leadUrl ?? path, screen));
                         if ((remote?.ClipPath ?? leadClip) is { Length: > 0 } clip)
@@ -1459,7 +1459,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// budget (Core <see cref="FlashFrames"/>: at most 60 frames, 30 MB kept but never under 10,
         /// 600 decoded). Returns the first frame, with the rest recorded in <see cref="GifFrames"/>
         /// (a lone frame is shown as a still); null when nothing decoded so the caller falls back to a still.</summary>
-        private static Bitmap? DecodeAnimated(string path, PixelRect rect, int decodeMax, CancellationToken cancellationToken = default, TimeSpan? budget = null, TimeSpan? maxWait = null)
+        private static Bitmap? DecodeAnimated(string path, PixelRect rect, int decodeMax, CancellationToken cancellationToken = default, TimeSpan? budget = null, Func<TimeSpan>? maxWait = null)
         {
             var (frames, delay) = SpiralOverlay.Decode(path, DecodeTargetLongSide(rect, decodeMax), flash: true,
                 maxSourcePixels: FlashFrames.MaxSourcePixels, cancellationToken: cancellationToken, timeBudget: budget ?? DecodeBudget, maxWait: maxWait);
@@ -1470,7 +1470,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>Single still decode under the same 2-permit gate, capped to min(display size, decodeMax)
         /// along the longest edge without upscaling small sources (WPF FlashService.cs:1284).</summary>
-        private static Bitmap DecodeStill(string path, int srcW, int srcH, PixelRect rect, int decodeMax, CancellationToken cancellationToken = default, TimeSpan? maxWait = null) =>
+        private static Bitmap DecodeStill(string path, int srcW, int srcH, PixelRect rect, int decodeMax, CancellationToken cancellationToken = default, Func<TimeSpan>? maxWait = null) =>
             SpiralOverlay.RunGatedDecode(() =>
             {
                 using var stream = File.OpenRead(path);

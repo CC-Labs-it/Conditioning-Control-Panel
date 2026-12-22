@@ -24,6 +24,17 @@ namespace CCP.Avalonia.Tests;
 public sealed class FlashDecodeBudgetTests
 {
     [Fact]
+    public void Expiry_during_or_before_a_wait_never_starts_another_picture()
+    {
+        int checks = 0, decoded = 0;
+        TimeSpan Remaining() => ++checks == 1 ? TimeSpan.FromSeconds(1) : TimeSpan.Zero;
+        for (int i = 0; i < 2; i++)
+            Assert.Throws<TimeoutException>(() => SpiralOverlay.RunGatedDecode(() => ++decoded, maxWait: Remaining));
+        Assert.Equal(0, decoded);
+        Assert.Equal(3, checks);
+    }
+
+    [Fact]
     public void A_big_clip_decodes_at_2048_and_keeps_ten_frames() => AvaloniaTestDispatcher.Run(() =>
     {
         Setup();
@@ -40,17 +51,16 @@ public sealed class FlashDecodeBudgetTests
     });
 
     [Fact]
-    public void A_long_clip_stops_at_600_and_plays_the_kept_frames_average_delay() => AvaloniaTestDispatcher.Run(() =>
+    public void A_long_clip_samples_all_600_decoded_frames_and_preserves_their_total_duration() => AvaloniaTestDispatcher.Run(() =>
     {
         Setup();
-        // 700 frames: stride 12 over all 700, but only 0..588 are decoded -> 50 kept.
-        // The kept frames alternate 20 and 80 ms: average 50 x 12 = 600 ms (the spiral rule says 20 x 12).
-        var path = WriteGif(1, 1, 700, i => i % 24 == 0 ? 2 : 8, out var dir);
+        // Every sampled frame holds for 80 ms, each of the other nine for 20 ms.
+        var path = WriteGif(1, 1, 700, i => i % 10 == 0 ? 8 : 2, out var dir);
         var (frames, delay) = SpiralOverlay.Decode(path, 100, flash: true);
         try
         {
-            Assert.Equal(50, frames.Count);
-            Assert.Equal(TimeSpan.FromMilliseconds(600), delay);
+            Assert.Equal(60, frames.Count);
+            Assert.Equal(TimeSpan.FromMilliseconds(260), delay);
         }
         finally { foreach (var f in frames) f.Dispose(); Directory.Delete(dir, true); }
     });

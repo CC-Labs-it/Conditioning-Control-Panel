@@ -46,8 +46,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// The decode size (long side at most the display long side and 2048, never upscaled) and
         /// the frames kept: WPF AnimatedWebp.cs:182-188, at least 10 when the 30 MB budget bites,
-        /// at most 60, a ceiling stride across the whole clip (#683), and only the first 600
-        /// frames decoded.
+        /// at most 60, with a ceiling stride across the portion we actually decode (up to 600 frames).
         /// </summary>
         public static (int Width, int Height, int Keep, int Step, int DecodeCount) Plan(
             int width, int height, int frameCount, int displayLongSide)
@@ -66,8 +65,9 @@ namespace ConditioningControlPanel.Services
             if (estimatedMb > MaxMemoryMb)
                 keep = Math.Max(10, (int)(frameCount * (MaxMemoryMb / estimatedMb)));
             keep = Math.Max(1, Math.Min(keep, MaxFrames));
-            int step = Math.Max(1, (int)Math.Ceiling(frameCount / (double)keep));
-            return (w, h, keep, step, Math.Min(frameCount, DecodeCeiling));
+            int decodeCount = Math.Min(frameCount, DecodeCeiling);
+            int step = Math.Max(1, (int)Math.Ceiling(decodeCount / (double)keep));
+            return (w, h, keep, step, decodeCount);
         }
 
         /// <summary>

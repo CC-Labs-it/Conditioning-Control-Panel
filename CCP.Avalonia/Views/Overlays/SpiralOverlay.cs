@@ -722,22 +722,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <param name="allFramesBudgetBytes">When positive, keep every frame if the scaled frames fit this many bytes.</param>
         /// <param name="averageKeptFramesOnly">When true (with <paramref name="flash"/> false), average only kept frames with positive duration (under 20 ms -> 100 ms) times the stride.</param>
         /// <param name="timeBudget">When set, stop decoding after this long and keep the frames made so far (at least one).</param>
-        /// <param name="maxWait">When set, wait at most this long for a decode permit, then throw <see cref="TimeoutException"/>.</param>
+        /// <param name="maxWait">Remaining burst time, checked before waiting and again before starting a decode.</param>
         internal static (List<Bitmap> Frames, TimeSpan Delay) Decode(string path, int fitLongSide = 0, int maxFrames = 0,
             List<TimeSpan>? frameDurations = null, bool flash = false, long maxMemoryBytes = 0, int maxDecodedFrames = 0,
             long maxSourcePixels = 0, bool averageFrameDelay = false, CancellationToken cancellationToken = default, long allFramesBudgetBytes = 0,
-            bool averageKeptFramesOnly = false, TimeSpan? timeBudget = null, TimeSpan? maxWait = null) =>
+            bool averageKeptFramesOnly = false, TimeSpan? timeBudget = null, Func<TimeSpan>? maxWait = null) =>
             RunGatedDecode(() => DecodeCore(path, fitLongSide, maxFrames, frameDurations, flash, maxMemoryBytes,
                 maxDecodedFrames, maxSourcePixels, averageFrameDelay, cancellationToken, allFramesBudgetBytes, averageKeptFramesOnly, timeBudget), cancellationToken, maxWait);
 
         // WPF AnimatedWebp.cs:62-84: bound native decode memory across concurrent callers.
         private static readonly SemaphoreSlim DecodeGate = new(2, 2);
 
-        internal static T RunGatedDecode<T>(Func<T> decode, CancellationToken cancellationToken = default, TimeSpan? maxWait = null)
+        internal static T RunGatedDecode<T>(Func<T> decode, CancellationToken cancellationToken = default, Func<TimeSpan>? maxWait = null)
         {
-            if (!DecodeGate.Wait(maxWait ?? Timeout.InfiniteTimeSpan, cancellationToken))
+            cancellationToken.ThrowIfCancellationRequested();
+            var left = maxWait?.Invoke();
+            if (left <= TimeSpan.Zero || !DecodeGate.Wait(left ?? Timeout.InfiniteTimeSpan, cancellationToken))
                 throw new TimeoutException("Picture decoders are busy");
-            try { cancellationToken.ThrowIfCancellationRequested(); return decode(); }
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (maxWait?.Invoke() <= TimeSpan.Zero) throw new TimeoutException("Flash burst expired");
+                return decode();
+            }
             finally { DecodeGate.Release(); }
         }
 
@@ -787,9 +794,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (maxDecodedFrames > 0) decodeCount = Math.Min(decodeCount, maxDecodedFrames);
                 if (!flash && maxFrames > 0 && plan.Frames > maxFrames)
                 {
-                    var step = (int)Math.Ceiling(count / (double)maxFrames);
+                    var step = (int)Math.Ceiling(decodeCount / (double)maxFrames);
                     (plan.Frames, plan.Step) = (maxFrames, step);
                 }
+                // Sampling past a hard decode ceiling can leave even a long GIF with just frame zero.
+                if (decodeCount < count && plan.Frames > 0)
+                    plan.Step = Math.Min(plan.Step, (int)Math.Ceiling(decodeCount / (double)plan.Frames));
                 var full = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
                 using var canvas = new SKBitmap(full);
                 // Bitmap takes its own copy. At native size the decoder canvas is already in
@@ -838,7 +848,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 double delay;
                 if (flash)
                 {
-                    delay = FlashFrames.DelayMs(keptMs, keptTimed, plan.Step);
+                    // The loop can finish once it has copied the last sample. Include the
+                    // tail of that stride from the header without decoding any extra pixels.
+                    if (frames.Count == plan.Frames)
+                        for (var i = visitedCount; i < decodeCount && i < info.Length; i++)
+                            visitedMs += SpiralFrames.NormalizeDelayMs(info[i].Duration);
+                    // A long hold can coincide with every retained frame. The skipped frames have
+                    // their own delays, so account for the whole decoded span before averaging.
+                    delay = plan.Step > 1 && frames.Count > 0
+                        ? Math.Clamp((double)visitedMs / frames.Count, 20, 2000)
+                        : FlashFrames.DelayMs(keptMs, keptTimed, plan.Step);
                 }
                 else if (averageKeptFramesOnly)
                 {

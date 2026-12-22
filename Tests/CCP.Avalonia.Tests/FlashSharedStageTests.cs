@@ -261,6 +261,38 @@ public sealed class FlashSharedStageTests
             Assert.False(st.IsVisible);
         }));
 
+    [Theory]
+    [InlineData(FlashExitStyle.Pop)]
+    [InlineData(FlashExitStyle.Spiral)]
+    [InlineData(FlashExitStyle.Melt)]
+    [InlineData(FlashExitStyle.Glitch)]
+    [InlineData(FlashExitStyle.TvOff)]
+    public void A_staged_exit_keeps_the_same_origin_even_before_the_next_layout(FlashExitStyle style) =>
+        AvaloniaTestDispatcher.Run(() => WithStage((_, stage) =>
+        {
+            CoreSettings.Current.FlashClickable = true;
+            Assert.True(ShowOne(clickable: true));
+            var (w, _) = FlashOverlay.Active[^1];
+            var host = Assert.IsAssignableFrom<Window>(stage());
+            var slot = Assert.IsType<StageInputSlot>(w.StageSlot);
+            host.UpdateLayout();
+            Assert.False(slot.ClipToBounds);
+            w.SetGazeDwellProgress(0.7);
+            w.PoolScale = 0.8;
+            w.ApplyPoolScale();
+            var card = Assert.IsType<Panel>(Assert.IsType<Panel>(slot.Children[0]).Children[0]);
+            var corner = card.TranslatePoint(default, host);
+            var before = (w.Position, slot.Width, slot.Height, slot.TranslatePoint(default, host));
+            w.BeginExit(FlashExit.Begin(style, MotionLevel.Full, 7));
+            Assert.NotNull(w.Exit);
+            Assert.False(w.TakesClicks);
+            Assert.Equal(before, (w.Position, slot.Width, slot.Height, slot.TranslatePoint(default, host)));
+            Assert.Equal(corner, card.TranslatePoint(default, host));
+            host.UpdateLayout();
+            Assert.Equal(before, (w.Position, slot.Width, slot.Height, slot.TranslatePoint(default, host)));
+            Assert.Equal(corner, card.TranslatePoint(default, host));
+        }));
+
     [Fact]
     public void Moving_the_slot_keeps_layout_and_input_in_sync_and_a_raise_keeps_its_visuals() =>
         AvaloniaTestDispatcher.Run(() => WithStage((_, stage) =>

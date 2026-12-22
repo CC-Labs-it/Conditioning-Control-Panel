@@ -33,7 +33,9 @@ public class FlashFramesTests
     public void Only_the_first_600_frames_are_decoded()   // WPF AnimatedWebp.cs:89
     {
         var p = FlashFrames.Plan(10, 10, 1000, 10);
-        Assert.Equal((60, 17, 600), (p.Keep, p.Step, p.DecodeCount));   // the stride still spans all 1000
+        Assert.Equal((60, 10, 600), (p.Keep, p.Step, p.DecodeCount));
+        var huge = FlashFrames.Plan(1024, 1024, 20000, 1024);
+        Assert.Equal((10, 60, 600), (huge.Keep, huge.Step, huge.DecodeCount));
         Assert.Equal(30, FlashFrames.Plan(10, 10, 30, 10).DecodeCount);
     }
 

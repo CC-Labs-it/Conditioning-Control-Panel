@@ -349,13 +349,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
             StopFadeClock();
             StopTakingClicks();
-            GrowForExit();
+            // Only a native window clips at its edge. A stage slot already paints onto the full
+            // monitor. Moving it before the card's new margin is arranged jumps one frame up-left.
+            if (!Staged) GrowForExit();
             _exitScale = new ScaleTransform();
             _exitRotate = new RotateTransform();
             _exitShift = new TranslateTransform();
-            _card.RenderTransform = Deck != null   // WPF FlashLayer.cs:518-523: a leaving card eases out of its pose
-                ? new TransformGroup { Children = { DeckTurnMatrix, _deckScale, _deckRotate, _deckShift, _exitScale, _exitRotate, _exitShift } }
-                : new TransformGroup { Children = { _exitScale, _exitRotate, _exitShift } };
+            // Start at the pose actually on screen. Replacing it dropped the dwell zoom and
+            // Whirlpool scale on the first frame. The deck's existing pose still eases out below.
+            var pose = (TransformGroup)_card.RenderTransform!;
+            _card.RenderTransform = new TransformGroup { Children = { pose, _exitScale, _exitRotate, _exitShift } };
             BuildExitLayers(exit);
             Apply(FlashExit.Sample(exit));
             StartExitClock();
@@ -598,12 +601,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private void Apply(FlashExitSample s)
         {
-            // Avalonia's origin defaults to Center; WPF's pivot is (0.5, PivotY) of the rect.
-            _card.RenderTransformOrigin = new RelativePoint(0.5, s.PivotY, RelativeUnit.Relative);
             _exitScale!.ScaleX = s.ScaleX;
             _exitScale.ScaleY = s.ScaleY;
-            _exitRotate!.Angle = _motionRotate.Angle + s.RotationDeg;
-            _exitShift!.Y = s.OffsetY * _card.Bounds.Height;
+            _exitRotate!.Angle = s.RotationDeg;
+            // Melt stretches down from the top. Offset just that stretch so the hanging
+            // picture's existing tilt and zoom keep their centre pivot.
+            _exitShift!.Y = (s.OffsetY + (0.5 - s.PivotY) * (s.ScaleY - 1)) * _card.Bounds.Height;
             // TV off: the picture burns white as it collapses (FlashLayer: white at Whiten x alpha).
             _whiten.Opacity = Math.Clamp(s.Whiten, 0, 1);
             if (_redGhost != null && _cyanGhost != null)
