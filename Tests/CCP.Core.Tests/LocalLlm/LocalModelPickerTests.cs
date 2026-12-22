@@ -191,4 +191,17 @@ public sealed class LocalModelPickerTests
     public void ShippedCatalogOnAnEightGigabyteCardPicksCastor() => // 8151 MiB minus a 1000 MiB reserve
         Assert.Equal("castor-e4b-gguf", LocalModelPicker.Pick(LocalModelCatalog.Models,
             [Basalt, ExLlamaV3, LlamaCpp], 7151, 16384).Recommended!.Build.Id);
+
+    [Theory]
+    [InlineData(6683, "castor-e4b-gguf")]             // 8 GB llama.cpp-only
+    [InlineData(9736, "starry-ocean-12b-gguf")]       // 12 GB llama.cpp-only
+    [InlineData(13824, "meromero-26b-gguf")]          // 16 GB llama.cpp-only
+    [InlineData(22024, "dark-thoughts-v2-31b-gguf")]  // 24 GB llama.cpp-only
+    public void ShippedGgufTiersScaleAcrossTwelveSixteenAndTwentyFourGigabyteCards(int budget, string expected) =>
+        Assert.Equal(expected, LocalModelPicker.Pick(LocalModelCatalog.Models, [LlamaCpp], budget, 16384).Recommended!.Build.Id);
+
+    [Fact]
+    public void ModernTwentyFourGigabyteNvidiaStillPrefersExLlamaV3OverGgufOnTie() =>
+        Assert.Equal("dark-thoughts-v2-31b-exl3", LocalModelPicker.Pick(LocalModelCatalog.Models,
+            [ExLlamaV3, LlamaCpp], 22024, 16384).Recommended!.Build.Id);
 }

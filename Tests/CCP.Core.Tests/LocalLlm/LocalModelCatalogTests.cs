@@ -33,8 +33,8 @@ public sealed class LocalModelCatalogTests : IDisposable
         var builds = models.SelectMany(m => m.Builds).ToList();
 
         // Counts catch an entry the loader dropped.
-        Assert.Equal(6, models.Count);
-        Assert.Equal(7, builds.Count);
+        Assert.Equal(7, models.Count);
+        Assert.Equal(10, builds.Count);
         var ids = models.Select(m => m.Id).Concat(builds.Select(b => b.Id)).ToList();
         Assert.Equal(ids.Count, ids.Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.All(builds, b => Assert.Matches("^[0-9a-f]{40}$", b.Revision));
@@ -80,6 +80,12 @@ public sealed class LocalModelCatalogTests : IDisposable
     [InlineData("castor-e4b-gguf", 65536, 4413, true)]
     [InlineData("nyx-rp-9b-gguf", 16384, 5703, true)]
     [InlineData("nyx-rp-9b-gguf", 65536, 7287, true)]
+    [InlineData("starry-ocean-12b-gguf", 16384, 8600, false)]
+    [InlineData("starry-ocean-12b-gguf", 65536, 9500, false)]
+    [InlineData("meromero-26b-gguf", 16384, 13350, false)]
+    [InlineData("meromero-26b-gguf", 65536, 14450, false)]
+    [InlineData("dark-thoughts-v2-31b-gguf", 16384, 19450, false)]
+    [InlineData("dark-thoughts-v2-31b-gguf", 65536, 23550, false)]
     [InlineData("qwen4-35b-unbound-exl3", 16384, 18652, false)] // 16.75 GiB + 1500, without the n-gram file
     public void ShippedVramFigures(string buildId, int context, int mib, bool measured) =>
         Assert.Equal(new LocalVramPoint(context, mib, measured), Shipped(buildId).VramAt(context));

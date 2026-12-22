@@ -69,9 +69,12 @@ What the list shows:
 | Model | Roleplay score | Engine | Licence |
 |---|---|---|---|
 | [Dark Thoughts V2 31B](https://huggingface.co/s1arsky/Gemma-4-Dark-Thoughts-V2-31B-exl3-4.0bpw) | 69.7 | ExLlamaV3 | apache-2.0 |
+| [Dark Thoughts V2 31B](https://huggingface.co/mradermacher/Gemma-4-Dark-Thoughts-V2-31B-i1-GGUF) | 69.7 | llama.cpp | apache-2.0 |
 | [MeroMero 26B uncensored](https://huggingface.co/TornButter/G4-MeroMero-26B-A4B-it-uncensored-heretic-exl3-5bpw) | 68.1 | ExLlamaV3 | apache-2.0 |
+| [MeroMero 26B uncensored](https://huggingface.co/mradermacher/G4-MeroMero-26B-A4B-it-uncensored-heretic-i1-GGUF) | 68.1 | llama.cpp | apache-2.0 |
 | [Qwen4 35B Unbound v2.0](https://huggingface.co/giacomoferretti/Qwen4-35B-A3B-Unbound-v2.0-EXL3-3.65bpw-hq2-h6-ng8) | ≈ 66.9 | ExLlamaV3 | apache-2.0 |
 | [Qwen4 35B Unbound v2.0](https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-Basalt) | ≈ 66.9 | Basalt | apache-2.0 |
+| [Starry Ocean 12B Heretic](https://huggingface.co/mradermacher/G4-Starry-Ocean-12B-heretic-i1-GGUF) | 63.4 | llama.cpp | apache-2.0 |
 | [Gemma 4 12B StyleTune](https://huggingface.co/isogen/Gemma-4-12B-StyleTune-exl3-4bpw) | 58.1 | ExLlamaV3 | none listed |
 | [Castor E4B v1a](https://huggingface.co/BeaverAI/Castor-E4B-v1a-GGUF) | 48.6 | llama.cpp | none listed |
 | [Nyx-RP-9B V2 Preview](https://huggingface.co/Indexnusrefather/Nyx-RP-9B-V2-Preview) | 41.7 | llama.cpp | apache-2.0 |
@@ -80,17 +83,20 @@ What the list shows:
 |---|---|---|---|---|---|---|
 | 6 GB | Castor E4B v1a | 3.5 GB | 4.3 GB | - | - | 5.0 GB |
 | 8 GB | Nyx-RP-9B V2 Preview | 5.6 GB | 7.1 GB | - | - | 5.3 GB |
-| 8 GB | MeroMero 26B uncensored | ≈ 6.2 GB | ≈ 6.2 GB | ≈ 13.9 GB | ≈ 19.6 GB | 18.4 GB |
-| 8 GB | Qwen4 35B Unbound v2.0 | 6.2 GB | 6.2 GB | ≈ 11.0 GB | ≈ 16.7 GB | 36.2 GB |
+| 8 GB | MeroMero 26B uncensored (ExLlamaV3) | ≈ 6.2 GB | ≈ 6.2 GB | ≈ 13.9 GB | ≈ 19.6 GB | 18.4 GB |
+| 8 GB | Qwen4 35B Unbound v2.0 (ExLlamaV3) | 6.2 GB | 6.2 GB | ≈ 11.0 GB | ≈ 16.7 GB | 36.2 GB |
+| 12 GB | Starry Ocean 12B Heretic | ≈ 8.4 GB | ≈ 9.3 GB | - | - | 6.9 GB |
 | 12 GB | Gemma 4 12B StyleTune | ≈ 9.2 GB | ≈ 9.7 GB | - | - | 7.8 GB |
-| 12 GB | MeroMero 26B uncensored | ≈ 9.3 GB | ≈ 9.4 GB | ≈ 10.7 GB | ≈ 16.4 GB | 18.4 GB |
-| 12 GB | Qwen4 35B Unbound v2.0 | ≈ 9.4 GB | ≈ 9.5 GB | ≈ 7.8 GB | ≈ 13.5 GB | 36.2 GB |
-| 16 GB | MeroMero 26B uncensored | ≈ 13.3 GB | ≈ 13.4 GB | ≈ 6.7 GB | ≈ 12.4 GB | 18.4 GB |
-| 16 GB | Qwen4 35B Unbound v2.0 | ≈ 13.3 GB | ≈ 13.5 GB | ≈ 3.8 GB | ≈ 9.5 GB | 36.2 GB |
-| 24 GB | Dark Thoughts V2 31B | ≈ 19.2 GB | ≈ 21.6 GB | - | - | 17.7 GB |
-| 24 GB | MeroMero 26B uncensored | ≈ 19.9 GB | ≈ 20.5 GB | - | - | 18.4 GB |
-| 24 GB | Qwen4 35B Unbound v2.0 | ≈ 18.2 GB | ≈ 19.0 GB | - | - | 36.2 GB |
-| 24 GB | Qwen4 35B Unbound v2.0 | ≈ 21.6 GB | ≈ 22.2 GB | - | - | 32.0 GB |
+| 12 GB | MeroMero 26B uncensored (ExLlamaV3) | ≈ 9.3 GB | ≈ 9.4 GB | ≈ 10.7 GB | ≈ 16.4 GB | 18.4 GB |
+| 12 GB | Qwen4 35B Unbound v2.0 (ExLlamaV3) | ≈ 9.4 GB | ≈ 9.5 GB | ≈ 7.8 GB | ≈ 13.5 GB | 36.2 GB |
+| 16 GB | MeroMero 26B uncensored (llama.cpp) | ≈ 13.0 GB | ≈ 14.1 GB | - | - | 11.5 GB |
+| 16 GB | MeroMero 26B uncensored (ExLlamaV3) | ≈ 13.3 GB | ≈ 13.4 GB | ≈ 6.7 GB | ≈ 12.4 GB | 18.4 GB |
+| 16 GB | Qwen4 35B Unbound v2.0 (ExLlamaV3) | ≈ 13.3 GB | ≈ 13.5 GB | ≈ 3.8 GB | ≈ 9.5 GB | 36.2 GB |
+| 24 GB | Dark Thoughts V2 31B (ExLlamaV3) | ≈ 19.2 GB | ≈ 21.6 GB | - | - | 17.7 GB |
+| 24 GB | Dark Thoughts V2 31B (llama.cpp) | ≈ 19.0 GB | ≈ 23.0 GB | - | - | 15.6 GB |
+| 24 GB | MeroMero 26B uncensored (ExLlamaV3) | ≈ 19.9 GB | ≈ 20.5 GB | - | - | 18.4 GB |
+| 24 GB | Qwen4 35B Unbound v2.0 (ExLlamaV3) | ≈ 18.2 GB | ≈ 19.0 GB | - | - | 36.2 GB |
+| 24 GB | Qwen4 35B Unbound v2.0 (Basalt) | ≈ 21.6 GB | ≈ 22.2 GB | - | - | 32.0 GB |
 <!-- /models -->
 
 The RAM figures are for 16k. At 64k it is up to 1 GB more.
