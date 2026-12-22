@@ -109,6 +109,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ["personality"] = "CompanionPersonalityTab", ["permissions"] = "CompanionPermissionsTab", ["companionlinks"] = "CompanionLinksTab",
         };
 
+        /// <summary>Companion > AI, scrolled to the Local AI section: every "set up local AI" ends here.</summary>
+        internal void ShowLocalAi()
+        {
+            ShowTab("companionai");
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (Named<Controls.Companion.Pages.AiPage>("CompanionAiTab") is not { } page) return;
+                page.UpdateLayout();   // a first visit has no positions to scroll to yet
+                page.FindControl<Control>("LocalAi")?.BringIntoView();
+            });
+        }
+
         internal Control? TabRoot(string tab) => TabPanels.TryGetValue(tab, out var name) ? Named<Control>(name) : null;
 
         /// <summary>Keys that open a window or a service rather than a tab. ShowTab leaves the

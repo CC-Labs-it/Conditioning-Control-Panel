@@ -1943,15 +1943,10 @@ namespace ConditioningControlPanel.Avalonia
                 SeedCompanionTubeSeams();
                 CompanionEffects.Seed();
                 // WPF App.xaml.cs:554 / 2786 / 2816: legacy adapters route through the brain, a brain wipe also
-                // clears the legacy local transcript, and a Local user gets the model warmed up in the background.
+                // clears the legacy local transcript.
                 ConditioningControlPanel.Services.AIService.AiServiceStrategy.BrainProvider = () => Brain;
-                // WPF App.xaml.cs:573 (#1079): warm-up may bring up `ollama serve` (PATH lookup off Windows).
-                ConditioningControlPanel.Services.AIService.LocalAiService.EnsureServerRunning =
-                    host => ConditioningControlPanel.Services.AIService.OllamaSetupService.EnsureServerRunningAsync(host);
                 ConditioningControlPanel.Services.Companion.Brain.CompanionBrain.ClearLegacyLocalHistoryHook =
                     () => (Ai as ConditioningControlPanel.Services.AIService.AiServiceStrategy)?.ClearLocalHistory();
-                if (Ai is ConditioningControlPanel.Services.AIService.AiServiceStrategy strategy)
-                    _ = Task.Run(async () => { try { await strategy.WarmUpLocalAsync(); } catch (Exception ex) { Serilog.Log.Debug("WarmUpLocal: {E}", ex.Message); } });
 
                 // Guided tours (WPF App.Tutorial): the head's TutorialService behind the CoreTutorial
                 // seam every page already calls; PanicSurfaces "tour" ends a tour at once.
@@ -2121,6 +2116,7 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:3780-3781 starts the pending-outcome report + background update check during service
                 // init (then its own 500 ms), not after the first frame; this is the first point with a shell to own it.
                 _ = Platform.AppUpdater.StartupAsync(shell);
+                Platform.OllamaNotice.Start(shell);
                 Platform.AfterFirstFrame.Schedule(shell, StartRichPresence);
                 // Windows: the 7.4.7 T&C save, read once in the background 20 s after the first frame (TcLegacySaveReader).
                 Platform.AfterFirstFrame.Schedule(shell, Platform.TcLegacySaveReader.ScheduleAfterStart);
@@ -2745,12 +2741,9 @@ namespace ConditioningControlPanel.Avalonia
             try { (Platform.FriendsHead.Service as IDisposable)?.Dispose(); } catch { /* WPF App.OnExit: the friends poll stops */ }
             ReleaseAwarenessObserver();
             ReleasePrivacyLedger();
-            ExitStep("companion, AI and Ollama");
+            ExitStep("companion and AI");
             try { Brain?.Dispose(); } catch { /* WPF App.OnExit:6121; flushes the turn log */ }
-            try { Ai?.Dispose(); } catch { /* WPF App.OnExit:6250 (#629): unloads the local Ollama model */ }
-            // WPF App.OnExit:6336: only the `ollama serve` this app spawned; a user's own server is untouched.
-            try { ConditioningControlPanel.Services.AIService.OllamaSetupService.StopSpawnedServer(); }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Failed to stop spawned Ollama server"); }
+            try { Ai?.Dispose(); } catch { /* WPF App.OnExit:6250 */ }
             try { Platform.LocalAiHead.StopOnExit(); }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the local AI engine stop failed"); }
             ExitStep("haptics, overlays, games and webcam");

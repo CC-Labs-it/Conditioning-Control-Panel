@@ -43,7 +43,7 @@
          this is wiring.
 
          Nothing is dropped. The four provider radios, the cloud status
-         line, Ollama model/host + Setup + Test, the BYO endpoint/key/model
+         line, the way to local AI, the BYO endpoint/key/model
          + sampler + test, the daily request limit, and the live actions
          feed all live in this one drawer.
 
@@ -179,32 +179,13 @@
                 </WrapPanel>
             </StackPanel>
 
-            <!-- ========== LOCAL (OLLAMA) ========== -->
+            <!-- ========== LOCAL (set up in LocalAiSection) ========== -->
             <StackPanel IsVisible="{ReflectionBinding Provider, Converter={StaticResource CmpEnumToVis}, ConverterParameter=LocalOllama}">
                 <TextBlock Text="{ReflectionBinding #Root.Strings.LocGroupLocal}" Theme="{StaticResource CmpZ7GroupTitleStyle}"/>
-                <Grid Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="10"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="{ReflectionBinding #Root.Strings.LocFieldOllamaModel}" Theme="{StaticResource CmpFieldLabelStyle}"/>
-                        <TextBox Theme="{StaticResource CmpFieldBoxStyle}" Text="{ReflectionBinding OllamaModel, Mode=TwoWay}"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="{ReflectionBinding #Root.Strings.LocFieldOllamaHost}" Theme="{StaticResource CmpFieldLabelStyle}"/>
-                        <TextBox Theme="{StaticResource CmpFieldBoxStyle}" Text="{ReflectionBinding OllamaHost, Mode=TwoWay}"/>
-                    </StackPanel>
-                </Grid>
                 <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
                     <Button Theme="{StaticResource CmpGrayButtonStyle}"
                             Command="{ReflectionBinding SetupLocalCommand}">
                         <TextBlock Text="{ReflectionBinding #Root.Strings.LocBtnSetupLocal}"/>
-                    </Button>
-                    <Button Theme="{StaticResource CmpGrayButtonStyle}"
-                            Command="{ReflectionBinding TestConnectionCommand}">
-                        <TextBlock Text="{ReflectionBinding #Root.Strings.LocBtnTest}"/>
                     </Button>
                 </WrapPanel>
             </StackPanel>

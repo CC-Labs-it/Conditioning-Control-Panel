@@ -322,30 +322,27 @@ public sealed class LocalProvidersTests
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var service = FreshSettings();
+        var oldUnprotect = OpenAiCompatibleService.ApiKeyUnprotect;
         var (listener, baseUrl, hits) = StartFake();
         try
         {
+            OpenAiCompatibleService.ApiKeyUnprotect = raw => raw;
             var vm = new EngineRoomVm(new Border());
             vm.Provider = Mode.LocalOllama;
             Assert.Equal(AiProviderType.Local, CoreSettings.Current.CompanionPrompt.AiProvider);
             Assert.True(CoreSettings.Current.AiChatEnabled);
 
-            vm.OllamaHost = "localhost:11434";
-            Assert.Equal("localhost:11434", CoreSettings.Current.CompanionPrompt.AiOllamaHost);
-            vm.OllamaHost = "http://[garbage";
-            Assert.Equal("localhost:11434", CoreSettings.Current.CompanionPrompt.AiOllamaHost);
-            Assert.False(vm.IsHealthy);
-            vm.OllamaHost = "  ";
-            Assert.Equal("", CoreSettings.Current.CompanionPrompt.AiOllamaHost);
-            vm.OllamaHost = baseUrl.Replace("http://", "") + "/";
-            Assert.Equal(baseUrl.Replace("http://", "") + "/", CoreSettings.Current.CompanionPrompt.AiOllamaHost);
+            vm.Provider = Mode.Custom;
+            vm.CustomEndpoint = baseUrl + "/v1";
+            vm.CustomModel = "m";
+            CoreSettings.Current.CompanionPrompt.OpenAiCompatibleApiKey = "sk-test";
             await vm.TestConnectionAsync();
             Assert.True(vm.IsHealthy, vm.StatusLine);
             Assert.StartsWith(Loc.Get("label_status_connected"), vm.StatusLine);
             // The drawer draws the leading ● as an icon and wraps the rest (WPF EngineRoomDrawer.xaml:89).
             Assert.Equal("●", vm.StatusGlyph);
             Assert.Equal(vm.StatusLine.Substring(1).TrimStart(), vm.StatusText);
-            lock (hits) Assert.Contains(hits, h => h.Path == "/api/tags");
+            lock (hits) Assert.DoesNotContain(hits, h => h.Path.StartsWith("/api/"));   // nothing asks for Ollama
 
             vm.Provider = Mode.Off;
             Assert.False(CoreSettings.Current.AiChatEnabled);
@@ -360,6 +357,7 @@ public sealed class LocalProvidersTests
         finally
         {
             listener.Stop();
+            OpenAiCompatibleService.ApiKeyUnprotect = oldUnprotect;
             CoreSettings.ServiceProvider = null;
         }
     });
@@ -432,13 +430,13 @@ public sealed class LocalProvidersTests
             CoreSettings.Current.CompanionPrompt.AiProvider = AiProviderType.OpenAiCompatible;
             CoreSettings.Current.CompanionPrompt.DailyRequestLimit = 10;
             CoreSettings.Current.AvatarEnabled = !hero.IsCompanionShown;
-            CoreSettings.Current.CompanionPrompt.AiModel = "changed-model";
+            CoreSettings.Current.CompanionPrompt.OpenAiCompatibleModel = "changed-model";
             try { await Answer("BtnOk"); }
             finally { AvApp.Ai = ai; }
             Assert.True(chat.IsAttached);
             Assert.Equal(0, attention.Fraction);
             Assert.Equal(CoreSettings.Current.AvatarEnabled, hero.IsCompanionShown);
-            Assert.Equal("changed-model", engine.OllamaModel);
+            Assert.Equal("changed-model", engine.CustomModel);
             Assert.Equal(0, AvApp.Brain.Session.Count);
             Assert.False(File.Exists(sessionPath) && File.ReadAllText(sessionPath).Contains("purple ribbon"));
             Assert.Contains(memory.GetFacts(), f => f.Text == "likes purple ribbons");
