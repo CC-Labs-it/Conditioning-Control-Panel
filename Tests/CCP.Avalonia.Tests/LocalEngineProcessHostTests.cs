@@ -168,11 +168,11 @@ public sealed class LocalEngineProcessHostTests : IDisposable
     {
         await WithTheAppsEngineBehindAProxy(() =>
         {
-            LocalEngineHead.StopOnExit();
-            Assert.Equal(EngineState.Stopped, LocalEngineHead.Supervisor.Status.State);
+            LocalAiHead.StopOnExit();
+            Assert.Equal(EngineState.Stopped, LocalAiHead.Supervisor.Status.State);
         });
         var source = File.ReadAllText(Path.Combine(SourceRoots.RepoRoot, "CCP.Avalonia", "App.axaml.cs"));
-        Assert.Contains("try { Platform.LocalEngineHead.StopOnExit(); }",
+        Assert.Contains("try { Platform.LocalAiHead.StopOnExit(); }",
             source[source.IndexOf("private void OnDesktopExit", StringComparison.Ordinal)..]);
     }
 
@@ -194,13 +194,13 @@ public sealed class LocalEngineProcessHostTests : IDisposable
             var launch = OperatingSystem.IsWindows()
                 ? new EngineLaunch(Path.Combine(Environment.SystemDirectory, "ping.exe"), new[] { "-n", "300", "127.0.0.1" }, new Dictionary<string, string>(), Path.GetTempPath(), health)
                 : new EngineLaunch("/bin/sleep", new[] { "300" }, new Dictionary<string, string>(), Path.GetTempPath(), health);
-            Assert.Equal(EngineState.Ready, (await LocalEngineHead.Supervisor.StartAsync(launch).WaitAsync(Patience)).State);
+            Assert.Equal(EngineState.Ready, (await LocalAiHead.Supervisor.StartAsync(launch).WaitAsync(Patience)).State);
             whenReady();
         }
         finally
         {
             HttpClient.DefaultProxy = proxy;
-            await LocalEngineHead.Supervisor.StopAsync().WaitAsync(Patience);
+            await LocalAiHead.Supervisor.StopAsync().WaitAsync(Patience);
         }
     }
 

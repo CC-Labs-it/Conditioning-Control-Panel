@@ -37,6 +37,18 @@ namespace ConditioningControlPanel.Models
         /// </summary>
         public string AiModel { get; set; } = "qwen3.5:latest";
 
+        // -------- CCP's own local engine (LocalAiManager). WPF reads none of these. --------
+        /// <summary>The user's switch: false keeps the engine off while Local is the chosen provider.</summary>
+        public bool LocalAiEnabled { get; set; } = true;
+
+        /// <summary>Id of the chosen catalog build. Null: the recommended one.</summary>
+        public string? LocalAiBuild { get; set; }
+
+        public int LocalAiContext { get; set; } = 16384;
+
+        /// <summary>VRAM the model must leave free for other programs.</summary>
+        public int LocalAiReserveMib { get; set; } = 1024;
+
         /// <summary>
         /// Base URL of the local Ollama HTTP server.
         /// </summary>
@@ -378,6 +390,10 @@ FREQUENCY RULE:
                 UseCustomPrompt = UseCustomPrompt,
                 AiProvider = AiProvider,
                 AiModel = AiModel,
+                LocalAiEnabled = LocalAiEnabled,
+                LocalAiBuild = LocalAiBuild,
+                LocalAiContext = LocalAiContext,
+                LocalAiReserveMib = LocalAiReserveMib,
                 AiOllamaHost = AiOllamaHost,
                 OpenAiCompatibleEndpoint = OpenAiCompatibleEndpoint,
                 OpenAiCompatibleApiKey = OpenAiCompatibleApiKey,

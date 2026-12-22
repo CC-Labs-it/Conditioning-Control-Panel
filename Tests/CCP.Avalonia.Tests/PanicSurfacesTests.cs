@@ -335,6 +335,7 @@ public sealed class PanicSurfacesTests
         "companion-conversation",
         "mantra-chant",
         "ai-followups",
+        "local-ai",
         "blink-trainer",
         "shell-hero",
         "camera",

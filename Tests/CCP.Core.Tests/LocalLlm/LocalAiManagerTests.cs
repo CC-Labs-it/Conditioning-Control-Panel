@@ -1,0 +1,403 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Content;
+using ConditioningControlPanel.Services.LocalLlm;
+using Xunit;
+
+namespace CCP.Core.Tests.LocalLlm;
+
+/// <summary>Driven as the page drives it: a fake GPU, engine, process and network, and the real supervisor.</summary>
+public sealed class LocalAiManagerTests : IAsyncLifetime
+{
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    private static readonly string ModelSha = Convert.ToHexString(SHA256.HashData(new byte[1000])).ToLowerInvariant();
+    private static readonly LocalModel[] Models =
+    [
+        Model("small", LocalEngineKind.LlamaCpp, 4000, 40), Model("big", LocalEngineKind.LlamaCpp, 9000, 60),
+        Model("exl3", LocalEngineKind.ExLlamaV3, 4000, 90),
+    ];
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "ccp-local-ai-" + Guid.NewGuid().ToString("N"));
+    private readonly AppSettings _settings = new() { AiChatEnabled = true };
+    private readonly FakePc _pc = new();
+    private readonly FakeEngine _engine = new();
+    private readonly FakeHost _host = new();
+    private readonly FakeNet _net = new();
+    private readonly List<LocalAiManager> _all = [];
+
+    private static LocalModel Model(string id, LocalEngineKind engine, int mib, double score, int maxContext = 40000) => new(id, id, maxContext,
+        [new(id, engine, "me/" + id, new string('a', 40), [new(16384, mib, true), new(65536, mib + 1000, true)], [new("m.gguf", 1000, ModelSha)])], score);
+
+    private LocalAiManager Create(bool mayRun = true, long free = long.MaxValue, LocalModel[]? models = null)
+    {
+        var manager = new LocalAiManager([_engine], models ?? Models, _pc, new EngineSupervisor(_host, new HttpClient(_net),
+                new EngineTimings { PollInterval = TimeSpan.FromMilliseconds(5), HealthTimeout = TimeSpan.FromMilliseconds(20), CheckInterval = TimeSpan.FromMilliseconds(50) }),
+            new HttpClient(_net), () => _settings, () => { }, _root, () => mayRun)
+            { SettleTime = TimeSpan.FromMilliseconds(150), PollInterval = TimeSpan.FromMilliseconds(10), Free = _ => free };
+        _all.Add(manager);
+        return manager;
+    }
+
+    public LocalAiManagerTests()
+    {
+        _settings.CompanionPrompt.AiProvider = AiProviderType.Local;
+        _settings.CompanionPrompt.LocalAiReserveMib = 1000;
+    }
+
+    public ValueTask InitializeAsync() => default;
+    public async ValueTask DisposeAsync()
+    {
+        _net.Hold = null;
+        foreach (var manager in _all) await manager.CloseAsync().WaitAsync(Patience);
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+    }
+
+    private void Install(string id)
+    {
+        var folder = Path.Combine(_root, "local-models", $"{id}-{new string('a', 40)}");
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "m.gguf"), new byte[1000]);
+        _engine.Installed = true;
+    }
+
+    private static Task Ready(LocalAiManager manager) => Until(() => manager.Source.Current != null);
+    private static async Task Until(Func<bool> done)
+    {
+        using var limit = new CancellationTokenSource(Patience);
+        while (!done()) await Task.Delay(5, limit.Token);
+    }
+
+    [Theory]
+    [InlineData(8000L, 12000L, 7000L, false, "small")]   // free minus the reserve
+    [InlineData(null, 12000L, 11000L, true, "big")]      // no free size: the card's total
+    [InlineData(null, null, null, true, null)]           // nothing known: no recommendation
+    public async Task TheBudgetFollowsWhatIsKnown(long? free, long? total, long? budget, bool estimated, string? recommended)
+    {
+        _pc.Card = _pc.Card with { FreeVramMib = free, TotalVramMib = total };
+        var manager = Create();
+        await manager.RefreshAsync();
+        Assert.Equal(recommended, manager.Snapshot().Recommended?.Build.Id);
+
+        manager.Choose("small");
+        var now = manager.Snapshot();
+        Assert.Equal("small", now.Selected!.Build.Id);
+        Assert.Equal(new LocalVramFigure(4000, false, budget - 4000, estimated), now.Vram);
+        // It scores best and would fit, but nothing here can run it.
+        Assert.Equal(LocalBuildVerdict.EngineNotAllowed, now.Options.Single(o => o.Build.Id == "exl3").Verdict);
+    }
+
+    [Fact]
+    public async Task OurOwnEngineDoesNotCountAsUsedVram()
+    {
+        Install("big");
+        var manager = Create();
+        manager.SettingsChanged();
+        await Ready(manager);
+        _pc.Card = _pc.Card with { FreeVramMib = 3000 };   // 12000 minus the 9000 it holds
+        await manager.RefreshAsync();
+        Assert.Equal("big", manager.Snapshot().Recommended!.Build.Id);
+        Assert.Equal(2000, manager.Snapshot().Vram!.LeftMib);
+    }
+
+    [Fact]
+    public async Task RunsOnlyWhileLocalIsChosenAndAModelIsInstalled()
+    {
+        var manager = Create();
+        manager.SettingsChanged();
+        await Until(() => _pc.Reads > 0);
+        await Task.Delay(100);
+        Assert.Empty(_host.All);
+
+        Install("big");
+        manager.Start();
+        await Ready(manager);
+        Assert.Equal(("big", 16384), (manager.Source.Current!.Model, manager.Source.Current.ContextTokens));
+
+        _settings.CompanionPrompt.AiProvider = AiProviderType.Cloud;
+        manager.SettingsChanged();
+        await Until(() => _host.Alive == 0);
+        Assert.Null(manager.Source.Current);
+    }
+
+    [Fact]
+    public async Task ASliderDragRestartsOnceWithTheLastValue()
+    {
+        Install("big");
+        var manager = Create();
+        manager.Choose("big");
+        await Ready(manager);
+        for (var context = 17000; context <= 60000; context += 1000)
+        {
+            manager.SetContext(context);
+            await Task.Delay(5);   // a drag lasts longer than the settle time
+        }
+        manager.SetReserve(500);
+        Assert.Equal(40000, manager.Snapshot().Context);   // the model's own limit
+        await Until(() => _host.All.Count == 2 && manager.Source.Current != null);
+        await Task.Delay(300);
+        Assert.Equal((2, 1, 40000, 500), (_host.All.Count, _host.Alive, manager.Source.Current!.ContextTokens, _engine.LastReserveMib));
+    }
+
+    [Fact]
+    public async Task RaisingReservePastFitUnpinsAndStopsOversizedModel()
+    {
+        Install("big");
+        var manager = Create();
+        manager.Choose("big");
+        await Ready(manager);
+        Assert.Equal(1000, _engine.LastReserveMib);
+
+        // Card has 12000 MiB, "big" needs 9000 MiB: raising reserve to 4000 leaves 8000 < 9000.
+        manager.SetReserve(4000);
+        Assert.Null(_settings.CompanionPrompt.LocalAiBuild);
+        await Until(() => _host.Alive == 0);
+        Assert.Null(manager.Source.Current);
+        Assert.Single(_host.All);
+
+        // Lowering reserve while an oversized build is explicitly chosen keeps the choice pinned.
+        manager.Choose("big");
+        manager.SetReserve(3500);
+        Assert.Equal("big", _settings.CompanionPrompt.LocalAiBuild);
+    }
+
+    [Fact]
+    public async Task ModelsWithSmallerMaxContextStayUsableAndClamped()
+    {
+        var shortModel = Model("short8k", LocalEngineKind.LlamaCpp, 4000, 50, maxContext: 8192);
+        var manager = Create(models: [shortModel]);
+        await manager.RefreshAsync();
+        var now = manager.Snapshot();
+        Assert.Equal(8192, now.Context);
+        Assert.Equal(LocalBuildVerdict.Fits, now.Selected!.Verdict);
+        manager.SetContext(8192);
+        Assert.Equal(8192, _settings.CompanionPrompt.LocalAiContext);
+    }
+
+    [Fact]
+    public async Task OverlappingStartsAndStopsNeverRunTwoAndEndInTheLastOne()
+    {
+        Install("big");
+        Install("small");
+        var manager = Create();
+        for (var i = 0; i < 40; i++)
+        {
+            manager.Choose(i % 2 == 0 ? "big" : "small");
+            if (i % 3 == 0) manager.Stop(); else manager.Start();
+            await Task.Delay(i % 4);
+        }
+        manager.Choose("small");
+        manager.Start();
+        await Until(() => manager.Source.Current?.Model == "small");
+        await Task.Delay(300);
+        Assert.Equal((1, 1, "small"), (_host.Alive, _host.MostAlive, manager.Source.Current?.Model));
+    }
+
+    [Fact]
+    public async Task ASecondCopyOfTheAppStartsAndDownloadsNothing()
+    {
+        Install("big");
+        var first = Create();
+        first.SettingsChanged();
+        await Ready(first);
+        var second = Create();
+        second.SettingsChanged();
+        await Until(() => second.Snapshot().InUseElsewhere);
+        await second.DownloadAsync("small");
+        Assert.Equal((1, 0), (_host.All.Count, _net.Downloads));
+
+        await first.CloseAsync();
+        second.Start();
+        await Ready(second);
+    }
+
+    [Fact]
+    public async Task ADownloadInstallsBothPartsAndStartsTheModel()
+    {
+        var manager = Create();
+        await manager.RefreshAsync();
+        Assert.Equal(1500, manager.DownloadBytes(Models[0].Builds[0]));
+        await manager.DownloadAsync("small").WaitAsync(Patience);
+        Assert.Equal(new LocalDownloadState("small", new(1500, 1500), false), manager.Snapshot().Download);
+        await Ready(manager);
+        Assert.Equal("small", manager.Source.Current!.Model);
+    }
+
+    [Fact]
+    public async Task AFullDiskIsToldBeforeTheFirstByte()
+    {
+        var manager = Create(free: 1400);
+        await manager.DownloadAsync("small").WaitAsync(Patience);
+        Assert.Equal(DownloadFailure.DiskFull, Assert.IsType<DownloadException>(manager.Snapshot().Download!.Error).Reason);
+        Assert.False(_engine.Installed);
+        Assert.Equal(0, _net.Downloads);
+    }
+
+    [Fact]
+    public async Task PanicStopsADownloadAndTheEngineUntilTheUserActs()
+    {
+        Install("big");
+        _net.Hold = new();
+        var manager = Create();
+        manager.SettingsChanged();
+        await Ready(manager);
+        var download = manager.DownloadAsync("small");
+        await Until(() => _net.Downloads == 1);
+
+        manager.Panic();
+        Assert.Null(manager.Source.Current);
+        await download.WaitAsync(Patience);
+        Assert.Equal((false, null), (manager.Snapshot().Download!.Active, manager.Snapshot().Download!.Error));
+        await Until(() => _host.Alive == 0);
+        manager.SettingsChanged();   // the panic's own settings save
+        await Task.Delay(300);
+        Assert.Single(_host.All);
+
+        manager.Start();
+        await Ready(manager);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PanicAndExitWinFromAStartInProgress(bool exit)
+    {
+        Install("big");
+        for (var wait = 0; wait < 30; wait++)
+        {
+            var manager = Create();
+            manager.Start();
+            await Task.Delay(wait % 10);
+            if (exit) await manager.CloseAsync().WaitAsync(Patience); else manager.Panic();
+            await Task.Delay(20);
+            await Until(() => _host.Alive == 0);
+            Assert.Null(manager.Source.Current);
+            await manager.CloseAsync().WaitAsync(Patience);
+        }
+    }
+
+    [Fact]
+    public async Task ASandboxStartsAndDownloadsNothing()
+    {
+        Install("big");
+        var manager = Create(mayRun: false);
+        manager.Start();
+        await manager.DownloadAsync("small");
+        await Task.Delay(200);
+        Assert.Equal((0, 0), (_host.All.Count, _net.Downloads));
+        Assert.False(File.Exists(Path.Combine(_root, "local-ai.lock")));
+    }
+
+    [Fact]
+    public async Task ReadsTheHardwareOnlyWhileSomeoneWatches()
+    {
+        var manager = Create();
+        using (manager.Watch())
+        using (manager.Watch())
+            await Until(() => _pc.Reads >= 3);
+        await Task.Delay(100);
+        var reads = _pc.Reads;
+        await Task.Delay(100);
+        Assert.Equal(reads, _pc.Reads);
+    }
+
+    [Fact]
+    public async Task AStuckServerIsReplacedAfterAReplyTimedOut()
+    {
+        Install("big");
+        var manager = Create();
+        manager.SettingsChanged();
+        await Ready(manager);
+        _net.Healthy = false;
+        manager.Source.ReportTimeout();
+        await Until(() => _host.All.Count == 2);
+        _net.Healthy = true;
+        await Ready(manager);
+        Assert.Equal(1, _host.Alive);
+    }
+
+    [Fact]
+    public void ACloneKeepsTheChoices()
+    {
+        var copy = new CompanionPromptSettings { LocalAiEnabled = false, LocalAiBuild = "x", LocalAiContext = 32768, LocalAiReserveMib = 7 }.Clone();
+        Assert.Equal((false, "x", 32768, 7), (copy.LocalAiEnabled, copy.LocalAiBuild, copy.LocalAiContext, copy.LocalAiReserveMib));
+    }
+
+    private sealed class FakePc : IHardwareProbe
+    {
+        public volatile int Reads;
+        public GpuInfo Card = new(GpuVendor.Nvidia, "card", 12000, 12000, false, false);
+        public Task<HardwareReport> ReadAsync()
+        {
+            Interlocked.Increment(ref Reads);
+            return Task.FromResult(new HardwareReport(HostOs.Linux, [Card], 32000, 16000));
+        }
+    }
+
+    private sealed class FakeEngine : ILocalEngine
+    {
+        public volatile bool Installed;
+        public volatile int LastReserveMib;
+        public LocalEngineKind Kind => LocalEngineKind.LlamaCpp;
+        public IReadOnlyList<DownloadFile> PackagesFor(HardwareReport pc) => [new("https://engine.invalid/e.zip", "e.zip", 500)];
+        public bool IsInstalled(HardwareReport pc) => Installed;
+        public Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress, CancellationToken ct)
+        {
+            Installed = true;
+            return Task.CompletedTask;
+        }
+        public LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib)
+        {
+            LastReserveMib = reserveMib;
+            return new(new EngineLaunch(Path.GetFullPath("engine"), [], new Dictionary<string, string>(), modelFolder, new Uri($"http://127.0.0.1:{port}/health")),
+                new LocalEndpoint(new Uri($"http://127.0.0.1:{port}/v1"), "key", build.Id, context));
+        }
+    }
+
+    private sealed class FakeHost : IEngineProcessHost
+    {
+        private readonly List<FakeProcess> _all = [];
+        public int MostAlive;
+        public IReadOnlyList<FakeProcess> All { get { lock (_all) return _all.ToList(); } }
+        public int Alive => All.Count(p => !p.Exited.IsCompleted);
+        public IEngineProcess Start(EngineLaunch launch)
+        {
+            var process = new FakeProcess();
+            lock (_all) { _all.Add(process); MostAlive = Math.Max(MostAlive, Alive); }
+            return process;
+        }
+    }
+
+    private sealed class FakeProcess : IEngineProcess
+    {
+        private readonly TaskCompletionSource<int> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<int> Exited => _exited.Task;
+        public IReadOnlyList<string> OutputTail => [];
+        public void MarkReady() { }
+        public async Task StopAsync(TimeSpan grace) { await Task.Delay(5); _exited.TrySetResult(0); }
+    }
+
+    /// <summary>The server's health check, and Hugging Face.</summary>
+    private sealed class FakeNet : HttpMessageHandler
+    {
+        public volatile bool Healthy = true;
+        public volatile TaskCompletionSource? Hold;
+        public volatile int Downloads;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.IsLoopback)
+                return Healthy ? new(HttpStatusCode.OK) : throw new HttpRequestException("frozen");
+            Interlocked.Increment(ref Downloads);
+            if (Hold is { } hold) await hold.Task.WaitAsync(ct);
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[1000]) };
+        }
+    }
+}
