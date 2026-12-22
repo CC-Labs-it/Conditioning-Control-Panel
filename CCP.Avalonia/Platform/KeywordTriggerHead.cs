@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Content;
+using ConditioningControlPanel.Services.LocalLlm;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using Serilog;
 
@@ -114,10 +115,18 @@ internal static class KeywordTriggerHead
         {
             var s = CoreSettings.Current;
             if (_ocrSuspended || (OcrSource == null && !WindowsOcrSource.Available && ScreenOcrService.Linux.Value == null)) { _ocr?.Stop(); return; }
-            _ocr ??= CreateOcrScanner(Engine);
+            if (_ocr == null)
+            {
+                _ocr = CreateOcrScanner(Engine);
+                LocalModelActivity.Shared.Changed += SyncOcrPause;
+                SyncOcrPause();
+            }
             _ocr.Sync(s.KeywordTriggersEnabled && Engine.IsActive, s.ScreenOcrEnabled, s.ScreenOcrIntervalMs);
         }
     }
+
+    // Apart from _ocrSuspended, so a reply's end never lifts a panic suspension, nor a panic recovery a reply's pause.
+    private static void SyncOcrPause() { lock (_ocrGate) _ocr?.SetPaused(LocalModelActivity.Shared.IsWriting); }
 
     // WPF MainWindow.xaml.cs:1157 (fallback stops the scanner off the UI thread) and :1192-1206 (queued restart,
     // only with master, screen read and access). The generation keeps an older queued recovery from
