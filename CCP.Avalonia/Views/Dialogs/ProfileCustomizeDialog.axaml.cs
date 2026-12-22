@@ -5,7 +5,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
-using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
@@ -77,7 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             _history = new ProfileStudioDraft(shelfFile);
             _cardWidth = cardWidth;
             _cardHeight = cardHeight;
-            AvaloniaXamlLoader.Load(this);
+            InitializeComponent();
 
             T C<T>(string name) where T : Control => this.FindControl<T>(name)!;
             _bannerHost = C<WrapPanel>("BannerHost");
