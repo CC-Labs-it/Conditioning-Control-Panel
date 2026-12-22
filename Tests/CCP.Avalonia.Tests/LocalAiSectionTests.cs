@@ -213,8 +213,8 @@ public sealed class LocalAiSectionTests : IDisposable
         var window = Show(section);
         try
         {
-            // 2 GB of engine to fetch and 3 GB of it unpacked.
-            var needed = Size(Small.DownloadBytes + 5_000_000_000);
+            // 3 GB of unpacked engine next to the model. The engine's 2 GB download is gone by then.
+            var needed = Size(Small.DownloadBytes + 3_000_000_000);
             Assert.Equal(full ? Loc.GetF("local_ai_disk_detail", needed) : $"{Loc.Get("local_ai_missing_detail")} {Loc.GetF("local_ai_space_fmt", needed)}", Text(section, "StatusDetail"));
             if (!full) Assert.Equal(Loc.GetF("local_ai_btn_download_fmt", Size(Small.DownloadBytes + 2_000_000_000)), ButtonText(section));
             Picture(window, full ? "disk-engine" : "space");
@@ -514,6 +514,34 @@ public sealed class LocalAiSectionTests : IDisposable
             Assert.Null(_settings.CompanionPrompt.LocalAiBuild);
         }
         finally { window.Close(); }
+    });
+
+    [Theory, InlineData(true), InlineData(false)]
+    public Task PickingADownloadedModelChoosesItOnlyWhenItsEngineIsThere(bool engine) => OnUi(async () =>
+    {
+        LocalModel Tiny(string id) => new(id, id, 40000, [new(id, LocalEngineKind.LlamaCpp, "me/" + id, "r", [new(16384, 4000, true)], [new("m.gguf", 3)])]);
+        var root = Directory.CreateTempSubdirectory("ccp-local-ai-").FullName;
+        File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(root, "local-models", "second-r")).FullName, "m.gguf"), new byte[3]);
+        var http = new HttpClient(new NoNet());
+        var manager = new LocalAiManager([new FakeEngine { Installed = engine }], [Tiny("first"), Tiny("second")], _pc, new EngineSupervisor(new NoHost(), http), http,
+            () => _settings, () => { }, root, () => false);
+        _settings.CompanionPrompt.LocalAiBuild = "first";
+        await manager.RefreshAsync();
+        var section = new LocalAiSection(manager);
+        var window = Show(section);
+        try
+        {
+            Rows(section, "ModelList").Single(r => AutomationProperties.GetName(r)!.StartsWith("second")).IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(engine ? "second" : "first", _settings.CompanionPrompt.LocalAiBuild);
+            Assert.Contains("second", Text(section, "StatusTitle"));
+            Assert.Equal(engine ? Loc.Get("btn_start") : Loc.GetF("local_ai_btn_download_fmt", Size(2_000_000_000)), ButtonText(section));
+        }
+        finally
+        {
+            window.Close();
+            Directory.Delete(root, true);
+        }
     });
 
     [Fact]

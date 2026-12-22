@@ -143,11 +143,17 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     public long? DownloadBytes(LocalModelBuild build) => _reading is not { } reading ? null
         : FileSetDownloader.NeededBytes(ModelFiles(build), ModelFolder(build)) + EngineBytes(build, reading.Pc);
 
-    /// <summary>What a download of this build adds for its engine: bytes to fetch, and bytes on the disk afterwards. Both 0 when the
-    /// engine is installed. Null before the first hardware reading, or when no engine here runs the build.</summary>
-    public (long Download, long Unpacked)? EngineSize(LocalModelBuild build) =>
-        _reading is not { } reading || EngineFor(build, reading.Pc) is not { } engine ? null
-        : engine.IsInstalled(reading.Pc) ? (0, 0) : (EngineBytes(build, reading.Pc), engine.UnpackedBytes(reading.Pc));
+    /// <summary>Free bytes a download of this build needs at its fullest moment. Null before the first hardware reading.</summary>
+    public long? SpaceNeeded(LocalModelBuild build)
+    {
+        if (_reading is not { Pc: var pc }) return null;
+        var model = FileSetDownloader.NeededBytes(ModelFiles(build), ModelFolder(build));
+        if (EngineFor(build, pc) is not { } engine || engine.IsInstalled(pc)) return model;
+        // The unpacked engine lies next to the engine's whole download, and later, with that deleted, next to the model.
+        var left = engine.LeftToDownload(pc);
+        var there = engine.PackagesFor(pc)!.Sum(f => f.Size) - left;
+        return engine.UnpackedBytes(pc) + Math.Max(left, model - there);
+    }
 
     /// <summary>The terms a download of this build accepts for its engine. Empty when that is installed, or before the first hardware reading.</summary>
     public IReadOnlyList<string> EngineTerms(LocalModelBuild build) =>
@@ -268,6 +274,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             _wish = ReadWish();   // a save still on its way must not look like the user turning it on
             _running = null;
             CancelDownload();
+            if (_downloadState is { Error: not null }) _downloadState = null;   // older than the panic, so it must not hide it
         }
         _endpoint = null;
         _ = supervisor.StopAsync();
@@ -490,7 +497,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     {
         void Report(DownloadProgress progress, bool active = true, Exception? error = null, bool engine = false)
         {
-            _downloadState = new(buildId, progress, active, error, engine);
+            lock (_lock) _downloadState = new(buildId, progress, active, stop.IsCancellationRequested ? null : error, engine);   // with Panic, which clears an error
             Raise();
         }
 
@@ -503,8 +510,11 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             var build = models.SelectMany(m => m.Builds).First(b => b.Id == buildId.Split('@')[0]);   // every offload choice has the same files
             var engine = EngineFor(build, pc) ?? throw new InvalidOperationException($"No engine for {buildId} on this PC.");
 
+            // A killed app leaves them, and they would count as a full disk.
+            foreach (var folder in engines.SelectMany(e => e.Folders).Where(f => f.EndsWith(ILocalEngine.UnpackingSuffix, StringComparison.Ordinal))) Remove(folder);
+
             // Before the first byte: otherwise the engine downloads and only then the model turns out not to fit.
-            var needed = DownloadBytes(build)!.Value + (EngineSize(build)?.Unpacked ?? 0);
+            var needed = SpaceNeeded(build)!.Value;
             if (Free(root) is long free && free < needed)
                 throw new DownloadException(DownloadFailure.DiskFull, $"{needed} bytes needed, {free} free");
 

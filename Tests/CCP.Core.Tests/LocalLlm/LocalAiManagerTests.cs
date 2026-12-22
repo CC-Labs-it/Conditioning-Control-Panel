@@ -39,12 +39,12 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
     private static LocalModel Model(string id, LocalEngineKind engine, int mib, double score, int maxContext = 40000) => new(id, id, maxContext,
         [new(id, engine, "me/" + id, new string('a', 40), [new(16384, mib, true), new(65536, mib + 1000, true)], [new("m.gguf", 1000, ModelSha)])], score);
 
-    private LocalAiManager Create(bool mayRun = true, long free = long.MaxValue, LocalModel[]? models = null)
+    private LocalAiManager Create(bool mayRun = true, Func<long>? free = null, LocalModel[]? models = null)
     {
         var manager = new LocalAiManager([_engine], models ?? Models, _pc, new EngineSupervisor(_host, new HttpClient(_net),
                 new EngineTimings { PollInterval = TimeSpan.FromMilliseconds(5), HealthTimeout = TimeSpan.FromMilliseconds(20), CheckInterval = TimeSpan.FromMilliseconds(50) }),
             new HttpClient(_net), () => _read(), () => _save(), _root, () => mayRun)
-            { SettleTime = TimeSpan.FromMilliseconds(150), PollInterval = TimeSpan.FromMilliseconds(10), Free = _ => free };
+            { SettleTime = TimeSpan.FromMilliseconds(150), PollInterval = TimeSpan.FromMilliseconds(10), Free = _ => free?.Invoke() ?? long.MaxValue };
         _all.Add(manager);
         return manager;
     }
@@ -289,13 +289,10 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         var manager = Create();
         await manager.RefreshAsync();
         Assert.Equal(1500, manager.DownloadBytes(Models[0].Builds[0]));
-        Assert.Equal((500L, 300L), manager.EngineSize(Models[0].Builds[0]));
-        Assert.Null(manager.EngineSize(Models[2].Builds[0]));   // nothing here runs it
         await manager.DownloadAsync("small").WaitAsync(Patience);
         Assert.Equal(new LocalDownloadState("small", new(1500, 1500), false), manager.Snapshot().Download);
         await Ready(manager);
         Assert.Equal("small", manager.Source.Current!.Model);
-        Assert.Equal((0L, 0L), manager.EngineSize(Models[0].Builds[0]));
     }
 
     [Fact]
@@ -314,14 +311,63 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         Assert.False(manager.Snapshot().Download!.Progress.Unpacking);
     }
 
-    [Fact]
-    public async Task AFullDiskIsToldBeforeTheFirstByte()
+    // The unpacked engine takes 300. It lies next to the engine's download of 500, and later next to the model of 1000.
+    [Theory]
+    [InlineData(500, false, 1300)]   // the model is the larger one
+    [InlineData(500, true, 800)]     // the model is there: the engine's own download
+    [InlineData(200, false, 1000)]   // 300 of the engine's download is there, and goes before the model comes
+    public async Task AFullDiskIsToldBeforeTheFirstByteAndJustEnoughIsEnough(long engineLeft, bool hasModel, long needed)
     {
-        var manager = Create(free: 1799);   // 1500 to download and 300 for the unpacked engine
+        if (hasModel) Install("small");
+        (_engine.Installed, _engine.Left) = (false, engineLeft);
+        var free = needed - 1;
+        var manager = Create(free: () => free);
         await manager.DownloadAsync("small").WaitAsync(Patience);
         Assert.Equal(DownloadFailure.DiskFull, Assert.IsType<DownloadException>(manager.Snapshot().Download!.Error).Reason);
-        Assert.False(_engine.Installed);
-        Assert.Equal(0, _net.Downloads);
+        Assert.Equal((false, 0), (_engine.Installed, _net.Downloads));
+        Assert.Equal(needed, manager.SpaceNeeded(Models[0].Builds[0]));
+
+        free = needed;
+        await manager.DownloadAsync("small").WaitAsync(Patience);
+        Assert.Null(manager.Snapshot().Download!.Error);
+        Assert.True(_engine.Installed);
+    }
+
+    [Fact]
+    public async Task WhatAKilledUnpackingLeftGoesBeforeTheDiskCheckAndThePartialDownloadStays()
+    {
+        var (unpacking, download) = (Engine("engine-1.unpacking"), Engine("engine-1.download"));
+        _engine.Has = [unpacking, download];
+        var manager = Create(free: () => Directory.Exists(unpacking) ? 0 : 5000);
+        await manager.DownloadAsync("small").WaitAsync(Patience);
+        Assert.Null(manager.Snapshot().Download!.Error);
+        Assert.Equal((false, true), (Directory.Exists(unpacking), Directory.Exists(download)));
+    }
+
+    [Fact]
+    public async Task APanicClearsAnOlderDownloadErrorButNotALaterOne()
+    {
+        var manager = Create(free: () => 0);
+        await manager.DownloadAsync("small").WaitAsync(Patience);
+        Assert.NotNull(manager.Snapshot().Download!.Error);
+        manager.Panic();
+        Assert.Equal((true, null), (manager.Snapshot().Panicked, manager.Snapshot().Download));
+
+        await manager.DownloadAsync("small").WaitAsync(Patience);
+        Assert.NotNull(manager.Snapshot().Download!.Error);
+    }
+
+    [Fact]
+    public async Task ADownloadThatFailsAfterThePanicStoppedItLeavesNoError()
+    {
+        _engine.Hold = new();
+        var manager = Create();
+        var download = manager.DownloadAsync("small");
+        await Until(() => manager.Snapshot().Download is { Progress.Unpacking: true });
+        manager.Panic();
+        _engine.Hold.SetException(new IOException("disk full"));
+        await download.WaitAsync(Patience);
+        Assert.Equal((false, null), (manager.Snapshot().Download!.Active, manager.Snapshot().Download!.Error));
     }
 
     [Fact]
@@ -451,7 +497,6 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         var manager = Create();
         await manager.RefreshAsync();
         Assert.Equal(1200, manager.DownloadBytes(Models[0].Builds[0]));
-        Assert.Equal((200L, 300L), manager.EngineSize(Models[0].Builds[0]));
         await manager.DownloadAsync("small").WaitAsync(Patience);
         Assert.Equal(new DownloadProgress(1500, 1500), manager.Snapshot().Download!.Progress);
     }

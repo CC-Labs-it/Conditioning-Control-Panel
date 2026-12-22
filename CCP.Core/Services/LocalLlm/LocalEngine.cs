@@ -18,6 +18,9 @@ public sealed record CudaProblem(CudaProblemKind Kind, int? NeedsDriver = null);
 /// <summary>One kind of engine: what it needs on this PC, its install, and how to start it.</summary>
 public interface ILocalEngine
 {
+    /// <summary>Ends the name of a folder in <see cref="Folders"/> that is being unpacked. No install continues it.</summary>
+    const string UnpackingSuffix = ".unpacking";
+
     LocalEngineKind Kind { get; }
 
     /// <summary>What an install downloads on this PC, or null when this engine does not run here.</summary>

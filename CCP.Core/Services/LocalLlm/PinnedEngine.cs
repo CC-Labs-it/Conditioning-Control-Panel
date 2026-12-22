@@ -57,7 +57,7 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
         var variant = Require(pc);
         var target = FolderOf(variant);
         if (File.Exists(ServerPath(variant))) { RemoveOthers(target); return; }
-        string downloads = DownloadsOf(variant), unpacking = target + ".unpacking";
+        string downloads = DownloadsOf(variant), unpacking = target + ILocalEngine.UnpackingSuffix;
         DeleteFolder(unpacking);
 
         await new FileSetDownloader(http).DownloadAsync(variant.Packages, downloads, progress, ct).ConfigureAwait(false);

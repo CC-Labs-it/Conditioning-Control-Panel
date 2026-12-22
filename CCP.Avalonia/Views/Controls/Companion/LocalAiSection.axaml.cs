@@ -40,7 +40,7 @@ public partial class LocalAiSection : UserControl
     private IDisposable? _visibility, _watch;
     private DownloadRate? _rate;
     private Action? _do;
-    private string? _preview;   // picked but not downloaded: choosing it for real would stop the model that runs now
+    private string? _preview;   // picked, but its model or engine is not downloaded: choosing it for real would stop the model that runs now
     private bool _painting, _cancelling, _closed;
     private bool? _statusWarn, _leftWarn;
     private int _queued;
@@ -238,9 +238,9 @@ public partial class LocalAiSection : UserControl
                 : new(IconKind.QuestionCircle, Loc.Get("local_ai_pick"), Loc.Get("local_ai_pick_detail"));
 
         var build = selected.Build;
-        long? bytes = null, unpacked = null;
+        long? bytes = null, space = null;
         long DownloadSize() => bytes ??= _manager.DownloadBytes(build) ?? build.DownloadBytes;
-        long UnpackedSize() => unpacked ??= _manager.EngineSize(build)?.Unpacked ?? 0;   // on the disk next to the download, for a while
+        long SpaceNeeded() => space ??= _manager.SpaceNeeded(build) ?? DownloadSize();   // more than the download when an engine is unpacked too
         void Download() => _ = _manager.DownloadAsync(selected.Id);
         var (go, act) = now.SelectedInstalled ? (Loc.Get("btn_start"), (Action)Start) : (Loc.GetF("local_ai_btn_download_fmt", Bytes(DownloadSize())), Download);
 
@@ -253,7 +253,7 @@ public partial class LocalAiSection : UserControl
             return new(IconKind.Warning, Loc.Get("local_ai_blocked"), Loc.Get("local_ai_blocked_detail"), Loc.Get("btn_try_again"), act, Warn: true);
         if (selected.Verdict == LocalBuildVerdict.EngineNotAllowed)
             return new(IconKind.Warning, Loc.Get("local_ai_no_engine"), Loc.Get("local_ai_no_engine_detail"), Warn: true);
-        // Before a panic: this download was started after it, because a panic's own cancel leaves no error.
+        // Before a panic: this download was started after it, because a panic clears an older error.
         if (!now.SelectedInstalled && now.Download is { Error: { } error } && now.Download.BuildId == selected.Id)
         {
             var key = (error as DownloadException)?.Reason switch
@@ -263,7 +263,7 @@ public partial class LocalAiSection : UserControl
                 DownloadFailure.Mismatch => "local_ai_damaged",
                 _ => "local_ai_failed",
             };
-            return new(IconKind.Warning, Loc.Get(key), Loc.GetF(key + "_detail", Bytes(DownloadSize() + UnpackedSize())), Loc.Get("btn_try_again"), Download, Warn: true);
+            return new(IconKind.Warning, Loc.Get(key), Loc.GetF(key + "_detail", Bytes(SpaceNeeded())), Loc.Get("btn_try_again"), Download, Warn: true);
         }
         if (now.Panicked) return new(IconKind.Prohibited, Loc.Get("local_ai_panic"), Loc.Get("local_ai_panic_detail"), go, act, Warn: true);
         if (!now.SelectedInstalled)
@@ -271,7 +271,7 @@ public partial class LocalAiSection : UserControl
             var running = _preview != null && now.Engine.State == EngineState.Ready ? Read(null).Selected?.Model.Name : null;
             return new(IconKind.ArrowDownload, Loc.GetF("local_ai_missing_fmt", selected.Model.Name),
                 (misfit ? Loc.Get(misfitDetail) : running == null ? Loc.Get("local_ai_missing_detail") : Loc.GetF("local_ai_keeps_fmt", running))
-                    + (UnpackedSize() > 0 ? " " + Loc.GetF("local_ai_space_fmt", Bytes(DownloadSize() + UnpackedSize())) : ""),
+                    + (SpaceNeeded() > DownloadSize() ? " " + Loc.GetF("local_ai_space_fmt", Bytes(SpaceNeeded())) : ""),
                 go, act, Quiet: misfit, Warn: misfit);
         }
         return now.Engine.State switch
@@ -475,7 +475,7 @@ public partial class LocalAiSection : UserControl
 
     private void Pick(LocalBuildOption option)
     {
-        _preview = _manager.HasModel(option.Build) ? null : option.Id;
+        _preview = Read(option.Id).SelectedInstalled ? null : option.Id;
         if (_preview == null) _manager.Choose(option.Id);
         Queue();
     }
