@@ -167,6 +167,8 @@ namespace ConditioningControlPanel
                 bool busy;
                 try { busy = IsBusyProvider?.Invoke() ?? false; } catch { busy = false; }
                 bool fire = ShouldFire(_isRunning, CoreSettings.Current.FlashEnabled, busy, DisplayChangeCoordinator.SpawnsSuppressed);
+                if (busy && _isRunning && CoreSettings.Current.FlashEnabled)
+                    Log.Information("Flash skipped: the previous burst is still loading or the screen is full");
                 // WPF FlashService :682: a do-not-disturb app in front skips the scheduled spawn only.
                 if (fire && Services.UI.DndGuard.ShouldSuppressFlashes())
                 {

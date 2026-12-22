@@ -229,6 +229,86 @@ public sealed class FlashDecodeBudgetTests
             }
         });
 
+    [Fact]
+    public Task A_burst_out_of_decode_time_shows_what_is_ready_and_logs_the_rest() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var s = CoreSettings.Current;
+        var (source, oldRoot, budget, picture, previous) = (s.MediaSource, CorePaths.EffectiveAssetsProvider, FlashOverlay.DecodeBudget, FlashOverlay.PictureDecodeBudget, Serilog.Log.Logger);
+        var root = Directory.CreateTempSubdirectory("ccp-flash-budget-").FullName;
+        var sink = new DecodeLogSink();
+        using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        using var entered = new CountdownEvent(2);
+        using var release = new ManualResetEventSlim();
+        Task Hold() => Task.Factory.StartNew(() => SpiralOverlay.RunGatedDecode(() => { entered.Signal(); release.Wait(); return 0; }),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Task[] holders = Array.Empty<Task>();
+        try
+        {
+            var images = Directory.CreateDirectory(Path.Combine(root, "images")).FullName;
+            File.Move(WriteGif(1500, 1500, 300, _ => 5, out var tmp), Path.Combine(images, "slow.gif"));
+            Directory.Delete(tmp, true);
+            CorePaths.EffectiveAssetsProvider = () => root;
+            s.MediaSource = "local";
+            Serilog.Log.Logger = logger;
+            var screen = MultiMonitorResultTests.MakeScreen(1.0, new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1080), true);
+
+            FlashOverlay.DecodeBudget = FlashOverlay.PictureDecodeBudget = TimeSpan.FromMilliseconds(20);
+            var shown = await FlashOverlay.LoadPicturesAsync(12, new[] { screen }, new[] { 0 }, s, new List<PixelRect>(), null);
+            foreach (var p in shown) p.Bitmap.Dispose();
+            Assert.InRange(shown.Count, 1, 11);
+            Assert.Contains(sink.Messages, m => m.StartsWith("Animation decode out of time"));
+            Assert.Contains(sink.Messages, m => m.StartsWith("Flash: decode time ran out"));
+
+            // Both decoders busy elsewhere: the burst gives up on time and names the picture.
+            holders = new[] { Hold(), Hold() };
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            FlashOverlay.DecodeBudget = TimeSpan.FromMilliseconds(100);
+            Assert.Empty(await FlashOverlay.LoadPicturesAsync(1, new[] { screen }, new[] { 0 }, s, new List<PixelRect>(), null).WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Contains(sink.Messages, m => m.StartsWith("Flash: decode time ran out with 0 of 1") && m.EndsWith("file .gif"));
+            Assert.DoesNotContain(sink.Messages, m => m.Contains(root));
+        }
+        finally
+        {
+            release.Set();
+            await Task.WhenAll(holders);
+            FlashOverlay.CloseAll(final: false);
+            (s.MediaSource, CorePaths.EffectiveAssetsProvider, FlashOverlay.DecodeBudget, FlashOverlay.PictureDecodeBudget, Serilog.Log.Logger) = (source, oldRoot, budget, picture, previous);
+            Directory.Delete(root, true);
+        }
+    });
+
+    [Fact]
+    public Task An_ordinary_gif_keeps_every_frame_in_a_burst_of_twenty() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var s = CoreSettings.Current;
+        var (source, oldRoot, previous) = (s.MediaSource, CorePaths.EffectiveAssetsProvider, Serilog.Log.Logger);
+        var root = Directory.CreateTempSubdirectory("ccp-flash-ordinary-").FullName;
+        var sink = new DecodeLogSink();
+        using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        try
+        {
+            var images = Directory.CreateDirectory(Path.Combine(root, "images")).FullName;
+            File.Move(WriteGif(1500, 1500, 120, _ => 5, out var tmp), Path.Combine(images, "ordinary.gif"));   // a few hundred ms
+            Directory.Delete(tmp, true);
+            CorePaths.EffectiveAssetsProvider = () => root;
+            s.MediaSource = "local";
+            Serilog.Log.Logger = logger;
+            var screen = MultiMonitorResultTests.MakeScreen(1.0, new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1080), true);
+            var shown = await FlashOverlay.LoadPicturesAsync(20, new[] { screen }, new[] { 0 }, s, new List<PixelRect>(), null);
+            foreach (var p in shown) p.Bitmap.Dispose();
+            Assert.InRange(shown.Count, 1, 20);
+            Assert.DoesNotContain(sink.Messages, m => m.StartsWith("Animation decode out of time"));
+        }
+        finally
+        {
+            FlashOverlay.CloseAll(final: false);
+            (s.MediaSource, CorePaths.EffectiveAssetsProvider, Serilog.Log.Logger) = (source, oldRoot, previous);
+            Directory.Delete(root, true);
+        }
+    });
+
     private static void WritePng(string path, int width, int height)
     {
         using var bmp = new SKBitmap(width, height);
@@ -262,7 +342,8 @@ public sealed class FlashDecodeBudgetTests
     private sealed class DecodeLogSink : Serilog.Core.ILogEventSink
     {
         public List<Serilog.Events.LogEventLevel> Levels { get; } = new();
-        public void Emit(Serilog.Events.LogEvent logEvent) => Levels.Add(logEvent.Level);
+        public System.Collections.Concurrent.ConcurrentQueue<string> Messages { get; } = new();
+        public void Emit(Serilog.Events.LogEvent logEvent) { lock (Levels) Levels.Add(logEvent.Level); Messages.Enqueue(logEvent.RenderMessage(null).Replace("\"", "")); }
     }
 
     /// <summary>A looping GIF with a <paramref name="width"/> x <paramref name="height"/> screen and

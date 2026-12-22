@@ -21,6 +21,11 @@ namespace ConditioningControlPanel.Services
         public const double MaxMemoryMb = 30.0;
         /// <summary>WPF AnimatedWebp.cs:89 DECODE_CEILING: frames past this are never composed.</summary>
         public const int DecodeCeiling = 600;
+        /// <summary>No picture of a burst starts decoding after this long: twenty ordinary GIFs need up to 6 s on a busy CPU, one long 4K clip over 20 s.</summary>
+        public static readonly TimeSpan BurstDecodeBudget = TimeSpan.FromSeconds(6);
+        /// <summary>Each started picture's decode time, not split over the burst: an ordinary 720p GIF needs up to 1.2 s on a
+        /// busy CPU, and fewer moving pictures beat many frozen ones.</summary>
+        public static readonly TimeSpan PictureDecodeBudget = TimeSpan.FromSeconds(2);
 
         /// <summary>WPF PerformanceProfile.MaxDecodeDimension (:47-52): base flash decode cap per performance tier.</summary>
         public static int TierDecodeDimension(PerformanceTier tier) => tier switch
