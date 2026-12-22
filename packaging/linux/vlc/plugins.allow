@@ -20,7 +20,8 @@ demux/libwav_plugin.so
 demux/libps_plugin.so
 demux/libflacsys_plugin.so
 demux/librawaud_plugin.so
-# Decoders. avcodec = FFmpeg (H.264/HEVC/AAC/VP9/...); the rest are VLC's preferred natives.
+# Decoders. avcodec = FFmpeg (H.264/HEVC/AAC/VP9/...); the rest are VLC's preferred natives,
+# rawvideo = uncompressed .avi.
 codec/libavcodec_plugin.so
 codec/libmpg123_plugin.so
 codec/libvorbis_plugin.so
@@ -29,6 +30,7 @@ codec/libflac_plugin.so
 codec/libvpx_plugin.so
 codec/libdav1d_plugin.so
 codec/libaraw_plugin.so
+codec/librawvideo_plugin.so
 packetizer/libpacketizer_copy_plugin.so
 packetizer/libpacketizer_h264_plugin.so
 packetizer/libpacketizer_hevc_plugin.so
