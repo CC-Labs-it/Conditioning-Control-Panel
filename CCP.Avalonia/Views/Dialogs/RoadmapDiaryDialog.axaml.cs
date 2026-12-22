@@ -11,7 +11,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 {
     /// <summary>
     /// PORTED from ConditioningControlPanel/Dialogs/RoadmapDiaryDialog.xaml.cs. Deviations:
-    ///  - BitmapImage -> Avalonia.Media.Imaging.Bitmap(path).
+    ///  - Read the photo's stored orientation without modifying the diary file.
     ///  - The "Saved!" flash swaps the button's TextBlock text (the button holds a TextBlock, not
     ///    Content) and uses DispatcherTimer.RunOnce instead of a hand-rolled timer.
     ///  - App.Roadmap becomes MainShellWindow.Roadmap, this head's one RoadmapService (the service
@@ -92,7 +92,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                     : Windows.MainShellWindow.Roadmap.GetFullPhotoPath(_progress.PhotoPath);
                 if (!string.IsNullOrEmpty(fullPath) && File.Exists(fullPath))
                 {
-                    _imgFullPhoto.Source = new Bitmap(fullPath);
+                    using var stream = File.OpenRead(fullPath);
+                    _imgFullPhoto.Source = Helpers.UprightBitmap.Decode(stream);
                     _txtNoPhoto.IsVisible = false;
                     return;
                 }

@@ -192,7 +192,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                             // DecodePixelWidth = 100 in the original; Avalonia's equivalent is
                             // DecodeToWidth on the load, which does the same downscale on decode.
                             using var fs = File.OpenRead(fullPath);
-                            var bitmap = Bitmap.DecodeToWidth(fs, 100);
+                            var bitmap = Helpers.UprightBitmap.DecodeToWidth(fs, 100);
                             circle.Children.Add(new Ellipse
                             {
                                 Width = 74,

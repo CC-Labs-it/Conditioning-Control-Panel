@@ -143,7 +143,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 if (string.IsNullOrEmpty(fullPath) || !System.IO.File.Exists(fullPath)) return;
 
                 using var stream = System.IO.File.OpenRead(fullPath);
-                var bitmap = Bitmap.DecodeToWidth(stream, 100);
+                var bitmap = Helpers.UprightBitmap.DecodeToWidth(stream, 100);
 
                 _photoEllipse.Fill = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill };
                 _photoEllipse.IsVisible = true;

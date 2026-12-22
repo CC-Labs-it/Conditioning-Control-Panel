@@ -34,14 +34,26 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             }
         }
 
-        /// <summary>Upright picture <paramref name="width"/> pixels wide from a seekable stream.</summary>
-        internal static Bitmap DecodeToWidth(Stream stream, int width)
+        private static SKEncodedOrigin ReadOrigin(Stream stream)
         {
             var origin = SKEncodedOrigin.TopLeft;
             using (var view = new SKManagedStream(stream, disposeManagedStream: false))
             using (var codec = SKCodec.Create(view))
                 if (codec != null) origin = codec.EncodedOrigin;
             stream.Position = 0;
+            return origin;
+        }
+
+        internal static Bitmap Decode(Stream stream)
+        {
+            var origin = ReadOrigin(stream);
+            return From(new Bitmap(stream), origin);
+        }
+
+        /// <summary>Upright picture <paramref name="width"/> pixels wide from a seekable stream.</summary>
+        internal static Bitmap DecodeToWidth(Stream stream, int width)
+        {
+            var origin = ReadOrigin(stream);
             return From(ImageOrientation.SwapsAxes(origin) ? Bitmap.DecodeToHeight(stream, width) : Bitmap.DecodeToWidth(stream, width), origin);
         }
     }
