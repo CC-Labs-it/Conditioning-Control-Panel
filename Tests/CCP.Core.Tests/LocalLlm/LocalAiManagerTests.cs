@@ -126,6 +126,24 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         manager.SettingsChanged();
         await Until(() => _host.Alive == 0);
         Assert.Null(manager.Source.Current);
+        Assert.False(manager.Snapshot().IsProvider);
+
+        manager.Start();   // the user asks for local AI, so it becomes the provider again
+        await Ready(manager);
+        Assert.True(manager.Snapshot().IsProvider);
+    }
+
+    [Fact]
+    public async Task APreviewShowsAnotherBuildAndChangesNothing()
+    {
+        Install("big");
+        var manager = Create();
+        manager.Choose("big");
+        await Ready(manager);
+        var preview = manager.Snapshot("small");
+        Assert.Equal(("small", false, 4000), (preview.Selected!.Build.Id, preview.SelectedInstalled, preview.Vram!.NeededMib));
+        Assert.Equal("big", manager.Snapshot().Selected!.Build.Id);
+        Assert.Equal("big", _settings.CompanionPrompt.LocalAiBuild);
     }
 
     [Fact]
@@ -258,11 +276,30 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         Assert.Equal((false, null), (manager.Snapshot().Download!.Active, manager.Snapshot().Download!.Error));
         await Until(() => _host.Alive == 0);
         manager.SettingsChanged();   // the panic's own settings save
+        manager.SetContext(32768);   // tuning is not turning it on
+        manager.Choose("big");
         await Task.Delay(300);
         Assert.Single(_host.All);
+        Assert.True(manager.Snapshot().Panicked);
 
         manager.Start();
         await Ready(manager);
+        Assert.False(manager.Snapshot().Panicked);
+    }
+
+    [Fact]
+    public async Task APanicBeforeTheDelayedSaveOfTheProviderStillWins()
+    {
+        Install("big");
+        _settings.CompanionPrompt.AiProvider = AiProviderType.Cloud;
+        var manager = Create();
+        manager.SettingsChanged();
+        _settings.CompanionPrompt.AiProvider = AiProviderType.Local;   // its save comes later
+        manager.Panic();
+        manager.SettingsChanged();
+        await Task.Delay(500);
+        Assert.Empty(_host.All);
+        Assert.True(manager.Snapshot().Panicked);
     }
 
     [Theory]

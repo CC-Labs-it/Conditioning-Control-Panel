@@ -16,7 +16,8 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 public sealed record LocalVramFigure(int NeededMib, bool NeededEstimated, long? LeftMib, bool LeftEstimated);
 
 /// <param name="Error">Why the last download stopped, a <see cref="DownloadException"/> when expected. Null after a cancel.</param>
-public sealed record LocalDownloadState(string BuildId, DownloadProgress Progress, bool Active, Exception? Error = null);
+/// <param name="IsEngine">The engine is being fetched, which comes before the model.</param>
+public sealed record LocalDownloadState(string BuildId, DownloadProgress Progress, bool Active, Exception? Error = null, bool IsEngine = false);
 
 /// <summary>Everything the page shows, at one moment.</summary>
 /// <param name="Hardware">Null until the first reading.</param>
@@ -26,9 +27,12 @@ public sealed record LocalDownloadState(string BuildId, DownloadProgress Progres
 /// <param name="Context">What the selected build runs with: the setting, cut to the build's own limit.</param>
 /// <param name="Vram">For <paramref name="Selected"/>.</param>
 /// <param name="InUseElsewhere">Another copy of CCP uses the local AI folder, so this one starts and downloads nothing.</param>
+/// <param name="IsProvider">Chat is on and Local is the chosen provider: only then does the engine run.</param>
+/// <param name="Panicked">A panic stopped everything, and the user has not turned local AI on since.</param>
 public sealed record LocalAiSnapshot(HardwareReport? Hardware, IReadOnlyList<LocalBuildOption> Options, LocalBuildOption? Recommended,
     LocalBuildOption? Selected, bool SelectedInstalled, int Context, int ReserveMib, LocalVramFigure? Vram, EngineStatus Engine,
-    LocalDownloadState? Download, double? TokensPerSecond, bool InUseElsewhere)
+    LocalDownloadState? Download, double? TokensPerSecond, bool InUseElsewhere,
+    bool IsProvider = false, bool Panicked = false)
 {
     /// <summary>Cached build ids whose model files are complete on disk (avoids UI-thread disk stat calls).</summary>
     public IReadOnlySet<string>? InstalledBuilds { get; init; }
@@ -82,29 +86,33 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     }
 
     private CompanionPromptSettings Prompt => settings().CompanionPrompt;
+    private bool IsProvider => settings().AiChatEnabled && Prompt.AiProvider == AiProviderType.Local;
 
     // ---- What the page shows ----
 
-    public LocalAiSnapshot Snapshot()
+    /// <param name="preview">A build to show as the selected one, without choosing it.</param>
+    public LocalAiSnapshot Snapshot(string? preview = null)
     {
         var (reading, prompt) = (_reading, Prompt);
         var (budget, estimated) = Budget(reading, prompt.LocalAiReserveMib);
-        var chosenModel = prompt.LocalAiBuild == null ? null
-            : models.FirstOrDefault(m => m.Builds.Any(b => b.Id == prompt.LocalAiBuild));
+        var chosenId = preview ?? prompt.LocalAiBuild;
+        var chosenModel = chosenId == null ? null
+            : models.FirstOrDefault(m => m.Builds.Any(b => b.Id == chosenId));
         var evalAt = chosenModel != null ? ContextFor(chosenModel, prompt.LocalAiContext)
             : models.Count > 0 ? Math.Min(ContextFor(null, prompt.LocalAiContext), models.Max(m => m.MaxContext))
             : ContextFor(null, prompt.LocalAiContext);
         var pick = LocalModelPicker.Pick(models, reading == null ? [] : Allowed(reading.Pc),
             (int)Math.Clamp(budget ?? int.MaxValue, int.MinValue, int.MaxValue), evalAt);
         var recommended = budget == null ? null : pick.Recommended;
-        var selected = pick.Options.FirstOrDefault(o => o.Build.Id == prompt.LocalAiBuild) ?? recommended;
+        var selected = pick.Options.FirstOrDefault(o => o.Build.Id == chosenId) ?? recommended;
         var context = ContextFor(selected?.Model, prompt.LocalAiContext);
         var needed = selected?.Build.VramAt(context);
         var installed = _installedModels;
         return new(reading?.Pc, pick.Options, recommended, selected,
             selected != null && reading != null && IsInstalled(selected.Build, reading.Pc), context, prompt.LocalAiReserveMib,
             needed == null ? null : new(needed.Mib, !needed.Measured, budget - needed.Mib, estimated),
-            supervisor.Status, _downloadState, Source.TokensPerSecond, Volatile.Read(ref _inUse))
+            supervisor.Status, _downloadState, Source.TokensPerSecond, Volatile.Read(ref _inUse),
+            IsProvider, Volatile.Read(ref _held))
         { InstalledBuilds = installed };
     }
 
@@ -152,9 +160,11 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             p.LocalAiBuild = null;
     });
 
-    /// <summary>Also the retry after a fault or a panic. Runs only while Local is the chosen provider.</summary>
+    /// <summary>Makes Local the provider and runs it. Also the retry after a fault or a panic.</summary>
     public void Start()
     {
+        settings().AiChatEnabled = true;
+        Prompt.AiProvider = AiProviderType.Local;
         Write(p => p.LocalAiEnabled = true);
         Queue(TimeSpan.Zero);
     }
@@ -189,23 +199,27 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         lock (_lock)
         {
             if (wish == _wish) return;
+            var turned = wish.On != _wish?.On;
             _wish = wish;
+            if (_held && !turned) return;   // after a panic a slider or another model must not start it again
         }
         Queue(SettleTime);
     }
 
-    /// <summary>Stops the engine and any download now, without waiting. Both stay off until the user acts on local AI again or
-    /// the app restarts; what was downloaded stays.</summary>
+    /// <summary>Stops the engine and any download now, without waiting. Both stay off until the user turns local AI on, downloads
+    /// a model or restarts the app; what was downloaded stays.</summary>
     public void Panic()
     {
         lock (_lock)
         {
             _held = true;
+            _wish = ReadWish();   // a save still on its way must not look like the user turning it on
             _running = null;
             CancelDownload();
         }
         _endpoint = null;
         _ = supervisor.StopAsync();
+        Raise();   // with no engine running nothing else would say so
     }
 
     /// <summary>For app exit: nothing starts after this. The task completes when the engine and any download are gone.</summary>
@@ -222,9 +236,8 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
 
     private Wish ReadWish()
     {
-        var (all, prompt) = (settings(), Prompt);
-        return new(all.AiChatEnabled && prompt.AiProvider == AiProviderType.Local && prompt.LocalAiEnabled,
-            prompt.LocalAiBuild, prompt.LocalAiContext, prompt.LocalAiReserveMib);
+        var prompt = Prompt;
+        return new(IsProvider && prompt.LocalAiEnabled, prompt.LocalAiBuild, prompt.LocalAiContext, prompt.LocalAiReserveMib);
     }
 
     private void Write(Action<CompanionPromptSettings> change)
@@ -288,6 +301,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             {
                 if (_held || _closed) return;
                 _running = next;
+                Source.ForgetSpeed();   // it belongs to the model before this one
                 _started = supervisor.StartAsync(port =>
                 {
                     var start = engine.Describe(pc, build, ModelFolder(build), next.Context, port, next.ReserveMib);
@@ -407,9 +421,9 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
 
     private async Task RunDownloadAsync(string buildId, CancellationToken stop)
     {
-        void Report(DownloadProgress progress, bool active = true, Exception? error = null)
+        void Report(DownloadProgress progress, bool active = true, Exception? error = null, bool engine = false)
         {
-            _downloadState = new(buildId, progress, active, error);
+            _downloadState = new(buildId, progress, active, error, engine);
             Raise();
         }
 
@@ -430,7 +444,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
 
             var (files, engineBytes) = (ModelFiles(build), EngineBytes(build, pc));
             var total = engineBytes + build.DownloadBytes;
-            await engine.InstallAsync(pc, new Relay(p => Report(new(Math.Min(p.Received, engineBytes), total))), stop).ConfigureAwait(false);
+            await engine.InstallAsync(pc, new Relay(p => Report(new(Math.Min(p.Received, engineBytes), total), engine: true)), stop).ConfigureAwait(false);
             await new FileSetDownloader(http) { Free = Free }.DownloadAsync(files, ModelFolder(build),
                 new Relay(p => Report(new(engineBytes + p.Received, total))), stop).ConfigureAwait(false);
             stop.ThrowIfCancellationRequested();
