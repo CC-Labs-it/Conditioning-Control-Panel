@@ -54,6 +54,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal bool IsPlaying => _player?.IsPlaying == true;
         internal long Time => _player?.Time ?? -1;
         internal int FrameCount => _sink?.FrameCount ?? 0;
+        /// <summary>Dropped by the UI thread, plus those the decoder threw away because they were late.</summary>
+        internal int DroppedFrames
+        {
+            get
+            {
+                try { return (_sink?.Dropped ?? 0) + (_media?.Statistics.LostPictures ?? 0); }
+                catch { return 0; /* native race */ }
+            }
+        }
         internal VlcFrameSink? SinkForTest => _sink;
         /// <summary>Position (0-0.5) applied on the first Playing event; null = start at 0.</summary>
         internal float? StartOffset { get; }
