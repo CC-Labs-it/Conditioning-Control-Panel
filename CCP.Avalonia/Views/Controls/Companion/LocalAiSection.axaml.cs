@@ -41,7 +41,7 @@ public partial class LocalAiSection : UserControl
     private DownloadRate? _rate;
     private Action? _do;
     private string? _preview;   // picked, but its model or engine is not downloaded: choosing it for real would stop the model that runs now
-    private bool _painting, _cancelling, _closed;
+    private bool _painting, _cancelling, _asking, _closed;
     private bool? _statusWarn, _leftWarn;
     private int _queued;
     private long _lastPress;
@@ -52,6 +52,12 @@ public partial class LocalAiSection : UserControl
     /// <summary>A question with No as the default: title, text.</summary>
     internal Func<string, string, Task<bool>> Ask { get; set; }
 
+    /// <summary>What the stress test shows, whether something else has the screen, and the test itself.</summary>
+    internal Func<Task<LocalStressLoad>> Prepare { get; set; } = LocalStressLoad.PrepareAsync;
+    internal Func<bool> Busy { get; set; } = LocalStressLoad.Busy;
+    internal Func<ILocalStressLoad, Task> Stress { get; set; }
+    internal Action CancelStress { get; set; }
+
     /// <summary>Start made Local the chat provider.</summary>
     public event Action? ProviderChanged;
 
@@ -61,6 +67,7 @@ public partial class LocalAiSection : UserControl
     {
         _manager = manager;
         Read = manager.Snapshot;
+        (Stress, CancelStress) = (manager.StressAsync, manager.CancelStress);
         Ask = (title, text) => MessageDialog.AskConsentAsync(TopLevel.GetTopLevel(this) as Window, title, text, MessageIcon.Warning);
         InitializeComponent();
         _heads = new[] { ModelHead, OtherHead }.Select(head =>
@@ -157,6 +164,7 @@ public partial class LocalAiSection : UserControl
             ModelPanel.IsVisible = TuningPanel.IsVisible = usable;
             if (usable) PaintModels(now);
             PaintTuning(now, gpu);
+            PaintStress(now);
             PaintReset(now);
         }
         finally { _painting = false; }
@@ -340,6 +348,115 @@ public partial class LocalAiSection : UserControl
         Queue();
     }
 
+    // ---- Stress test ----
+
+    private static string StepName(string step) => Loc.Get("local_ai_stress_step_" + step);
+
+    private void PaintStress(LocalAiSnapshot now)
+    {
+        var stress = now.Stress;
+        var active = stress is { Active: true };
+        var crashed = active ? null : stress?.Unfinished;
+        var ready = now.Engine.State == EngineState.Ready && _preview == null;
+        StressPanel.IsVisible = active || crashed != null || (now.Selected != null && now.SelectedInstalled);
+        if (!StressPanel.IsVisible) return;
+
+        var busy = !active && Busy();
+        var result = active || crashed != null ? null : stress?.Result;
+        var text = active ? stress!.Progress is { } p ? Loc.GetF("local_ai_stress_progress_fmt", p.Index + 1, p.Count, StepName(p.Step)) : Loc.Get("local_ai_stress_preparing")
+            : crashed != null ? Loc.GetF("local_ai_stress_crashed_fmt", StepName(crashed.At))
+            : stress?.LastEnd switch
+            {
+                LocalStressEnd.Cancelled => Loc.Get("local_ai_stress_cancelled"),
+                LocalStressEnd.LoadFailed => Loc.Get("local_ai_stress_load_failed"),
+                LocalStressEnd.CouldNotSave => Loc.Get("local_ai_stress_not_saved"),
+                _ => result switch
+                {
+                    { End: LocalStressEnd.Completed } => string.Join(" ", [Loc.Get(result.DropsFrames ? "local_ai_stress_drops" : LeftOut(result.Parts).Any() ? "local_ai_stress_ok_part" : "local_ai_stress_ok"), .. LeftOut(result.Parts)]),
+                    { End: LocalStressEnd.LowRam } => Loc.GetF("local_ai_stress_low_ram_fmt", StepName(result.At)),
+                    { End: LocalStressEnd.EngineFailed } => Loc.GetF("local_ai_stress_engine_fmt", StepName(result.At)),
+                    _ => Loc.Get("local_ai_stress_text"),
+                },
+            };
+        if (!active && crashed == null && (busy || !ready)) text += " " + Loc.Get(busy ? "local_ai_stress_busy" : "local_ai_stress_start_first");
+        if (StressText.Text != text) StressText.Text = text;
+
+        StressFigures.IsVisible = result is { End: LocalStressEnd.Completed };
+        if (StressFigures.IsVisible)
+        {
+            var worst = result!.Steps.Max(s => s.Frames?.DroppedShare) ?? 0;
+            string Lowest(long? mib) => mib is { } m ? Gb(m) : Loc.Get("local_ai_unknown");
+            StressFigures.Text = Loc.GetF("local_ai_stress_figures_fmt", result.TokensPerSecond is { } speed ? Math.Floor(speed) : Loc.Get("local_ai_unknown"),
+                Math.Ceiling(worst * 100), Lowest(result.LowestFreeVramMib), Lowest(result.LowestFreeRamMib));
+        }
+
+        StressProgress.IsVisible = active;
+        StressProgress.Maximum = stress?.Progress?.Count ?? 1;
+        StressProgress.Value = stress?.Progress?.Index ?? 0;
+        Label(StressButton, Loc.Get(active ? "btn_cancel" : "local_ai_stress_btn"));
+        StressButton.IsVisible = active || (ready && !busy);
+        StressButton.IsEnabled = active || !_asking;
+        DismissButton.IsVisible = crashed != null;
+        var lighter = crashed == null ? null : stress!.Lighter;
+        LighterButton.IsVisible = lighter != null;
+        if (lighter != null)
+            Label(LighterButton, lighter.BuildId is { } id ? Loc.GetF("local_ai_stress_lighter_model_fmt", now.Options.FirstOrDefault(o => o.Id == id) is { } o ? NameOf(o) : id)
+                : lighter.Context is { } context ? Loc.GetF("local_ai_stress_lighter_context_fmt", $"{context / 1024}k")
+                : Loc.GetF("local_ai_stress_lighter_reserve_fmt", Gb(lighter.ReserveMib ?? 0)));
+    }
+
+    private async void StressButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Read(null).Stress is { Active: true }) { CancelStress(); return; }
+        if (_asking) return;
+        _asking = true;
+        try
+        {
+            var panicBefore = ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount;
+            var load = await Prepare();
+            if (_closed || ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore) return;
+            if (!await Ask(Loc.Get("local_ai_stress_ask_title"), Question(load))) return;
+            if (_closed || ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore || Busy()) return;   // something may have started behind the question; the repaint says so
+            var test = Stress(load);
+            _asking = false;
+            using (LocalStressLoad.EscapeEnds(CancelStress)) await test;
+        }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "Local AI: the stress test could not start"); }
+        finally { _asking = false; Queue(); }
+    }
+
+    private static string Question(LocalStressLoad load)
+    {
+        // A step is 45 seconds, plus its start and the last reply: about a minute.
+        return string.Join("\n\n", [Loc.GetF("local_ai_stress_ask_fmt", load.Steps.Count, LocalStressLoad.StopKey), .. LeftOut(load.Parts)]);
+    }
+
+    private static IEnumerable<string> LeftOut(LocalStressParts? parts)
+    {
+        if (parts == null) yield break;
+        if (parts.Videos == 0) yield return Loc.Get("local_ai_stress_no_videos");
+        else if (parts.Videos < LocalStressLoad.MostVideos) yield return Loc.GetF("local_ai_stress_few_videos_fmt", parts.Videos, LocalStressLoad.MostVideos);
+        if (!parts.Pictures) yield return Loc.Get("local_ai_stress_no_pictures");
+        if (!parts.Reading) yield return Loc.Get("local_ai_stress_no_reading");
+    }
+
+    private void LighterButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Read(null).Stress?.Lighter is not { } lighter) return;
+        _preview = null;
+        if (lighter.BuildId is { } id) _manager.Choose(id);
+        else if (lighter.Context is { } context) _manager.SetContext(context);
+        else if (lighter.ReserveMib is { } reserve) _manager.SetReserve(reserve);
+        _manager.DismissUnfinishedStress();
+        Queue();
+    }
+
+    private void DismissButton_Click(object? sender, RoutedEventArgs e)
+    {
+        _manager.DismissUnfinishedStress();
+        Queue();
+    }
+
     // ---- Reset ----
 
     private void PaintReset(LocalAiSnapshot now)
@@ -385,8 +502,11 @@ public partial class LocalAiSection : UserControl
         {
             if (!_rows.TryGetValue(option.Id, out var row)) continue;
             List<string> notes = [VerdictText(option, now)];
-            if (option.Offload != null && (option.Id != now.Selected?.Id || !selectedRunning || now.TokensPerSecond == null))
-                notes.Add(Loc.Get("local_ai_speed_unknown"));
+            if (option.Offload != null)
+            {
+                if (now.Stress?.Measured?.GetValueOrDefault(option.Id)?.TokensPerSecond is { } tested) notes.Add(Loc.GetF("local_ai_speed_tested_fmt", Math.Floor(tested)));
+                else if (option.Id != now.Selected?.Id || !selectedRunning || now.TokensPerSecond == null) notes.Add(Loc.Get("local_ai_speed_unknown"));
+            }
             if (HasModel(option.Build)) notes.Add(Loc.Get("local_ai_downloaded"));
             row.Detail.Text = string.Join(" · ", notes);
             row.Recommended.IsVisible = option.Id == now.Recommended?.Id;
@@ -398,8 +518,9 @@ public partial class LocalAiSection : UserControl
             List<string> spoken = [$"{NameOf(option)}, {string.Join(", ", notes)}", $"{Loc.Get(Headings[0])}: {option.CardGb} GB"];
             for (var i = 2; i < figures.Length; i++)
             {
-                row.Cells[i].Text = figures[i] == null ? "-" : need.Measured ? figures[i] : $"≈ {figures[i]}";
-                var said = figures[i] == null ? Loc.Get("local_ai_none") : need.Measured ? figures[i]! : $"{figures[i]} ({Loc.Get("local_ai_estimated")})";
+                var measured = need.Measured && i == 2;   // the catalog measured graphics memory only
+                row.Cells[i].Text = figures[i] == null ? "-" : measured ? figures[i] : $"≈ {figures[i]}";
+                var said = figures[i] == null ? Loc.Get("local_ai_none") : measured ? figures[i]! : $"{figures[i]} ({Loc.Get("local_ai_estimated")})";
                 AutomationProperties.SetName(row.Cells[i], said);
                 spoken.Add($"{Loc.Get(Headings[i])}: {said}");
             }
@@ -410,7 +531,7 @@ public partial class LocalAiSection : UserControl
             row.Radio.Opacity = row.Radio.IsEnabled ? 1 : 0.6;
             row.Radio.IsChecked = option.Id == now.Selected?.Id;
         }
-        EstimatedNote.IsVisible = now.Options.Any(o => !o.Vram.Measured);
+        EstimatedNote.IsVisible = now.Options.Any(o => !o.Vram.Measured || o.Vram.RamMib > 0);
 
         // Only what runs here is on offer, plus the picked row, plus one row for a downloaded model that does not run now.
         var running = now.Options.Where(o => o.Verdict == LocalBuildVerdict.Fits).Select(o => o.Build.Id).ToHashSet();
@@ -522,7 +643,7 @@ public partial class LocalAiSection : UserControl
         string Marked(string figure, bool estimated) => $"{figure} ({Loc.Get(estimated ? "local_ai_estimated" : "local_ai_measured")})";
         NeedsText.Text = Marked(Gb(vram.NeededMib), vram.NeededEstimated);
         RamPanel.IsVisible = vram.RamMib > 0;
-        RamText.Text = Marked(Gb(vram.RamMib), vram.NeededEstimated);
+        RamText.Text = Marked(Gb(vram.RamMib), estimated: true);
         var atMin = selected.VramAt(LocalAiManager.MinContext);
         var extraVram = Math.Max(0, vram.NeededMib - atMin.Mib);
         var extraRam = Math.Max(0, vram.RamMib - atMin.RamMib);
@@ -532,6 +653,7 @@ public partial class LocalAiSection : UserControl
         LeftText.Text = vram.LeftMib switch
         {
             null => Loc.Get("local_ai_unknown"),
+            var tested when vram.LeftMeasured => Marked(tested < 0 ? Loc.GetF("local_ai_short_fmt", Gb(-tested.Value)) : Gb(tested.Value), estimated: false),
             // The need is part of this figure, so an estimated need makes it an estimate too.
             < 0 and var left => Marked(Loc.GetF("local_ai_short_fmt", Gb(-left)), vram.LeftEstimated || vram.NeededEstimated),
             var left => Marked(Gb(left.Value), vram.LeftEstimated || vram.NeededEstimated),
