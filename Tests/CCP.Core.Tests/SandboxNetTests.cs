@@ -165,7 +165,9 @@ public sealed class SandboxNetTests
         var hits = Scan(new[] { "CCP.Core", "CCP.Avalonia", "ConditioningControlPanel", "CCP.VR" }, "*.cs", optOut)
             .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VideoDownloader.cs:"))
             // The VR home bridge upstream (WPF 7.4.7) refuses in the sandbox itself, before DNS (tested below).
-            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VrBridgeNet.cs:"));
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VrBridgeNet.cs:"))
+            // CCP's own engine only ever connects to a loopback address (LocalEngineTransportTests).
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LocalEndpointSource.cs:"));
         Assert.Empty(hits);
     }
 

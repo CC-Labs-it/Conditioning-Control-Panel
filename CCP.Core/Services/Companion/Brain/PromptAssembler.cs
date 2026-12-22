@@ -188,6 +188,8 @@ namespace ConditioningControlPanel.Services.Companion.Brain
                 ConditioningControlPanel.Models.AiProviderType.OpenAiCompatible =>
                     ConditioningControlPanel.Services.AIService.OwnEndpointContextFit.BudgetFor(
                         ConditioningControlPanel.Services.AIService.OpenAiCompatibleService.CurrentEndpointKey()),
+                ConditioningControlPanel.Models.AiProviderType.Local =>
+                    ConditioningControlPanel.Services.LocalLlm.LocalEndpointSource.Shared?.PromptBudget ?? LocalContextFitTokenBudget,
                 _ => LocalContextFitTokenBudget,
             };
 
@@ -317,7 +319,7 @@ namespace ConditioningControlPanel.Services.Companion.Brain
         {
             _ = input; // already the last turn of the window; see the interface contract.
 
-            var spec = purpose == AiPurpose.Chat ? ChatWindowSpec.Chat : ChatWindowSpec.Ambient;
+            var spec = purpose == AiPurpose.Chat ? ChatWindowSpecForCurrentProvider() : ChatWindowSpec.Ambient;
             var window = session?.BuildWindow(spec) ?? Array.Empty<CompanionTurn>();
             window = FenceHistoryToPersona(window, log: true);
             if (purpose == AiPurpose.Chat && SpiceOn) window = DropApplicationReplies(window);
@@ -632,7 +634,7 @@ namespace ConditioningControlPanel.Services.Companion.Brain
             if (tail.Length == 0) return WarnIfOversize(prefix);
 
             var joined = prefix + "\n\n" + tail;
-            if (joined.Length <= SystemMessageCharCeiling) return joined;
+            if (joined.Length <= SystemMessageCharCeiling || !CloudIsTheTransport()) return joined;
 
             // Preview bug 35 (13 December 2026): both testers' prompts cut the tail from about 1,400
             // chars to the header and the instruction on 19 replies, because the soft ceiling left
@@ -744,6 +746,20 @@ namespace ConditioningControlPanel.Services.Companion.Brain
         /// <summary>Test seam for the chosen AI provider. Null in production, where it is read from
         /// the companion settings (cloud when nothing is saved, as <c>AiServiceStrategy</c> does).</summary>
         internal static Func<ConditioningControlPanel.Models.AiProviderType>? ProviderForTests;
+
+        internal static ChatWindowSpec ChatWindowSpecForCurrentProvider()
+        {
+            if (CurrentProvider() == ConditioningControlPanel.Models.AiProviderType.Local
+                && ConditioningControlPanel.Services.LocalLlm.LocalEndpointSource.Shared?.PromptBudget is > 0 and var budget)
+            {
+                return ChatWindowSpec.Chat with
+                {
+                    TokenBudget = Math.Max(ChatSession.ChatHistoryTokenBudget, budget - 4096),
+                    MaxMessages = int.MaxValue,
+                };
+            }
+            return ChatWindowSpec.Chat;
+        }
 
         private static bool CloudIsTheTransport() => CurrentProvider() == ConditioningControlPanel.Models.AiProviderType.Cloud;
 
