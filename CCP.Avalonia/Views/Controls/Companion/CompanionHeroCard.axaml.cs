@@ -467,7 +467,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                     : IsAiLocked ? Loc.Get("companion_hero_pill_ai_locked")
                     : provider switch
                     {
-                        AiProviderType.Local => Loc.Get("label_ai_status_pill_local"),
+                        AiProviderType.Local => Loc.Get("local_ai_title"),
                         AiProviderType.OpenAiCompatible => Loc.Get("label_ai_status_pill_custom"),
                         _ => Loc.Get("companion_hero_pill_ai_cloud")
                     };

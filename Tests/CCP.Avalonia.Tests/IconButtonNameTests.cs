@@ -132,7 +132,7 @@ public sealed class IconButtonNameTests
         try
         {
             var perms = new AiPermissionsGrid();
-            var effectsTip = Loc.Get("tooltip_lab_ai_effects");
+            var effectsTip = Loc.Get("local_ai_effects_tip");
             var memoryTip = Loc.Get("tooltip_lab_ai_memory");
             var helpButtons = perms.GetLogicalDescendants().OfType<Button>().ToList();
             AssertNamed(helpButtons.Single(b => Equals(ToolTip.GetTip(b), effectsTip)), effectsTip);

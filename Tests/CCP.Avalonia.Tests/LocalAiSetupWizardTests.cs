@@ -251,37 +251,6 @@ public sealed class LocalAiSetupWizardTests
     });
 
     [Fact]
-    public Task EngineRoomRefreshesTheTestedHostWhenDoneClosesWithX() => AvaloniaTestDispatcher.RunAsync(async () =>
-    {
-        Setup();
-        using var fakes = new Fakes(canAutoInstall: false);
-        fakes.DetectResults.Enqueue(Status.Ready);
-        var drawer = new EngineRoomDrawer();
-        var shell = new Window { Content = drawer };
-        var vm = new EngineRoomVm(drawer);
-        drawer.DataContext = vm;
-        try
-        {
-            shell.Show();
-            Pump();
-            Assert.Equal("http://stale-server:1234/", vm.OllamaHost);
-            vm.SetupLocalCommand.Execute(null);
-            Pump();
-            var wizard = Assert.IsType<LocalAiSetupWizard>(Assert.Single(shell.OwnedWindows));
-            Assert.True(wizard.LocalAiReady);
-            wizard.Close(); // done-page X: settings were saved even without Close(true)
-            for (var i = 0; i < 100 && vm.OllamaHost != OllamaSetupService.DefaultHost; i++)
-            {
-                await Task.Yield();
-                Pump();
-            }
-            Assert.Equal(OllamaSetupService.DefaultHost, vm.OllamaHost);
-            Assert.Equal("test-model:1b", vm.OllamaModel);
-        }
-        finally { shell.Close(); CoreSettings.ServiceProvider = null; }
-    });
-
-    [Fact]
     public Task ServiceStartFailureShowsErrorAndCancelDuringPullStopsIt() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Setup();

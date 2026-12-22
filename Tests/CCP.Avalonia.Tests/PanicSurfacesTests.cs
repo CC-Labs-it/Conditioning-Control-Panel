@@ -330,6 +330,7 @@ public sealed class PanicSurfacesTests
         "rain-wardrobe",
         "upgrade-intro",
         "home-profile-notice",
+        "ollama-notice",
         "first-show", "quest-stamps", "quest-voice",
         "voice-capture",
         "companion-conversation",

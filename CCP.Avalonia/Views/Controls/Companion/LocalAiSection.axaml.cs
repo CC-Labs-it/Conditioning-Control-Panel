@@ -323,6 +323,7 @@ public partial class LocalAiSection : UserControl
 
     private void Start()
     {
+        OllamaNotice.MarkNotFormerOllama();
         _manager.Start();
         ProviderChanged?.Invoke();
     }

@@ -22,6 +22,6 @@ public sealed class LocalAiHeadTests
         int settings = app.IndexOf("CoreSettings.ServiceProvider = () => Settings;", StringComparison.Ordinal),
             start = app.IndexOf("Platform.LocalAiHead.Start(Settings);", StringComparison.Ordinal);
         Assert.True(settings > 0 && start > settings);
-        Assert.True(start < app.IndexOf("OllamaSetupService.EnsureServerRunningAsync", StringComparison.Ordinal));
+        Assert.True(start < app.IndexOf("new ConditioningControlPanel.Services.Companion.Brain.CompanionBrain(Ai)", StringComparison.Ordinal));
     }
 }

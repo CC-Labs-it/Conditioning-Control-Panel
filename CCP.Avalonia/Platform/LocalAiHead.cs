@@ -30,7 +30,7 @@ internal static class LocalAiHead
     /// <summary>Only a real launch loads a model or downloads one.</summary>
     internal static bool MayRun(bool realLaunch, bool sandboxed) => realLaunch && !sandboxed;
 
-    /// <summary>Before the first AI call: until then Local means the user's own Ollama.</summary>
+    /// <summary>Before the first AI call: until then Core sends Local to Ollama, as WPF does.</summary>
     internal static void Start(SettingsService settings)
     {
         LocalEndpointSource.Shared = Manager.Source;

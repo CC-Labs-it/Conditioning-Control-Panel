@@ -1,3 +1,4 @@
+// Ollama, only for WPF: delete with WPF, January 2027 (IsModelRefusal, DeleteHistoryFile and PersistentMemoryRecalled are shared: move them first).
 using System;
 using Serilog;
 using System.Collections.Generic;

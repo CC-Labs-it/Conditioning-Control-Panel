@@ -41,7 +41,7 @@ public sealed class CompanionAiPageTests
         s.CompanionSectionOpen.Clear();
         s.AwarenessModeEnabled = false;                         // no v2 consent dialog on the tab
 
-        var oldModel = s.CompanionPrompt.AiModel;
+        var oldModel = s.CompanionPrompt.OpenAiCompatibleModel;
         var shell = new MainShellWindow();
         try
         {
@@ -56,7 +56,7 @@ public sealed class CompanionAiPageTests
             // The default: Workshop drawer closed. The page still gets the cells, and re-reads the
             // Connection settings changed elsewhere (WPF tab.Vm.Sync).
             Dispatcher.UIThread.RunJobs();
-            s.CompanionPrompt.AiModel = "probe-model";
+            s.CompanionPrompt.OpenAiCompatibleModel = "probe-model";
             var engine = room.FindControl<EngineRoomDrawer>("EngineZone")!;
             var diary = room.FindControl<MemoryDiaryView>("MemoryZone")!;
             Control[] zones = { engine, workshop.Parts.Behavior, workshop.Parts.Triggers, diary };
@@ -70,7 +70,7 @@ public sealed class CompanionAiPageTests
             Assert.True(page.IsVisible);
             Assert.Equal("companionai", shell.CurrentTab);
             Assert.All(zones, z => Assert.True(page.IsVisualAncestorOf(z)));
-            Assert.Equal("probe-model", ((EngineRoomVm)engine.DataContext!).OllamaModel);
+            Assert.Equal("probe-model", ((EngineRoomVm)engine.DataContext!).CustomModel);
             Assert.True(((EngineRoomVm)engine.DataContext!).IsExpanded);   // WPF: Engine.IsExpanded = true
 
             // The section strip draws the pill (it only draws pages this head can open).
@@ -111,7 +111,7 @@ public sealed class CompanionAiPageTests
         finally
         {
             s.CompanionSectionOpen.Clear();
-            s.CompanionPrompt.AiModel = oldModel;
+            s.CompanionPrompt.OpenAiCompatibleModel = oldModel;
             foreach (var w in shell.OwnedWindows.ToList()) w.Close();
             shell.RequestExit();
             Dispatcher.UIThread.RunJobs();

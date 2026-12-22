@@ -17,7 +17,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
     /// <summary>
     /// The Engine Room's viewmodel on this head: WPF EngineRoomRuntimeVm
     /// (ConditioningControlPanel/Views/Controls/Companion/Runtime/EngineRoomRuntimeVm.cs) plus the
-    /// MainWindow handlers it called (SetAiProviderMode, TestCloudConnection, the two Test buttons in
+    /// MainWindow handlers it called (SetAiProviderMode, TestCloudConnection, the custom Test button in
     /// MainWindow.Patreon.cs). The mapping and both probes are Core <see cref="Providers"/>, so the two
     /// heads cannot drift; the active transport follows the setting through Core AiServiceStrategy.
     ///
@@ -26,13 +26,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
     /// </summary>
     public sealed class EngineRoomVm : INotifyPropertyChanged
     {
-        // The same OS/service probe as the wizard; headless tests substitute it before selecting Local.
-        internal static Func<string?, Task<Services.AIService.OllamaSetupService.StatusSnapshot>> DetectLocal =
-            model => Services.AIService.OllamaSetupService.DetectAsync(targetModel: model);
         private readonly Control _host;
-        private bool _isExpanded, _isHealthy, _isLoggedIn, _suppressWrite, _offeringLocalSetup;
+        private bool _isExpanded, _isHealthy, _isLoggedIn, _suppressWrite;
         private Mode _provider = Mode.Cloud;
-        private string _statusLine = "", _ollamaModel = "", _ollamaHost = "", _customEndpoint = "",
+        private string _statusLine = "", _customEndpoint = "",
             _customModel = "", _dailyLimitLabel = "";
 
         public EngineRoomVm(Control host)
@@ -40,7 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             _host = host;
             LoginCommand = new RelayCommand(() => Window?.ShowTab("patreon")); // WPF EngineRoomRuntimeVm.cs:47
             TestConnectionCommand = new RelayCommand(() => _ = TestConnectionAsync());
-            SetupLocalCommand = new RelayCommand(() => _ = SetupLocalAsync());
+            SetupLocalCommand = new RelayCommand(() => Window?.ShowLocalAi());
             SamplerSettingsCommand = new RelayCommand(() => { if (!_preview) _ = (host as EngineRoomDrawer)?.OpenSamplerSettingsAsync(); });
             DailyLimitCommand = new RelayCommand(() => _ = DailyLimitAsync());
             ClearConversationCommand = new RelayCommand(() => _ = ClearConversationAsync());
@@ -61,8 +58,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             var vm = new EngineRoomVm(host) { _preview = true, _suppressWrite = true };
             vm.IsExpanded = false;
             vm.Provider = exhibit == "Off" ? Mode.Off : Mode.Cloud;
-            vm.OllamaModel = "qwen3.5:latest";
-            vm.OllamaHost = "http://localhost:11434/";
             vm.CustomEndpoint = vm.CustomModel = "";
             vm.DailyLimitLabel = Loc.GetF("companion_engine_daily_limit_fmt", 200);
             vm.IsLoggedIn = exhibit != "LoggedOut";
@@ -83,17 +78,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 if (s?.CompanionPrompt == null) return;
                 var (enabled, provider) = Providers.SettingsFor(value);
                 s.AiChatEnabled = enabled;
-                if (enabled) s.CompanionPrompt.AiProvider = provider;
+                if (enabled)
+                {
+                    s.CompanionPrompt.AiProvider = provider;
+                    if (provider == AiProviderType.Local) Platform.OllamaNotice.MarkNotFormerOllama();
+                }
                 CoreSettings.Save();
                 if (Providers.ClearsLiveActions(value)) App.AiLiveActions.Clear();
                 Serilog.Log.Information("Companion room: provider set to {Mode}", value);
                 Sync();
-                if (value == Mode.LocalOllama && MaybeOfferLocalSetupAsync() is { IsCompleted: false } offer) LocalOffer = offer;
             }
         }
-
-        /// <summary>The offer still in flight (detect + dialog); tests await it instead of yielding.</summary>
-        internal Task? LocalOffer { get; private set; }
 
         public string DrawerNote => Loc.Get("companion_engine_drawer_note");
         public bool IsLoggedIn { get => _isLoggedIn; private set => Set(ref _isLoggedIn, value); }
@@ -108,24 +103,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         public string StatusGlyph => IconText.Split(_statusLine).Icons is { Length: > 0 } icons ? icons[0] : "";
         public string StatusText => IconText.Bare(_statusLine);
         public bool IsHealthy { get => _isHealthy; private set => Set(ref _isHealthy, value); }
-
-        public string OllamaModel
-        {
-            get => _ollamaModel;
-            set { if (Set(ref _ollamaModel, value ?? "") && !_suppressWrite) Write(p => p.AiModel = _ollamaModel.Trim()); }
-        }
-
-        public string OllamaHost
-        {
-            get => _ollamaHost;
-            set
-            {
-                if (!Set(ref _ollamaHost, value ?? "") || _suppressWrite) return;
-                if (string.IsNullOrWhiteSpace(_ollamaHost) || Services.AIService.LocalAiHost.TryNormalize(_ollamaHost, out _))
-                    Write(p => p.AiOllamaHost = _ollamaHost.Trim());
-                else { var (text, healthy) = Providers.InvalidHostStatus; SetStatus(text, healthy); }
-            }
-        }
 
         public string CustomEndpoint
         {
@@ -184,8 +161,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 var s = CoreSettings.Current;
                 var p = s?.CompanionPrompt;
                 Provider = Providers.ModeFor(s?.AiChatEnabled == true, p?.AiProvider ?? AiProviderType.Cloud);
-                OllamaModel = p?.AiModel ?? "";
-                OllamaHost = p?.AiOllamaHost ?? "";
                 CustomEndpoint = p?.OpenAiCompatibleEndpoint ?? "";
                 CustomModel = p?.OpenAiCompatibleModel ?? "";
                 int limit = p?.DailyRequestLimit ?? 0;
@@ -222,13 +197,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             if (_preview) return;
             switch (_provider)
             {
-                case Mode.LocalOllama:
-                    var host = CoreSettings.Current?.CompanionPrompt?.AiOllamaHost;
-                    if (!string.IsNullOrWhiteSpace(host)) SetStatus(Loc.Get("label_status_testing"), false);
-                    var probeHost = Services.AIService.LocalAiHost.TryNormalize(host, out var normalized) ? normalized : host;
-                    var (t1, h1) = await Providers.TestOllamaAsync(probeHost);
-                    SetStatus(t1, h1);
-                    break;
                 case Mode.Custom:
                     SetStatus(Loc.Get("label_status_testing"), false);
                     var (t2, h2) = await Providers.TestOpenAiCompatibleAsync();
@@ -239,33 +207,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                     SetStatus(available ? Loc.Get("label_status_connected") : Loc.Get("label_login_required"), available);
                     break;
             }
-        }
-
-        /// <summary>WPF MainWindow.Patreon.cs:1589: picking Local offers setup when Ollama is not ready.</summary>
-        private async Task MaybeOfferLocalSetupAsync()
-        {
-            if (_offeringLocalSetup || TopLevel.GetTopLevel(_host) is not Window { IsVisible: true } owner) return;
-            _offeringLocalSetup = true;
-            try
-            {
-                var status = await DetectLocal(CoreSettings.Current?.CompanionPrompt?.AiModel);
-                if (status.Status == Services.AIService.OllamaSetupService.InstallStatus.Ready
-                    || Provider != Mode.LocalOllama || !owner.IsVisible) return;
-                if (await Views.Dialogs.MessageDialog.AskYesNoAsync(owner,
-                    Loc.Get("dialog_local_ai_setup_offer_title"), Loc.Get("dialog_local_ai_setup_offer_body"), Views.Dialogs.MessageIcon.Question))
-                    await SetupLocalAsync();
-            }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Companion room: detect-on-local-toggle failed"); }
-            finally { _offeringLocalSetup = false; }
-        }
-
-        /// <summary>WPF LaunchLocalAiSetupWizard: the wizard saves model + provider; a ready finish selects Local.</summary>
-        private async Task SetupLocalAsync()
-        {
-            if (TopLevel.GetTopLevel(_host) is not Window { IsVisible: true } owner) return;
-            var wizard = new Views.Dialogs.LocalAiSetupWizard();
-            if (await wizard.ShowDialogSafe<bool>(owner) && wizard.LocalAiReady) Provider = Mode.LocalOllama;
-            Sync();
         }
 
         /// <summary>WPF EngineRoomRuntimeVm: the label is re-read once the dialog closes.</summary>

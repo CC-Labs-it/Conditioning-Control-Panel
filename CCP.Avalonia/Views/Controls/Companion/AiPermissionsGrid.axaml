@@ -94,16 +94,16 @@
                        Theme="{StaticResource CmpBodyTextStyle}" Margin="0,0,0,12"/>
 
             <!-- ========== "needs a local model" notice ==========
-                 Cloud AI cannot drive effects, so the controls below do nothing without a local
-                 Ollama or a BYO endpoint. Written by UpdateAiBrainPills on the WPF host. -->
+                 Cloud AI cannot drive effects, so the controls below do nothing without local AI
+                 or a BYO endpoint. Written by UpdateAiBrainPills on the WPF host. -->
             <Border x:Name="LabEffectsNeedsLocalNotice" IsVisible="False"
                     Theme="{StaticResource CmpInsetPanelStyle}"
                     BorderBrush="{StaticResource CmpPinkBrush}" Margin="0,0,0,12">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                        <TextBlock Text="{loc:Str lab_ai_effects_needs_local_title}"
+                        <TextBlock Text="{loc:Str local_ai_effects_title}"
                                    Foreground="{StaticResource CmpPinkBrush}" FontWeight="SemiBold" FontSize="13"/>
-                        <TextBlock Text="{loc:Str lab_ai_effects_needs_local_body}"
+                        <TextBlock Text="{loc:Str local_ai_effects_text}"
                                    Theme="{StaticResource CmpDimTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                     </StackPanel>
                     <Button Grid.Column="1" x:Name="BtnLabEffectsSetupLocal"
@@ -127,8 +127,8 @@
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
                                 <TextBlock Text="{loc:Str label_capability_effects}"
                                            Foreground="{StaticResource CmpTextBrush}" FontSize="15" VerticalAlignment="Center"/>
-                                <Button Theme="{DynamicResource HelpButtonStyle}" ToolTip.Tip="{loc:Str tooltip_lab_ai_effects}"
-                                        AutomationProperties.Name="{loc:Str tooltip_lab_ai_effects}"/>
+                                <Button Theme="{DynamicResource HelpButtonStyle}" ToolTip.Tip="{loc:Str local_ai_effects_tip}"
+                                        AutomationProperties.Name="{loc:Str local_ai_effects_tip}"/>
                             </StackPanel>
                             <CheckBox x:Name="ChkCapEffects" Theme="{DynamicResource ToggleStyle}"
                                       HorizontalAlignment="Right" VerticalAlignment="Center"

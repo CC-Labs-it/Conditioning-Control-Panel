@@ -114,21 +114,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
 
         public string LocProviderOff => Loc.Get("companion_engine_provider_off");
         public string LocProviderCloud => Loc.Get("companion_engine_provider_cloud");
-        public string LocProviderLocal => Loc.Get("companion_engine_provider_local");
+        public string LocProviderLocal => Loc.Get("local_ai_title");
         public string LocProviderCustom => Loc.Get("companion_engine_provider_custom");
 
         public string LocOffNote => Loc.Get("companion_engine_off_note");
 
         public string LocGroupCloud => Loc.Get("companion_engine_group_cloud");
-        public string LocGroupLocal => Loc.Get("companion_engine_group_local");
+        public string LocGroupLocal => Loc.Get("local_ai_title");
         public string LocGroupCustom => Loc.Get("companion_engine_group_custom");
 
         public string LocBtnTest => Loc.Get("companion_engine_btn_test");
         public string LocBtnSetupLocal => Loc.Get("companion_engine_btn_setup_local");
         public string LocBtnSampler => Loc.Get("companion_engine_btn_sampler");
 
-        public string LocFieldOllamaModel => Loc.Get("companion_engine_field_ollama_model");
-        public string LocFieldOllamaHost => Loc.Get("companion_engine_field_ollama_host");
         public string LocFieldCustomEndpoint => Loc.Get("companion_engine_field_custom_endpoint");
         public string LocFieldCustomModel => Loc.Get("companion_engine_field_custom_model");
         public string LocFieldApiKey => Loc.Get("companion_engine_field_api_key");
