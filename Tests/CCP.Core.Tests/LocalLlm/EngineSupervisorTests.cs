@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Services.LocalLlm;
@@ -104,6 +105,59 @@ public class EngineSupervisorTests
 
         _host.Refuse = false;
         Assert.Equal(EngineState.Ready, (await supervisor.StartAsync(Launch).WaitAsync(Patience)).State);
+    }
+
+    [Fact]
+    public async Task APortTakenBeforeTheServerBindsItLeadsToANewLaunchOnAnotherPort()
+    {
+        _health.Answer = null;
+        var ports = new List<int>();
+        TcpListener? thief = null;
+        var started = Create().StartAsync(port =>
+        {
+            ports.Add(port);
+            if (thief == null) (thief = new TcpListener(IPAddress.Loopback, port)).Start();
+            return Launch with { HealthUrl = new Uri($"http://127.0.0.1:{port}/health") };
+        });
+        try
+        {
+            (await _host.Started(1)).End(1);
+            await _host.Started(2);
+            _health.Answer = HttpStatusCode.OK;
+            Assert.Equal(EngineState.Ready, (await started.WaitAsync(Patience)).State);
+            Assert.Equal(2, ports.Distinct().Count());
+        }
+        finally { thief?.Stop(); }
+    }
+
+    [Fact]
+    public async Task AFailedLoadIsNotTakenForAStolenPort()
+    {
+        _health.Answer = null;
+        using var client = new TcpClient();
+        var started = Create().StartAsync(port =>
+        {
+            // The server answered a health check while loading, then died: its side of that connection is still closing.
+            var server = new TcpListener(IPAddress.Loopback, port);
+            server.Start();
+            client.Connect(IPAddress.Loopback, port);
+            server.AcceptTcpClient().Dispose();
+            server.Stop();
+            return Launch;
+        });
+        (await _host.Started(1)).End(1);
+        Assert.Equal(EngineFault.ExitedEarly, (await started.WaitAsync(Patience)).Fault);
+        Assert.Single(_host.All);
+    }
+
+    [Theory]
+    [InlineData("engine", "http://127.0.0.1:9/health")]
+    [InlineData("/engine", "http://192.0.2.1:9/health")]
+    public async Task ARelativePathOrARemoteAddressIsNeverStarted(string executable, string health)
+    {
+        var launch = Launch with { Executable = executable == "engine" ? executable : Path.GetFullPath(executable), HealthUrl = new Uri(health) };
+        Assert.Equal(EngineFault.CouldNotStart, (await Create().StartAsync(_ => launch).WaitAsync(Patience)).Fault);
+        Assert.Empty(_host.All);
     }
 
     [Fact]

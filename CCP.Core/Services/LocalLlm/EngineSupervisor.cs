@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
@@ -26,7 +28,8 @@ public sealed record EngineTimings
 }
 
 /// <summary>Keeps one engine server running: ready only once it answers, restarted when it crashes or hangs, broken when that
-/// does not help. A server that never became ready is not retried: a missing library or too little VRAM fails the same way again.</summary>
+/// does not help. A server that never became ready is retried only when another program took its port: a missing library or too
+/// little VRAM fails the same way again.</summary>
 public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, EngineTimings? timings = null, TimeProvider? time = null)
 {
     public const int MaxRestarts = 3;
@@ -48,14 +51,23 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
     /// <summary>Starts the server and returns the first Ready, Broken or Stopped status. Stop a running one first.</summary>
     public Task<EngineStatus> StartAsync(EngineLaunch launch)
     {
-        if (!Path.IsPathFullyQualified(launch.Executable)) throw new ArgumentException("The engine path must be absolute.", nameof(launch));
-        if (!SandboxNet.IsLoopbackLiteral(launch.HealthUrl)) throw new ArgumentException("The engine must listen on this PC only.", nameof(launch));
+        Check(launch);
+        return StartAsync(_ => launch, choosePort: false);
+    }
+
+    /// <summary>The same on a free port, with a new port for every restart. A port that another program takes before the
+    /// server has it counts as a restart too.</summary>
+    /// <param name="launchOn">Describes the server on the given port. Called for every launch, on any thread.</param>
+    public Task<EngineStatus> StartAsync(Func<int, EngineLaunch> launchOn) => StartAsync(launchOn, choosePort: true);
+
+    private Task<EngineStatus> StartAsync(Func<int, EngineLaunch> launchOn, bool choosePort)
+    {
         lock (_lock)
         {
             if (_stop != null) throw new InvalidOperationException("The engine is already running.");
             var stop = (_stop = new CancellationTokenSource()).Token;
             _settled = NewSignal<EngineStatus>();
-            _run = Task.Run(() => RunAsync(launch, stop));
+            _run = Task.Run(() => RunAsync(launchOn, choosePort, stop));
             return _settled.Task;
         }
     }
@@ -86,7 +98,7 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
         return true;
     }
 
-    private async Task RunAsync(EngineLaunch launch, CancellationToken stop)
+    private async Task RunAsync(Func<int, EngineLaunch> launchOn, bool choosePort, CancellationToken stop)
     {
         var restarts = new Queue<long>();
         bool wasReady = false;
@@ -96,9 +108,13 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
         {
             IEngineProcess? process = null;
             EngineStatus failure;
+            int port = 0;
             try
             {
                 stop.ThrowIfCancellationRequested();
+                if (choosePort) port = FreePort();
+                var launch = launchOn(port);
+                Check(launch);
                 process = host.Start(launch);
                 failure = await WatchAsync(process, launch.HealthUrl, () => wasReady = true, stop).ConfigureAwait(false);
             }
@@ -111,7 +127,8 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
             finally { lock (_lock) _ready = null; }
 
             while (restarts.TryPeek(out var oldest) && _time.GetElapsedTime(oldest) >= RestartWindow) restarts.Dequeue();
-            bool restart = failure.State != EngineState.Stopped && wasReady && restarts.Count < MaxRestarts;
+            bool canRecover = wasReady || (choosePort && failure.Fault == EngineFault.ExitedEarly && IsTaken(port));
+            bool restart = failure.State != EngineState.Stopped && canRecover && restarts.Count < MaxRestarts;
             if (restart)
             {
                 restarts.Enqueue(_time.GetTimestamp());
@@ -174,6 +191,31 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
         }
         catch (HttpRequestException) { return false; }
         catch (OperationCanceledException) when (!stop.IsCancellationRequested) { return false; }
+    }
+
+    private static void Check(EngineLaunch launch)
+    {
+        if (!Path.IsPathFullyQualified(launch.Executable)) throw new ArgumentException("The engine path must be absolute.", nameof(launch));
+        if (!SandboxNet.IsLoopbackLiteral(launch.HealthUrl)) throw new ArgumentException("The engine must listen on this PC only.", nameof(launch));
+    }
+
+    private static int FreePort()
+    {
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        return ((IPEndPoint)probe.LocalEndpoint).Port;
+    }
+
+    private static bool IsTaken(int port)
+    {
+        try
+        {
+            // Exclusive: Windows otherwise allows this beside a program that listens on every address.
+            using var probe = new TcpListener(IPAddress.Loopback, port) { ExclusiveAddressUse = true };
+            probe.Start();
+            return false;
+        }
+        catch (SocketException) { return true; }   // Windows says "access denied" for some taken ports
     }
 
     private void Set(EngineStatus status)

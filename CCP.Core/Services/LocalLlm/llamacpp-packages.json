@@ -1,0 +1,78 @@
+[
+  {
+    "folder": "llama.cpp-b13584-linux-cuda",
+    "os": "linux",
+    "gpu": "nvidia",
+    "server": "llama-b13584/llama-server",
+    "libraryFolders": ["llama-b13584", "cudart-llama-b13584-bin-ubuntu-cuda-13.5-x64"],
+    "unpackedBytes": 919064454,
+    "packages": [
+      {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13584/llama-b13584-bin-ubuntu-cuda-13.5-x64.tar.gz",
+        "path": "llama-b13584-bin-ubuntu-cuda-13.5-x64.tar.gz",
+        "size": 237831606,
+        "sha256": "31626ffae2bbea55d56acef0a0f078cd93bc4d96bb599158d667f16bd81eab04"
+      },
+      {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13584/cudart-llama-b13584-bin-ubuntu-cuda-13.5-x64.tar.gz",
+        "path": "cudart-llama-b13584-bin-ubuntu-cuda-13.5-x64.tar.gz",
+        "size": 444080291,
+        "sha256": "ccfd6adb843f861bb49dffa72af460492eb411b2b1bbe50c552a42f3d6afb9d9"
+      }
+    ]
+  },
+  {
+    "folder": "llama.cpp-b13584-linux-vulkan",
+    "os": "linux",
+    "gpu": "amd",
+    "server": "llama-b13584/llama-server",
+    "libraryFolders": ["llama-b13584"],
+    "unpackedBytes": 77851662,
+    "packages": [
+      {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13584/llama-b13584-bin-ubuntu-vulkan-x64.tar.gz",
+        "path": "llama-b13584-bin-ubuntu-vulkan-x64.tar.gz",
+        "size": 29472874,
+        "sha256": "295187f5851ed782899b9e33ee1babbe8dbf072699a83948cd885c4f2abaabd2"
+      }
+    ]
+  },
+  {
+    "folder": "llama.cpp-b13584-windows-cuda",
+    "os": "windows",
+    "gpu": "nvidia",
+    "server": "llama-server.exe",
+    "libraryFolders": [],
+    "unpackedBytes": 856151149,
+    "packages": [
+      {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13584/llama-b13584-bin-win-cuda-13.5-x64.zip",
+        "path": "llama-b13584-bin-win-cuda-13.5-x64.zip",
+        "size": 239833341,
+        "sha256": "3517d60026fdd97df5e972770d32ac14096fe00934a475dadf09d3ad52d573cd"
+      },
+      {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13584/cudart-llama-bin-win-cuda-13.5-x64.zip",
+        "path": "cudart-llama-bin-win-cuda-13.5-x64.zip",
+        "size": 426314199,
+        "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"
+      }
+    ]
+  },
+  {
+    "folder": "llama.cpp-b13584-windows-vulkan",
+    "os": "windows",
+    "gpu": "amd",
+    "server": "llama-server.exe",
+    "libraryFolders": [],
+    "unpackedBytes": 81196317,
+    "packages": [
+      {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13584/llama-b13584-bin-win-vulkan-x64.zip",
+        "path": "llama-b13584-bin-win-vulkan-x64.zip",
+        "size": 31125428,
+        "sha256": "7d4e626f47b5e200819ab21745386cd745dbcf0e8fc5015418ee30740eb5cf0f"
+      }
+    ]
+  }
+]
