@@ -162,10 +162,10 @@ public static class ProfileEquipSync
         var id = BackRoomApi.AppIdentity();
         if (id == null) return;
         var account = id.Value.UnifiedId;
-        if (CoreSettings.Current?.UnifiedId != account) return;
+        if (CoreSettings.Current?.UnifiedId != account || !Ready(account)) return;
         PrepareAccount(account);
         var token = _pending.Token;
-        if (!Ready(account) || (_pulledFor == account && CoreSettings.Current?.ProfileStudioPushOwed != true)) return;
+        if (_pulledFor == account && !CoreSettings.Current.ProfileStudioPushOwed) return;
         _pulledFor = account;
         try
         {

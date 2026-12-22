@@ -23,9 +23,11 @@ public sealed partial class AccountSeedTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void StudioRecovery_GuestLookAndResetStayOnTheOfflineShelf(bool reset) =>
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    public void StudioRecovery_GuestLookAndResetStayOnTheOfflineShelf(bool reset, int revision) =>
         WithFreshInstall(() => WithEquipWire(async wire =>
     {
         var s = CoreSettings.Current;
@@ -34,10 +36,11 @@ public sealed partial class AccountSeedTests
         ProfileEquipSync.SavedLook(new ProfileCosmetics(), guest);
         if (reset) ProfileEquipSync.SavedLook(guest, new ProfileCosmetics());
         SignIn("acct b", null);
-        wire.Reply = _ => Task.FromResult(Response(StudioAnswer("lock_vault", 0)));
+        wire.Reply = _ => Task.FromResult(Response(StudioAnswer("lock_vault", revision)));
         await ProfileEquipSync.PullOnceAsync();
         Assert.Equal(HttpMethod.Get, Assert.Single(wire.Seen).Method);
-        Assert.Equal("lock_vault", s.ProfileCosmetics.BannerId);
+        // Revision zero leaves the legacy loadout in charge of the banner.
+        Assert.Equal(revision == 0 ? null : "lock_vault", s.ProfileCosmetics.BannerId);
         Assert.False(s.ProfileStudioPushOwed);
         Assert.Null(ReadStudioDraft("acct b").Recovery);
         var local = ReadStudioDraft(null).Recovery;
