@@ -354,6 +354,7 @@ public sealed class LocalAiSectionTests : IDisposable
     {
         public LocalEngineKind Kind => LocalEngineKind.LlamaCpp;
         public IReadOnlyList<DownloadFile> PackagesFor(HardwareReport pc) => [];
+        public long UnpackedBytes(HardwareReport pc) => 0;
         public bool IsInstalled(HardwareReport pc) => true;
         public Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
         public LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib) => throw new NotSupportedException();
