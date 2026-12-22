@@ -171,6 +171,18 @@ public sealed class YearOneCardTests
         var card = Assert.Single(PromoCardWindow.OpenForTests);
         Assert.Equal(PromoCardWindow.HolidayFace.YearOne, card.HolidayState);
         var row = card.FindControl<StackPanel>("MenuStack")!.Children.OfType<StackPanel>().Single(c => c.Name == "YearOneButtons");
+        var deck = Assert.Single(card.GetVisualDescendants().OfType<Image>()
+            .Select(i => i.Source).OfType<global::Avalonia.Media.Imaging.WriteableBitmap>(),
+            b => b.PixelSize.Height > b.PixelSize.Width);
+        Assert.Equal(new Vector(96, 96), deck.Dpi);
+        if (Environment.GetEnvironmentVariable("CCP_PROOF_SHOTS") is { Length: > 0 } dir)
+        {
+            System.IO.Directory.CreateDirectory(dir);
+            using var image = new global::Avalonia.Media.Imaging.RenderTargetBitmap(
+                PixelSize.FromSize(card.Bounds.Size, 1));
+            image.Render(card);
+            image.Save(System.IO.Path.Combine(dir, "year-one.png"));
+        }
         var buttons = row.Children.OfType<Button>().ToArray();
         Assert.Equal(2, buttons.Length);
         Assert.Equal(Loc.Get("year_one_card_wear"), global::Avalonia.Automation.AutomationProperties.GetName(buttons[0]));

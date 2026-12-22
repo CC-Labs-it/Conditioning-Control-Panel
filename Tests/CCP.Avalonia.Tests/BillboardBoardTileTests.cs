@@ -58,6 +58,31 @@ public sealed class BillboardBoardTileTests
     }
 
     [Fact]
+    public Task DisplayScaleChangesRasterSizeWithoutCroppingTheImage() => WithBoard(MotionLevel.Off, Picture(), (view, _, _, _) =>
+    {
+        var window = (Window)TopLevel.GetTopLevel(view)!;
+        var impl = window.PlatformImpl!;
+        var scaleWindow = impl.GetType().GetInterface("IHeadlessWindow")!.GetMethod("SetRenderScaling")!;
+        var original = view.Surface!.PixelSize.Width;
+        foreach (var scale in new[] { 1.25, 1.5, 2.0 })
+        {
+            scaleWindow.Invoke(impl, new object[] { scale });
+            Dispatcher.UIThread.RunJobs();
+            var surface = view.Surface!;
+            Assert.Equal(new Vector(96, 96), surface.Dpi);
+            Assert.True(surface.PixelSize.Width > original);
+            Assert.Equal(surface.PixelSize.Width, surface.Size.Width);
+            Assert.Equal(surface.PixelSize.Height, surface.Size.Height);
+            var dir = Environment.GetEnvironmentVariable("CCP_BILLBOARD_PARITY_SHOTS");
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+                Save((Control)view.Parent!, Path.Combine(dir, $"port-board-{scale * 100:0}.png"));
+            }
+        }
+    });
+
+    [Fact]
     public Task TheArrivalBuildsOnTheBeatThenTheClockStops() => WithBoard(MotionLevel.Full, Picture(), (view, time, pixels, shown) =>
     {
         Assert.Equal(4, shown()); // WPF OnLoaded reports the version once on screen

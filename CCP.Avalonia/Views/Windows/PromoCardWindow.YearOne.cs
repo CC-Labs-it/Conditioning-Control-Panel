@@ -151,7 +151,7 @@ public partial class PromoCardWindow
             _yearOneDeck ??= new DeckLookDraw();
             int w = (int)(DeckW * DeckScale), h = (int)(DeckH * DeckScale);
             _yearOneSk ??= new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
-            _yearOneBmp ??= new WriteableBitmap(new PixelSize(w, h), new Vector(96 * DeckScale, 96 * DeckScale), global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Premul);
+            _yearOneBmp ??= new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Premul);
             if (_yearOneFace == null && _holiday!.DeckFace() is { Length: > 0 } path)
             {
                 // WPF PromoCardWindow.YearOne.cs:325-338: the picture, decoded once, Bgra8888.

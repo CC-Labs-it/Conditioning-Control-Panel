@@ -811,7 +811,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                         canvas.DrawRoundRect(shape, paint);
                     }
                     baked = new Bitmap(global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Premul,
-                        sk.GetPixels(), new PixelSize(w, h), new Vector(96 * scale, 96 * scale), sk.RowBytes);
+                        sk.GetPixels(), new PixelSize(w, h), new Vector(96, 96), sk.RowBytes);
                 }
                 catch (Exception ex) { Serilog.Log.Debug("Enhancements blurred placeholder tier {Tier}: {E}", tier, ex.Message); baked = null; }
                 _blurredArt[key] = baked;

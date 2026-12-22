@@ -53,6 +53,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         private bool _playing;            // the deck wants motion
         private bool _ambient;            // effects and strip frames may loop (Full motion, a tier that allows it)
         private bool _released;
+        private TopLevel? _display;
         private bool _shownReported;
         private bool _dirty = true;
 
@@ -74,7 +75,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             _clock = new BeatLoop(this, _ => OnTick());
             SizeChanged += (_, _) => EnsureSurface();
             Loaded += (_, _) => OnLoaded();
-            Unloaded += (_, _) => _clock.Stop();
+            Unloaded += (_, _) => { WatchDisplay(null); _clock.Stop(); };
         }
 
         /// <summary>Effect seconds: they run only while the deck has the card playing.</summary>
@@ -90,6 +91,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
 
         private void OnLoaded()
         {
+            if (_released) return;
+            WatchDisplay(TopLevel.GetTopLevel(this));
             if (!_shownReported && _picture != null)
             {
                 _shownReported = true;
@@ -98,6 +101,17 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             EnsureSurface();
             UpdateClock();
         }
+
+        // Moving the window can change the pixel density without changing the tile's DIP bounds.
+        private void WatchDisplay(TopLevel? display)
+        {
+            if (_display == display) return;
+            if (_display != null) _display.ScalingChanged -= OnScalingChanged;
+            _display = display;
+            if (_display != null) _display.ScalingChanged += OnScalingChanged;
+        }
+
+        private void OnScalingChanged(object? sender, EventArgs e) => EnsureSurface();
 
         // ---- IBillboardArtView -----------------------------------------------------------------
 
@@ -137,6 +151,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         public void Release()
         {
             _released = true;
+            WatchDisplay(null);
             _playing = false;
             _clock.Stop();
             _watch = null;
@@ -198,7 +213,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
                 // The message glow is baked once here, per picture and pitch; frames only scale it.
                 _raster.SetPicture(_picture);
                 _bitmap?.Dispose();
-                _bitmap = new WriteableBitmap(new PixelSize(_raster.Width, _raster.Height), new Vector(96 * scale, 96 * scale),
+                // Pitch already includes display scaling. Keep the Image source rectangle in pixels.
+                _bitmap = new WriteableBitmap(new PixelSize(_raster.Width, _raster.Height), new Vector(96, 96),
                     PixelFormat.Bgra8888, AlphaFormat.Premul);
                 _image.Source = _bitmap;
                 _dirty = true;
