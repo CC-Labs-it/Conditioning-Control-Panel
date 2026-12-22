@@ -9,11 +9,16 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 /// <summary>A server to start and how to reach it once it is ready. Both hold the same random key.</summary>
 public sealed record LocalEngineStart(EngineLaunch Launch, LocalEndpoint Endpoint);
 
-public enum CudaProblemKind { CardTooOld, DriverTooOld }
+/// <summary><c>SystemTooOld</c>: the Linux C library is older than the engine needs.</summary>
+public enum CudaProblemKind { CardTooOld, DriverTooOld, SystemTooOld }
 
 /// <summary>Why an engine's CUDA package cannot run on this PC's NVIDIA card.</summary>
 /// <param name="NeedsDriver">With <see cref="CudaProblemKind.DriverTooOld"/>: the first driver branch that works, such as 580.</param>
-public sealed record CudaProblem(CudaProblemKind Kind, int? NeedsDriver = null);
+/// <param name="NeedsDriverText">Exact minimum driver version text (such as "615.71.09") when a point release is required.</param>
+public sealed record CudaProblem(CudaProblemKind Kind, int? NeedsDriver = null, string? NeedsDriverText = null)
+{
+    public string? DriverDisplay => NeedsDriverText ?? NeedsDriver?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
 
 /// <summary>One kind of engine: what it needs on this PC, its install, and how to start it.</summary>
 public interface ILocalEngine

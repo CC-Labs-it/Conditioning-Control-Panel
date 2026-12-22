@@ -30,7 +30,7 @@ public sealed class HardwareProbeTests
         var gpus = HardwareProbe.Merge(LaptopCards(), NvidiaSmi.Parse("0, 0x2D5810DE, 8151, 7707, 620.73.04, NVIDIA GeForce RTX 5070 Laptop GPU\n"));
         Assert.Equal(new[]
         {
-            new GpuInfo(GpuVendor.Nvidia, "NVIDIA GeForce RTX 5070 Laptop GPU", 8151, 7707, true, false, 0) { DeviceId = 0x2d58, DriverMajor = 620 },
+            new GpuInfo(GpuVendor.Nvidia, "NVIDIA GeForce RTX 5070 Laptop GPU", 8151, 7707, true, false, 0) { DeviceId = 0x2d58, DriverMajor = 620, DriverVersion = new(620, 73, 4) },
             new GpuInfo(GpuVendor.Intel, "Intel GPU 0x7d67", null, null, false, true) { DeviceId = 0x7d67 },
         }, gpus);
     }

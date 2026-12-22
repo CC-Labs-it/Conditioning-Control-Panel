@@ -5269,6 +5269,8 @@
   "local_ai_blocked": "로컬 AI가 파일을 저장할 수 없어요",
   "local_ai_blocked_detail": "디스크가 가득 찼거나 앱 폴더가 읽기 전용이에요. 해결한 뒤 다시 시도하세요.",
   "local_ai_space_fmt": "디스크 여유 공간이 {0} 필요해요.",
+  "local_ai_basalt_driver_fmt": "Basalt 모델은 쓸 수 없어요: NVIDIA 드라이버 {0} 이상이 필요해요. 드라이버를 업데이트하고 PC를 다시 시작하세요.",
+  "local_ai_basalt_system": "Basalt 모델은 쓸 수 없어요: 이 Linux 버전은 너무 오래됐어요. glibc 2.38 이상이 필요해요.",
   "local_ai_exl3_card": "ExLlamaV3 모델은 쓸 수 없어요: 이 그래픽카드는 너무 오래됐어요.",
   "local_ai_exl3_driver_fmt": "ExLlamaV3 모델은 쓸 수 없어요: NVIDIA 드라이버 {0} 이상이 필요해요. 드라이버를 업데이트하고 PC를 다시 시작하세요.",
   "local_ai_llama_card": "이 그래픽카드는 CUDA를 쓰기에 너무 오래돼서 llama.cpp 모델은 Vulkan으로 작동해요.",

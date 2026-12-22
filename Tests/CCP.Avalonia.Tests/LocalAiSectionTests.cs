@@ -247,6 +247,23 @@ public sealed class LocalAiSectionTests : IDisposable
         finally { window.Close(); }
     });
 
+    [Theory]
+    [InlineData(CudaProblemKind.DriverTooOld, 580)]
+    [InlineData(CudaProblemKind.SystemTooOld, null)]
+    public Task ThePageSaysWhyBasaltIsOut(CudaProblemKind why, int? driver) => OnUi(async () =>
+    {
+        var manager = Manager(new FakeEngine { Kind = LocalEngineKind.Basalt, Runs = false, Problem = new(why, driver) }, new FakeEngine());
+        await manager.RefreshAsync();
+        var section = new LocalAiSection(manager) { Read = _ => Base() };
+        var window = Show(section);
+        try
+        {
+            Assert.Equal(driver is { } d ? Loc.GetF("local_ai_basalt_driver_fmt", d) : Loc.Get("local_ai_basalt_system"), Text(section, "CudaNote"));
+            Assert.True(Get<TextBlock>(section, "CudaNote").IsVisible);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public Task TheTermsShowOnlyWhereADownloadWouldAcceptThem() => OnUi(async () =>
     {

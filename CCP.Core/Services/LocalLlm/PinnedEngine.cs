@@ -37,9 +37,12 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
     /// <summary>The oldest driver branch that runs this engine's CUDA package on a card, given its PCI device id.</summary>
     private protected abstract int MinDriver(uint? card);
 
+    /// <summary>False: this engine is not made for the card, so there is no package and nothing to explain.</summary>
+    private protected virtual bool IsFor(GpuInfo card) => true;
+
     // Both pins are CUDA 13 builds with no kernels for a card before Turing (sm_75). Turing starts at PCI id 1E00 and Volta ends
     // at 1DFF: https://pci-ids.ucw.cz/v2.2/pci.ids. Each engine names the source of its own limits.
-    public CudaProblem? CudaProblem(HardwareReport pc) =>
+    public virtual CudaProblem? CudaProblem(HardwareReport pc) =>
         pc.Gpus.FirstOrDefault() is not { Vendor: GpuVendor.Nvidia } gpu ? null
         : gpu.DeviceId < 0x1e00 ? new(CudaProblemKind.CardTooOld)
         : gpu.DriverMajor < MinDriver(gpu.DeviceId) ? new(CudaProblemKind.DriverTooOld, MinDriver(gpu.DeviceId))
@@ -117,7 +120,7 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
 
     // The strongest card decides.
     private Variant? Find(HardwareReport pc) =>
-        pc.Gpus.Count == 0 ? null : Variants.FirstOrDefault(v => v.Os == pc.Os
+        pc.Gpus.Count == 0 || !IsFor(pc.Gpus[0]) ? null : Variants.FirstOrDefault(v => v.Os == pc.Os
             && (CudaProblem(pc) == null ? v.Gpu == pc.Gpus[0].Vendor : v.Vulkan));
 
     private Variant Require(HardwareReport pc) =>
@@ -132,6 +135,16 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
     }
 
     private protected static string NewKey() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+    /// <summary>Readable by this user only. On Windows the user's own data folder sees to that.</summary>
+    private protected static void WritePrivate(string path, string text, UnixFileMode extra = UnixFileMode.None)
+    {
+        File.Delete(path);   // the mode counts only for a new file
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | extra;
+        using var writer = new StreamWriter(path, options);
+        writer.Write(text);
+    }
 
     private protected string FolderOf(Variant variant) => Path.Combine(root, variant.Folder);
 

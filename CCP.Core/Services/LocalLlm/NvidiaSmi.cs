@@ -29,6 +29,7 @@ public static class NvidiaSmi
             {
                 DeviceId = id >> 16,
                 DriverMajor = int.TryParse(f[4].Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major) ? major : null,
+                DriverVersion = Version.TryParse(f[4], out var driver) ? driver : null,
             });
         }
         return gpus;

@@ -759,6 +759,23 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         Assert.Equal((false, "x", 32768, 7), (copy.LocalAiEnabled, copy.LocalAiBuild, copy.LocalAiContext, copy.LocalAiReserveMib));
     }
 
+    [Theory]
+    [InlineData("2.38", null, "fast")]
+    [InlineData("2.37", CudaProblemKind.SystemTooOld, "slow")]
+    public async Task An_rtx_50_card_gets_the_next_engine_when_basalt_does_not_run(string glibc, CudaProblemKind? why, string recommended)
+    {
+        _pc.Card = new(GpuVendor.Nvidia, "card", 32000, 32000, true, false) { DeviceId = 0x2b85, DriverMajor = 580 };
+        _pc.Glibc = Version.Parse(glibc);
+        LocalModel model = new("m", "m", 40000, [.. Model("fast", LocalEngineKind.Basalt, 4000, 0).Builds, .. Model("slow", LocalEngineKind.LlamaCpp, 4000, 0).Builds], 50);
+        var http = new HttpClient(_net);
+        var manager = new LocalAiManager([new BasaltEngine(http, Path.Combine(_root, "engines")), _engine], [model], _pc,
+            new EngineSupervisor(_host, http), http, () => _read(), () => _save(), _root, () => true);
+        _all.Add(manager);
+        await manager.RefreshAsync();
+        Assert.Equal(recommended, manager.Snapshot().Recommended!.Build.Id);
+        Assert.Equal(why, manager.CudaProblem(LocalEngineKind.Basalt)?.Kind);
+    }
+
     private sealed class FakePc : IHardwareProbe
     {
         public volatile int Reads;
@@ -766,10 +783,11 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         public long? Ram = 16000;
         public long? TotalRam = 32000;
         public bool Avx2 = true;
+        public Version? Glibc;
         public Task<HardwareReport> ReadAsync()
         {
             Interlocked.Increment(ref Reads);
-            return Task.FromResult(new HardwareReport(HostOs.Linux, [Card], TotalRam, Ram) { HasAvx2AndFma = Avx2 });
+            return Task.FromResult(new HardwareReport(HostOs.Linux, [Card], TotalRam, Ram) { HasAvx2AndFma = Avx2, Glibc = Glibc });
         }
     }
 

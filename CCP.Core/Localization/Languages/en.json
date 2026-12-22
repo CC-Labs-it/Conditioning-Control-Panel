@@ -3212,6 +3212,8 @@
   "local_ai_blocked": "Local AI cannot save its files",
   "local_ai_blocked_detail": "The disk is full, or the app's folder is read-only. Fix that, then try again.",
   "local_ai_space_fmt": "It needs {0} of free disk space.",
+  "local_ai_basalt_driver_fmt": "Basalt models are not offered: they need NVIDIA driver {0} or newer. Update the driver and restart the PC.",
+  "local_ai_basalt_system": "Basalt models are not offered: this Linux version is too old for them. They need glibc 2.38 or newer.",
   "local_ai_exl3_card": "ExLlamaV3 models are not offered: this graphics card is too old for them.",
   "local_ai_exl3_driver_fmt": "ExLlamaV3 models are not offered: they need NVIDIA driver {0} or newer. Update the driver and restart the PC.",
   "local_ai_llama_card": "llama.cpp models run on Vulkan here, because this graphics card is too old for CUDA.",
