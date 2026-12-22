@@ -128,7 +128,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 try
                 {
                     GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                    GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);
+                    // No compacting: true. It makes this call wait for a running background collection, retrying for minutes on the UI thread.
+                    GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
                 }
                 catch (Exception ex)
                 {
