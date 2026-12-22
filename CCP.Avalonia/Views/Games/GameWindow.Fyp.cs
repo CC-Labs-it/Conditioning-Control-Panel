@@ -117,8 +117,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         try { FypOnlineCoordinator.SaveAll(); } catch (Exception ex) { Log.Debug("[Game] fyp channels save: {E}", ex.Message); }
                     };
                 }
-                var assets = FypAssets();
-                Post(FypRules.BuildInit(CoreSettings.Current, assets, eyeControl: true, FypStatsPath));
+                var assets = FypAssets(out var hits);
+                Post(FypRules.BuildInit(CoreSettings.Current, assets, eyeControl: true, FypStatsPath,
+                    hits.Any ? Loc.Get("fyp_library_limits") : null));
                 if (CoreSettings.Current.FypEyeControl) FypEyeTask = EnableFypEyes();
                 Log.Information("[Game] fyp: page ready, init sent ({N} library clips)", assets.Count);   // WPF :124 "launched"
             }
@@ -126,9 +127,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>The library manifest with each url on this window's asset gate (WPF's https://ccp.assets/).</summary>
-        private List<FypAssetManifest.Entry> FypAssets()
+        private List<FypAssetManifest.Entry> FypAssets(out FypAssetManifest.LimitHits hits)
         {
-            var list = FypAssetManifest.Build(_fypMeta ??= new FypMetaStore());
+            var list = FypAssetManifest.Build(_fypMeta ??= new FypMetaStore(), out hits);
             var server = _server;
             if (server == null) return list;
             return list.Select(e => new FypAssetManifest.Entry
