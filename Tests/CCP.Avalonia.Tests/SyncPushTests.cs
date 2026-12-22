@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Newtonsoft.Json.Linq;
@@ -34,6 +35,11 @@ public sealed partial class AccountSeedTests
         public HttpStatusCode HeartbeatStatus = HttpStatusCode.OK;
         public string SyncReply = "{\"success\":true}";
         public bool ThrowSync;
+        public bool TimeoutSync;
+        public TaskCompletionSource<HttpStatusCode>? RestoreHold;
+        public readonly TaskCompletionSource RestoreSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Action? RemoteStopped;
+        public TaskCompletionSource? RemoteStopHold;
         public TaskCompletionSource? HeartbeatHold;
         public TaskCompletionSource? HeartbeatStarted;
         public TaskCompletionSource? ReadHold;
@@ -49,6 +55,18 @@ public sealed partial class AccountSeedTests
             var body = r.Content == null ? null : JObject.Parse(await r.Content.ReadAsStringAsync(ct));
             var path = $"{r.Method} {r.RequestUri!.AbsolutePath}";
             lock (Seen) Seen.Add((path, body));
+            if (path == "POST /v2/auth/restore-session" && RestoreHold is { } restore)
+            {
+                RestoreSeen.TrySetResult();
+                return new(await restore.Task.WaitAsync(ct))
+                    { Content = new StringContent("""{"auth_token":"stale","error":"legacy_user_reauth_required"}""") };
+            }
+            if (path == "POST /v2/remote/start") return new(HttpStatusCode.OK) { Content = new StringContent("""{"code":"ABC123"}""") };
+            if (path == "POST /v2/remote/stop")
+            {
+                RemoteStopped?.Invoke();
+                if (RemoteStopHold is { } stop) await stop.Task.WaitAsync(ct);
+            }
             if (path == "GET /v2/user/profile")
             {
                 ReadSeen.TrySetResult();
@@ -70,6 +88,7 @@ public sealed partial class AccountSeedTests
                 if (ThrowSync) throw new HttpRequestException("sync failed");
                 var (status, reply) = Next.Count > 0 ? Next.Dequeue() : (SyncStatus, SyncReply);
                 if (Hold is { } hold) await hold.Task;
+                if (TimeoutSync) throw new TaskCanceledException("Synthetic timeout", new TimeoutException());
                 return new(status) { Content = new StringContent(reply) };
             }
             return new(HttpStatusCode.OK) { Content = new StringContent("{}") };
@@ -177,6 +196,180 @@ public sealed partial class AccountSeedTests
                 System.IO.Directory.Delete(dir, true);
             }
         });
+    });
+
+    private sealed class RefreshLog : Serilog.Core.ILogEventSink
+    {
+        internal readonly System.Collections.Concurrent.ConcurrentQueue<string> Lines = new();
+        public void Emit(Serilog.Events.LogEvent evt) => Lines.Enqueue(evt.RenderMessage());
+    }
+
+    [Fact]
+    public void Leaderboard_only_reports_a_confirmed_upload_after_timeout_and_backoff() => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("first", null);
+        sync.MarkLoaded(null);
+        var previous = Serilog.Log.Logger;
+        var sink = new RefreshLog();
+        using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        try
+        {
+            Serilog.Log.Logger = logger;
+            wire.TimeoutSync = true;
+            await LeaderboardTabView.SyncBeforeRefresh();
+            wire.TimeoutSync = false;
+            await LeaderboardTabView.SyncBeforeRefresh();
+            Assert.Single(wire.Syncs);
+            Assert.Single(sink.Lines, l => l.Contains("Profile sync timed out"));
+            Assert.Equal(2, sink.Lines.Count(l => l.Contains("without a confirmed profile upload")));
+            Assert.DoesNotContain("Profile sync completed", sink.Lines);
+            sync.UtcNow = () => T0.AddMinutes(20);
+            await LeaderboardTabView.SyncBeforeRefresh();
+            Assert.Equal(2, wire.Syncs.Count());
+            Assert.Single(sink.Lines, l => l == "Profile sync completed");
+        }
+        finally { Serilog.Log.Logger = previous; }
+    });
+
+    [Fact]
+    public void Timeout_from_a_previous_session_never_backs_off_the_next_upload() => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("first", null);
+        sync.MarkLoaded(null);
+        wire.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        wire.TimeoutSync = true;
+        var upload = sync.PushAsync("old");
+        await wire.SyncSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        sync.Reset();
+        (CoreSettings.Current.UnifiedId, CoreSettings.Current.AuthToken) = ("second", "replacement");
+        CoreAccount.UnifiedUserId = "second";
+        sync.MarkLoaded(null);
+        wire.Hold.SetResult();
+        Assert.False(await upload);
+        Assert.Equal(0, sync.ConsecutiveSyncFailures);
+        wire.TimeoutSync = false;
+        Assert.True(await sync.PushAsync("new"));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Logout_stops_remote_with_the_original_identity_before_clearing_it(bool replaceLogin) => WithFreshInstall(async () =>
+    {
+        var (wire, _, _) = SignIn("first", null);
+        var previous = RemoteControlTabView.Relay;
+        using var relay = new RemoteRelay(() => CoreSettings.Current.AuthToken, () => CoreAccount.UnifiedUserId,
+            "9.9.9", (_, _) => null, _ => { }, wire) { AutoPoll = false };
+        RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => relay);
+        var atStop = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        wire.RemoteStopped = () => atStop.TrySetResult(CoreAccount.UnifiedUserId);
+        wire.RemoteStopHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            Assert.NotNull(await RemoteControlTabView.Relay.Value.StartAsync("light"));
+            var logout = AccountSeed.Logout();
+            Assert.Equal("first", await atStop.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            if (replaceLogin) CoreAccount.UnifiedUserId = CoreSettings.Current.UnifiedId = "second";
+            wire.RemoteStopHold.TrySetResult();
+            await logout;
+            Assert.False(relay.IsActive);
+            Assert.Equal(replaceLogin ? "second" : null, CoreAccount.UnifiedUserId);
+        }
+        finally { wire.RemoteStopHold.TrySetResult(); RemoteControlTabView.Relay = previous; }
+    });
+
+    [Theory]
+    [InlineData(200, "user")]
+    [InlineData(401, "user")]
+    [InlineData(404, "user")]
+    [InlineData(200, "token")]
+    [InlineData(401, "token")]
+    [InlineData(404, "token")]
+    [InlineData(200, "session")]
+    [InlineData(401, "session")]
+    [InlineData(404, "session")]
+    public void A_late_restore_never_replaces_or_clears_a_new_login(int status, string change) => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("first", L40Profile("first"));
+        wire.RestoreHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restoring = AccountSeed.ValidateRestoredSessionAsync();
+        await wire.RestoreSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var settings = CoreSettings.Current;
+        if (change == "session") sync.Reset();
+        if (change == "user") CoreAccount.UnifiedUserId = settings.UnifiedId = "second";
+        if (change == "token") settings.AuthToken = "replacement";
+        settings.MergedSignInPending = true;
+        wire.RestoreHold.SetResult((HttpStatusCode)status);
+        await restoring;
+        Assert.Equal(change == "user" ? "second" : "first", settings.UnifiedId);
+        Assert.Equal(settings.UnifiedId, CoreAccount.UnifiedUserId);
+        Assert.Equal(change == "token" ? "replacement" : "tok", settings.AuthToken);
+        Assert.True(settings.MergedSignInPending);
+        Assert.False(sync.Loaded);
+        Assert.False(wire.ReadSeen.Task.IsCompleted);
+    });
+
+    [Fact]
+    public void Restore_cannot_mutate_replaced_settings_even_with_the_same_identity() => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("first", null);
+        var original = CoreSettings.Current;
+        var provider = CoreSettings.ServiceProvider;
+        var replacement = new SettingsService();
+        replacement.Current.UnifiedId = "first";
+        wire.RestoreHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restoring = AccountSeed.ValidateRestoredSessionAsync();
+        await wire.RestoreSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            CoreSettings.ServiceProvider = () => replacement;
+            wire.RestoreHold.SetResult(HttpStatusCode.OK);
+            await restoring;
+            Assert.Equal("tok", original.AuthToken);
+            Assert.False(sync.Loaded);
+            Assert.False(wire.ReadSeen.Task.IsCompleted);
+        }
+        finally { CoreSettings.ServiceProvider = provider; }
+    });
+
+    [Fact]
+    public void A_profile_requested_during_restore_never_applies_after_token_replacement() => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("first", L40Profile("first"));
+        wire.ReadHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restoring = AccountSeed.ValidateRestoredSessionAsync();
+        await wire.ReadSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        CoreSettings.Current.AuthToken = "replacement";
+        wire.ReadHold.SetResult();
+        await restoring;
+        Assert.False(sync.Loaded);
+        Assert.Empty(wire.Syncs);
+        Assert.Equal(1, CoreSettings.Current.PlayerLevel);
+    });
+
+    [Fact]
+    public void Restored_profile_retries_a_transient_read_before_sync_and_recovers_prime() => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("first", null);
+        var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnLoaded() { if (sync.Loaded) loaded.TrySetResult(); }
+        AccountSeed.ProfileLoaded += OnLoaded;
+        try
+        {
+            await AccountSeed.ValidateRestoredSessionAsync();
+            Assert.False(sync.Loaded);
+            Assert.Empty(wire.Syncs);
+            var profile = JObject.Parse(L40Profile("first"));
+            profile["user"]!["effective_tier"] = 2;
+            wire.Profile = profile.ToString();
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.True(sync.HeartbeatRunning);
+            Assert.Equal(2, CoreSettings.Current.PatreonTier);
+            Assert.True(CoreAccount.HasLabAccess);
+            Assert.True(TierGate.HasPremium);
+            Assert.Single(wire.Syncs);
+        }
+        finally { AccountSeed.ProfileLoaded -= OnLoaded; }
     });
 
     [Fact]

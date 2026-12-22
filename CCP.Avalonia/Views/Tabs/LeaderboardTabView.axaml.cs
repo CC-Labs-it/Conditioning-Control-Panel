@@ -404,8 +404,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (!enabled) return;
             Log.Information("Syncing profile before leaderboard refresh...");
             App.Achievements?.Save();
-            await sync!.PushAsync("leaderboard");
-            Log.Information("Profile sync completed");
+            // The board can still be fetched while the upload is cooling down or backed off.
+            if (await sync!.PushAsync("leaderboard"))
+                Log.Information("Profile sync completed");
+            else
+                Log.Information("Leaderboard refresh without a confirmed profile upload (failures={Failures})", sync.ConsecutiveSyncFailures);
         };
 
         private bool _fetching;

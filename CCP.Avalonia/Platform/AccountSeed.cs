@@ -178,20 +178,36 @@ internal static class AccountSeed
     internal static async Task ValidateRestoredSessionAsync(V2AuthService? v2 = null)
     {
         var id = CoreAccount.UnifiedUserId;
-        if (string.IsNullOrEmpty(id) || CoreSettings.Current.OfflineMode) return;
+        var settings = CoreSettings.Current;
+        var sync = Sync;
+        var session = sync?.SessionVersion;
+        bool SameSession() => ReferenceEquals(settings, CoreSettings.Current) && !settings.OfflineMode
+            && CoreAccount.UnifiedUserId == id && ReferenceEquals(sync, Sync) && sync?.SessionVersion == session;
+        if (string.IsNullOrEmpty(id) || settings.UnifiedId != id || !SameSession()) return;
         // A pending merge: a provider mints the token (WPF App.xaml.cs:4690,4757); when none can, restore-session does (WPF :4805).
         var unproven = CoreSettings.Current.MergedSignInPending && !await MergedAccountRecoveryHead.ReauthenticateAsync();
+        if (!SameSession() || settings.UnifiedId != id) return;
         v2 ??= NewV2();
         // If a provider already authenticated, it validated the session (and owns the load in WPF).
         if (unproven || (Patreon?.IsAuthenticated != true && Discord?.IsAuthenticated != true))
         {
-            Log.Information("Validating restored session for {Id}...", id);
-            var outcome = await v2.ValidateRestoredSessionAsync(id);
-            if (outcome == V2AuthService.RestoreOutcome.Cleared) { CoreAccount.UnifiedUserId = null; CoreSettings.Current.MergedSignInPending = false; CoreSettings.Save(); }
+            Log.Information("Validating restored session");
+            var outcome = await v2.ValidateRestoredSessionAsync(id, SameSession);
+            if (!SameSession()) return;
+            if (outcome == V2AuthService.RestoreOutcome.Cleared && settings.UnifiedId == null)
+            { CoreAccount.UnifiedUserId = null; settings.MergedSignInPending = false; CoreSettings.Save(); }
             if (outcome != V2AuthService.RestoreOutcome.Validated) return;
+            if (settings.UnifiedId != id) return;
             if (unproven && !string.IsNullOrEmpty(CoreSettings.Current.AuthToken)) { CoreSettings.Current.MergedSignInPending = false; CoreSettings.Save(); }
         }
-        await LoadProfileAsync(v2);
+        // Unlike a new sign-in, a restored session had no second chance to start the heartbeat
+        // or refresh paid access when the first profile GET timed out. Keep read-before-write.
+        var token = settings.AuthToken;
+        var transient = false;
+        if (await LoadProfileAsync(v2, () => transient = true) || !transient || sync == null || sync.Loaded
+            || !SameSession() || settings.UnifiedId != id || string.IsNullOrEmpty(token) || settings.AuthToken != token) return;
+        Log.Information("[Entitlement] Restored profile read interrupted, scheduling recovery");
+        _ = RetryProfileReadAsync(sync, id, sync.SessionVersion, v2);
     }
 
     /// <summary>
@@ -200,7 +216,9 @@ internal static class AccountSeed
     /// Then, as WPF LoadProfileAsync does after the read, the heartbeat and the push (<see cref="Sync"/>; unseeded = none).
     /// </summary>
     /// <param name="v2">Tests only.</param>
-    internal static async Task<bool> LoadProfileAsync(V2AuthService? v2 = null)
+    internal static Task<bool> LoadProfileAsync(V2AuthService? v2 = null) => LoadProfileAsync(v2, null);
+
+    private static async Task<bool> LoadProfileAsync(V2AuthService? v2, Action? transientFailure)
     {
         var uid = CoreSettings.Current.UnifiedId;
         var settings = CoreSettings.Current;
@@ -208,7 +226,7 @@ internal static class AccountSeed
         try
         {
             questsReset = ClaimLocalQuests(uid);
-            if (!await LoadProfileCoreAsync(v2 ?? NewV2()) || CoreSettings.Current.UnifiedId != uid) return false;
+            if (!await LoadProfileCoreAsync(v2 ?? NewV2(), transientFailure) || CoreSettings.Current.UnifiedId != uid) return false;
             LoadedProfileUid = uid;
             ProfileLoaded?.Invoke();
             return true;
@@ -274,9 +292,10 @@ internal static class AccountSeed
         }
     }
 
-    private static async Task RetryProfileReadAsync(SyncPush sync, string uid, int session)
+    private static async Task RetryProfileReadAsync(SyncPush sync, string uid, int session, V2AuthService? restored = null)
     {
         var settings = CoreSettings.Current;
+        var token = settings.AuthToken;
         var delay = 1;
         while (ReferenceEquals(Sync, sync) && sync.SessionVersion == session && !sync.Loaded
             && ReferenceEquals(CoreSettings.Current, settings) && settings.UnifiedId == uid && !settings.OfflineMode)
@@ -284,12 +303,15 @@ internal static class AccountSeed
             await Task.Delay(TimeSpan.FromSeconds(delay));
             if (!ReferenceEquals(Sync, sync) || sync.SessionVersion != session || sync.Loaded
                 || !ReferenceEquals(CoreSettings.Current, settings) || settings.UnifiedId != uid || settings.OfflineMode) return;
-            if (await LoadProfileAsync())
+            if (restored != null && (settings.AuthToken != token || CoreAccount.UnifiedUserId != uid)) return;
+            var transient = false;
+            if (await LoadProfileAsync(restored, () => transient = true))
             {
                 if (ReferenceEquals(Sync, sync) && sync.SessionVersion == session && settings.UnifiedId == uid)
                     sync.Nudge("after profile recovery");
                 return;
             }
+            if (restored != null && !transient) return;
             delay = Math.Min(delay * 2, 60);
         }
     }
@@ -543,7 +565,7 @@ internal static class AccountSeed
         else ProfileAdopt.ApplyUserData(s, user, token, now);
     }
 
-    private static async Task<bool> LoadProfileCoreAsync(V2AuthService v2)
+    private static async Task<bool> LoadProfileCoreAsync(V2AuthService v2, Action? transientFailure)
     {
         var s = CoreSettings.Current;
         var id = s.UnifiedId;
@@ -552,14 +574,18 @@ internal static class AccountSeed
         if (s.OfflineMode || string.IsNullOrEmpty(id)) return false;
         PrizeOwnership.Feed.NoteAccount(id);
         var streakGeneration = LoginStreakHead.ProfileGeneration;
-        var user = await v2.GetUserProfileAsync(id);
+        var tokenAtRead = s.AuthToken;
+        var accountAtRead = CoreAccount.UnifiedUserId;
+        var user = await v2.GetUserProfileAsync(id, transientFailure);
         if (user == null)
         {
-            Log.Warning("Profile load: server profile could not be read for {Id}", id);
+            Log.Warning("Profile load failed, cached access tier {Tier}, Studio premium gate={Premium}",
+                EffectiveTierNow(), TierGate.HasPremium);
             return false;
         }
         // The request may finish after logout or an account/settings switch (or a streak profile clear).
-        if (!ReferenceEquals(s, CoreSettings.Current) || s.UnifiedId != id || s.OfflineMode
+        if (!ReferenceEquals(s, CoreSettings.Current) || s.UnifiedId != id || s.OfflineMode || s.AuthToken != tokenAtRead
+            || CoreAccount.UnifiedUserId != accountAtRead
             || streakGeneration != LoginStreakHead.ProfileGeneration
             || !ReferenceEquals(Sync, syncAtRead) || syncAtRead?.SessionVersion != session) return false;
         // WPF ProfileSyncService: the profile read seeds ownership before the garage opens (#3854).
@@ -577,6 +603,8 @@ internal static class AccountSeed
             Patreon?.SetWhitelistStatus(true);
             Log.Information("Boot heal: whitelisted user, premium access applied via read-only fetch");
         }
+        Log.Information("[Entitlement] Profile server tier {ServerTier}, effective access tier {AccessTier}, Studio premium gate={Premium}",
+            EntitlementTierRule.ParseTier(user.EffectiveTierRaw), EffectiveTierNow(), TierGate.HasPremium);
         var (preLevel, preLevelXp) = (s.PlayerLevel, s.PlayerXP);
         if (!ConditioningControlPanel.Services.Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice))
             ProfileAdopt.AdoptReadBeforeWrite(s, user, adoptConditioningMinutes: true);
@@ -624,10 +652,21 @@ internal static class AccountSeed
     /// and the quest file goes too (ClearAccountData(wipeQuestProgress: true)).</param>
     internal static async Task Logout(bool accountDeleted = false)
     {
+        var settings = CoreSettings.Current;
+        var account = CoreAccount.UnifiedUserId;
+        var localId = settings.UnifiedId;
+        var owner = Sync;
+        var session = owner?.SessionVersion;
+        bool StillSigningOut() => ReferenceEquals(settings, CoreSettings.Current) && settings.UnifiedId == localId
+            && CoreAccount.UnifiedUserId == account && ReferenceEquals(Sync, owner) && owner?.SessionVersion == session;
+        var relay = Views.Tabs.RemoteControlTabView.Relay;
+        if (relay.IsValueCreated) await relay.Value.StopAsync();
+        if (!StillSigningOut()) return;
         // WPF ClearAccountData: the VR home bridge serves this account's pictures, words and stats, so it closes first,
         // while the account is still known (it tells the website bridge: null).
         App.Vr?.SignedOut();
         if (!accountDeleted && Sync is { Loaded: true } sync) await sync.PushAsync("pre-logout", waitForGate: true);
+        if (!StillSigningOut()) return;
         Sync?.StopHeartbeat();
         SecretStore.ClearFailed = false;
         Patreon?.Logout();

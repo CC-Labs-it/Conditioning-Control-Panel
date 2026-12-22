@@ -483,8 +483,15 @@ namespace ConditioningControlPanel.Services
             var s = CoreSettings.Current;
             var session = Volatile.Read(ref _sessionVersion);
             if ((!Loaded && !allowUnread) || !SignedIn(s)) { Log.Debug("Profile sync skipped ({Reason}) - not loaded this session or not signed in", reason); return false; }
-            if (!await _gate.WaitAsync(waitForGate ? TimeSpan.FromSeconds(5) : TimeSpan.Zero)) return false;
+            if (!await _gate.WaitAsync(waitForGate ? TimeSpan.FromSeconds(5) : TimeSpan.Zero))
+            {
+                Log.Debug("Profile sync skipped ({Reason}) - another upload is in progress", reason);
+                return false;
+            }
             var id = s.UnifiedId!;
+            string? tokenUsed = null;
+            var requestStarted = 0L;
+            var flashRunning = false;
             try
             {
                 if (session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
@@ -558,7 +565,7 @@ namespace ConditioningControlPanel.Services
                 var sentSp = sent["level"]?.Type == JTokenType.Integer
                     && sent["stats"]?["total_bubbles_popped"]?.Type == JTokenType.Integer
                     ? spAtBuild : (int?)null;
-                var tokenUsed = s.AuthToken;
+                tokenUsed = s.AuthToken;
                 HttpRequestMessage NewRequest()
                 {
                     var r = new HttpRequestMessage(HttpMethod.Post, $"{ServerUrl}/v2/user/sync");
@@ -569,6 +576,8 @@ namespace ConditioningControlPanel.Services
                 }
                 Log.Information("Syncing profile ({Reason}) - Level: {Level}, TotalXP: {Xp}", reason, s.PlayerLevel, (int)totalXp);
                 using var request = NewRequest();
+                requestStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+                flashRunning = CoreFlash.IsRunning;
                 var response = await _http.SendAsync(request);
                 var json = await response.Content.ReadAsStringAsync();
                 // A 403 for clock skew: the signature was right, our timestamp was not. Learn the
@@ -718,11 +727,19 @@ namespace ConditioningControlPanel.Services
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "Profile sync failed");
+                if (ex is OperationCanceledException { InnerException: TimeoutException } && requestStarted != 0)
+                    Log.Warning("Profile sync timed out ({Reason}) after {ElapsedMs} ms, flash loop at send={FlashAtSend}, now={FlashNow}",
+                        reason, (long)System.Diagnostics.Stopwatch.GetElapsedTime(requestStarted).TotalMilliseconds, flashRunning, CoreFlash.IsRunning);
+                else
+                    Log.Warning(ex, "Profile sync failed");
+                // A late timeout belongs to the request that failed. Do not start a backoff or
+                // resolve a streak against the account that signed in while it was outstanding.
+                if (session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || s.UnifiedId != id || (requestStarted != 0 && s.AuthToken != tokenUsed)) return false;
                 // WPF ProfileSyncService: a shutdown cancellation is not a server failure, but HttpClient.Timeout
                 // (a cancellation wrapping a TimeoutException) is a hung proxy and backs off like any other.
                 if (!IsExpectedCancellation(ex) || ex.InnerException is TimeoutException)
-                    NoteFailureForBackoff(null, s.AuthToken);
+                    NoteFailureForBackoff(null, tokenUsed ?? s.AuthToken);
                 QueueStreakResolve(s, id, session);
                 return false;
             }

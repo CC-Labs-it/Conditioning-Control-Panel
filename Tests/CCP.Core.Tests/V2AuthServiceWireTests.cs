@@ -85,6 +85,30 @@ public sealed class V2AuthServiceWireTests : IDisposable
     }
 
     [Fact]
+    public async Task Profile_read_timeout_allows_recovery()
+    {
+        _fake.Throw = new TaskCanceledException("Synthetic timeout", new TimeoutException());
+        var transient = false;
+        Assert.Null(await Client().GetUserProfileAsync("u_abc123", () => transient = true));
+        Assert.True(transient);
+    }
+
+    [Theory]
+    [InlineData(401, false)]
+    [InlineData(403, false)]
+    [InlineData(404, false)]
+    [InlineData(408, true)]
+    [InlineData(429, false)]
+    [InlineData(503, true)]
+    public async Task Profile_recovery_only_retries_transient_replies(int status, bool recover)
+    {
+        _fake.Status = (HttpStatusCode)status;
+        var transient = false;
+        Assert.Null(await Client().GetUserProfileAsync("u_abc123", () => transient = true));
+        Assert.Equal(recover, transient);
+    }
+
+    [Fact]
     public async Task EveryRequestMatchesTheWpfFixture()
     {
         var c = Client();

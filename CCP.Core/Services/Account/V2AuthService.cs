@@ -503,7 +503,10 @@ namespace ConditioningControlPanel.Services
         /// token (and the id for a legacy re-auth); anything else, or a network error, keeps the cache.
         /// Stops before the cloud profile load (unit 6). The caller clears the session's id on Cleared.
         /// </summary>
-        public async Task<RestoreOutcome> ValidateRestoredSessionAsync(string unifiedId)
+        public Task<RestoreOutcome> ValidateRestoredSessionAsync(string unifiedId)
+            => ValidateRestoredSessionAsync(unifiedId, null);
+
+        internal async Task<RestoreOutcome> ValidateRestoredSessionAsync(string unifiedId, Func<bool>? sameSession)
         {
             var settings = _settings();
             try
@@ -514,12 +517,15 @@ namespace ConditioningControlPanel.Services
                         Encoding.UTF8, "application/json"),
                 };
                 var storedToken = settings?.AuthToken;
+                bool Current() => ReferenceEquals(settings, _settings()) && (settings == null || settings.UnifiedId == unifiedId)
+                    && settings?.AuthToken == storedToken && (sameSession?.Invoke() ?? true);
+                if (!Current()) return RestoreOutcome.Kept;
                 if (!string.IsNullOrEmpty(storedToken)) request.Headers.Add("X-Auth-Token", storedToken);
                 using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
-                var response = await _http.SendAsync(request, cts.Token);
+                using var response = await _http.SendAsync(request, cts.Token);
 
                 // Split-accounts contract D: the head's recovery owns a merge tombstone.
-                if (await TryHandleMergedAsync(response)) return RestoreOutcome.Kept;
+                if (!Current() || await TryHandleMergedAsync(response) || !Current()) return RestoreOutcome.Kept;
 
                 if (response.StatusCode == HttpStatusCode.NotFound)
                 {
@@ -531,7 +537,9 @@ namespace ConditioningControlPanel.Services
                 {
                     try
                     {
-                        var authToken = JObject.Parse(await response.Content.ReadAsStringAsync())["auth_token"]?.ToString();
+                        var body = await response.Content.ReadAsStringAsync();
+                        if (!Current()) return RestoreOutcome.Kept;
+                        var authToken = JObject.Parse(body)["auth_token"]?.ToString();
                         if (!string.IsNullOrEmpty(authToken) && settings != null)
                         {
                             settings.AuthToken = authToken;
@@ -546,6 +554,7 @@ namespace ConditioningControlPanel.Services
                 if (response.StatusCode == HttpStatusCode.Unauthorized)
                 {
                     var legacy = (await response.Content.ReadAsStringAsync()).Contains("legacy_user_reauth_required");
+                    if (!Current()) return RestoreOutcome.Kept;
                     Log.Warning(legacy ? "Restored session rejected (legacy user, no token ever issued). Clearing all auth state."
                                        : "Restored session rejected (invalid token). Clearing auth token.");
                     if (settings != null)
@@ -649,8 +658,11 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Get user profile from v2 API
         /// </summary>
-        public async Task<V2User?> GetUserProfileAsync(string unifiedId)
-            => (await GetUserProfileNodeAsync(unifiedId))?.ToObject<V2User>();
+        public Task<V2User?> GetUserProfileAsync(string unifiedId)
+            => GetUserProfileAsync(unifiedId, null);
+
+        internal async Task<V2User?> GetUserProfileAsync(string unifiedId, Action? transientFailure)
+            => (await GetUserProfileNodeAsync(unifiedId, transientFailure))?.ToObject<V2User>();
 
         /// <summary>
         /// The RAW `user` node of /v2/user/profile.
@@ -666,7 +678,10 @@ namespace ConditioningControlPanel.Services
         /// GetUserProfileAsync is a thin projection of this method rather than a
         /// second copy of it.
         /// </summary>
-        public async Task<JObject?> GetUserProfileNodeAsync(string unifiedId)
+        public Task<JObject?> GetUserProfileNodeAsync(string unifiedId)
+            => GetUserProfileNodeAsync(unifiedId, null);
+
+        private async Task<JObject?> GetUserProfileNodeAsync(string unifiedId, Action? transientFailure)
         {
             try
             {
@@ -679,6 +694,11 @@ namespace ConditioningControlPanel.Services
                 {
                     // Contract D: profile fetch on a merge tombstone.
                     if (await TryHandleMergedAsync(response, json)) return null;
+
+                    // A restored session can retry a dropped read. Authentication, rate limits and
+                    // other definitive replies must be left to their own handlers.
+                    if (response.StatusCode == HttpStatusCode.RequestTimeout || (int)response.StatusCode >= 500)
+                        transientFailure?.Invoke();
 
                     // TRUNCATED, and it matters more here than at the other call
                     // sites: the vat put this request on a 60s cadence, so a server
@@ -700,6 +720,7 @@ namespace ConditioningControlPanel.Services
             }
             catch (Exception ex)
             {
+                if (ex is HttpRequestException or OperationCanceledException) transientFailure?.Invoke();
                 Log.Error(ex, "[V2Auth] Get profile failed");
                 return null;
             }
