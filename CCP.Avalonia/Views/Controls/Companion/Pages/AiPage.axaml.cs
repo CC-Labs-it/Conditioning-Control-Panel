@@ -16,6 +16,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Pages
         public AiPage()
         {
             InitializeComponent();
+            LocalAi.ProviderChanged += () => ((EngineHost.Content as EngineRoomDrawer)?.DataContext as EngineRoomVm)?.Sync();
         }
 
         /// <summary>WPF AiPage.OnShown, through ShowTab("companionai") -> OnTabShown.</summary>
