@@ -79,7 +79,7 @@
           "revision": "b33bca81a2e41e52de02f65fde22d54a7d2f4c78",
           "vram": [
             { "context": 16384, "mib": 18652, "measured": false },
-            { "context": 65536, "mib": 19402, "measured": false }
+            { "context": 65536, "mib": 19464, "measured": false }
           ],
           "files": [
             { "path": "LICENSE", "bytes": 11544, "sha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a" },
@@ -109,8 +109,8 @@
           "repo": "nokeepai/Qwen4-35B-A3B-Unbound-Basalt",
           "revision": "1bbe0c2ed955f321c3bf6708fb41ee9d9b907a62",
           "vram": [
-            { "context": 16384, "mib": 21622, "measured": false },
-            { "context": 65536, "mib": 22372, "measured": false }
+            { "context": 16384, "mib": 22096, "measured": false },
+            { "context": 65536, "mib": 22720, "measured": false }
           ],
           "files": [
             { "path": "Qwen4-35B-A3B-Unbound-NVFP4.basalt", "bytes": 34384265959, "sha256": "68ac06616b077ab8672b28d4c258fc2a2562acf55e62c54cfa10f2e6d1c8c2b8" }

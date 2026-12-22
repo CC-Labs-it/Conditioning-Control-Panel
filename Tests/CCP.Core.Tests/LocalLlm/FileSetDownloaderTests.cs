@@ -149,6 +149,34 @@ public sealed class FileSetDownloaderTests : IDisposable
         Assert.Equal(new long?[] { null, null }, _server.Ranges);
     }
 
+    [Theory]
+    [InlineData(250_000, false)] // no note: belongs to another version
+    [InlineData(400_000, true)]  // longer than the file
+    public async Task Progress_after_a_thrown_away_partial_counts(int stale, bool note)
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllBytes(At("m.partial"), new byte[stale]);
+        if (note) File.WriteAllLines(ResumableDownload.NotePath(At("m.partial")), [Sha(Old).ToLowerInvariant(), ""]);
+        _server.Files[Url] = Old;
+        _server.CutAfter = 20_000;
+        _server.Tail = _ => throw new IOException("reset");
+        await Run([new DownloadFile(Url, "m", Old.Length, Sha(Old))]);
+        Assert.Equal(15, _server.Ranges.Count);
+        Assert.Equal(Old, File.ReadAllBytes(At("m")));
+    }
+
+    [Fact]
+    public async Task A_range_the_server_cannot_satisfy_restarts_the_file()
+    {
+        _server.Files[Url] = Old;
+        var file = new DownloadFile(Url, "m", Old.Length, Sha(Old));
+        await CancelAfter100K(file);
+        _server.StatusOnce = HttpStatusCode.RequestedRangeNotSatisfiable;
+        await Run([file]);
+        Assert.Equal(new long?[] { null, 100_000, null }, _server.Ranges);
+        Assert.Equal(Old, File.ReadAllBytes(At("m")));
+    }
+
     [Fact]
     public async Task Wrong_content_never_gets_the_final_name()
     {
@@ -179,6 +207,10 @@ public sealed class FileSetDownloaderTests : IDisposable
         Assert.True(FileSetDownloader.FreeBytes(At("not/there/yet")) > 0);
         if (OperatingSystem.IsLinux()) Assert.Equal(0, FileSetDownloader.FreeBytes("/proc/self")); // procfs has no space, "/" does
     }
+
+    [Fact]
+    public async Task Free_space_on_a_missing_drive_is_unknown() // on Linux the root always exists, so the test says it does not
+        => Assert.Null(await Task.Run(() => FileSetDownloader.FreeBytes(_dir, _ => false)).WaitAsync(TimeSpan.FromSeconds(10)));
 
     [Theory]
     [InlineData("../m")]
@@ -225,7 +257,7 @@ public sealed class FileSetDownloaderTests : IDisposable
     {
         public readonly Dictionary<string, byte[]> Files = [];
         public readonly List<long?> Ranges = [];
-        public HttpStatusCode? Status;
+        public HttpStatusCode? Status, StatusOnce;
         public int? CutAfter;
         public long? ClaimedLength;
         public bool IgnoreRangeOnce;
@@ -236,6 +268,7 @@ public sealed class FileSetDownloaderTests : IDisposable
             var url = request.RequestUri!.AbsoluteUri;
             var from = request.Headers.Range?.Ranges.Single().From;
             Ranges.Add(from);
+            if (StatusOnce is { } once) { StatusOnce = null; return Task.FromResult(new HttpResponseMessage(once)); }
             if (Status is { } status) return Task.FromResult(new HttpResponseMessage(status));
 
             var ignore = from != null && IgnoreRangeOnce;

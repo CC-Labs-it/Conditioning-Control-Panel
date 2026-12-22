@@ -67,12 +67,14 @@ public sealed class FileSetDownloader(HttpClient http)
         });
 
     /// <summary>Free bytes where <paramref name="folder"/> is or will be, or null when the system cannot tell.</summary>
-    public static long? FreeBytes(string folder)
+    public static long? FreeBytes(string folder) => FreeBytes(folder, Directory.Exists);
+
+    internal static long? FreeBytes(string folder, Func<string, bool> exists)
     {
         try
         {
             var dir = Path.GetFullPath(folder);
-            while (!Directory.Exists(dir)) dir = Path.GetDirectoryName(dir)!;
+            while (!exists(dir)) dir = Path.GetDirectoryName(dir) ?? throw new DirectoryNotFoundException($"{dir} is not there");
             // Unix asks the file system behind the path itself, so mounts and links need no lookup.
             // shortcut: on Windows a volume mounted in a folder reads as its drive letter, use GetDiskFreeSpaceEx in the head if reported.
             if (OperatingSystem.IsWindows())

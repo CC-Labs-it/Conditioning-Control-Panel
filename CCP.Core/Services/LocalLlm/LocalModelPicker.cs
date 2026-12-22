@@ -38,9 +38,14 @@ public static class LocalModelPicker
                     : LocalBuildVerdict.Fits;
                 return new LocalBuildOption(model, build, verdict, vram);
             }))
+            .ToList();
+        // One measured build says nothing about how fast its unmeasured sibling is.
+        var comparable = options.Where(o => o.Verdict == LocalBuildVerdict.Fits).GroupBy(o => o.Model)
+            .Where(g => g.All(o => Of(o.Build)?.TokensPerSecond != null)).Select(g => g.Key).ToHashSet();
+        options = options
             .OrderByDescending(o => o.Verdict == LocalBuildVerdict.Fits)
             .ThenByDescending(o => o.Model.RpScore ?? 0)
-            .ThenByDescending(o => Of(o.Build)?.TokensPerSecond ?? 0)
+            .ThenByDescending(o => comparable.Contains(o.Model) ? Of(o.Build)?.TokensPerSecond ?? 0 : 0)
             .ThenBy(o => engines.TakeWhile(e => e != o.Build.Engine).Count())
             .ToList();
         return new(options, options.FirstOrDefault(o => o.Verdict == LocalBuildVerdict.Fits));

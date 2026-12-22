@@ -11,7 +11,8 @@ internal static class LocalEngineHead
 {
     private static readonly Lazy<EngineSupervisor> Lazy = new(() => new EngineSupervisor(
         new LocalEngineProcessHost(Path.Combine(CorePaths.UserData, "engines", "running.json")),
-        new HttpClient { Timeout = Timeout.InfiniteTimeSpan }));   // the supervisor times each check itself
+        // No proxy: with http_proxy set, .NET sends even 127.0.0.1 there. The supervisor times each check itself.
+        new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan }));
 
     internal static EngineSupervisor Supervisor => Lazy.Value;
 

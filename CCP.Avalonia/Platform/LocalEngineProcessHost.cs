@@ -44,7 +44,10 @@ internal sealed class LocalEngineProcessHost(string recordPath) : IEngineProcess
         if (record?.App is { } app && app.Pid != Environment.ProcessId && Identify(app.Pid) == app) return false;
         var known = record?.Server;
         if (known is not { Pid: > 1 } || Identify(known.Pid) != known) { File.Delete(recordPath); return false; }
-        using var process = Process.GetProcessById(known.Pid);
+        Process leftover;
+        try { leftover = Process.GetProcessById(known.Pid); }
+        catch (ArgumentException) { File.Delete(recordPath); return false; }   // it ended since the line above
+        using var process = leftover;
         if (OperatingSystem.IsWindows()) process.Kill(entireProcessTree: true);
         else { SendSignal(known.Pid, SigKill); SendSignal(-known.Pid, SigKill); }
         if (!process.WaitForExit(KillWait)) throw new TimeoutException("The engine of an earlier run does not stop.");

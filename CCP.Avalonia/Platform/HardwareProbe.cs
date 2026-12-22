@@ -86,12 +86,23 @@ internal sealed class HardwareProbe : IHardwareProbe
             string.IsNullOrWhiteSpace(name) ? $"{vendor} GPU 0x{gpu.DeviceId:x4}" : name.Trim(),
             totalMib, freeMib,
             vendor == GpuVendor.Nvidia && NvidiaSmi.IsBlackwell(gpu.DeviceId),
-            !GlassroadHostRules.IsDiscreteGpu(gpu) || (vendor == GpuVendor.Amd && IsNewerAmdApu(gpu.DeviceId)));
+            vendor switch
+            {
+                GpuVendor.Amd => !GlassroadHostRules.IsDiscreteGpu(gpu) || IsOtherAmdApu(gpu.DeviceId),
+                GpuVendor.Intel => !GlassroadHostRules.IsDiscreteGpu(gpu) && !IsOtherIntelCard(gpu.DeviceId),
+                _ => !GlassroadHostRules.IsDiscreteGpu(gpu),
+            });
     }
 
-    // APUs missing from GlassroadHostRules.IsIntegratedAmdApu; adding them there would change the game's quality tier.
-    private static bool IsNewerAmdApu(uint deviceId) => deviceId is
-        0x15e7 or 0x1506 or 0x1435 or 0x1901 or 0x150e or 0x1586 or 0x1114 or 0x1902;
+    // Ids missing from GlassroadHostRules; adding them there would change the game's quality tier.
+    // The ranges are Kaveri, Llano, and Ontario up to Stoney: pci.ids lists only APUs in them.
+    private static bool IsOtherAmdApu(uint deviceId) => deviceId is
+        0x15e7 or 0x1506 or 0x1435 or 0x1901 or 0x150e or 0x1586 or 0x1114 or 0x1902 or 0x164d or 0x164f
+        or (>= 0x1304 and <= 0x131d) or (>= 0x9640 and <= 0x964f) or (>= 0x9802 and <= 0x99a4);
+
+    // DG1 and Battlemage G31.
+    private static bool IsOtherIntelCard(uint deviceId) => deviceId is
+        (>= 0x4905 and <= 0x4909) or (>= 0xe220 and <= 0xe223);
 
     /// <summary>The product name from libdrm's list, lines of "744C,	C8,	AMD Radeon RX 7900 XTX".</summary>
     private static string? AmdName(string? list, uint deviceId, uint? revision)
