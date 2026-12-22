@@ -77,6 +77,56 @@ public sealed class LocalModelPickerTests
         [new("m", "m", 4000, [Build("m", ExLlamaV3, 20000) with { Offload = [new(8, [new(1000, 7000, false, 12000, 16000), new(2000, 7100, false, 13000, 17000)]),
             new(12, [new(1000, 11000, false, 8000, 12000), new(2000, 11100, false, 9000, 13000)])] }])];
 
+    private static string Explained(LocalModelPick pick, string? selected = null, string[]? tested = null, Dictionary<string, LocalBuildMeasurement>? measured = null) =>
+        string.Join("; ", LocalModelPicker.Explain(pick.Options, selected, (tested ?? []).ToHashSet(), measured)
+            .Select(a => $"{a.Option.Id}: {(a.Better == null ? a.Reasons : "less than " + a.Better.Id)}"));
+
+    // "good" is the best and offloads, "card" the best without, "light" the smallest, "poor" worse and larger than "light".
+    private static readonly LocalModel[] Mixed =
+    [
+        new("good", "g", 4000, [Build("good", ExLlamaV3, 20000) with { Offload = [new(8, [new(1000, 7000, true, 12000, 16000), new(2000, 7000, true, 12000, 16000)]),
+            new(12, [new(1000, 9500, true, 8000, 12000), new(2000, 9500, true, 8000, 12000)])] }], 70, true),
+        new("card", "c", 4000, [Build("card", LlamaCpp, 9000)], 60),
+        new("mid", "m", 4000, [Build("mid", LlamaCpp, 6000)], 50),
+        new("poor", "p", 4000, [Build("poor", LlamaCpp, 5000)], 30),
+        new("light", "l", 4000, [Build("light", LlamaCpp, 3000)], 40),
+        new("new", "n", 4000, [Build("new", LlamaCpp, 4000)]),
+    ];
+
+    private static LocalModelPick PickMixed(int budget, Dictionary<string, LocalBuildMeasurement>? measured = null) =>
+        LocalModelPicker.Pick(Mixed, [ExLlamaV3, LlamaCpp], budget, 1000, measured);
+
+    [Fact]
+    public void EveryModelThatRunsSaysWhenToPickIt()
+    {
+        Assert.Equal("card: BestOnCard; mid: Between; light: MostRoom; poor: less than light; new: None; good@12: BestRoleplay", Explained(PickMixed(10000)));
+        // Without offload the best on the card is simply the best, and the reasons add up.
+        Assert.Equal("light: BestRoleplay, MostRoom; new: None", Explained(PickMixed(4500)));
+        Assert.Equal("light: None", Explained(PickMixed(3500)));   // nothing to compare with
+        // The selected and the tested choice show too, also one that does not fit now.
+        Assert.Equal("light: BestRoleplay, MostRoom; new: None; good@8: None", Explained(PickMixed(4500), tested: ["good@8"]));
+        Assert.Contains("good@12: BestRoleplay; good@8: BestRoleplay", Explained(PickMixed(10000), selected: "good@8"));
+    }
+
+    [Theory, InlineData("slow"), InlineData("stutters"), InlineData("crashed")]
+    public void AChoiceThatDidBadlyInATestStaysButIsNotAdvised(string how)
+    {
+        Dictionary<string, LocalBuildMeasurement> measured = new() { ["good@8"] = how switch { "slow" => new(9, false), "stutters" => new(30, true), _ => new(Unsafe: true) } };
+        var text = Explained(PickMixed(9200, measured), tested: ["good@8"], measured: measured);
+        Assert.Contains("good@8: None", text);
+        Assert.Contains("card: BestOnCard", text);
+        Assert.DoesNotContain("BestRoleplay", text);
+        Assert.True(PickMixed(9200, measured).Options.Single(o => o.Id == "good@8").Runs);
+    }
+
+    [Fact]
+    public void EveryShippedModelGetsAReasonOnEveryCard()
+    {
+        foreach (var budget in new[] { 5000, 7000, 11000, 15000, 23000, 31000 })
+            Assert.All(LocalModelPicker.Explain(LocalModelPicker.Pick(LocalModelCatalog.Models, [Basalt, ExLlamaV3, LlamaCpp], budget, 16384).Options, null, new HashSet<string>(), null),
+                a => Assert.True(budget == 5000 || a.Reasons != LocalPickReason.None || a.Better != null, $"{budget}: {a.Option.Id}"));
+    }
+
     [Theory]
     [InlineData(20000, "m", "m")]      // all of it on the card before any offload
     [InlineData(19999, "m@12", null)]  // then the least offload, but its speed here is not known

@@ -373,7 +373,7 @@ public sealed class LocalAiSectionTests : IDisposable
             Assert.False(Get<TextBlock>(section, "SpeedText").IsVisible);
             var picked = Assert.Single(Rows(section, "ModelList"), r => r.IsChecked == true);
             Assert.Contains(Loc.Get("local_ai_speed_unknown"), AutomationProperties.GetName(picked));
-            Assert.Contains(Loc.Get("local_ai_col_ram"), Text(section, "ExtraText"));
+            Assert.Contains("RAM", Text(section, "ExtraText"));
             Assert.DoesNotContain("-", Text(section, "ExtraText"));
         }
         finally { window.Close(); }
@@ -745,7 +745,9 @@ public sealed class LocalAiSectionTests : IDisposable
         [new("video", new(990, 10), 42.9, 6300, 21000), new("all", new(1000 - dropped, dropped), 31.7, 5324, 18432)], end);
 
     private static LocalAiSnapshot Stressed(LocalStressEnd? last = null, LocalStressRun? result = null, LocalStressRun? crash = null, LocalStressAdvice? lighter = null, LocalStressProgress? step = null) =>
-        Base() with { Engine = new(EngineState.Ready), Stress = new(step != null, step, last, result, crash, lighter) };
+        Base() with { Engine = new(EngineState.Ready), Stress = new(step != null, step, last, result, crash, lighter, null, new[] { result, crash }.OfType<LocalStressRun>().ToList()) };
+
+    private static string Choices(LocalAiSection section) => string.Join("\n", Get<StackPanel>(section, "ChoiceList").GetLogicalDescendants().OfType<TextBlock>().Where(t => t.IsVisible).Select(t => t.Text));
 
     private static LocalStressLoad Shown(int videos = 3, bool pictures = true, bool reads = true) => new(Enumerable.Repeat("/none.mp4", videos).ToList(), pictures,
         reads ? _ => Task.FromResult<IReadOnlyList<ScreenOcrService.Word>>([]) : null, () => null);
@@ -858,10 +860,12 @@ public sealed class LocalAiSectionTests : IDisposable
         var window = Show(section);
         try
         {
-            Assert.Equal(step == null ? Loc.Get(key) : Loc.GetF(key, Loc.Get("local_ai_stress_step_" + step)), Text(section, "StressText"));
-            Assert.Equal(end == LocalStressEnd.Completed, Get<TextBlock>(section, "StressFigures").IsVisible);
-            // The slowest reply, the worst step, and the lowest that was free.
-            if (end == LocalStressEnd.Completed) Assert.Equal(Loc.GetF("local_ai_stress_figures_fmt", 31, dropped / 10, "5.2 GB", "18.0 GB"), Text(section, "StressFigures"));
+            Assert.Equal(step != null ? Loc.GetF(key, Loc.Get("local_ai_stress_step_" + step)) : Loc.Get(key) + (saved ? " " + Loc.GetF("local_ai_stress_see_fmt", Loc.Get("local_ai_choose_title")) : ""), Text(section, "StressText"));
+            if (!saved) Assert.DoesNotContain(Loc.GetF("local_ai_tested_fmt", "32k"), Choices(section));
+            // The slowest reply, the worst step, and the lowest that was free: in one place.
+            else Assert.Contains(Loc.GetF("local_ai_tested_fmt", "32k") + " " + (end == LocalStressEnd.Completed
+                ? Loc.GetF("local_ai_stress_figures_fmt", 31, dropped / 10, "5.2 GB", "18.0 GB") + " " + Loc.Get(dropped > 50 ? "local_ai_stress_drops" : "local_ai_means_ok")
+                : Loc.GetF(key, Loc.Get("local_ai_stress_step_" + step))), Choices(section));
             StressPicture(window, "result-" + end + dropped);
         }
         finally { window.Close(); }
@@ -873,14 +877,18 @@ public sealed class LocalAiSectionTests : IDisposable
     {
         foreach (var (parts, texts) in new (LocalStressParts, string[])[]
         {
-            (new(3, true, true), [Loc.Get("local_ai_stress_ok")]),
-            (new(0, true, false), [Loc.Get("local_ai_stress_ok_part"), Loc.Get("local_ai_stress_no_videos"), Loc.Get("local_ai_stress_no_reading")]),
-            (new(2, false, true), [Loc.Get("local_ai_stress_ok_part"), Loc.GetF("local_ai_stress_few_videos_fmt", 2, 3), Loc.Get("local_ai_stress_no_pictures")]),
+            (new(3, true, true), [Loc.Get("local_ai_means_ok")]),
+            (new(0, true, false), [Loc.Get("local_ai_means_part"), Loc.Get("local_ai_stress_no_videos"), Loc.Get("local_ai_stress_no_reading")]),
+            (new(2, false, true), [Loc.Get("local_ai_means_part"), Loc.GetF("local_ai_stress_few_videos_fmt", 2, 3), Loc.Get("local_ai_stress_no_pictures")]),
         })
         {
             var section = new LocalAiSection(_manager) { Read = _ => Stressed(result: Tested() with { Parts = parts }), Busy = () => false };
             var window = Show(section);
-            try { Assert.Equal(string.Join(" ", texts), Text(section, "StressText")); }
+            try
+            {
+                Assert.Contains(" " + string.Join(" ", texts) + "\n", Choices(section) + "\n");
+                Assert.StartsWith(Loc.Get(texts.Length == 1 ? "local_ai_stress_ok" : "local_ai_stress_ok_part"), Text(section, "StressText"));
+            }
             finally { window.Close(); }
         }
         return Task.CompletedTask;
@@ -953,12 +961,104 @@ public sealed class LocalAiSectionTests : IDisposable
         {
             Assert.Equal($"2.0 GB ({Loc.Get("local_ai_measured")})", Text(section, "LeftText"));
             var row = AutomationProperties.GetName(Assert.Single(Rows(section, "ModelList"), r => r.IsChecked == true));
-            Assert.Contains(Loc.GetF("local_ai_speed_tested_fmt", 17), row);
             Assert.DoesNotContain(Loc.Get("local_ai_speed_unknown"), row);
         }
         finally { window.Close(); }
         return Task.CompletedTask;
     });
+
+    // ---- What to pick when ----
+
+    private static LocalStressRun Ran(string id, int context, double speed = 31.7, int dropped = 0, LocalStressEnd end = LocalStressEnd.Completed, LocalStressParts? parts = null) =>
+        Tested(end, dropped, "videos") with { Build = id, Context = context, Parts = parts, Steps = end == LocalStressEnd.Unfinished ? [] : [new("all", new(1000 - dropped, dropped), speed, 1240, 9100)] };
+
+    /// <summary>An 8 GB card, with the picker's own verdicts on these results.</summary>
+    private static LocalAiSnapshot Choosing(int context, string? id, int freeVram = 7707, params LocalStressRun[] runs)
+    {
+        const long freeRam = 24000;
+        var measured = runs.Where(r => r.Context == context).ToDictionary(r => r.Build, r => r.Measured);
+        var pick = LocalModelPicker.Pick(LocalModelCatalog.Models, Nvidia, freeVram - 1024, context, measured, freeRam);
+        var chosen = pick.Options.FirstOrDefault(o => o.Id == id) ?? pick.Recommended!;
+        return Base() with
+        {
+            Hardware = new(HostOs.Linux, [Card with { Name = "GeForce RTX 5070 Laptop", TotalVramMib = 8151, FreeVramMib = freeVram }], 32000, freeRam),
+            Options = pick.Options, Recommended = pick.Recommended, Selected = chosen, Context = context, FreeVramMib = freeVram, FreeRamMib = freeRam,
+            Vram = new(chosen.Vram.Mib, !chosen.Vram.Measured, freeVram - 1024 - chosen.Vram.Mib, false, chosen.Vram.RamMib),
+            Engine = new(EngineState.Ready), Stress = new(false, null, null, runs.FirstOrDefault(r => (r.Build, r.Context) == (chosen.Id, context)), null, null, measured, runs),
+        };
+    }
+
+    private const string Qwen = "qwen4-35b-unbound-exl3@8", Castor = "castor-e4b-gguf";
+
+    private static readonly Dictionary<string, Func<LocalAiSnapshot>> Pictures = new()
+    {
+        ["one"] = () => Choosing(16384, null, 5500),
+        ["untested"] = () => Choosing(16384, null),
+        ["results"] = () => Choosing(16384, Qwen, 7707, Ran(Castor, 16384, 88), Ran(Qwen, 16384, parts: new(0, true, false)), Ran(Qwen, 65536, 12.4)),
+        ["trouble"] = () => Choosing(16384, Castor, 7707, Ran(Qwen, 16384, dropped: 200), Ran("meromero-26b-exl3@8", 16384, end: LocalStressEnd.Unfinished)),
+        ["qwen-16k"] = () => Choosing(16384, Qwen),
+        ["qwen-64k"] = () => Choosing(65536, Qwen),
+    };
+
+    private Task OnChoice(string name, Action<LocalAiSection, LocalAiSnapshot> check) => OnUi(() =>
+    {
+        var now = Pictures[name]();
+        var section = new LocalAiSection(_manager) { Read = _ => now, Busy = () => false };
+        var window = Show(section);
+        try
+        {
+            check(section, now);
+            window.Height = 1700;
+            Dispatcher.UIThread.RunJobs();
+            Picture(window, "choice-" + name);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    private static List<string> Choice(LocalAiSection section, string name) => Get<StackPanel>(section, "ChoiceList").Children.Cast<StackPanel>()
+        .Select(r => r.Children.Cast<TextBlock>().Select(t => t.Text!).ToList()).Single(r => r[0].StartsWith(name));
+
+    [Fact]
+    public Task WithOneModelThereIsNothingToExplain() => OnChoice("one", (section, _) => Assert.False(Get<Border>(section, "ChoicePanel").IsVisible));
+
+    [Fact]
+    public Task EveryUsableModelSaysWhenToPickItAndThatItIsNotTested() => OnChoice("untested", (section, now) =>
+    {
+        Assert.True(Get<Border>(section, "ChoicePanel").IsVisible);
+        var castor = Choice(section, "Castor");
+        Assert.Equal(Loc.Get("local_ai_pick_on_card") + " " + Loc.Get("local_ai_pick_room"), castor[1]);
+        Assert.Equal(string.Join(" ", Loc.GetF("local_ai_score_fmt", $"{48.6:0.0}"), Loc.Get("local_ai_on_card"), Loc.GetF("local_ai_room_fmt", "4.0 GB")) + "\n" + Loc.GetF("local_ai_not_tested_fmt", "16k"), castor[2]);
+        Assert.Equal(Loc.Get("local_ai_pick_best"), Choice(section, "MeroMero")[1]);
+        Assert.Equal(castor[1], AutomationProperties.GetHelpText(Rows(section, "ModelList").Single(r => AutomationProperties.GetName(r)!.StartsWith("Castor"))));
+        Assert.StartsWith(Loc.GetF("local_ai_score_estimated_fmt", $"{66.9:0.0}") + " " + Loc.GetF("local_ai_in_ram_fmt", "≈ 16.7 GB", "23.4 GB"), Choice(section, "Qwen4")[2]);
+        Assert.Equal(Loc.GetF("local_ai_pick_better_fmt", "Castor E4B v1a"), Choice(section, "Nyx")[1]);
+        Assert.DoesNotContain(Loc.GetF("local_ai_tested_fmt", "16k"), Choices(section));
+    });
+
+    [Fact]
+    public Task TestedModelsShowTheirResultsAtEveryContextAndTheChoiceStays() => OnChoice("results", (section, now) =>
+    {
+        var qwen = Choice(section, "Qwen4")[2].Split('\n');
+        Assert.Equal(3, qwen.Length);
+        Assert.Equal(string.Join(" ", Loc.GetF("local_ai_tested_fmt", "16k"), Loc.GetF("local_ai_stress_figures_fmt", 31, 0, "1.2 GB", "8.9 GB"), Loc.Get("local_ai_means_part"),
+            Loc.Get("local_ai_stress_no_videos"), Loc.Get("local_ai_stress_no_reading")), qwen[1]);
+        Assert.Equal(string.Join(" ", Loc.GetF("local_ai_tested_fmt", "64k"), Loc.GetF("local_ai_stress_figures_fmt", 12, 0, "1.2 GB", "8.9 GB"), Loc.GetF("local_ai_means_slow_fmt", 15)), qwen[2]);
+        Assert.Contains(Loc.GetF("local_ai_not_tested_fmt", "16k"), Choice(section, "MeroMero")[2]);
+        Assert.StartsWith("Qwen4", AutomationProperties.GetName(Rows(section, "ModelList").Single(r => r.IsChecked == true)));
+    });
+
+    [Fact]
+    public Task ACrashOrStutterIsSaidPlainlyAndGetsNoAdviceToPickIt() => OnChoice("trouble", (section, _) =>
+    {
+        Assert.Contains(Loc.Get("local_ai_stress_drops"), Choice(section, "Qwen4")[2]);
+        Assert.Contains(Loc.GetF("local_ai_means_crash_fmt", Loc.Get("local_ai_stress_step_videos")), Choice(section, "MeroMero")[2]);
+        Assert.Equal(("", ""), (Choice(section, "Qwen4")[1], Choice(section, "MeroMero")[1]));
+    });
+
+    [Theory, InlineData("qwen-16k", null), InlineData("qwen-64k", "0.7 GB")]
+    public Task MoreContextOnAnOffloadedModelSaysWhatMovesToRam(string name, string? more) => OnChoice(name, (section, _) =>
+        Assert.Equal(more == null ? "0.0 GB" : $"{Loc.GetF("local_ai_extra_ram_fmt", more)} ({Loc.Get("local_ai_estimated")})", Text(section, "ExtraText")));
 
     [Fact]
     public Task RamStaysEstimatedWhereOnlyTheGraphicsMemoryWasMeasured() => OnUi(() =>

@@ -372,7 +372,8 @@ public partial class LocalAiSection : UserControl
                 LocalStressEnd.CouldNotSave => Loc.Get("local_ai_stress_not_saved"),
                 _ => result switch
                 {
-                    { End: LocalStressEnd.Completed } => string.Join(" ", [Loc.Get(result.DropsFrames ? "local_ai_stress_drops" : LeftOut(result.Parts).Any() ? "local_ai_stress_ok_part" : "local_ai_stress_ok"), .. LeftOut(result.Parts)]),
+                    { End: LocalStressEnd.Completed } => string.Join(" ", [Loc.Get(result.DropsFrames ? "local_ai_stress_drops" : LeftOut(result.Parts).Any() ? "local_ai_stress_ok_part" : "local_ai_stress_ok"),
+                        Loc.GetF("local_ai_stress_see_fmt", Loc.Get("local_ai_choose_title"))]),
                     { End: LocalStressEnd.LowRam } => Loc.GetF("local_ai_stress_low_ram_fmt", StepName(result.At)),
                     { End: LocalStressEnd.EngineFailed } => Loc.GetF("local_ai_stress_engine_fmt", StepName(result.At)),
                     _ => Loc.Get("local_ai_stress_text"),
@@ -380,15 +381,6 @@ public partial class LocalAiSection : UserControl
             };
         if (!active && crashed == null && (busy || !ready)) text += " " + Loc.Get(busy ? "local_ai_stress_busy" : "local_ai_stress_start_first");
         if (StressText.Text != text) StressText.Text = text;
-
-        StressFigures.IsVisible = result is { End: LocalStressEnd.Completed };
-        if (StressFigures.IsVisible)
-        {
-            var worst = result!.Steps.Max(s => s.Frames?.DroppedShare) ?? 0;
-            string Lowest(long? mib) => mib is { } m ? Gb(m) : Loc.Get("local_ai_unknown");
-            StressFigures.Text = Loc.GetF("local_ai_stress_figures_fmt", result.TokensPerSecond is { } speed ? Math.Floor(speed) : Loc.Get("local_ai_unknown"),
-                Math.Ceiling(worst * 100), Lowest(result.LowestFreeVramMib), Lowest(result.LowestFreeRamMib));
-        }
 
         StressProgress.IsVisible = active;
         StressProgress.Maximum = stress?.Progress?.Count ?? 1;
@@ -502,11 +494,9 @@ public partial class LocalAiSection : UserControl
         {
             if (!_rows.TryGetValue(option.Id, out var row)) continue;
             List<string> notes = [VerdictText(option, now)];
-            if (option.Offload != null)
-            {
-                if (now.Stress?.Measured?.GetValueOrDefault(option.Id)?.TokensPerSecond is { } tested) notes.Add(Loc.GetF("local_ai_speed_tested_fmt", Math.Floor(tested)));
-                else if (option.Id != now.Selected?.Id || !selectedRunning || now.TokensPerSecond == null) notes.Add(Loc.Get("local_ai_speed_unknown"));
-            }
+            if (option.Offload != null && now.Stress?.Measured?.GetValueOrDefault(option.Id)?.TokensPerSecond == null
+                && (option.Id != now.Selected?.Id || !selectedRunning || now.TokensPerSecond == null))
+                notes.Add(Loc.Get("local_ai_speed_unknown"));
             if (HasModel(option.Build)) notes.Add(Loc.Get("local_ai_downloaded"));
             row.Detail.Text = string.Join(" · ", notes);
             row.Recommended.IsVisible = option.Id == now.Recommended?.Id;
@@ -552,6 +542,83 @@ public partial class LocalAiSection : UserControl
         var header = Loc.GetF("local_ai_others_fmt", hidden);
         if (Others.Header as string != header) Others.Header = header;
         AutomationProperties.SetName(Others, header);
+        PaintChoice(now);
+    }
+
+    // ---- What to pick when ----
+
+    private void PaintChoice(LocalAiSnapshot now)
+    {
+        var results = (now.Stress?.Results ?? []).ToLookup(r => r.Build);
+        var advice = LocalModelPicker.Explain(now.Options, now.Selected?.Id, results.Select(r => r.Key).ToHashSet(), now.Stress?.Measured);
+        // With an unknown card every model seems to fit, so only the test results say anything.
+        if (!KnowsVram(now)) advice = advice.Where(a => results.Contains(a.Option.Id)).Select(a => new LocalPickAdvice(a.Option, LocalPickReason.None)).ToList();
+        foreach (var row in _rows.Values) AutomationProperties.SetHelpText(row.Radio, "");
+        ChoicePanel.IsVisible = results.Count > 0 || advice.Count(a => a.Option.Runs) > 1;
+        if (!ChoicePanel.IsVisible) return;
+
+        ChoiceText.Text = Loc.GetF("local_ai_choose_fmt", Loc.Get("local_ai_recommended"));
+        while (ChoiceList.Children.Count > advice.Count) ChoiceList.Children.RemoveAt(advice.Count);
+        while (ChoiceList.Children.Count < advice.Count)
+        {
+            var (name, when) = (NewText(13, "TextLightBrush"), NewText(13, "PinkBrush"));
+            name.FontWeight = FontWeight.SemiBold;
+            ChoiceList.Children.Add(new StackPanel { Margin = new Thickness(0, 12, 0, 0), Spacing = 2, Children = { name, when, NewText(12, "TextSecondaryBrush") } });
+        }
+        foreach (var (item, row) in advice.Zip(ChoiceList.Children.Cast<StackPanel>()))
+        {
+            var texts = row.Children.Cast<TextBlock>().ToList();
+            texts[0].Text = $"{NameOf(item.Option)} · {Loc.Get(Headings[0])}: {item.Option.CardGb} GB";
+            texts[1].Text = string.Join(" ", WhenToPick(item, now));
+            texts[1].IsVisible = texts[1].Text!.Length > 0;
+            if (_rows.TryGetValue(item.Option.Id, out var choice)) AutomationProperties.SetHelpText(choice.Radio, texts[1].Text);
+            var tests = results[item.Option.Id].Select(ResultText).ToList();
+            var ctx = Math.Min(item.Option.Vram.Context, item.Option.Model.MaxContext);
+            if (results[item.Option.Id].All(r => r.Context != ctx)) tests.Insert(0, Loc.GetF("local_ai_not_tested_fmt", $"{ctx / 1024}k"));
+            texts[2].Text = string.Join("\n", [string.Join(" ", Facts(item.Option, now)), .. tests]);
+        }
+    }
+
+    private static IEnumerable<string> WhenToPick(LocalPickAdvice item, LocalAiSnapshot now)
+    {
+        if (!item.Option.Runs) yield return VerdictText(item.Option, now);
+        if (item.Reasons.HasFlag(LocalPickReason.BestRoleplay)) yield return Loc.Get("local_ai_pick_best");
+        if (item.Reasons.HasFlag(LocalPickReason.BestOnCard)) yield return Loc.Get("local_ai_pick_on_card");
+        if (item.Reasons.HasFlag(LocalPickReason.MostRoom)) yield return Loc.Get("local_ai_pick_room");
+        if (item.Reasons.HasFlag(LocalPickReason.Between)) yield return Loc.Get("local_ai_pick_between");
+        if (item.Better is { } better) yield return Loc.GetF("local_ai_pick_better_fmt", NameOf(better));
+    }
+
+    private static IEnumerable<string> Facts(LocalBuildOption option, LocalAiSnapshot now)
+    {
+        yield return option.Model.RpScore is { } score ? Loc.GetF(option.Model.RpScoreEstimated ? "local_ai_score_estimated_fmt" : "local_ai_score_fmt", $"{score:0.0}")
+            : Loc.Get("local_ai_score_none");
+        var need = option.Vram;
+        yield return need.RamMib == 0 ? Loc.Get("local_ai_on_card")
+            : Loc.GetF("local_ai_in_ram_fmt", $"≈ {Gb(need.FreeRamMib)}", now.FreeRamMib is { } ram ? Gb(ram) : Loc.Get("local_ai_unknown"));
+        if (now.FreeVramMib - need.Mib is >= 0 and var room) yield return Loc.GetF("local_ai_room_fmt", (need.Measured ? "" : "≈ ") + Gb(room));
+    }
+
+    private static string ResultText(LocalStressRun run)
+    {
+        List<string> said = [Loc.GetF("local_ai_tested_fmt", $"{run.Context / 1024}k")];
+        switch (run.End)
+        {
+            case LocalStressEnd.LowRam: said.Add(Loc.GetF("local_ai_stress_low_ram_fmt", StepName(run.At))); break;
+            case LocalStressEnd.EngineFailed: said.Add(Loc.GetF("local_ai_stress_engine_fmt", StepName(run.At))); break;
+            case LocalStressEnd.Completed:
+                string Lowest(long? mib) => mib is { } m ? Gb(m) : Loc.Get("local_ai_unknown");
+                var slow = run.TokensPerSecond < LocalModelPicker.MinTokensPerSecond;
+                said.Add(Loc.GetF("local_ai_stress_figures_fmt", run.TokensPerSecond is { } speed ? Math.Floor(speed) : Loc.Get("local_ai_unknown"),
+                    Math.Ceiling((run.Steps.Max(s => s.Frames?.DroppedShare) ?? 0) * 100), Lowest(run.LowestFreeVramMib), Lowest(run.LowestFreeRamMib)));
+                if (run.DropsFrames) said.Add(Loc.Get("local_ai_stress_drops"));
+                if (slow) said.Add(Loc.GetF("local_ai_means_slow_fmt", LocalModelPicker.MinTokensPerSecond));
+                if (!run.DropsFrames && !slow) said.Add(Loc.Get(LeftOut(run.Parts).Any() ? "local_ai_means_part" : "local_ai_means_ok"));
+                said.AddRange(LeftOut(run.Parts));
+                break;
+            default: said.Add(Loc.GetF("local_ai_means_crash_fmt", StepName(run.At))); break;
+        }
+        return string.Join(" ", said);
     }
 
     private void AddRow(LocalBuildOption option)
@@ -644,12 +711,11 @@ public partial class LocalAiSection : UserControl
         NeedsText.Text = Marked(Gb(vram.NeededMib), vram.NeededEstimated);
         RamPanel.IsVisible = vram.RamMib > 0;
         RamText.Text = Marked(Gb(vram.RamMib), estimated: true);
-        var atMin = selected.VramAt(LocalAiManager.MinContext);
-        var extraVram = Math.Max(0, vram.NeededMib - atMin.Mib);
-        var extraRam = Math.Max(0, vram.RamMib - atMin.RamMib);
-        ExtraText.Text = extraRam > 0
-            ? extraVram >= 52 ? $"{Gb(extraVram)} + {Gb(extraRam)} ({Loc.Get("local_ai_col_ram")})" : $"{Gb(extraRam)} ({Loc.Get("local_ai_col_ram")})"
-            : Gb(extraVram);
+        // An offloaded model keeps its graphics memory about the same: what grows is the part in RAM.
+        var least = selected.VramAt(LocalAiManager.MinContext);
+        var (extra, extraRam) = (Gb(Math.Max(0, vram.NeededMib - least.Mib)), Math.Max(0, vram.RamMib - least.RamMib));
+        var moved = Marked(Loc.GetF("local_ai_extra_ram_fmt", Gb(extraRam)), estimated: true);
+        ExtraText.Text = extraRam == 0 ? extra : extra == Gb(0) ? moved : $"{extra} + {moved}";
         LeftText.Text = vram.LeftMib switch
         {
             null => Loc.Get("local_ai_unknown"),

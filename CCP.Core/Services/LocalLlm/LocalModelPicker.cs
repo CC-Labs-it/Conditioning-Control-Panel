@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -19,6 +20,9 @@ public sealed record LocalBuildOption(LocalModel Model, LocalModelBuild Build, L
     /// <summary>The build's id, with the card size behind it when it offloads. This is what the settings keep.</summary>
     public string Id => Offload == null ? Build.Id : $"{Build.Id}@{Offload.CardGb}";
 
+    /// <summary>It works on this PC, even if a test found it slow or stuttering: that is for the user to weigh.</summary>
+    public bool Runs => Verdict is LocalBuildVerdict.Fits or LocalBuildVerdict.TooSlow or LocalBuildVerdict.DropsFrames;
+
     /// <summary>The card this suits: the smallest that holds it at 16k with 1 GB free. It does not follow the sliders.</summary>
     public int CardGb
     {
@@ -37,6 +41,13 @@ public sealed record LocalBuildOption(LocalModel Model, LocalModelBuild Build, L
 /// <param name="Recommended">Null when nothing can be used.</param>
 public sealed record LocalModelPick(IReadOnlyList<LocalBuildOption> Options, LocalBuildOption? Recommended);
 
+/// <summary>When to pick a build, compared with the others that run here. <see cref="Between"/>: it scores below the best, but needs less memory.</summary>
+[Flags]
+public enum LocalPickReason { None = 0, BestRoleplay = 1, BestOnCard = 2, MostRoom = 4, Between = 8 }
+
+/// <param name="Better">Scores higher and needs no more memory, so there is little reason to pick this one.</param>
+public sealed record LocalPickAdvice(LocalBuildOption Option, LocalPickReason Reasons, LocalBuildOption? Better = null);
+
 public static class LocalModelPicker
 {
     public const double MinTokensPerSecond = 15;
@@ -46,6 +57,32 @@ public static class LocalModelPicker
         models.SelectMany(model => model.Builds.SelectMany(build =>
             (build.Offload ?? []).OrderByDescending(o => o.CardGb).Prepend(null).Select(offload =>
                 new LocalBuildOption(model, build, LocalBuildVerdict.Fits, LocalVramPoint.At(offload?.Vram ?? build.Vram, context), offload))));
+
+    /// <summary>What to pick when: every build that runs here with its least offload, plus the selected and the tested choices.
+    /// A choice that did badly in a test gets no reason: its result says enough.</summary>
+    public static IReadOnlyList<LocalPickAdvice> Explain(IReadOnlyList<LocalBuildOption> options, string? selected,
+        IReadOnlySet<string> tested, IReadOnlyDictionary<string, LocalBuildMeasurement>? measured)
+    {
+        var least = options.Where(o => o.Runs).DistinctBy(o => o.Build.Id).Select(o => o.Id).ToHashSet();
+        var shown = options.Where(o => tested.Contains(o.Id) || (o.Runs && (o.Id == selected || least.Contains(o.Id)))).ToList();
+        var good = shown.Where(o => o.Verdict == LocalBuildVerdict.Fits && measured?.GetValueOrDefault(o.Id)?.Unsafe != true).ToList();
+        if (good.Count < 2) return shown.Select(o => new LocalPickAdvice(o, LocalPickReason.None)).ToList();
+
+        // The highest scores count the bad ones too: next to a crashed 68, a 48 must not be called the best.
+        var runs = shown.Where(o => o.Runs).ToList();
+        var (top, onCard, room) = (runs.Max(o => o.Model.RpScore), runs.Where(o => o.Offload == null).Max(o => o.Model.RpScore), good.Min(o => o.Vram.Mib));
+        return shown.Select(o =>
+        {
+            if (!good.Contains(o)) return new LocalPickAdvice(o, LocalPickReason.None);
+            var score = o.Model.RpScore;
+            var reasons = (score != null && score == top ? LocalPickReason.BestRoleplay
+                    : score != null && score == onCard && o.Offload == null ? LocalPickReason.BestOnCard : LocalPickReason.None)
+                | (o.Vram.Mib == room ? LocalPickReason.MostRoom : LocalPickReason.None);
+            if (reasons != LocalPickReason.None || score == null) return new(o, reasons);
+            var better = good.FirstOrDefault(b => b.Model.RpScore > score && b.Vram.Mib <= o.Vram.Mib && b.Vram.RamMib <= o.Vram.RamMib);
+            return new(o, better == null ? LocalPickReason.Between : LocalPickReason.None, better);
+        }).ToList();
+    }
 
     /// <param name="engines">Engines this PC may use, preferred one first: the order settles ties.</param>
     /// <param name="vramBudgetMib">VRAM the model may take, with the user's reserve already subtracted.</param>

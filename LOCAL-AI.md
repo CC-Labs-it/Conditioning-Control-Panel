@@ -36,7 +36,7 @@ ExLlamaV3, llama.cpp and Basalt are the engines. Each row in the model list belo
 ## Install it
 
 1. Open **Companion**, then **AI**, and find the **Local AI** section.
-2. The app checks your PC and marks the best model that fits as **Recommended**. It is already selected.
+2. The app checks your PC and marks one model as **Good starting point**: the best one that fits fully on your graphics card. It is already selected.
 3. Press the **Download** button. It shows the size, for example "Download 5.0 GB". With NVIDIA software in the download, the page first shows links to NVIDIA's terms. By downloading you accept them, and they require you to be an adult.
 4. Wait. After the engine download you see "Unpacking the engine", which takes a while. You can press **Cancel** and continue later: the download goes on where it stopped.
 5. If chat already uses Local AI, the model now starts by itself. Otherwise press **Start**, which switches chat to it.
@@ -47,7 +47,16 @@ Loading can take a few minutes. When the page says the model "is running", you c
 
 ## Choose a model
 
-The recommended model is the safe choice. To try another, select it in the list and press **Download**. Models that do not fit are in the closed list "Models that do not run on this PC now".
+You choose, and your choice stays until you change it, also after a stress test. The model marked **Good starting point** is only a suggestion. To try another, select it in the list and press **Download**. Models that do not fit are in the closed list "Models that do not run on this PC now".
+
+What to pick when (the page says this for your own PC, under "Which model to pick"):
+
+- **Best roleplay:** the highest score that runs here. On a smaller card that model often runs partly from RAM: it needs a lot of free RAM and the processor works hard while it replies.
+- **Best roleplay without using RAM:** the highest score that fits fully on the card. It hardly uses the processor.
+- **Most room for videos or a game:** the model that takes the least graphics memory.
+- **In doubt:** start the model and press **Test this PC**. The page then shows your own results for each model and memory size you tested: reply speed, dropped frames, and the lowest free graphics memory and RAM. A model without results says "Not tested on this PC".
+
+What the list shows:
 
 - **Roleplay score** goes from 0 to 100, higher is better. It is the average of three roleplay scores from [Caliper Bench](https://caliperbench.com).
 - **Card size** is the graphics card a row is meant for. A model can have several rows.
@@ -87,13 +96,13 @@ The RAM figures are for 16k. At 64k it is up to 1 GB more.
 
 **Licence** is what the model's maker allows. "None listed" means we found no licence for it. Each model name links to its page.
 
-**About models that run partly from RAM:** their RAM figures are calculated, and their speed on your PC is not known beforehand. That is why they are not recommended for you until you test them. They also need a processor with AVX2 and FMA (two built-in features that old or very cheap processors can lack). The app leaves two physical processor cores free for video and the desktop, using up to 8 threads for offloaded experts. We ran only one of them, Qwen4, on one Linux laptop with an RTX 5070 (8 GB). With as much in RAM and as many processor threads as the app uses, it wrote 42 to 60 tokens per second while nothing else was running. In earlier runs, on a busy laptop, it was 5 to 17.
+**About models that run partly from RAM:** their RAM figures are calculated, and their speed on your PC is not known beforehand. That is why none of them is the starting point until you have tested it. They also need a processor with AVX2 and FMA (two built-in features that old or very cheap processors can lack). The app leaves two physical processor cores free for video and the desktop, using up to 8 threads for offloaded experts. We ran only one of them, Qwen4, on one Linux laptop with an RTX 5070 (8 GB). With as much in RAM and as many processor threads as the app uses, it wrote 42 to 60 tokens per second while nothing else was running. In earlier runs, on a busy laptop, it was 5 to 17.
 
 **Speed:** a token is a piece of a word. While a model runs, the page shows its reply speed after the first reply. 15 tokens per second or more is recommended. Below that, a smaller model is faster.
 
 ## Memory: the two sliders
 
-**How much it remembers** sets how much of the chat the model can look back on. It starts at 16k, about 16,000 tokens, and goes up to 64k. More takes more graphics memory, or more RAM if the model runs partly from RAM. Below the slider you see "Graphics memory needed", "Extra compared with 16k" and "Left after that".
+**How much it remembers** sets how much of the chat the model can look back on. It starts at 16k, about 16,000 tokens, and goes up to 64k. More takes more graphics memory, or more RAM if the model runs partly from RAM. Below the slider you see "Graphics memory needed", "Extra compared with 16k" and "Left after that". For a model that runs partly from RAM, the extra is mostly RAM.
 
 **Keep free for games** is graphics memory the model must leave alone. It starts at 1.0 GB and is passed directly to the engine when it starts. Raise it if you play a game or run other heavy programs at the same time. If raising it leaves too little room for the current model, the app switches to a smaller model that fits or stops local AI.
 

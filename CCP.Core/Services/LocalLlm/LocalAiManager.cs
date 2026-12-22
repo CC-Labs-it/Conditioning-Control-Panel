@@ -38,11 +38,13 @@ public sealed record LocalResetState(bool Active, IReadOnlyList<string> Left);
 /// <param name="FolderBlocked">The local AI folder cannot be written: read-only, or the disk is full. Nothing starts or downloads.</param>
 /// <param name="Reset">Null when none ran, or the last one removed everything.</param>
 /// <param name="Stress">Never null from the manager.</param>
+/// <param name="FreeVramMib">Before the reserve, with what our own engine holds counted as free. Null: unknown.</param>
+/// <param name="FreeRamMib">Counted the same way.</param>
 public sealed record LocalAiSnapshot(HardwareReport? Hardware, IReadOnlyList<LocalBuildOption> Options, LocalBuildOption? Recommended,
     LocalBuildOption? Selected, bool SelectedInstalled, int Context, int ReserveMib, LocalVramFigure? Vram, EngineStatus Engine,
     LocalDownloadState? Download, double? TokensPerSecond, bool InUseElsewhere,
     bool IsProvider = false, bool Panicked = false, bool FolderBlocked = false, LocalResetState? Reset = null,
-    LocalStressState? Stress = null)
+    LocalStressState? Stress = null, long? FreeVramMib = null, long? FreeRamMib = null)
 {
     /// <summary>Cached build ids whose model files are complete on disk (avoids UI-thread disk stat calls).</summary>
     public IReadOnlySet<string>? InstalledBuilds { get; init; }
@@ -132,14 +134,17 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         if (result is { End: LocalStressEnd.Completed } && result.LowestFreeVramMib - prompt.LocalAiReserveMib is { } left
             && (vram!.LeftMib == null || vram.LeftEstimated || left <= vram.LeftMib))
             vram = vram with { LeftMib = left, LeftEstimated = false, LeftMeasured = true };
-        var unfinished = Volatile.Read(ref _inUse) ? null : StressTest.Unfinished;   // the other copy may be testing right now
+        var inUse = Volatile.Read(ref _inUse);
+        var unfinished = inUse ? null : StressTest.Unfinished;   // the other copy may be testing right now
+        var results = reading == null ? null : StressTest.Results(reading.Pc, pick.Options).Where(r => !inUse || r.End != LocalStressEnd.Unfinished).ToList();
         return new(reading?.Pc, pick.Options, recommended, selected,
             selected != null && reading != null && IsInstalled(selected.Build, reading.Pc), context, prompt.LocalAiReserveMib,
             vram,
-            supervisor.Status, _downloadState, Source.TokensPerSecond, Volatile.Read(ref _inUse),
+            supervisor.Status, _downloadState, Source.TokensPerSecond, inUse,
             IsProvider, Volatile.Read(ref _held), Volatile.Read(ref _blocked), _resetState,
             new(!Volatile.Read(ref _test).IsCompleted, StressTest.Progress, StressTest.LastEnd, result, unfinished,
-                unfinished == null || measured == null ? null : LocalStressTest.Lighter(unfinished, pick.Options, measured, prompt.LocalAiReserveMib), measured))
+                unfinished == null || measured == null ? null : LocalStressTest.Lighter(unfinished, pick.Options, measured, prompt.LocalAiReserveMib), measured, results),
+            estimated ? null : budget + prompt.LocalAiReserveMib, freeRam)
         { InstalledBuilds = installed };
     }
 
@@ -267,16 +272,26 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     /// download runs; a call during a test returns that one. Never throws: see <see cref="LocalAiSnapshot.Stress"/>.</summary>
     public Task StressAsync(ILocalStressLoad load)
     {
+        Task test;
+        bool pin;
         lock (_lock)
         {
             if (_held || _closed || _resetting || !_test.IsCompleted || !_download.IsCompleted
                 || _running is not { } model || Source.Current is not { } endpoint) return _test;
+            // A result can change the recommendation, and without a choice of the user that would switch the model.
+            if (pin = Prompt.LocalAiBuild == null)
+            {
+                Prompt.LocalAiBuild = model.Build;
+                if (_wish != null) _wish = _wish with { Build = model.Build };   // the save itself then queues nothing
+            }
             var stop = (_testing = new CancellationTokenSource()).Token;
             var option = LocalModelPicker.Choices(models, model.Context).First(o => o.Id == model.Build);
             _test = Task.Run(() => StressTest.RunAsync(load, option, model.Context, ct => LocalStressTest.AskAsync(Source, endpoint, ct), Raise, stop));
             _ = _test.ContinueWith(_ => Raise(), TaskScheduler.Default);   // after the end, so that a snapshot no longer says Active
-            return _test;
+            test = _test;
         }
+        if (pin) save();
+        return test;
     }
 
     public void CancelStress() { lock (_lock) CancelSafely(_testing); }

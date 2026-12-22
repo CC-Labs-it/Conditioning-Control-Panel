@@ -108,8 +108,10 @@ public sealed record LocalStressAdvice(string? BuildId = null, int? Context = nu
 /// <param name="Unfinished">An earlier test that took the PC or the app down. Null once dismissed or tested again.</param>
 /// <param name="Lighter">With <paramref name="Unfinished"/>. Null until the first hardware reading.</param>
 /// <param name="Measured">What the tests on this PC found, by <see cref="LocalBuildOption.Id"/>.</param>
+/// <param name="Results">Every saved test on this PC of a choice that still exists, at any context, the shortest first.</param>
 public sealed record LocalStressState(bool Active, LocalStressProgress? Progress, LocalStressEnd? LastEnd, LocalStressRun? Result,
-    LocalStressRun? Unfinished, LocalStressAdvice? Lighter, IReadOnlyDictionary<string, LocalBuildMeasurement>? Measured = null);
+    LocalStressRun? Unfinished, LocalStressAdvice? Lighter, IReadOnlyDictionary<string, LocalBuildMeasurement>? Measured = null,
+    IReadOnlyList<LocalStressRun>? Results = null);
 
 /// <summary>Runs the steps and keeps the results. <see cref="LocalAiManager"/> decides when it may run.</summary>
 internal sealed class LocalStressTest(string path, IHardwareProbe probe)
@@ -158,6 +160,10 @@ internal sealed class LocalStressTest(string path, IHardwareProbe probe)
     /// <summary>For the picker, by <see cref="LocalBuildOption.Id"/>.</summary>
     public IReadOnlyDictionary<string, LocalBuildMeasurement> Measured(HardwareReport pc, IEnumerable<LocalBuildOption> options, int context) =>
         options.Select(o => (o.Id, Run: Find(pc, o, context))).Where(o => o.Run != null).ToDictionary(o => o.Id, o => o.Run!.Measured);
+
+    /// <summary>For the page: at every context, not only the chosen one.</summary>
+    public IReadOnlyList<LocalStressRun> Results(HardwareReport pc, IEnumerable<LocalBuildOption> options) =>
+        options.SelectMany(o => Runs.Where(r => LocalStressRun.New(pc, o, r.Context).Replaces(r))).OrderBy(r => r.Context).ToList();
 
     public void Dismiss()
     {
