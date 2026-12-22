@@ -63,7 +63,7 @@ public sealed class LocalAiSectionTests : IDisposable
     private static LocalModelBuild Build(string id) => LocalModelCatalog.Models.SelectMany(m => m.Builds).Single(b => b.Id == id);
 
     /// <summary>The recommended model, installed and stopped, on a card with room. Each state changes what it needs.</summary>
-    private static LocalAiSnapshot Base(LocalModelBuild? selected = null, IReadOnlyList<LocalEngineKind>? engines = null, int budget = 13776,
+    private static LocalAiSnapshot Base(LocalModelBuild? selected = null, IReadOnlyList<LocalEngineKind>? engines = null, int budget = 7000,
         string? id = null, long freeRam = 32000)
     {
         var pick = LocalModelPicker.Pick(LocalModelCatalog.Models, engines ?? [LocalEngineKind.LlamaCpp], budget, 32768, freeRamMib: freeRam);
@@ -544,8 +544,8 @@ public sealed class LocalAiSectionTests : IDisposable
             Get<Slider>(section, "ReserveSlider").Value = 2048;
             Dispatcher.UIThread.RunJobs();
             Assert.Equal((65536, 2048), (_settings.CompanionPrompt.LocalAiContext, _settings.CompanionPrompt.LocalAiReserveMib));
-            // 4413 at 64k and 3599 at 16k, both measured.
-            Assert.Equal(("4.3 GB (" + Loc.Get("local_ai_measured") + ")", "0.8 GB"), (Text(section, "NeedsText"), Text(section, "ExtraText")));
+            // On 16 GB llama.cpp-only at 64k with 2 GB reserve (budget 12752), Starry Ocean 12B fits (9500 at 64k, 8600 at 16k).
+            Assert.Equal(("9.3 GB (" + Loc.Get("local_ai_estimated") + ")", "0.9 GB"), (Text(section, "NeedsText"), Text(section, "ExtraText")));
 
             var rows = Get<StackPanel>(section, "ModelList").Children.Cast<RadioButton>();
             rows.Single(r => AutomationProperties.GetName(r)!.StartsWith("Nyx")).IsChecked = true;

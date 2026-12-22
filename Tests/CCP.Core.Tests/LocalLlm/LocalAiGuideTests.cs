@@ -30,17 +30,19 @@ public sealed class LocalAiGuideTests
 
         List<string> lines = ["| Model | Roleplay score | Engine | Licence |", "|---|---|---|---|"];
         lines.AddRange(rows.DistinctBy(o => o.Build.Id).OrderByDescending(o => o.Model.RpScore).Select(o =>
-            FormattableString.Invariant($"| [{o.Model.Name}](https://huggingface.co/{o.Build.Repo}) | {(o.Model.RpScoreEstimated ? "≈ " : "")}{o.Model.RpScore:0.0} | {(o.Build.Engine == LocalEngineKind.LlamaCpp ? "llama.cpp" : o.Build.Engine)} | {o.Model.Licence ?? "none listed"} |")));
+            FormattableString.Invariant($"| [{o.Model.Name}](https://huggingface.co/{o.Build.Repo}) | {(o.Model.RpScoreEstimated ? "≈ " : "")}{o.Model.RpScore:0.0} | {EngineLabel(o.Build.Engine)} | {o.Model.Licence ?? "none listed"} |")));
         lines.AddRange(["", "| Card size | Model | On the graphics card, 16k | On the graphics card, 64k | In RAM | Free RAM needed | Size on disk |",
             "|---|---|---|---|---|---|---|"]);
         lines.AddRange(rows.Select(o =>
         {
             var (low, high) = (o.Vram, o.VramAt(LocalAiManager.MaxContext));
             string Ram(int mib) => mib > 0 ? Gb(mib, false) : "-";   // "measured" in the catalog is about graphics memory
-            return $"| {o.CardGb} GB | {o.Model.Name} | {Gb(low.Mib, low.Measured)} | {Gb(high.Mib, high.Measured)} | {Ram(low.RamMib)} | {Ram(low.FreeRamMib)} | {Gb(o.Build.DownloadBytes / 1048576.0, true)} |";
+            return $"| {o.CardGb} GB | {NameOf(o)} | {Gb(low.Mib, low.Measured)} | {Gb(high.Mib, high.Measured)} | {Ram(low.RamMib)} | {Ram(low.FreeRamMib)} | {Gb(o.Build.DownloadBytes / 1048576.0, true)} |";
         }));
         return string.Join("\n", lines);
     }
 
+    private static string EngineLabel(LocalEngineKind engine) => engine == LocalEngineKind.LlamaCpp ? "llama.cpp" : engine.ToString();
+    private static string NameOf(LocalBuildOption o) => o.Model.Builds.Count > 1 ? $"{o.Model.Name} ({EngineLabel(o.Build.Engine)})" : o.Model.Name;
     private static string Gb(double mib, bool measured) => FormattableString.Invariant($"{(measured ? "" : "≈ ")}{mib / 1024:0.0} GB");
 }

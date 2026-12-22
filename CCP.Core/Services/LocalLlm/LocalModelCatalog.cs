@@ -95,6 +95,11 @@ public static class LocalModelCatalog
     //   Free RAM: experts + 3262 for the engine's two processes (measured with Qwen4) + 512 checkpoints + 2048 for CCP, video and
     //   the system, which the engine itself also refuses to touch.
     // Basalt, both points, from its Qwen4 guide: 17280 MiB of experts + 4608 fixed + 13 KiB per token (11.8 model, 1.2 drafter).
+    // llama.cpp (FP16 KV, -fa on, SWA size 1536): calibrated from Castor E4B (3599 / 4413) and Nyx-RP-9B (5703 / 7287).
+    //   Unmeasured Gemma 4 GGUFs (tied embeddings put weights on GPU): weights + FP16 KV (4 B/elem, SWA + full) + compute/Vulkan overhead.
+    //   Starry Ocean 12B Q4_K_M: 7039 + 736 + 825 = 8600 MiB at 16k, +900 -> 9500 at 64k.
+    //   MeroMero 26B-A4B IQ3_M: 11818 + 620 + 912 = 13350 MiB at 16k, +1100 -> 14450 at 64k.
+    //   Dark Thoughts V2 31B IQ4_XS: 15960 + 2480 + 1010 = 19450 MiB at 16k, +4100 -> 23550 at 64k.
 
     /// <summary>Reads a catalog. A bad build or model is logged and left out, the rest stays.</summary>
     internal static IReadOnlyList<LocalModel> Parse(string json)

@@ -940,6 +940,24 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
             manager.Snapshot().Options.Single(o => o.Build.Id == "exl3").Verdict);
     }
 
+    [Theory]
+    [InlineData(HostOs.Windows, GpuVendor.Amd, 10760, "starry-ocean-12b-gguf")]
+    [InlineData(HostOs.Windows, GpuVendor.Amd, 14848, "meromero-26b-gguf")]
+    [InlineData(HostOs.Windows, GpuVendor.Amd, 23048, "dark-thoughts-v2-31b-gguf")]
+    [InlineData(HostOs.Linux, GpuVendor.Nvidia, 23048, "dark-thoughts-v2-31b-exl3")]
+    public async Task Shipped_catalog_picks_gguf_tiers_for_amd_windows_and_exllamav3_for_modern_nvidia(HostOs os, GpuVendor vendor, int freeVram, string expected)
+    {
+        _pc.Os = os;
+        _pc.Card = new(vendor, "card", freeVram + 1000, freeVram, false, false, 0) { DeviceId = vendor == GpuVendor.Nvidia ? 0x2684u : 0x744cu, DriverMajor = 580 };
+        var http = new HttpClient(_net);
+        var enginesRoot = Path.Combine(_root, "engines");
+        var manager = new LocalAiManager([new ExLlamaV3Engine(http, enginesRoot), new LlamaCppEngine(http, enginesRoot)], LocalModelCatalog.Models, _pc,
+            new EngineSupervisor(_host, http), http, () => _read(), () => _save(), _root, () => true);
+        _all.Add(manager);
+        await manager.RefreshAsync();
+        Assert.Equal(expected, manager.Snapshot().Recommended!.Build.Id);
+    }
+
     private sealed class FakePc : IHardwareProbe
     {
         public volatile int Reads;

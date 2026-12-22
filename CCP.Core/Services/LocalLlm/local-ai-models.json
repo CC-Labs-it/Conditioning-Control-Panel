@@ -29,6 +29,19 @@
             { "path": "tokenizer.json", "bytes": 32169626, "sha256": "cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f" },
             { "path": "tokenizer_config.json", "bytes": 2807, "sha256": "ad917d2dc4d73967d2c18b29566fb074f625aba6f22569eb3b2d2a0b41b2fa15" }
           ]
+        },
+        {
+          "id": "dark-thoughts-v2-31b-gguf",
+          "engine": "llamacpp",
+          "repo": "mradermacher/Gemma-4-Dark-Thoughts-V2-31B-i1-GGUF",
+          "revision": "6bd3a06eb63d8b91fdfa47ae56cc33f78156a02c",
+          "vram": [
+            { "context": 16384, "mib": 19450, "measured": false },
+            { "context": 65536, "mib": 23550, "measured": false }
+          ],
+          "files": [
+            { "path": "Gemma-4-Dark-Thoughts-V2-31B.i1-IQ4_XS.gguf", "bytes": 16735792640, "sha256": "6a9b33262847af7cf839efbcc25e253b6f21557e28678d7546a8dcdae9b3f0cb" }
+          ]
         }
       ]
     },
@@ -74,6 +87,19 @@
             { "path": "quantization_config.json", "bytes": 15121589, "sha256": "1ab5e9d75932581b0841382bb077ac3909bbc6f576c7ce501175f7b7cf317502" },
             { "path": "tokenizer.json", "bytes": 32169780, "sha256": "a2619fe11b50dbed06ac443c51d757b354d0b62d64baa514404d4e84e6713519" },
             { "path": "tokenizer_config.json", "bytes": 2837, "sha256": "63810c214e620bc5c0af37b058eb9f6eb1c7d2a72b770745d2767dc1fee67034" }
+          ]
+        },
+        {
+          "id": "meromero-26b-gguf",
+          "engine": "llamacpp",
+          "repo": "mradermacher/G4-MeroMero-26B-A4B-it-uncensored-heretic-i1-GGUF",
+          "revision": "e888232a751f87bf95483435bd75176c87f17c36",
+          "vram": [
+            { "context": 16384, "mib": 13350, "measured": false },
+            { "context": 65536, "mib": 14450, "measured": false }
+          ],
+          "files": [
+            { "path": "G4-MeroMero-26B-A4B-it-uncensored-heretic.i1-IQ3_M.gguf", "bytes": 12392565760, "sha256": "7a8aca53663a94a702f8e306a48974c07f55dcf769d6ed868ad5033fa700b0e3" }
           ]
         }
       ]
@@ -142,6 +168,28 @@
           ],
           "files": [
             { "path": "Qwen4-35B-A3B-Unbound-NVFP4.basalt", "bytes": 34384265959, "sha256": "68ac06616b077ab8672b28d4c258fc2a2562acf55e62c54cfa10f2e6d1c8c2b8" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "starry-ocean-12b",
+      "name": "Starry Ocean 12B Heretic",
+      "rpScore": 63.4,
+      "licence": "apache-2.0",
+      "maxContext": 262144,
+      "builds": [
+        {
+          "id": "starry-ocean-12b-gguf",
+          "engine": "llamacpp",
+          "repo": "mradermacher/G4-Starry-Ocean-12B-heretic-i1-GGUF",
+          "revision": "45d928de1da8bbd97db47aeebe1f6626d56acd6a",
+          "vram": [
+            { "context": 16384, "mib": 8600, "measured": false },
+            { "context": 65536, "mib": 9500, "measured": false }
+          ],
+          "files": [
+            { "path": "G4-Starry-Ocean-12B-heretic.i1-Q4_K_M.gguf", "bytes": 7381382784, "sha256": "07fc8343f4b2f961acb927c08309756ef47c7deb5e289966b708dc40a96fcbbc" }
           ]
         }
       ]
