@@ -26,7 +26,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private readonly Action _frame;
         private readonly int _decodeWidth;
         private IntPtr _buffer;
-        private int _width, _height, _blitQueued, _frames;
+        private int _width, _height, _blitQueued, _frames, _dropped;
         private bool _freed, _detached;
         private readonly Action _blit;
 
@@ -45,6 +45,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         public WriteableBitmap? Bitmap { get; private set; }
         public int FrameCount => Volatile.Read(ref _frames);
+        /// <summary>Decoded, but the UI thread was still busy with the one before.</summary>
+        internal int Dropped => Volatile.Read(ref _dropped);
         private readonly TaskCompletionSource _secondFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
         /// <summary>Completes when the second frame is shown (tests await it instead of polling).</summary>
         internal Task SecondFrame => _secondFrame.Task;
@@ -96,6 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             // One pending blit at a time: a slow UI thread drops frames rather than queueing them.
             if (Interlocked.Exchange(ref _blitQueued, 1) == 0)
                 Dispatcher.UIThread.Post(_blit, DispatcherPriority.Render);
+            else Interlocked.Increment(ref _dropped);
         }
 
         private void Blit()

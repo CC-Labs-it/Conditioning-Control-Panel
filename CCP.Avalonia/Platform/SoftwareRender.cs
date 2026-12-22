@@ -268,6 +268,45 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>The shared beat's ticks (FrameClock), counted only while <see cref="FrameStats"/> is on.</summary>
         internal static int BeatTicks;
 
+        /// <summary>Counts the render loop as CCP_FRAME_STATS does, for one control and without the environment variable, plus the frames
+        /// it missed.</summary>
+        internal sealed class FrameMeter : CompositionCustomVisualHandler
+        {
+            // shortcut: a screen under 45 Hz would read as dropping, read the screen's own rate if one turns up
+            private const double Frame = 1 / 60.0;
+            private int _drawn, _dropped;
+            private long _last;
+            internal int Drawn => Volatile.Read(ref _drawn);
+            internal int Dropped => Volatile.Read(ref _dropped);
+
+            /// <summary>Null when the control is not on a window. It stops with the control.</summary>
+            internal static FrameMeter? Attach(Visual control)
+            {
+                if (ElementComposition.GetElementVisual(control)?.Compositor is not { } compositor) return null;
+                var meter = new FrameMeter();
+                var visual = compositor.CreateCustomVisual(meter);
+                visual.Size = new global::Avalonia.Vector(1, 1);
+                ElementComposition.SetElementChildVisual(control, visual);
+                visual.SendHandlerMessage(ProbeHandler.Go);
+                return meter;
+            }
+
+            internal static int Missed(double seconds) => Math.Max(0, (int)Math.Round(seconds / Frame) - 1);
+
+            public override void OnMessage(object message) => RegisterForNextAnimationFrameUpdate();
+
+            public override void OnAnimationFrameUpdate()
+            {
+                var now = Stopwatch.GetTimestamp();
+                if (_last != 0) Interlocked.Add(ref _dropped, Missed(Stopwatch.GetElapsedTime(_last, now).TotalSeconds));
+                _last = now;
+                Interlocked.Increment(ref _drawn);
+                RegisterForNextAnimationFrameUpdate();
+            }
+
+            public override void OnRender(ImmediateDrawingContext context) { }
+        }
+
         private sealed class ProbeHandler : CompositionCustomVisualHandler
         {
             internal static readonly object Go = new();
