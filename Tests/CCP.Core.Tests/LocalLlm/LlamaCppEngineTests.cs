@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -33,9 +34,9 @@ public sealed class LlamaCppEngineTests : IDisposable
     private LlamaCppEngine Shipped() => new(new HttpClient(_server), _dir);
 
     // A new engine every time, as after an app restart.
-    private LlamaCppEngine Fake(long? free = null, string server = "bin/llama-server", Func<string, string?>? getEnv = null) => new(new HttpClient(_server), _dir)
+    private LlamaCppEngine Fake(string server = "bin/llama-server", Action<string>? flush = null, Func<string, string?>? getEnv = null) => new(new HttpClient(_server), _dir)
     {
-        Free = _ => free,
+        Flush = flush ?? (_ => { }),
         GetEnv = getEnv ?? (_ => null),
         Variants = [new("fake", HostOs.Linux, GpuVendor.Nvidia, server, ["bin", "cudart"], 1000,
             [Package("engine.zip"), Package("cudart.zip")])],
@@ -75,6 +76,33 @@ public sealed class LlamaCppEngineTests : IDisposable
             Assert.Matches("^[0-9a-f]{64}$", p.Sha256);
             Assert.True(p.Size > 20_000_000);
         });
+    }
+
+    [Theory]
+    [InlineData(0x1b80u, 580, true, null)]    // GTX 1080
+    [InlineData(0x1b80u, null, true, null)]
+    [InlineData(0x1e04u, 619, false, 620)]    // RTX 2080 Ti: its kernels are PTX, which only an R620 driver compiles
+    [InlineData(0x2182u, 595, false, 620)]    // GTX 1660 Ti
+    [InlineData(0x20b0u, 595, false, 620)]    // A100
+    [InlineData(0x2330u, 595, false, 620)]    // H100
+    [InlineData(0x1e04u, 620, false, null)]
+    [InlineData(0x2206u, 579, false, 580)]    // RTX 3080
+    [InlineData(0x2206u, 580, false, null)]
+    [InlineData(0x2684u, 580, false, null)]   // RTX 4090
+    [InlineData(0x2d58u, 580, false, null)]   // RTX 5070
+    [InlineData(0x1e04u, null, false, null)]  // unreadable is not too old
+    [InlineData(null, null, false, null)]
+    [InlineData(null, 470, false, 580)]
+    public void Without_CUDA_an_nvidia_card_gets_vulkan_and_a_reason(uint? card, int? driver, bool cardTooOld, int? needs)
+    {
+        foreach (var os in new[] { HostOs.Linux, HostOs.Windows })
+        {
+            var pc = new HardwareReport(os, [new GpuInfo(GpuVendor.Nvidia, "card", 8192, 8192, false, false) { DeviceId = card, DriverMajor = driver }], null, null);
+            Assert.Equal(cardTooOld ? new CudaProblem(CudaProblemKind.CardTooOld)
+                : needs == null ? null : new CudaProblem(CudaProblemKind.DriverTooOld, needs), Shipped().CudaProblem(pc));
+            Assert.Contains(cardTooOld || needs != null ? "vulkan" : "cuda", Shipped().PackagesFor(pc)![0].Path);
+        }
+        Assert.Null(Shipped().CudaProblem(Report(HostOs.Linux, GpuVendor.Amd)));
     }
 
     [Fact]
@@ -152,14 +180,77 @@ public sealed class LlamaCppEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task The_disk_check_includes_the_unpacked_size()
+    public async Task A_cancel_while_unpacking_leaves_only_the_finished_downloads()
     {
         ServeBoth();
-        long needed = 1000 + _server.Files.Values.Sum(f => f.Length);
-        var error = await Assert.ThrowsAsync<DownloadException>(() => Fake(free: needed - 1).InstallAsync(Pc));
-        Assert.Equal(DownloadFailure.DiskFull, error.Reason);
-        Assert.Equal(0, _server.Requests);
-        await Fake(free: needed).InstallAsync(Pc);
+        using var stop = new CancellationTokenSource();
+        var unpacking = new Listener(p => { if (p.Unpacking) stop.Cancel(); });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Fake().InstallAsync(Pc, unpacking, stop.Token));
+        Assert.Equal([Folder + ".download"], Directory.GetFileSystemEntries(_dir));
+
+        await Fake().InstallAsync(Pc);
+        Assert.Equal(2, _server.Requests);
+    }
+
+    [Fact]
+    public async Task A_failure_while_unpacking_leaves_only_the_finished_downloads()
+    {
+        ServeBoth();
+        await Assert.ThrowsAsync<IOException>(() => Fake(flush: _ => throw new IOException("disk full")).InstallAsync(Pc));
+        Assert.Equal([Folder + ".download"], Directory.GetFileSystemEntries(_dir));
+    }
+
+    [Fact]
+    public async Task Unpacking_is_reported_after_the_download()
+    {
+        ServeBoth();
+        List<DownloadProgress> seen = [];
+        await Fake().InstallAsync(Pc, new Listener(seen.Add));
+        long total = _server.Files.Values.Sum(f => f.Length);
+        Assert.Equal(new DownloadProgress(total, total, Unpacking: true), seen[^1]);
+        Assert.Single(seen, p => p.Unpacking);
+    }
+
+    [Fact]
+    public async Task Every_file_is_on_the_disk_before_the_folder_counts_as_installed()
+    {
+        ServeBoth();
+        ConcurrentBag<string> flushed = [];
+        await Fake(flush: path => { Assert.False(Directory.Exists(Folder)); flushed.Add(Path.GetFileName(path)); }).InstallAsync(Pc);
+        Assert.Equal(["libcudart.so", "llama-server"], flushed.Order());
+    }
+
+    [Fact]
+    public async Task Older_releases_go_and_other_engines_stay()
+    {
+        ServeBoth();
+        foreach (var name in new[] { "fake-b1-linux-cuda", "fake-b1-linux-cuda.download", "fakes", "other-1" })
+        {
+            Directory.CreateDirectory(Path.Combine(_dir, name));
+            File.WriteAllText(Path.Combine(_dir, name, "file"), "");
+        }
+        await Fake().InstallAsync(Pc);
+        Assert.Equal(["fake", "fakes", "other-1"], Directory.GetFileSystemEntries(_dir).Select(Path.GetFileName).Order());
+    }
+
+    [Fact]
+    public async Task The_running_release_stays_until_a_later_session()
+    {
+        ServeBoth();
+        var old = Path.Combine(_dir, "fake-old");
+        Directory.CreateDirectory(old);
+        LlamaCppEngine Both() => new(new HttpClient(_server), _dir)
+        {
+            Variants = [new("fake-old", HostOs.Linux, GpuVendor.Amd, "bin/llama-server", [], 1, []), Fake().Variants[0]],
+        };
+        var engine = Both();
+        engine.Describe(Report(HostOs.Linux, GpuVendor.Amd), Build, "/models/nyx", 16384, 4242, 1024);
+        await engine.InstallAsync(Pc);
+        Assert.True(engine.IsInstalled(Pc));
+        Assert.True(Directory.Exists(old));
+
+        await Both().InstallAsync(Pc);   // installed already, and the old one no longer runs
+        Assert.False(Directory.Exists(old));
     }
 
     [Fact]
@@ -199,6 +290,20 @@ public sealed class LlamaCppEngineTests : IDisposable
     public void Windows_needs_no_library_path()
         => Assert.Equal(["LLAMA_API_KEY"], Shipped().Describe(Report(HostOs.Windows, GpuVendor.Nvidia), Build, _dir, 16384, 4242, 1024)
             .Launch.Environment.Keys);
+
+    [Fact]
+    public void FlushFile_flushes_read_only_files_without_requiring_exclusive_write_lock()
+    {
+        var path = Path.Combine(_dir, "flushed.bin");
+        File.WriteAllText(path, "ok");
+        using var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        PinnedEngine.FlushFile(path);
+    }
+
+    private sealed class Listener(Action<DownloadProgress> report) : IProgress<DownloadProgress>
+    {
+        public void Report(DownloadProgress value) => report(value);
+    }
 
     private sealed class FakeServer : HttpMessageHandler
     {

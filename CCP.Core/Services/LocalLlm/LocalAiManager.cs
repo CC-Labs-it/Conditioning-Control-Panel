@@ -136,6 +136,10 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         _reading is not { } reading || EngineFor(build, reading.Pc) is not { } engine ? null
         : engine.IsInstalled(reading.Pc) ? (0, 0) : (EngineBytes(build, reading.Pc), engine.UnpackedBytes(reading.Pc));
 
+    /// <summary>Why this engine cannot use CUDA here, for the page to explain. Null: it can, or nobody can tell.</summary>
+    public CudaProblem? CudaProblem(LocalEngineKind engine) =>
+        _reading is { } reading ? engines.FirstOrDefault(e => e.Kind == engine)?.CudaProblem(reading.Pc) : null;
+
     /// <summary>Keeps the figures fresh until disposed: hold it only while the page is visible.</summary>
     public IDisposable Watch()
     {
@@ -449,7 +453,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
 
             var (files, engineBytes) = (ModelFiles(build), EngineBytes(build, pc));
             var total = engineBytes + build.DownloadBytes;
-            await engine.InstallAsync(pc, new Relay(p => Report(new(Math.Min(p.Received, engineBytes), total), engine: true)), stop).ConfigureAwait(false);
+            await engine.InstallAsync(pc, new Relay(p => Report(new(Math.Min(p.Received, engineBytes), total, p.Unpacking), engine: true)), stop).ConfigureAwait(false);
             await new FileSetDownloader(http) { Free = Free }.DownloadAsync(files, ModelFolder(build),
                 new Relay(p => Report(new(engineBytes + p.Received, total))), stop).ConfigureAwait(false);
             stop.ThrowIfCancellationRequested();

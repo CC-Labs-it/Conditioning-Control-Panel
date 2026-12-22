@@ -17,7 +17,9 @@
         "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13584/cudart-llama-b13584-bin-ubuntu-cuda-13.5-x64.tar.gz",
         "path": "cudart-llama-b13584-bin-ubuntu-cuda-13.5-x64.tar.gz",
         "size": 444080291,
-        "sha256": "ccfd6adb843f861bb49dffa72af460492eb411b2b1bbe50c552a42f3d6afb9d9"
+        "sha256": "ccfd6adb843f861bb49dffa72af460492eb411b2b1bbe50c552a42f3d6afb9d9",
+        "licence": "LicenseRef-NVIDIA-Proprietary",
+        "terms": "https://docs.nvidia.com/cuda/eula/index.html"
       }
     ]
   },
@@ -25,6 +27,7 @@
     "folder": "llama.cpp-b13584-linux-vulkan",
     "os": "linux",
     "gpu": "amd",
+    "vulkan": true,
     "server": "llama-b13584/llama-server",
     "libraryFolders": ["llama-b13584"],
     "unpackedBytes": 77851662,
@@ -55,7 +58,9 @@
         "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13584/cudart-llama-bin-win-cuda-13.5-x64.zip",
         "path": "cudart-llama-bin-win-cuda-13.5-x64.zip",
         "size": 426314199,
-        "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"
+        "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
+        "licence": "LicenseRef-NVIDIA-Proprietary",
+        "terms": "https://docs.nvidia.com/cuda/eula/index.html"
       }
     ]
   },
@@ -63,6 +68,7 @@
     "folder": "llama.cpp-b13584-windows-vulkan",
     "os": "windows",
     "gpu": "amd",
+    "vulkan": true,
     "server": "llama-server.exe",
     "libraryFolders": [],
     "unpackedBytes": 81196317,

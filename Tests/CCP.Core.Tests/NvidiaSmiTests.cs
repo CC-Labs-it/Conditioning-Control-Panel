@@ -10,16 +10,17 @@ public sealed class NvidiaSmiTests
     public void CapturedLaptopLineGivesTheWholeCard()
     {
         // Captured 2026-12-22, driver 620.73.04.
-        var gpu = Assert.Single(NvidiaSmi.Parse("0, 0x2D5810DE, 8151, 7707, NVIDIA GeForce RTX 5070 Laptop GPU\n"));
-        Assert.Equal(new GpuInfo(GpuVendor.Nvidia, "NVIDIA GeForce RTX 5070 Laptop GPU", 8151, 7707, true, false, 0), gpu);
+        var gpu = Assert.Single(NvidiaSmi.Parse("0, 0x2D5810DE, 8151, 7707, 620.73.04, NVIDIA GeForce RTX 5070 Laptop GPU\n"));
+        Assert.Equal(new GpuInfo(GpuVendor.Nvidia, "NVIDIA GeForce RTX 5070 Laptop GPU", 8151, 7707, true, false, 0)
+            { DeviceId = 0x2d58, DriverMajor = 620 }, gpu);
     }
 
     [Fact]
     public void MultiGpuKeepsEachCardsCudaIndexAcrossStrongestSort()
     {
         var gpus = HardwareReport.StrongestFirst(NvidiaSmi.Parse(
-            "0, 0x250410DE, 12288, 11000, NVIDIA GeForce RTX 3060\n"
-            + "1, 0x2B8510DE, 32607, 31000, NVIDIA GeForce RTX 5090\n"));
+            "0, 0x250410DE, 12288, 11000, 580.95.05, NVIDIA GeForce RTX 3060\n"
+            + "1, 0x2B8510DE, 32607, 31000, 580.95.05, NVIDIA GeForce RTX 5090\n"));
         Assert.Equal([1, 0], gpus.Select(g => g.Index));
         Assert.Equal("NVIDIA GeForce RTX 5090", gpus[0].Name);
     }
@@ -27,12 +28,14 @@ public sealed class NvidiaSmiTests
     [Fact]
     public void UnreadableSizesAreUnknownAndZeroStaysZero()
     {
-        var gpus = NvidiaSmi.Parse("0, 0x270410DE, [N/A], [Not Supported], NVIDIA GeForce RTX 4080\r\n1, 0x270410DE, 16376, 0, NVIDIA GeForce RTX 4080\r\n");
+        var gpus = NvidiaSmi.Parse("0, 0x270410DE, [N/A], [Not Supported], [N/A], NVIDIA GeForce RTX 4080\r\n1, 0x270410DE, 16376, 0, 535.183.01, NVIDIA GeForce RTX 4080\r\n");
         Assert.Null(gpus[0].TotalVramMib);
         Assert.Null(gpus[0].FreeVramMib);
+        Assert.Null(gpus[0].DriverMajor);
         Assert.Equal(0, gpus[0].Index);
         Assert.Equal(1, gpus[1].Index);
         Assert.Equal(0, gpus[1].FreeVramMib);
+        Assert.Equal(535, gpus[1].DriverMajor);
         Assert.Equal("NVIDIA GeForce RTX 4080", gpus[1].Name);
         Assert.All(gpus, g => Assert.False(g.IsBlackwell));
     }
@@ -42,9 +45,9 @@ public sealed class NvidiaSmiTests
     [InlineData("")]
     [InlineData("No devices were found\n")]
     [InlineData("NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver. Make sure that the latest NVIDIA driver is installed and running.\n")]
-    [InlineData("0, [N/A], 8151, 7707, NVIDIA GeForce RTX 5070\n")]
+    [InlineData("0, [N/A], 8151, 7707, 620.73.04, NVIDIA GeForce RTX 5070\n")]
     [InlineData("0, 0x2D5810DE, 8151\n")]
-    [InlineData("bad, 0x2D5810DE, 8151, 7707, NVIDIA GeForce RTX 5070\n")]
+    [InlineData("bad, 0x2D5810DE, 8151, 7707, 620.73.04, NVIDIA GeForce RTX 5070\n")]
     public void OtherTextGivesNoCards(string? output) => Assert.Empty(NvidiaSmi.Parse(output));
 
     [Theory]

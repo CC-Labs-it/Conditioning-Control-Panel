@@ -91,7 +91,7 @@ internal sealed class HardwareProbe : IHardwareProbe
                 GpuVendor.Amd => !GlassroadHostRules.IsDiscreteGpu(gpu) || IsOtherAmdApu(gpu.DeviceId),
                 GpuVendor.Intel => !GlassroadHostRules.IsDiscreteGpu(gpu) && !IsOtherIntelCard(gpu.DeviceId),
                 _ => !GlassroadHostRules.IsDiscreteGpu(gpu),
-            });
+            }) { DeviceId = gpu.DeviceId };
     }
 
     // Ids missing from GlassroadHostRules; adding them there would change the game's quality tier.

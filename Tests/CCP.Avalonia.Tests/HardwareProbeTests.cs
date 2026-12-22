@@ -27,11 +27,11 @@ public sealed class HardwareProbeTests
     [Fact]
     public void LaptopListsTheDiscreteCardFirstAndOnce()
     {
-        var gpus = HardwareProbe.Merge(LaptopCards(), NvidiaSmi.Parse("0, 0x2D5810DE, 8151, 7707, NVIDIA GeForce RTX 5070 Laptop GPU\n"));
+        var gpus = HardwareProbe.Merge(LaptopCards(), NvidiaSmi.Parse("0, 0x2D5810DE, 8151, 7707, 620.73.04, NVIDIA GeForce RTX 5070 Laptop GPU\n"));
         Assert.Equal(new[]
         {
-            new GpuInfo(GpuVendor.Nvidia, "NVIDIA GeForce RTX 5070 Laptop GPU", 8151, 7707, true, false, 0),
-            new GpuInfo(GpuVendor.Intel, "Intel GPU 0x7d67", null, null, false, true),
+            new GpuInfo(GpuVendor.Nvidia, "NVIDIA GeForce RTX 5070 Laptop GPU", 8151, 7707, true, false, 0) { DeviceId = 0x2d58, DriverMajor = 620 },
+            new GpuInfo(GpuVendor.Intel, "Intel GPU 0x7d67", null, null, false, true) { DeviceId = 0x7d67 },
         }, gpus);
     }
 
@@ -39,7 +39,7 @@ public sealed class HardwareProbeTests
     public void WithoutNvidiaSmiTheCardStaysWithUnknownSizes()
     {
         var gpu = HardwareProbe.Merge(LaptopCards(), NvidiaSmi.Parse(null))[0];
-        Assert.Equal(new GpuInfo(GpuVendor.Nvidia, "Nvidia GPU 0x2d58", null, null, true, false), gpu);
+        Assert.Equal(new GpuInfo(GpuVendor.Nvidia, "Nvidia GPU 0x2d58", null, null, true, false) { DeviceId = 0x2d58 }, gpu);
     }
 
     [Fact]
@@ -55,8 +55,8 @@ public sealed class HardwareProbeTests
         }), Array.Empty<GpuInfo>());
         Assert.Equal(new[]
         {
-            new GpuInfo(GpuVendor.Amd, "AMD Radeon RX 7900 XTX", 24560, 23536, false, false),
-            new GpuInfo(GpuVendor.Amd, "AMD Radeon 890M Graphics", 512, 0, false, true),
+            new GpuInfo(GpuVendor.Amd, "AMD Radeon RX 7900 XTX", 24560, 23536, false, false) { DeviceId = 0x744c },
+            new GpuInfo(GpuVendor.Amd, "AMD Radeon 890M Graphics", 512, 0, false, true) { DeviceId = 0x150e },
         }, gpus);
     }
 
@@ -71,8 +71,8 @@ public sealed class HardwareProbeTests
         }), Array.Empty<GpuInfo>());
         Assert.Equal(new[]
         {
-            new GpuInfo(GpuVendor.Amd, "AMD Radeon RX 7900 XTX", 24560, null, false, false),
-            new GpuInfo(GpuVendor.Amd, "AMD Radeon(TM) 780M Graphics", 512, null, false, true),
+            new GpuInfo(GpuVendor.Amd, "AMD Radeon RX 7900 XTX", 24560, null, false, false) { DeviceId = 0x744c },
+            new GpuInfo(GpuVendor.Amd, "AMD Radeon(TM) 780M Graphics", 512, null, false, true) { DeviceId = 0x15bf },
         }, gpus);
     }
 
