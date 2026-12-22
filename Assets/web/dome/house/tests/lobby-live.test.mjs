@@ -197,6 +197,36 @@ test('returning, the PC not answering: the line says so and Enter still goes int
   assert.equal(r.doc.pressEnter(), true);
 });
 
+test('a stale connection after a restart can repeat setup without clearing site data', async () => {
+  const storage = memStore();
+  storage.setItem(LOBBY.askedKey, '1');
+  storage.setItem(LOBBY.trustKey, JSON.stringify({ 'https://192.168.1.50:47820': Date.now() }));
+  const r = rig({ perm: 'granted', storage });
+  await r.door.live(LIVE);
+  const retry = r.doc.getElementById('bridge-reconnect');
+  assert.equal(retry.hidden, false);
+  retry.click();
+  await tick();
+  assert.equal(r.door.state().step, 'cert');
+  assert.equal(r.state.went.length, 0);
+  assert.equal(retry.hidden, true);
+  r.state.answer = () => res(200, { app: 'ccp' });
+  await r.door.back();
+  assert.equal(lineOf(r.doc), BRIDGE_COPY.home);
+  assert.equal(retry.hidden, true);
+});
+
+test('a denied permission never offers a stale connection retry', async () => {
+  const storage = memStore();
+  storage.setItem(LOBBY.trustKey, JSON.stringify({ 'https://192.168.1.50:47820': Date.now() }));
+  const r = rig({ perm: 'denied', storage });
+  await r.door.live(LIVE);
+  const retry = r.doc.getElementById('bridge-reconnect');
+  assert.equal(retry.hidden, true);
+  retry.click();
+  assert.equal(r.state.urls.length, 0);
+});
+
 test('the CCP app stops (no live bridge any more): the live pairing is let go, a pick\'s own pairing stays', async () => {
   const r = rig({ perm: 'granted', answer: () => res(200, { app: 'ccp' }) });
   await r.door.live(LIVE);

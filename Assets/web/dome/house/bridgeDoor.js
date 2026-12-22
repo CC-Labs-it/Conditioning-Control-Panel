@@ -200,7 +200,7 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
   const presenting = () => !!(xr && xr.presenting);
   const view = () => lobbyView({ base, presenting: presenting(), pick: curPick(), bridge: bridge.state, perm, asked, trusted: trusted(), step, browser, live });
 
-  let box = null, line = null, card = null, cardTitle = null, cardBody = null, cardB = null, enterB = null;
+  let box = null, line = null, retry = null, card = null, cardTitle = null, cardBody = null, cardB = null, enterB = null;
   const onEnterClick = (e) => {
     const t = e && e.target;
     const hit = t && (t.id === 'enter-vr' || (typeof t.closest === 'function' && t.closest('#enter-vr')));
@@ -213,7 +213,17 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
     box.style.cssText = CSS;
     box.hidden = true;
     line = doc.createElement('div'); line.setAttribute('data-part', 'line');
-    box.replaceChildren(line);
+    // A headset restart can end the browser's session while the last successful connection
+    // is still in storage. Offer the normal setup flow again without discarding other site data.
+    retry = doc.createElement('button');
+    retry.type = 'button'; retry.id = 'bridge-reconnect'; retry.style.cssText = BTN;
+    retry.textContent = BRIDGE_COPY.ask.button;
+    retry.addEventListener('pointerdown', (e) => e.stopPropagation());
+    retry.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!retry.hidden && canRetry()) pressedConnect(true);
+    });
+    box.replaceChildren(line, retry);
     card = doc.getElementById('bridge-card');
     if (!card) { card = doc.createElement('div'); card.id = 'bridge-card'; doc.body.appendChild(card); }
     card.style.cssText = CARD;
@@ -227,6 +237,11 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
     if (typeof doc.addEventListener === 'function') doc.addEventListener('click', onEnterClick, true);   // before session.js hears it
   }
 
+  function canRetry() {
+    return !presenting() && !step && perm !== 'denied' && bridge.state === 'unreached'
+      && trusted() && wantsBridge(curPick(), base, live);
+  }
+
   function render() {
     const v = view();
     st.shown = v.line ? bridge.state : null;
@@ -235,6 +250,7 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
     if (!box) return v;
     box.hidden = !v.line;
     line.textContent = v.line || '';
+    retry.hidden = !canRetry();
     card.hidden = !v.card;
     if (v.card) { cardTitle.textContent = v.card.title; cardBody.textContent = v.card.body; cardB.textContent = v.card.button; }
     // one button at a time: the Enter button steps aside while a card is up
@@ -251,7 +267,8 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
   }
 
   /** The fetch that follows a press (the browser's Local Network Access prompt needs one). Starts inside the press. */
-  function pressedConnect() {
+  function pressedConnect(retrySetup = false) {
+    const target = bridge.pair;
     st.connects++;
     setAsked();
     step = null;
@@ -259,8 +276,9 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
     render();
     return Promise.resolve(running).then(async (out) => {
       await readPerm();
+      if (presenting() || target !== bridge.pair || bridge.state !== out) return out;
       if (out === 'on') step = null;
-      else if (out === 'unreached' && perm !== 'denied' && !trusted()) step = 'cert';
+      else if (out === 'unreached' && perm !== 'denied' && (retrySetup || !trusted())) step = 'cert';
       render();
       return out;
     });
