@@ -13,8 +13,10 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 /// <param name="NeededMib">What the build takes at the context it would run with.</param>
 /// <param name="LeftMib">Free afterwards, on top of the reserve. Negative: too little. Null: this PC's VRAM is unknown.</param>
 /// <param name="LeftEstimated">Free VRAM could not be read, so <paramref name="LeftMib"/> counts from the card's total.</param>
-public sealed record LocalVramFigure(int NeededMib, bool NeededEstimated, long? LeftMib, bool LeftEstimated);
+/// <param name="RamMib">What offload keeps in RAM, 0 without offload. As estimated as <paramref name="NeededMib"/>.</param>
+public sealed record LocalVramFigure(int NeededMib, bool NeededEstimated, long? LeftMib, bool LeftEstimated, int RamMib = 0);
 
+/// <param name="BuildId">The <see cref="LocalBuildOption.Id"/> it was started for.</param>
 /// <param name="Error">Why the last download stopped, a <see cref="DownloadException"/> when expected. Null after a cancel.</param>
 /// <param name="IsEngine">The engine is being fetched, which comes before the model.</param>
 public sealed record LocalDownloadState(string BuildId, DownloadProgress Progress, bool Active, Exception? Error = null, bool IsEngine = false);
@@ -90,27 +92,28 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
 
     // ---- What the page shows ----
 
-    /// <param name="preview">A build to show as the selected one, without choosing it.</param>
+    /// <param name="preview">The <see cref="LocalBuildOption.Id"/> to show as the selected one, without choosing it.</param>
     public LocalAiSnapshot Snapshot(string? preview = null)
     {
         var (reading, prompt) = (_reading, Prompt);
         var (budget, estimated) = Budget(reading, prompt.LocalAiReserveMib);
         var chosenId = preview ?? prompt.LocalAiBuild;
-        var chosenModel = chosenId == null ? null
-            : models.FirstOrDefault(m => m.Builds.Any(b => b.Id == chosenId));
+        var baseBuildId = chosenId?.Split('@')[0];
+        var chosenModel = baseBuildId == null ? null
+            : models.FirstOrDefault(m => m.Builds.Any(b => b.Id == baseBuildId));
         var evalAt = chosenModel != null ? ContextFor(chosenModel, prompt.LocalAiContext)
             : models.Count > 0 ? Math.Min(ContextFor(null, prompt.LocalAiContext), models.Max(m => m.MaxContext))
             : ContextFor(null, prompt.LocalAiContext);
         var pick = LocalModelPicker.Pick(models, reading == null ? [] : Allowed(reading.Pc),
             (int)Math.Clamp(budget ?? int.MaxValue, int.MinValue, int.MaxValue), evalAt);
         var recommended = budget == null ? null : pick.Recommended;
-        var selected = pick.Options.FirstOrDefault(o => o.Build.Id == chosenId) ?? recommended;
+        var selected = pick.Options.FirstOrDefault(o => o.Id == chosenId) ?? recommended;
         var context = ContextFor(selected?.Model, prompt.LocalAiContext);
-        var needed = selected?.Build.VramAt(context);
+        var needed = selected?.VramAt(context);
         var installed = _installedModels;
         return new(reading?.Pc, pick.Options, recommended, selected,
             selected != null && reading != null && IsInstalled(selected.Build, reading.Pc), context, prompt.LocalAiReserveMib,
-            needed == null ? null : new(needed.Mib, !needed.Measured, budget - needed.Mib, estimated),
+            needed == null ? null : new(needed.Mib, !needed.Measured, budget - needed.Mib, estimated, needed.RamMib),
             supervisor.Status, _downloadState, Source.TokensPerSecond, Volatile.Read(ref _inUse),
             IsProvider, Volatile.Read(ref _held))
         { InstalledBuilds = installed };
@@ -154,7 +157,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
 
     // ---- What the page does ----
 
-    /// <summary>Null goes back to the recommendation.</summary>
+    /// <summary>Takes a <see cref="LocalBuildOption.Id"/>. Null goes back to the recommendation.</summary>
     public void Choose(string? buildId) => Write(p => p.LocalAiBuild = buildId);
     public void SetContext(int tokens)
     {
@@ -295,7 +298,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             if (wish.On && (_reading == null || wish.Build == null)) await RefreshAsync().ConfigureAwait(false);
             var now = wish.On ? Snapshot() : null;
             var next = now is { SelectedInstalled: true, Selected: { Verdict: not LocalBuildVerdict.NotEnoughVram } s, Vram: { } vram }
-                ? new Running(s.Build.Id, now.Context, wish.ReserveMib, vram.NeededMib) : null;
+                ? new Running(s.Id, now.Context, wish.ReserveMib, vram.NeededMib) : null;
             // The supervisor still says Stopped for a moment after a start, so its start must have settled too.
             var ended = _started.IsCompleted && supervisor.Status.State is EngineState.Stopped or EngineState.Broken;
             if (next == _running && (next == null || !ended)) return;
@@ -443,7 +446,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             if (!TakeFolder()) { Report(default, active: false); return; }
             if (_reading == null) await RefreshAsync().ConfigureAwait(false);
             var pc = _reading!.Pc;
-            var build = models.SelectMany(m => m.Builds).First(b => b.Id == buildId);
+            var build = models.SelectMany(m => m.Builds).First(b => b.Id == buildId.Split('@')[0]);   // every offload choice has the same files
             var engine = EngineFor(build, pc) ?? throw new InvalidOperationException($"No engine for {buildId} on this PC.");
 
             // Before the first byte: otherwise the engine downloads and only then the model turns out not to fit.

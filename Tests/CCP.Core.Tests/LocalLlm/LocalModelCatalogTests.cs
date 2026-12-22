@@ -40,6 +40,8 @@ public sealed class LocalModelCatalogTests : IDisposable
         Assert.All(builds, b => Assert.Matches("^[0-9a-f]{40}$", b.Revision));
         Assert.All(builds.SelectMany(b => b.Files), f => Assert.NotNull(f.Sha256));
         Assert.Equal(5390342176, Shipped("castor-e4b-gguf").DownloadBytes);
+        // The engines cannot offload yet, and the page would offer it.
+        Assert.All(builds, b => Assert.Null(b.Offload));
     }
 
     [Theory]
@@ -87,13 +89,26 @@ public sealed class LocalModelCatalogTests : IDisposable
     private static readonly string Revision = new('a', 40);
 
     private static string Build(string id = "b", string engine = "\"llamacpp\"", string? revision = null, string vram = Points,
-        string files = """[{"path":"f","bytes":1}]""") =>
-        $$"""{"id":"{{id}}","engine":{{engine}},"repo":"r","revision":"{{revision ?? Revision}}","vram":{{vram}},"files":{{files}}}""";
+        string files = """[{"path":"f","bytes":1}]""", string? offload = null) =>
+        $$"""{"id":"{{id}}","engine":{{engine}},"repo":"r","revision":"{{revision ?? Revision}}","vram":{{vram}},"files":{{files}}{{(offload == null ? "" : $",\"offload\":{offload}")}}}""";
 
     private static string Model(string id, params string[] builds) =>
         $$"""{"id":"{{id}}","name":"n","maxContext":9,"builds":[{{string.Join(",", builds)}}]}""";
 
     private static string Catalog(params string[] models) => $$"""{"models":[{{string.Join(",", models)}}]}""";
+
+    private static string Split(int gb = 8, string first = "\"ramMib\":10,\"freeRamMib\":20", string second = "\"ramMib\":30,\"freeRamMib\":40") =>
+        $$"""{"cardGb":{{gb}},"vram":[{"context":100,"mib":1,"measured":false,{{first}}},{"context":200,"mib":1,"measured":true,{{second}}}]}""";
+
+    [Fact]
+    public void AnOffloadChoiceHasItsOwnFiguresAtEveryContext()
+    {
+        var offload = LocalModelCatalog.Parse(Catalog(Model("m", Build(offload: $"[{Split(8)},{Split(12)}]"))))[0].Builds[0].Offload!;
+        Assert.Equal([8, 12], offload.Select(o => o.CardGb));
+        Assert.Equal(new LocalVramPoint(150, 1, false, 20, 30), LocalVramPoint.At(offload[0].Vram, 150));
+        Assert.Equal(new LocalVramPoint(200, 1, true, 30, 40), LocalVramPoint.At(offload[0].Vram, 200));
+        Assert.Equal(new LocalVramPoint(50, 1, false, 10, 20), LocalVramPoint.At(offload[0].Vram, 50));
+    }
 
     public static TheoryData<string> BadBuilds() =>
     [
@@ -103,6 +118,10 @@ public sealed class LocalModelCatalogTests : IDisposable
         Build(files: "[]"), Build(files: "[null]"), Build(files: """[{"path":"f","bytes":0}]"""), Build(files: """[{"path":"f","bytes":1,"sha256":"x"}]"""),
         Build(vram: "[]"), Build(vram: "[null,null]"), Build(vram: """[{"context":1,"mib":1,"measured":true}]"""),
         Build(vram: """[{"context":1,"mib":2,"measured":true},{"context":2,"mib":1,"measured":true}]"""),
+        Build(id: "a@8"), Build(vram: Points.Replace("\"mib\":2", "\"mib\":2,\"ramMib\":5")),   // RAM belongs to an offload choice
+        Build(offload: "[null]"), Build(offload: Split()), Build(offload: $"[{Split(0)}]"), Build(offload: $"[{Split()},{Split()}]"),
+        Build(offload: $"[{Split(first: "\"ramMib\":0")}]"), Build(offload: $"[{Split(second: "\"ramMib\":9,\"freeRamMib\":40")}]"),
+        Build(offload: $"[{Split(second: "\"ramMib\":30,\"freeRamMib\":29")}]"), Build(offload: """[{"cardGb":8,"vram":[]}]"""),
     ];
 
     [Theory, MemberData(nameof(BadBuilds))]

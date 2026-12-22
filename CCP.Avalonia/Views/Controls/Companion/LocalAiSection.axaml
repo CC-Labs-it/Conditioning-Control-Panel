@@ -30,12 +30,15 @@
             </Border>
 
             <StackPanel x:Name="ModelPanel">
-                <TextBlock Text="{loc:Str local_ai_models}" Theme="{StaticResource Type.Body}" FontWeight="Bold"
-                           Foreground="{DynamicResource TextLightBrush}" Margin="0,16,0,4"/>
+                <Border x:Name="ModelHead" Margin="0,16,0,0"/>
                 <StackPanel x:Name="ModelList"/>
                 <Expander x:Name="Others" HorizontalAlignment="Stretch" Margin="0,6,0,0">
-                    <StackPanel x:Name="OtherList"/>
+                    <StackPanel>
+                        <Border x:Name="OtherHead"/>
+                        <StackPanel x:Name="OtherList"/>
+                    </StackPanel>
                 </Expander>
+                <TextBlock x:Name="EstimatedNote" Text="{loc:Str local_ai_estimated_note}" Theme="{StaticResource Type.Body}" FontSize="12" Margin="0,8,0,0"/>
             </StackPanel>
 
             <StackPanel x:Name="TuningPanel" Margin="0,12,0,0">
@@ -50,6 +53,10 @@
                     <StackPanel Margin="0,0,28,8">
                         <TextBlock Text="{loc:Str local_ai_needs}" Theme="{StaticResource Type.Body}" FontSize="12"/>
                         <TextBlock x:Name="NeedsText" Theme="{StaticResource Type.Body}" FontWeight="Bold" Foreground="{DynamicResource TextLightBrush}"/>
+                    </StackPanel>
+                    <StackPanel x:Name="RamPanel" Margin="0,0,28,8">
+                        <TextBlock Text="{loc:Str local_ai_col_ram}" Theme="{StaticResource Type.Body}" FontSize="12"/>
+                        <TextBlock x:Name="RamText" Theme="{StaticResource Type.Body}" FontWeight="Bold" Foreground="{DynamicResource TextLightBrush}"/>
                     </StackPanel>
                     <StackPanel Margin="0,0,28,8">
                         <TextBlock Text="{loc:Str local_ai_extra}" Theme="{StaticResource Type.Body}" FontSize="12"/>

@@ -41,7 +41,7 @@ namespace ConditioningControlPanel.Models
         /// <summary>The user's switch: false keeps the engine off while Local is the chosen provider.</summary>
         public bool LocalAiEnabled { get; set; } = true;
 
-        /// <summary>Id of the chosen catalog build. Null: the recommended one.</summary>
+        /// <summary>Id of the chosen catalog build, with "@8" behind it for the offload choice of an 8 GB card. Null: the recommended one.</summary>
         public string? LocalAiBuild { get; set; }
 
         public int LocalAiContext { get; set; } = 16384;

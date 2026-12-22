@@ -11,33 +11,44 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 /// <summary>The engines a build can run on. The catalog names them in lower case.</summary>
 public enum LocalEngineKind { LlamaCpp, ExLlamaV3, Basalt }
 
-/// <summary>Peak VRAM at one context size. Not measured means estimated.</summary>
-public sealed record LocalVramPoint(int Context, int Mib, bool Measured);
+/// <summary>Peak VRAM at one context size. Not measured means estimated, and counts for every figure here.</summary>
+/// <param name="RamMib">What offload keeps in RAM. 0: no offload.</param>
+/// <param name="FreeRamMib">RAM that must be free before the start: <paramref name="RamMib"/> plus what the engine itself takes.</param>
+public sealed record LocalVramPoint(int Context, int Mib, bool Measured, int RamMib = 0, int FreeRamMib = 0)
+{
+    /// <summary>The figures at a context size. Only an exact hit on a measured point counts as measured.</summary>
+    public static LocalVramPoint At(IReadOnlyList<LocalVramPoint> points, int context)
+    {
+        // Below the first point its own figures are used: too high is safe, too low crashes.
+        if (context <= points[0].Context)
+            return points[0] with { Context = context, Measured = points[0].Measured && context == points[0].Context };
+
+        // Past the last point the last segment's slope carries on.
+        var i = 1;
+        while (i < points.Count - 1 && context > points[i].Context) i++;
+        var (from, to) = (points[i - 1], points[i]);
+        if (context == to.Context) return to;
+        int Between(int low, int high) => Math.Max(context > to.Context ? high : int.MinValue,
+            (int)Math.Ceiling(low + (double)(high - low) / (to.Context - from.Context) * (context - from.Context)));
+        return new(context, Between(from.Mib, to.Mib), false, Between(from.RamMib, to.RamMib), Between(from.FreeRamMib, to.FreeRamMib));
+    }
+}
+
+/// <summary>A way to run a build on a smaller card, with part of it in RAM.</summary>
+public sealed record LocalOffload(int CardGb, IReadOnlyList<LocalVramPoint> Vram);
 
 /// <summary>One file of a build, relative to its repo. <see cref="Sha256"/> is null when unknown.</summary>
 public sealed record LocalModelFile(string Path, long Bytes, string? Sha256 = null);
 
 /// <summary>One downloadable version of a model, made for one engine and pinned to a Hugging Face commit.</summary>
+/// <param name="Offload">One choice per card size. Null: this build always stays on the card.</param>
 public sealed record LocalModelBuild(string Id, LocalEngineKind Engine, string Repo, string Revision,
-    IReadOnlyList<LocalVramPoint> Vram, IReadOnlyList<LocalModelFile> Files)
+    IReadOnlyList<LocalVramPoint> Vram, IReadOnlyList<LocalModelFile> Files, IReadOnlyList<LocalOffload>? Offload = null)
 {
     [JsonIgnore] public long DownloadBytes => Files.Sum(f => f.Bytes);
 
-    /// <summary>VRAM needed at a context size. Only an exact hit on a measured point counts as measured.</summary>
-    public LocalVramPoint VramAt(int context)
-    {
-        // Below the first point its own figure is used: too high is safe, too low crashes.
-        if (context <= Vram[0].Context)
-            return new(context, Vram[0].Mib, Vram[0].Measured && context == Vram[0].Context);
-
-        // Past the last point the last segment's slope carries on.
-        var i = 1;
-        while (i < Vram.Count - 1 && context > Vram[i].Context) i++;
-        var (from, to) = (Vram[i - 1], Vram[i]);
-        if (context == to.Context) return to;
-        var perToken = (double)(to.Mib - from.Mib) / (to.Context - from.Context);
-        return new(context, Math.Max(context > to.Context ? to.Mib : int.MinValue, (int)Math.Ceiling(from.Mib + perToken * (context - from.Context))), false);
-    }
+    /// <summary>What it needs with all of it on the card.</summary>
+    public LocalVramPoint VramAt(int context) => LocalVramPoint.At(Vram, context);
 }
 
 /// <summary>A model with its roleplay score (0 to 100). A null licence means none is listed.</summary>
@@ -119,15 +130,20 @@ public static class LocalModelCatalog
     private static string? Problem(LocalModelBuild b)
     {
         if (string.IsNullOrWhiteSpace(b.Id) || string.IsNullOrWhiteSpace(b.Repo)) return "id or repo is empty";
+        if (b.Id.Contains('@')) return "id contains @, which marks an offload choice";
         if (!IsHex(b.Revision, 40)) return "revision is not a full commit hash";
         if (b.Files.Count == 0 || b.Files.Any(f => f is null || string.IsNullOrWhiteSpace(f.Path) || f.Bytes <= 0
             || (f.Sha256 != null && !IsHex(f.Sha256, 64)))) return "a file is missing or malformed";
-        // Two rising points are the least that says what more context costs.
-        if (b.Vram.Count < 2 || b.Vram.Any(p => p is null || p.Context <= 0 || p.Mib <= 0)
-            || b.Vram.Zip(b.Vram.Skip(1)).Any(p => p.Second.Context <= p.First.Context || p.Second.Mib < p.First.Mib))
-            return "vram needs two or more points, in rising order";
+        if (!Rising(b.Vram) || b.Vram.Any(p => p.RamMib != 0 || p.FreeRamMib != 0)) return "vram needs two or more points, in rising order and without RAM";
+        if (b.Offload is { } offload && (offload.Any(o => o is null || o.CardGb <= 0 || !Rising(o.Vram) || o.Vram.Any(p => p.RamMib <= 0 || p.FreeRamMib < p.RamMib))
+            || offload.DistinctBy(o => o.CardGb).Count() != offload.Count)) return "an offload choice is malformed or its card size is used twice";
         return null;
     }
+
+    // Two rising points are the least that says what more context costs.
+    private static bool Rising(IReadOnlyList<LocalVramPoint> points) => points.Count >= 2 && points.All(p => p is { Context: > 0, Mib: > 0 })
+        && points.Zip(points.Skip(1)).All(p => p.Second.Context > p.First.Context && p.Second.Mib >= p.First.Mib
+            && p.Second.RamMib >= p.First.RamMib && p.Second.FreeRamMib >= p.First.FreeRamMib);
 
     private static bool IsHex(string s, int length) => s.Length == length && s.All(char.IsAsciiHexDigit);
 }
