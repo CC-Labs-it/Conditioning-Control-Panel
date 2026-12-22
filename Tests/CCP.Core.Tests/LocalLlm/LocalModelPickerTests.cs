@@ -34,6 +34,19 @@ public sealed class LocalModelPickerTests
     }
 
     [Fact]
+    public void SpeedCountsOnlyWhenEveryUsableBuildOfTheModelIsMeasured()
+    {
+        Assert.Equal("big-basalt", Pick(measured: ("big-exl3", new(50))).Recommended!.Build.Id);
+        // An engine this PC may not use needs no measurement.
+        LocalModel[] models =
+        [
+            new("a", "a", 4000, [Build("a-llama", LlamaCpp, 1000), Build("a-exl3", ExLlamaV3, 1000), Build("a-basalt", Basalt, 1000)], 50),
+        ];
+        Assert.Equal("a-exl3", LocalModelPicker.Pick(models, [LlamaCpp, ExLlamaV3], 5000, 1000,
+            new Dictionary<string, LocalBuildMeasurement> { ["a-llama"] = new(20), ["a-exl3"] = new(40) }).Recommended!.Build.Id);
+    }
+
+    [Fact]
     public void EveryBuildComesBackWithItsVerdict()
     {
         var pick = Pick(budget: 5000, engines: [ExLlamaV3, LlamaCpp]);

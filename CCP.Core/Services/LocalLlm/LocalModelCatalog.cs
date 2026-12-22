@@ -68,6 +68,14 @@ public static class LocalModelCatalog
 
     public static IReadOnlyList<LocalModel> Models => Shipped.Value;
 
+    // How the estimated 64k points are worked out. They assume an 8-bit cache: cache mode 8,8 on exllamav3, --kv int8 on Basalt.
+    // exllamav3: 16k point + 49152 tokens x full-attention layers x KV heads x head size x 2.125 bytes x 1.23, rounded.
+    //   2.125 is one byte each for K and V plus their scales. Sliding-window and linear layers do not grow.
+    //   1.23 is measured: Qwen3.5-9B at 8,8 peaked 1004 MiB higher at 64k than at 16k, its cache alone is 816.
+    //   Gemma 12B: 49152 x 8 x 1 x 512 x 2.125 x 1.23 = 502 MiB, listed as 500.
+    //   Qwen4 also keeps 320 bytes per layer and token for its indexer: 660 x 1.23 = 812 MiB.
+    // Basalt, both points, from its Qwen4 guide: 17280 MiB of experts + 4608 fixed + 13 KiB per token (11.8 model, 1.2 drafter).
+
     /// <summary>Reads a catalog. A bad build or model is logged and left out, the rest stays.</summary>
     internal static IReadOnlyList<LocalModel> Parse(string json)
     {

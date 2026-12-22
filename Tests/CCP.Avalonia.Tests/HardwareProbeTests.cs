@@ -76,6 +76,23 @@ public sealed class HardwareProbeTests
         }, gpus);
     }
 
+    [Theory]
+    [InlineData(0x8086, 0x4905, false)] // DG1
+    [InlineData(0x8086, 0xe20b, false)] // Arc B580
+    [InlineData(0x8086, 0xe223, false)] // Arc Pro B70
+    [InlineData(0x8086, 0xb080, true)] // Panther Lake, Arc in name only
+    [InlineData(0x1002, 0x1304, true)] // Kaveri
+    [InlineData(0x1002, 0x131d, true)]
+    [InlineData(0x1002, 0x9874, true)] // Carrizo
+    [InlineData(0x1002, 0x98e4, true)] // Stoney
+    [InlineData(0x1002, 0x9900, true)] // Trinity
+    [InlineData(0x1002, 0x164d, true)] // Rembrandt
+    [InlineData(0x1002, 0x164f, true)] // Phoenix
+    [InlineData(0x1002, 0x7480, false)] // RX 7600
+    public void IntegratedOrDiscreteComesFromTheDeviceId(int vendor, int device, bool integrated) =>
+        Assert.Equal(integrated, Assert.Single(HardwareProbe.FromDxgi(
+            new RenderBudget.DxgiAdapter[] { new("card", (uint)vendor, (uint)device, 0) })).IsIntegrated);
+
     [Fact]
     public async Task ToolThatIsMissingFailsOrHangsGivesNull()
     {
