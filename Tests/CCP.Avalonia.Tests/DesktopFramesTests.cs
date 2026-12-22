@@ -280,6 +280,27 @@ public sealed class DesktopFramesTests
     }
 
     [Fact]
+    public void Explicit_melt_retries_an_absent_portal_but_never_a_cancelled_share()
+    {
+        var source = new PendingSource();
+        WithLinux(source, seeThrough: true, _ =>
+        {
+            DesktopFrames.GetEnv = n => n == "XDG_SESSION_TYPE" ? "wayland" : null;
+            int probes = 0;
+            DesktopFrames.Factory = _ => ++probes == 1 ? null : source;
+            Assert.False(DesktopFrames.Available);
+            Assert.False(DesktopFrames.Available);
+            Assert.Equal(1, probes);
+            DesktopFrames.RetryMissingPortal();
+            Assert.True(DesktopFrames.Available);
+            source.IsUsable = false;
+            DesktopFrames.RetryMissingPortal();
+            Assert.False(DesktopFrames.Available);
+            Assert.Equal(2, probes);
+        });
+    }
+
+    [Fact]
     public void An_open_share_dialog_is_pending_and_a_cancelled_one_falls_back()
     {
         var source = new PendingSource();

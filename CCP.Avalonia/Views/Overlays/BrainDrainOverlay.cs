@@ -40,10 +40,12 @@ internal static class BrainDrainOverlay
     private static bool _receivedFrame;
     internal static DateTime LastNoticeUtc = DateTime.MinValue;
     private static long _frameStart;
-    private static void NotifyNoFrames(string cause)
+    private static void NotifyNoFrames(string cause, bool shareDependent = false)
     {
         Serilog.Log.Information("Brain Drain: no frames after {Seconds:F2}s ({Cause})",
             System.Diagnostics.Stopwatch.GetElapsedTime(_frameStart).TotalSeconds, cause);
+        // A cancelled portal can race the watchdog before the KWin fallback takes over.
+        if (shareDependent && DesktopFrames.ShareRefused) return;
         var now = DateTime.UtcNow;
         if (now - LastNoticeUtc < TimeSpan.FromMinutes(5)) return;
         LastNoticeUtc = now;
@@ -94,7 +96,10 @@ internal static class BrainDrainOverlay
     private static DateTime _retryAfterUtc = DateTime.MinValue; private static int _retrySeconds = 5;
     private static readonly DispatcherTimer Timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private static readonly Func<Window, bool> DefaultPrepare = w => ActiveUseFrames
-        ? X11Overlay.SetClickThrough(w, true) && DesktopFrames.Adopt(w) : X11Overlay.EnableDesktopBlur(w);
+        ? X11Overlay.SetClickThrough(w, true)
+            && (DesktopFrames.OnWindows() || w.ActualTransparencyLevel != WindowTransparencyLevel.None)
+            && DesktopFrames.Adopt(w)
+        : X11Overlay.EnableDesktopBlur(w);
     internal static Func<Window, bool> Prepare = DefaultPrepare;
     // XWayland must see an empty input region on the first map, including KWin's managed blur.
     // Keep the post-show checks for capture protection, transparency and frame adoption.
@@ -214,7 +219,7 @@ internal static class BrainDrainOverlay
         FirstFrameWatchdog.Tick += (_, _) => {
             FirstFrameWatchdog.Stop();
             if (Frames.Count > 0 && !_receivedFrame && DesktopFrames.Pending()) { FirstFrameWatchdog.Start(); return; }   // the share dialog is open
-            if (Frames.Count > 0 && !_receivedFrame) NotifyNoFrames("first frame timeout");
+            if (Frames.Count > 0 && !_receivedFrame) NotifyNoFrames("first frame timeout", shareDependent: true);
         };
 
     }
@@ -238,14 +243,8 @@ internal static class BrainDrainOverlay
             if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(AppSettings.AllowOverlayCapture)) { _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5; }
             if (CoreSettings.Current.BrainDrainDisableVisualBlur && BubblePayloadHost.MeltActive)
                 BubblePayloadHost.StopMelt();
-            // WPF OverlayService.cs:3842-3855: the melt flag is fixed for one pump run, so a live flip bounces the
-            // drain - only while the player's own feature owns it alone; a timed or Deeper drain chose its own variant.
-            if (e.PropertyName == nameof(AppSettings.BrainDrainMeltEnabled) && Hosts.Count > 0 && !LentActive
-                && CoreSettings.Current.BrainDrainEnabled && _runMelt != CoreSettings.Current.BrainDrainMeltEnabled)
-            {
-                Serilog.Log.Debug("Brain Drain melt toggled: {Melt}", CoreSettings.Current.BrainDrainMeltEnabled);
-                EndRun();
-            }
+            if (e.PropertyName == nameof(AppSettings.BrainDrainMeltEnabled) && CoreSettings.Current.BrainDrainMeltEnabled)
+                DesktopFrames.RetryMissingPortal();
             Reconcile();
         }
         if (Dispatcher.UIThread.CheckAccess()) Apply(); else Dispatcher.UIThread.Post(Apply);
@@ -416,6 +415,14 @@ internal static class BrainDrainOverlay
         bool baseWants = BaseWants(s);
         if (!baseWants && !LentActive)
         { BeginFadeOut(); _blurUnavailableLogged = false; _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5; return; } // WPF :2247,2577-2579, :3991.
+        // A pump's variant is fixed. Check when the player owns it again, including a settings
+        // replacement, a failed host awaiting retry or a change made during a timed hold.
+        if (!LentActive && _runMelt is { } previous && previous != s.BrainDrainMeltEnabled)
+        {
+            EndRun();
+            _retryAfterUtc = DateTime.MinValue;
+            _retrySeconds = 5;
+        }
         if (_fadingOut) { _fadingOut = false; StartFade(); }   // wanted again before the fade finished
         if (Hosts.Count == 0) _frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
         bool? kwin = null;
@@ -497,10 +504,13 @@ internal static class BrainDrainOverlay
                 }
                 catch { w.Close(); TearDownHosts(); return; }
             }
+            if (look.Melt && Frames.Count < targets.Length)
+                NotifyNoFrames("Melting needs desktop frames, falling back to plain blur", shareDependent: true);
             AnnounceShowing();
             if (fresh && Hosts.Count > 0)
             {
-                Serilog.Log.Information("Brain Drain started, intensity {Intensity}%, melt {Melt}, frames {Frames}", Intensity(s), _runMelt, Frames.Count > 0);
+                Serilog.Log.Information("Brain Drain started, intensity {Intensity}%, melt requested {Requested}, unified {Unified}, melt pump {Melt}, frames {Frames}",
+                    Intensity(s), _runMelt, RunOnStage, look.Melt && Frames.Count > 0, Frames.Count > 0);
                 // WPF passes the blur dial for the player's own drain, the lent strength for a timed or Deeper one.
                 NoteEmiOn(baseWants ? s.BrainDrainBlurStrength : _adHocIntensity, _runMelt == true);
                 StartFade(fromZero: true);

@@ -225,6 +225,19 @@ public sealed class BrainDrainMeltWiringTests
     });
 
     [Fact]
+    public Task MeltingChangedDuringATimedHoldAppliesWhenThePlayerOwnsTheDrainAgain() => Run(async (owner, pumps) =>
+    {
+        CoreSettings.Current.BrainDrainMeltEnabled = false;
+        BrainDrainOverlay.Start(owner);
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 40, melt: false, durationMs: 100));
+        CoreSettings.Current.BrainDrainMeltEnabled = true;
+        Assert.False(BrainDrainOverlay.RunMelt);
+        await Until(() => !BrainDrainOverlay.TimedActive);
+        Assert.True(BrainDrainOverlay.RunMelt);
+        Assert.True(pumps.Last().Melt);
+    });
+
+    [Fact]
     public Task PanicEndsALentDrainAtOnceEvenUnderGentleVisuals() => Run(async (owner, pumps) =>
     {
         CoreSession.IsEngineRunningProvider = () => false;

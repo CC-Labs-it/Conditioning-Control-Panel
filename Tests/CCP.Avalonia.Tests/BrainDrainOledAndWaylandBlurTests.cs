@@ -52,6 +52,8 @@ public sealed class BrainDrainOledAndWaylandBlurTests
             var savedDesktop = (DesktopFrames.OnWindows, DesktopFrames.GetEnv, DesktopFrames.Factory);
             var savedEngine = CoreSession.IsEngineRunningProvider;
             var s = CoreSettings.Current;
+            var oldRoute = s.UnifiedOverlayHost;
+            var oldNotice = BrainDrainOverlay.LastNoticeUtc;
             var savedSettings = (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainMeltEnabled, s.BrainDrainDisableVisualBlur, s.DualMonitorEnabled);
             Window? owner = null;
             try
@@ -59,9 +61,11 @@ public sealed class BrainDrainOledAndWaylandBlurTests
                 DesktopFrames.Reset();
                 DesktopFrames.OnWindows = () => false;
                 DesktopFrames.GetEnv = name => name == "XDG_SESSION_TYPE" ? "wayland" : null;
-                DesktopFrames.Factory = _ => new FakeFrameSource();
+                var source = new FakeFrameSource();
+                DesktopFrames.Factory = _ => source;
 
                 int pumpCalls = 0;
+                bool melting = false;
                 int unmanageCalls = 0;
                 bool undertow = false;
                 BrainDrainOverlay.KwinBlurAvailable = () => true;
@@ -84,10 +88,12 @@ public sealed class BrainDrainOledAndWaylandBlurTests
                 BrainDrainOverlay.CreatePump = (bounds, interval, look) =>
                 {
                     pumpCalls++;
+                    melting = look.Melt;
                     return new BrainDrainCapturePump(() => null, interval, look.Downscale, look.Melt, look.NoiseShort);
                 };
 
                 CoreSession.IsEngineRunningProvider = () => true;
+                s.UnifiedOverlayHost = true;
                 s.BrainDrainEnabled = true;
                 s.BrainDrainBlurStrength = 60;
                 s.BrainDrainMeltEnabled = false;
@@ -120,6 +126,29 @@ public sealed class BrainDrainOledAndWaylandBlurTests
                 Assert.Single(BrainDrainOverlay.Active);
                 Assert.Equal(1, pumpCalls);
                 Assert.False(BrainDrainOverlay.CarriesFrames);
+
+                s.BrainDrainMeltEnabled = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(melting);
+                Assert.True(BrainDrainOverlay.CarriesFrames);
+                Assert.Equal(2, pumpCalls);
+
+                // A cancelled share keeps KWin's plain blur without prompting for a bug report.
+                source.Usable = false;
+                BrainDrainOverlay.LastNoticeUtc = DateTime.MinValue;
+                BrainDrainOverlay.Reconcile();
+                Assert.Single(BrainDrainOverlay.Active);
+                Assert.False(BrainDrainOverlay.CarriesFrames);
+                Assert.Equal(DateTime.MinValue, BrainDrainOverlay.LastNoticeUtc);
+                BrainDrainOverlay.Reconcile();
+                Assert.Equal(2, pumpCalls);
+                Assert.Equal(DateTime.MinValue, BrainDrainOverlay.LastNoticeUtc);
+
+                // A missing frame source is a genuine failure and still warrants a notice.
+                DesktopFrames.Reset();
+                DesktopFrames.Factory = _ => null;
+                BrainDrainOverlay.RecreateHosts();
+                Assert.True(BrainDrainOverlay.LastNoticeUtc > DateTime.MinValue);
             }
             finally
             {
@@ -127,6 +156,8 @@ public sealed class BrainDrainOledAndWaylandBlurTests
                 owner?.Close();
                 DesktopFrames.Reset();
                 (DesktopFrames.OnWindows, DesktopFrames.GetEnv, DesktopFrames.Factory) = savedDesktop;
+                s.UnifiedOverlayHost = oldRoute;
+                BrainDrainOverlay.LastNoticeUtc = oldNotice;
                 (
                     BrainDrainOverlay.Prepare,
                     BrainDrainOverlay.Capture,
@@ -326,7 +357,7 @@ public sealed class BrainDrainOledAndWaylandBlurTests
     private sealed class FakeFrameSource : IDesktopFrameSource
     {
         public string Name => "fake-portal";
-        public bool Usable => true;
+        public bool Usable { get; set; } = true;
         public bool Pending => false;
         public BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale) => null;
         public void Shown(PixelRect monitor, BrainDrainCapturePump.Frame blurred) { }

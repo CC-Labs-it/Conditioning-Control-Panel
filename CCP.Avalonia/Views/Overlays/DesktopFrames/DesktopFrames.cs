@@ -7,7 +7,7 @@ using Avalonia.Controls;
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
 /// <summary>
-/// Picks this desktop's Brain Drain frame source once (WPF has one, the GDI shrink, on every machine). Windows keeps
+/// Picks this desktop's Brain Drain frame source (WPF has one, the GDI shrink, on every machine). Windows keeps
 /// the pump's own GDI path (<see cref="Source"/> is null there); an X11 session composes the frames from X
 /// (<see cref="X11DesktopCapture"/>); a Wayland session, where X sees only XWayland clients, reads the desktop
 /// through the ScreenCast portal (<see cref="PortalFrameSource"/>). <see cref="Available"/> is what Brain Drain,
@@ -47,6 +47,9 @@ internal static class DesktopFrames
     /// <summary>True when this head has Linux desktop frames to blur (Windows answers through its own pump).</summary>
     internal static bool Available => Source is { } s && s.Usable;
 
+    /// <summary>Check the existing consent result without probing for a new frame source.</summary>
+    internal static bool ShareRefused { get { lock (Gate) return _source is { Usable: false }; } }
+
     /// <summary>True while the source waits on the desktop (the share dialog) rather than having failed.</summary>
     internal static Func<bool> Pending = () => { lock (Gate) return _probed && _source is { Pending: true }; };
 
@@ -54,10 +57,8 @@ internal static class DesktopFrames
     internal static Func<bool> PixelAlpha = () => !OnWindows() && Session == FrameSession.Wayland;
 
     /// <summary>
-    /// X11 draws a window see-through only under a compositing manager (EWMH <c>_NET_WM_CM_S0</c> owned). Without
-    /// one the drain host is opaque: it still shows the live blurred desktop, at full cover (window opacity is
-    /// ignored), but an Undertow lens cut in it would show black, so Undertow is not hosted there. Read at most
-    /// every 2 s (a compositor can start or stop mid-session).
+    /// An X11 lens needs a compositing manager (EWMH <c>_NET_WM_CM_S0</c> owned). Read at most
+    /// every 2 s, since the compositor can start or stop mid-session.
     /// </summary>
     internal static Func<bool> SeeThrough = () =>
     {
@@ -68,6 +69,14 @@ internal static class DesktopFrames
     };
     private static bool _seeThrough;
     private static long _seeThroughAt = long.MinValue / 2;
+
+    /// <summary>A portal missing at startup can become available later. Only an explicit Melting
+    /// request retries that probe. A refused share retains its source and stays refused.</summary>
+    internal static void RetryMissingPortal()
+    {
+        if (Session != FrameSession.Wayland) return;
+        lock (Gate) { if (_source == null) _probed = false; }
+    }
 
     internal static void Reset()
     {

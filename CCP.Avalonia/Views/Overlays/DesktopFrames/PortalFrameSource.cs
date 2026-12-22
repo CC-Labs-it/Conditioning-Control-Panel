@@ -30,14 +30,17 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
 
     /// <summary>False when the portal answered "cancelled": no new dialog until restart, the drain falls back.</summary>
     public bool Usable => !_refused;
-    /// <summary>The share is being set up (the dialog may be open) or its stream has not sent a picture yet.</summary>
+    /// <summary>Allow unlimited time for consent. Once the portal hands over the streams, let the
+    /// first-frame watchdog report a stalled PipeWire stream after the initial startup grace.</summary>
     public bool Pending
     {
         get
         {
             if (_refused) return false;
             lock (_gate)
-                return _session == null ? _starting is { IsCompleted: false } : _session.Streams.All(s => !s.Stream.Failed && s.Stream.Frames == 0);
+                return _session == null ? _starting is { IsCompleted: false }
+                    : Environment.TickCount64 - _session.OpenedAt < 6000
+                        && _session.Streams.All(s => !s.Stream.Failed && s.Stream.Frames == 0);
         }
     }
     public string Name => "portal";
@@ -82,6 +85,7 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
         internal DBusConnection Bus = null!;
         internal string Handle = "";
         internal PipeWireStream.Connection? Pw;
+        internal long OpenedAt;
         internal readonly List<((int X, int Y, int W, int H) Rect, PipeWireStream Stream)> Streams = new();
     }
 
@@ -221,6 +225,7 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
             Log.Information("Desktop frames: ScreenCast portal sharing {Count} monitor(s) [{Rects}]", s.Streams.Count,
                 string.Join(", ", s.Streams.Select(st => $"{st.Rect.X},{st.Rect.Y} {st.Rect.W}x{st.Rect.H}")));
             _backoffMs = 5000;
+            s.OpenedAt = Environment.TickCount64;
             lock (_gate) _session = s;
         }
         catch (Exception ex)
