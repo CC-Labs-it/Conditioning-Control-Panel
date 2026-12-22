@@ -25,7 +25,7 @@ import { labelTexture } from './fixtures.js';
 import { animatedSource } from './gif.js';
 import { refusedMedia } from './media-limits.js';
 import { quality } from '../shared/quality.js';
-import { createScreenAnimationBudget } from './screen-animation-budget.js';
+import { createScreenAnimationBudget, wallMediaPlan } from './screen-animation-budget.js';
 import { screenTransition } from './screen-transition.js';
 import { createScreenDeal } from './screen-deal.js';
 import { sourceCredit, isScrolllerGif } from '../shared/source-credit.js';
@@ -37,7 +37,6 @@ const CREDIT_KEY = 'room-walls';
 
 export const TURN_S = 9;
 const SCREEN_ASPECT = 2.12 / 1.22;
-const MAX_PICTURES = 16;
 const VIDEO_URL_RE = /\.(mp4|webm|mov|m4v)(\?|#|$)/i;
 /* Owner, 2026-09-16: "the screens do not change the gif/vid only the ceiling does". They did change - every
  * 18 s, which is past the length of a look - and they barely played: ONE decode could start per 83 ms across
@@ -221,8 +220,8 @@ export async function createScreens(o) {
     const c = document.createElement('canvas'); c.width = c.height = 4;
     house.push(still(prep(new T.CanvasTexture(c)))); captions.push(labelTexture(''));
   }
-  const canAtlas = !!(typeof T.DataArrayTexture === 'function' && T.GLSL3
-    && (!o.renderer || !o.renderer.capabilities || o.renderer.capabilities.isWebGL2));
+  const { atlas: canAtlas, pictures } = wallMediaPlan(!!(typeof T.DataArrayTexture === 'function' && T.GLSL3
+    && (!o.renderer || !o.renderer.capabilities || o.renderer.capabilities.isWebGL2)));
   let swRender = false;
   if (canAtlas && o.renderer?.getContext) {
     try {
@@ -336,7 +335,7 @@ export async function createScreens(o) {
     let frame = null;
     try { frame = await o.media(); } catch (e) { frame = null; }
     const gifs = frame && Array.isArray(frame.gifs) ? frame.gifs : [];
-    const urls = [...new Set(gifs.filter((g) => g && g.src !== 'fallback' && allowed(g.url)).map((g) => g.url))].slice(0, MAX_PICTURES);
+    const urls = [...new Set(gifs.filter((g) => g && g.src !== 'fallback' && allowed(g.url)).map((g) => g.url))].slice(0, pictures);
     if (atlas && urls.length) {
       const entries = urls.map((url) => ({ url, kind: VIDEO_URL_RE.test(url) ? 'video' : 'image' }));
       const settled = await atlas.setSources(entries);
