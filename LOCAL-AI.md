@@ -32,7 +32,7 @@ What your card can run:
 | AMD (Linux) | ExLlamaV3 (via ROCm) and llama.cpp models on supported RDNA cards (gfx10 to gfx12). Needs `/dev/kfd` and `video` or `render` group access; older or unknown cards fall back to llama.cpp (Vulkan). | No (untested) |
 | AMD (Windows) | Only the llama.cpp models (Vulkan) | No |
 
-ExLlamaV3, llama.cpp and Basalt are the engines. Each row in the model list belongs to one, and the app downloads it for you. The Basalt model needs a card with 24 GB and has never been run by us.
+ExLlamaV3, llama.cpp and Basalt are the engines. Each row in the model list belongs to one, and the app downloads it for you. Basalt runs on RTX 50 cards from 8 GB up (using RAM offload on 8, 12 and 16 GB cards, and fully on the card on 24 GB), and has not been tested by us on real hardware yet.
 
 ## Install it
 
@@ -85,13 +85,16 @@ What the list shows:
 | 8 GB | Nyx-RP-9B V2 Preview | 5.6 GB | 7.1 GB | - | - | 5.3 GB |
 | 8 GB | MeroMero 26B uncensored (ExLlamaV3) | ≈ 6.2 GB | ≈ 6.2 GB | ≈ 13.9 GB | ≈ 19.6 GB | 18.4 GB |
 | 8 GB | Qwen4 35B Unbound v2.0 (ExLlamaV3) | 6.2 GB | 6.2 GB | ≈ 11.0 GB | ≈ 16.7 GB | 36.2 GB |
+| 8 GB | Qwen4 35B Unbound v2.0 (Basalt) | ≈ 6.2 GB | ≈ 6.2 GB | ≈ 14.8 GB | ≈ 21.5 GB | 32.0 GB |
 | 12 GB | Starry Ocean 12B Heretic | ≈ 8.4 GB | ≈ 9.3 GB | - | - | 6.9 GB |
 | 12 GB | Gemma 4 12B StyleTune | ≈ 9.2 GB | ≈ 9.7 GB | - | - | 7.8 GB |
 | 12 GB | MeroMero 26B uncensored (ExLlamaV3) | ≈ 9.3 GB | ≈ 9.4 GB | ≈ 10.7 GB | ≈ 16.4 GB | 18.4 GB |
 | 12 GB | Qwen4 35B Unbound v2.0 (ExLlamaV3) | ≈ 9.4 GB | ≈ 9.5 GB | ≈ 7.8 GB | ≈ 13.5 GB | 36.2 GB |
+| 12 GB | Qwen4 35B Unbound v2.0 (Basalt) | ≈ 9.4 GB | ≈ 9.4 GB | ≈ 11.6 GB | ≈ 18.3 GB | 32.0 GB |
 | 16 GB | MeroMero 26B uncensored (llama.cpp) | ≈ 13.0 GB | ≈ 14.1 GB | - | - | 11.5 GB |
 | 16 GB | MeroMero 26B uncensored (ExLlamaV3) | ≈ 13.3 GB | ≈ 13.4 GB | ≈ 6.7 GB | ≈ 12.4 GB | 18.4 GB |
 | 16 GB | Qwen4 35B Unbound v2.0 (ExLlamaV3) | ≈ 13.3 GB | ≈ 13.5 GB | ≈ 3.8 GB | ≈ 9.5 GB | 36.2 GB |
+| 16 GB | Qwen4 35B Unbound v2.0 (Basalt) | ≈ 13.4 GB | ≈ 13.4 GB | ≈ 7.6 GB | ≈ 14.2 GB | 32.0 GB |
 | 24 GB | Dark Thoughts V2 31B (ExLlamaV3) | ≈ 19.2 GB | ≈ 21.6 GB | - | - | 17.7 GB |
 | 24 GB | Dark Thoughts V2 31B (llama.cpp) | ≈ 19.0 GB | ≈ 23.0 GB | - | - | 15.6 GB |
 | 24 GB | MeroMero 26B uncensored (ExLlamaV3) | ≈ 19.9 GB | ≈ 20.5 GB | - | - | 18.4 GB |
@@ -103,7 +106,7 @@ The RAM figures are for 16k. At 64k it is up to 1 GB more.
 
 **Licence** is what the model's maker allows. "None listed" means we found no licence for it. Each model name links to its page.
 
-**About models that run partly from RAM:** their RAM figures are calculated, and their speed on your PC is not known beforehand. That is why none of them is the starting point until you have tested it. They also need a processor with AVX2 and FMA (two built-in features that old or very cheap processors can lack). The app leaves two physical processor cores free for video and the desktop, using up to 8 threads for offloaded experts. We ran only one of them, Qwen4, on one Linux laptop with an RTX 5070 (8 GB). With as much in RAM and as many processor threads as the app uses, it wrote 42 to 60 tokens per second while nothing else was running. In earlier runs, on a busy laptop, it was 5 to 17.
+**About models that run partly from RAM:** their RAM figures are calculated, and their speed on your PC is not known beforehand. That is why none of them is the starting point until you have tested it. They also need a processor with AVX2 and FMA (two built-in features that old or very cheap processors can lack). The app leaves two physical processor cores free for video and the desktop, using up to 8 threads for offloaded experts. We ran only one of them, ExLlamaV3 Qwen4, on one Linux laptop with an RTX 5070 (8 GB). With as much in RAM and as many processor threads as the app uses, it wrote 42 to 60 tokens per second while nothing else was running. In earlier runs, on a busy laptop, it was 5 to 17. Basalt RAM offload has not been run by us yet. On Windows, Basalt caps page-locked expert RAM at 45% of total RAM (14.4 GB on a 32 GB PC), so on an 8 GB card with 32 GB RAM the coldest experts fall back to streaming from SSD.
 
 **Speed:** a token is a piece of a word. While a model runs, the page shows its reply speed after the first reply. 15 tokens per second or more is recommended. Below that, a smaller model is faster.
 

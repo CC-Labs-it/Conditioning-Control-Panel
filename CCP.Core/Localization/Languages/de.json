@@ -5271,6 +5271,7 @@
   "local_ai_space_fmt": "Dafür werden {0} freier Speicherplatz gebraucht.",
   "local_ai_basalt_driver_fmt": "Basalt-Modelle werden nicht angeboten: Sie brauchen den NVIDIA-Treiber {0} oder neuer. Aktualisiere den Treiber und starte den PC neu.",
   "local_ai_basalt_system": "Basalt-Modelle werden nicht angeboten: Diese Linux-Version ist zu alt dafür. Sie brauchen glibc 2.38 oder neuer.",
+  "local_ai_basalt_untested": "Basalt auf RTX 50 wurde von uns noch nicht getestet. Falls ein Modell nicht startet, wechsle zu einem ExLlamaV3 oder llama.cpp Modell oder melde es auf Discord.",
   "local_ai_exl3_card": "ExLlamaV3-Modelle werden nicht angeboten: Diese Grafikkarte ist zu alt dafür.",
   "local_ai_exl3_driver_fmt": "ExLlamaV3-Modelle werden nicht angeboten: Sie brauchen den NVIDIA-Treiber {0} oder neuer. Aktualisiere den Treiber und starte den PC neu.",
   "local_ai_exl3_amd_untested": "ExLlamaV3 unter AMD Linux ist ungetestet. Falls ein Modell nicht startet, wähle ein llama.cpp Modell oder melde es auf Discord.",

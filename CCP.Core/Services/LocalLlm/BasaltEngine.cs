@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -75,7 +76,15 @@ public sealed class BasaltEngine(HttpClient http, string root) : PinnedEngine(ht
         if (reserveMib > 0)
         {
             arguments.Add("--vram-reserve-mib");
-            arguments.Add(reserveMib.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            arguments.Add(reserveMib.ToString(CultureInfo.InvariantCulture));
+        }
+        if (offload != null)
+        {
+            arguments.Add("--expert-cache");
+            arguments.Add("auto");
+            // Leave two physical cores for video and desktop; cap at 8 where host memory bandwidth saturates.
+            arguments.Add("--pool-workers");
+            arguments.Add(Math.Clamp(pc.PhysicalCores - 2, 1, 8).ToString(CultureInfo.InvariantCulture));
         }
         var address = $"http://127.0.0.1:{port}";
         return new(new EngineLaunch(ServerPath(variant), arguments, environment, release, new Uri(address + "/health")),

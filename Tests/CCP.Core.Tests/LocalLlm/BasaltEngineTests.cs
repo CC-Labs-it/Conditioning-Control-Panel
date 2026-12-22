@@ -29,12 +29,12 @@ public sealed class BasaltEngineTests : IDisposable
 
     private BasaltEngine Shipped() => new(new HttpClient(_server), _dir);
 
-    private async Task<(LocalEngineStart Start, string Folder)> InstallAndDescribe(HostOs os, int reserveMib = 1024, int? gpuIndex = null, Func<string, string?>? getEnv = null)
+    private async Task<(LocalEngineStart Start, string Folder)> InstallAndDescribe(HostOs os, int reserveMib = 1024, int? gpuIndex = null, Func<string, string?>? getEnv = null, int cores = 8, LocalOffload? offload = null)
     {
         using var data = new MemoryStream();
         using (var zip = new ZipArchive(data, ZipArchiveMode.Create, leaveOpen: true)) zip.CreateEntry("python/python");
         _server.File = data.ToArray();
-        var pc = Report(os);
+        var pc = Report(os) with { PhysicalCores = cores };
         if (gpuIndex != null) pc = pc with { Gpus = [pc.Gpus[0] with { Index = gpuIndex }] };
         var engine = new BasaltEngine(new HttpClient(_server), _dir)
         {
@@ -43,7 +43,7 @@ public sealed class BasaltEngineTests : IDisposable
             GetEnv = getEnv ?? (_ => null),
         };
         await engine.InstallAsync(pc);
-        return (engine.Describe(pc, Build, Path.Combine(_dir, "models"), 16384, 4242, reserveMib), Path.Combine(_dir, "basalt-fake"));
+        return (engine.Describe(pc, Build, Path.Combine(_dir, "models"), 16384, 4242, reserveMib, offload), Path.Combine(_dir, "basalt-fake"));
     }
 
     [Theory]
@@ -145,6 +145,21 @@ public sealed class BasaltEngineTests : IDisposable
         Assert.Equal("1", launch.Environment["CUDA_VISIBLE_DEVICES"]);
         Assert.Equal("http://127.0.0.1:4242/health", launch.HealthUrl.AbsoluteUri);
         Assert.Equal(("http://127.0.0.1:4242/v1", "nyx-basalt", 16384), (endpoint.BaseUri.AbsoluteUri, endpoint.Model, endpoint.ContextTokens));
+    }
+
+    [Theory]
+    [InlineData(1, "1")]
+    [InlineData(8, "6")]
+    [InlineData(9, "7")]
+    [InlineData(24, "8")]
+    public async Task Offload_enables_auto_expert_cache_and_caps_pool_workers(int cores, string workers)
+    {
+        var offload = new LocalOffload(8, [new(16384, 6350, false, 15128, 22063), new(65536, 6350, false, 15696, 22647)]);
+        var plain = (await InstallAndDescribe(HostOs.Linux, cores: cores)).Start.Launch.Arguments;
+        var split = (await InstallAndDescribe(HostOs.Linux, cores: cores, offload: offload)).Start.Launch.Arguments;
+        Assert.DoesNotContain("--expert-cache", plain);
+        Assert.DoesNotContain("--pool-workers", plain);
+        Assert.Equal([.. plain, "--expert-cache", "auto", "--pool-workers", workers], split);
     }
 
     private sealed class FakeServer : HttpMessageHandler
