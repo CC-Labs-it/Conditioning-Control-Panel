@@ -448,6 +448,23 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.Equal(new PixelPoint(123, 45), tube.Position);
     });
 
+    [Fact]
+    public Task DetachedPointerDragCanMoveClearMarginAboveTheScreen() => Run(detached: true, (main, tube) =>
+    {
+        tube.DragByPointer = true;
+        var title = tube.FindControl<Border>("TitleBox")!;
+        var start = title.TranslatePoint(new Point(title.Bounds.Width / 2, title.Bounds.Height / 2), tube)!.Value;
+        var before = tube.Position;
+        tube.MouseDown(start, MouseButton.Left);
+        tube.MouseMove(new Point(start.X + 20, start.Y - 100), RawInputModifiers.LeftMouseButton);
+        tube.MouseUp(start, MouseButton.Left);
+        Assert.Equal(new PixelPoint(before.X + 20, before.Y - 100), tube.Position);
+        Assert.Equal((double)tube.Position.Y, CoreSettings.Current.AvatarTubeTop);
+        var dropped = tube.Position;
+        tube.MouseMove(default, RawInputModifiers.LeftMouseButton);
+        Assert.Equal(dropped, tube.Position);
+    });
+
     /// <summary>WPF RestoreSavedPlacement (Windowing.cs:2715-2720): a free tube comes back at its saved size.</summary>
     [Fact]
     public Task DetachedRestoresSavedScale() => Run(detached: true, (main, tube) =>

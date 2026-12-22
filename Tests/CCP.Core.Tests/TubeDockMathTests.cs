@@ -60,7 +60,38 @@ public class TubeDockMathTests
         Assert.Equal((1500, 100), TubeWindowMath.RestoreDetached(1500, 100, 600, 800, screens, 1.79));
         // 2000 DIP: at 1.0 = 2000 px (off A); at 1.79 = 3583 px, inside B.
         Assert.Equal((3583, 179), TubeWindowMath.RestoreDetached(2000, 100, 600, 800, screens, 1.0));
-        // Nowhere: fallback scaling, clamped to the first screen.
-        Assert.Equal((1620, 100), TubeWindowMath.RestoreDetached(9000, 100, 600, 800, screens, 1.0));
+        // An unplugged monitor leaves the tube reachable on the closest remaining screen.
+        Assert.Equal((5076, 179), TubeWindowMath.RestoreDetached(9000, 100, 600, 800, screens, 1.0));
+    }
+
+    [Theory]
+    [InlineData(-1500, -10, 1, -1500, -10)]
+    [InlineData(-2050, 60, 1, -2050, 60)]
+    [InlineData(-1600, -10, 1.25, -2000, -12)]
+    public void DetachedRestoreUsesVisibleCentreOnLeftScreen(double x, double y, double scale, int px, int py)
+    {
+        var a = new Box(0, 0, 1920, 1040);
+        var b = new Box(-1920, 0, 1920, 1040);
+        Assert.Equal((px, py), TubeWindowMath.RestoreDetached(x, y, 663, 918,
+            new[] { (a, 1.0, a), (b, scale, b) }, 1, userScale: 1));
+    }
+
+    [Fact]
+    public void DetachedRestorePrefersBothOriginAndCentreWhenDipsFitTwoDisplays()
+    {
+        var primary = (new Box(0, 0, 1920, 1080), 1.0, new Box(0, 0, 1920, 1040));
+        var left = (new Box(-1920, 0, 1920, 1080), 1.75, new Box(-1920, 0, 1920, 1040));
+        foreach (var screens in new[] { new[] { primary, left }, new[] { left, primary } })
+            Assert.Equal((-420, 490), TubeWindowMath.RestoreDetached(-240, 280, 576, 754,
+                screens, 1, userScale: 1));
+    }
+
+    [Fact]
+    public void DetachedRestoreAllowsClearMarginsAboveDisplayButRecoversMissingUpperScreen()
+    {
+        var work = new Box(0, 0, 1920, 1040);
+        var screens = new[] { (work, 1.0, work) };
+        Assert.Equal((200, -230), TubeWindowMath.RestoreDetached(200, -230, 600, 800, screens, 1));
+        Assert.Equal((200, -400), TubeWindowMath.RestoreDetached(200, -5000, 600, 800, screens, 1));
     }
 }

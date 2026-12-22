@@ -40,20 +40,22 @@ public sealed class LockCardMultiMonitorTests
     // DP-3 landscape primary 2496x1404+1440+480. XWayland reports one scale (Xft.dpi 124 -> 1.2917)
     // for both; a per-monitor backend would report kscreen's 1.3 and 1.0.
     [Theory]
-    [InlineData(124.0 / 96, 124.0 / 96, true)]
-    [InlineData(1.3, 1.0, true)]
-    [InlineData(1.3, 1.0, false)]
-    public void EveryCardIsShownCoveringItsWholeScreen(double portraitScale, double landscapeScale, bool dual) => AvaloniaTestDispatcher.Run(() =>
+    [InlineData(124.0 / 96, 124.0 / 96, true, false)]
+    [InlineData(1.3, 1.0, true, false)]
+    [InlineData(1.3, 1.0, false, false)]
+    [InlineData(1, 1.25, false, true)]
+    public void EveryCardIsShownCoveringItsWholeScreen(double portraitScale, double landscapeScale, bool dual, bool single) => AvaloniaTestDispatcher.Run(() =>
     {
         if (Application.Current == null)
             ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var portrait = MakeScreen(portraitScale, new PixelRect(0, 0, 1440, 2560), primary: false);
-        var landscape = MakeScreen(landscapeScale, new PixelRect(1440, 480, 2496, 1404), primary: true);
+        var landscape = MakeScreen(landscapeScale, single ? new PixelRect(0, 0, 1920, 1080) :
+            new PixelRect(1440, 480, 2496, 1404), primary: true);
         var oldQuery = ScreenList.QueryOverride;
         var oldDual = CoreSettings.Current.DualMonitorEnabled;
-        ScreenList.QueryOverride = _ => new[] { portrait, landscape };
+        ScreenList.QueryOverride = _ => single ? new[] { landscape } : new[] { portrait, landscape };
         CoreSettings.Current.DualMonitorEnabled = dual;
         var atShow = new List<(LockCardWindow Window, PixelPoint Position)>();
         // Geometry at Show: a window moved after it is mapped is placed by the WM, not by us.
@@ -61,7 +63,7 @@ public sealed class LockCardMultiMonitorTests
         try
         {
             LockCardWindow.ShowOnAllMonitors("obey", 1, strictMode: false, isTest: true);
-            Assert.Equal(2, atShow.Count);
+            Assert.Equal(single ? 1 : 2, atShow.Count);
             foreach (var (window, position) in atShow)
             {
                 var screen = window == LockCardWindow.Primary ? landscape : portrait;
@@ -84,6 +86,10 @@ public sealed class LockCardMultiMonitorTests
                 var rounding = (int)Math.Ceiling(window.RenderScaling);
                 Assert.InRange(actual.Width, bounds.Width, bounds.Width + rounding);
                 Assert.InRange(actual.Height, bounds.Height, bounds.Height + rounding);
+                var card = window.FindControl<Border>("CardBorder")!;
+                var centre = card.TranslatePoint(new Point(card.Bounds.Width / 2, card.Bounds.Height / 2), window)!.Value;
+                Assert.InRange(Math.Abs(centre.X * window.RenderScaling - bounds.Width / 2.0), 0, rounding + 1);
+                Assert.InRange(Math.Abs(centre.Y * window.RenderScaling - bounds.Height / 2.0), 0, rounding + 1);
             }
         }
         finally

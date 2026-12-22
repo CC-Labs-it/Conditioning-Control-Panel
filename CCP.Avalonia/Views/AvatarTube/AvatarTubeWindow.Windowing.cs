@@ -85,8 +85,18 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             foreach (var c in DragSurfaces()) c.PointerPressed += OnDragPointerPressed;
             // The WM owns the drag, so the release may never reach us: the first pointer event
             // after it (release, or the next enter/move) saves where she ended up.
-            PointerReleased += (_, _) => PersistTubePlacement();
-            PointerEntered += (_, _) => PersistTubePlacement();
+            PointerMoved += OnDetachedDrag;
+            PointerCaptureLost += (_, e) =>
+            {
+                if (e.Pointer == _dragPointer) FinishDetachedDrag();
+            };
+            PointerReleased += (_, e) =>
+            {
+                if (e.Pointer == _dragPointer && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+                    FinishDetachedDrag();
+                else if (_dragPointer == null) PersistTubePlacement();
+            };
+            PointerEntered += (_, _) => { if (_dragPointer == null) PersistTubePlacement(); };
             // A window mapped on a scaled screen first reports DesktopScaling 1 (seen live on KWin);
             // the placement is redone once the real scaling arrives.
             ScalingChanged += (_, _) =>
@@ -126,6 +136,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     FitToScreen();
                     return;
                 }
+                FinishDetachedDrag();
                 _openGeneration++;
                 _sizeCheckGeneration++;
                 _dockingReady = false;
@@ -275,6 +286,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (!attached) { RestoreMadeRoom(); ApplyTubeArtFlip(false, holdTube3d: user && _t3On); }
             else _makeRoom.Rearm();
             _isAttached = attached;
+            if (attached) FinishDetachedDrag();
             _restorePending = false;   // the user's own mode change wins over the saved one
             // WPF Windowing.cs:2352-2359: attach resets her to the base size (not saved).
             if (attached && _currentScale != 1.0) { _currentScale = 1.0; ApplyScale(); }
@@ -362,15 +374,20 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>WPF ClampAvatarPosition after a resize: at least half of her on a connected screen.</summary>
         private void ClampOnScreen()
         {
-            var k = Screens.ScreenFromWindow(this)?.Scaling ?? DesktopScaling;
-            var screens = Screens.All.Select(sc => (ToBox(sc.Bounds), sc.Scaling, ToBox(sc.WorkingArea))).ToList();
-            if (screens.Count == 0) return;
+            if ((Screens.ScreenFromWindow(this) ?? Screens.Primary) is not { } screen) return;
+            var work = ToBox(screen.WorkingArea);
             var size = TubePixelSize;
-            var (x, y) = TubeWindowMath.RestoreDetached(Position.X / k, Position.Y / k, size.Width, size.Height, screens, DesktopScaling);
+            var (x, y) = TubeWindowMath.ClampDetached(Position.X, Math.Max(Position.Y, work.Y - size.Height / 2.0),
+                size.Width, size.Height, work);
             Position = new PixelPoint(x, y);
         }
 
-        /// <summary>WPF starts a manual drag only on her visible parts; BeginMoveDrag hands it to the WM.</summary>
+        private IPointer? _dragPointer;
+        private Point _dragAnchor;
+        internal bool DragByPointer { get; set; } = OperatingSystem.IsLinux();
+
+        /// <summary>Only painted parts start a drag. On Linux the WM can clamp the transparent
+        /// top margin to the desktop edge, leaving the upper third unreachable.</summary>
         private void OnDragPointerPressed(object? sender, PointerPressedEventArgs e)
         {
             if (_isAttached || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
@@ -378,7 +395,36 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (ReferenceEquals(sender, _avatarBorder) && CanTurn()) return;
             // The V1/V2 pill on TitleBox marks its press handled, so it never reaches here (WPF Windowing.cs:2557).
             _restorePending = false;   // she is being moved by hand now; the saved spot is stale
-            BeginMoveDrag(e);
+            if (!DragByPointer) { BeginMoveDrag(e); return; }
+            if (_dragPointer != null) return;
+            // Use the same physical rounding for press and move, including a half-DIP grip.
+            var press = this.PointToScreen(e.GetPosition(this));
+            _dragAnchor = new Point((press.X - Position.X) / DesktopScaling, (press.Y - Position.Y) / DesktopScaling);
+            _dragPointer = e.Pointer;
+            e.Pointer.Capture(this);
+            e.Handled = true;
+        }
+
+        private void OnDetachedDrag(object? sender, PointerEventArgs e)
+        {
+            if (e.Pointer != _dragPointer || _isAttached || !IsVisible || PlatformImpl == null) return;
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { FinishDetachedDrag(); return; }
+            if (ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.RenderQuiesced) return;
+            var point = this.PointToScreen(e.GetPosition(this));
+            Position = new PixelPoint(point.X - (int)Math.Round(_dragAnchor.X * DesktopScaling),
+                point.Y - (int)Math.Round(_dragAnchor.Y * DesktopScaling));
+            e.Handled = true;
+        }
+
+        private void FinishDetachedDrag()
+        {
+            if (_dragPointer is not { } pointer) return;
+            _dragPointer = null;
+            if (ReferenceEquals(pointer.Captured, this)) pointer.Capture(null);
+            if (_isAttached || !IsVisible || PlatformImpl == null || _avatarSetsClosed) return;
+            FitToScreen();
+            ClampOnScreen();
+            PersistTubePlacement();
         }
 
         /// <summary>WPF PersistTubePlacement (on mouse-up). DIPs of the screen she is on, so a
@@ -773,8 +819,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 var screens = Screens.All.Select(sc => (ToBox(sc.Bounds), sc.Scaling, ToBox(sc.WorkingArea))).ToList();
                 var size = TubePixelSize;
                 var (cx, cy) = TubeWindowMath.RestoreDetached(s.AvatarTubeLeft, s.AvatarTubeTop,
-                    size.Width, size.Height, screens, DesktopScaling);
+                    size.Width, size.Height, screens, DesktopScaling, _currentScale);
                 Position = new PixelPoint(cx, cy);
+                FitToScreen();
             }
             finally { _restoringPlacement = false; }
         }

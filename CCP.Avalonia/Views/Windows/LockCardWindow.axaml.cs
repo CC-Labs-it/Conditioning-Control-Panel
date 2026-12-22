@@ -1377,17 +1377,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (screen is null) return;
             _covered = true;
             var b = screen.Bounds;
-            if (Position == b.Position && ClientSize.Width * RenderScaling >= b.Width - 1
-                && ClientSize.Height * RenderScaling >= b.Height - 1) return;
-            WindowState = WindowState.Normal;
-            Position = b.Position;
-            Width = b.Width / screen.Scaling;
-            Height = b.Height / screen.Scaling;
+            var scale = screen.Scaling > 0 ? screen.Scaling : 1.0;
+            if (Position != b.Position || Math.Abs(ClientSize.Width * RenderScaling - b.Width) > 1
+                || Math.Abs(ClientSize.Height * RenderScaling - b.Height) > 1)
+            {
+                WindowState = WindowState.Normal;
+                Position = b.Position;
+                Width = b.Width / scale;
+                Height = b.Height / scale;
+            }
+            // XWayland can map at DesktopScaling 1 even when Screen.Scaling is fractional.
+            // Reconcile on map and on DPI changes so the centre of the card stays on this display.
+            if (OperatingSystem.IsLinux()) Platform.X11Overlay.TrackPhysicalBounds(this, b);
             // Preview bug 55: a card built on the primary and placed on a monitor with another scale kept the size
             // worked out at the old scale, so it covered only part of that monitor. Once the platform has settled
             // the monitor rect is stamped back at the new scale and the content size is read again.
             _coverPx = b;
-            _coverScale = screen.Scaling > 0 ? screen.Scaling : 1.0;
+            _coverScale = scale;
             if (_coverHooked || !OperatingSystem.IsWindows()) return;   // elsewhere a move after mapping is the window manager's call
             _coverHooked = true;
             Opened += (_, _) => SettleCover();
