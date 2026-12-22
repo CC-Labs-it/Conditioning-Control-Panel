@@ -23,6 +23,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     {
         // ponytail: retain the existing Core sanitization and ModArt decoders. This painter
         // handles banner/accent/title/pins beside the already wired wardrobe apply path.
+        private ProfileCosmetics _visibleLook = new();
+
+        private void RefreshMemberPlate()
+        {
+            if (ProfilePageIfCreated is not { } page) return;
+            page.MemberPlate.Compose(_visibleLook, page.TxtProfileViewerName.Text ?? "",
+                page.TxtProfileViewerLevel.Text ?? "", page.ProfileHeroAvatar.AvatarImage,
+                compact: false, includeCharms: false);
+        }
+
         private void ApplyProfileCosmeticsPaint(ProfileCosmetics cosmetics)
         {
             var page = ProfilePageIfCreated;
@@ -33,7 +43,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (page.FindControl<Border>("ProfileHeroBanner") is { } banner)
                     banner.Background = ModArt.Banner(cosmetics.BannerId, 1024, AlignmentY.Top);
             });
+            _visibleLook = cosmetics;
             Step("avatar", () => ApplyProfileAvatarPreset(cosmetics.AvatarId));
+            Step("plate", RefreshMemberPlate);
             Step("accent", () => PaintAccent(page, cosmetics));
             Step("title", () => PaintTitle(page, cosmetics));
             Step("pins", () => PaintPins(page, cosmetics.PinnedAchievements));
@@ -115,7 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (gen != _profilePictureGen || ProfilePageIfCreated?.ProfileHeroAvatar is not { } avatar) return;  // the card moved on
-                if (photo != null) { avatar.AvatarImage = photo; SetProfilePictureLoad(ProfilePictureLoad.Loaded); }
+                if (photo != null) { avatar.AvatarImage = photo; SetProfilePictureLoad(ProfilePictureLoad.Loaded); Step("card", RefreshMemberPlate); }
                 else ResolveProfilePictureUnavailable();
             });
         }
@@ -128,6 +140,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (ProfilePageIfCreated?.ProfileHeroAvatar is { } avatar) avatar.AvatarImage = null;
             SetProfilePictureLoad(ProfilePictureLoad.None);
             Step("avatar", () => ApplyProfileAvatarPreset(_lastPresetAvatarId));
+            Step("card", RefreshMemberPlate);
         }
 
         /// <summary>WPF MainWindow.ProfileCosmetics.cs:120: our previous preset is ours to swap or clear, a real picture is
@@ -184,6 +197,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var art = ModArt.TryLoad($"achievements/{achievement.ImageName}", 176);
                 if (art != null) tiles.Add(new ProfileAchievementTile(id, CoreMods.MakeModAware(achievement.TitleName), art));
             }
+            page.PinBoard.IsVisible = tiles.Count > 0;
             if (page.FindControl<ItemsControl>("ProfilePinnedShowcase") is { } pins)
                 pins.ItemsSource = tiles.Count > 0 ? tiles : null;
             if (page.FindControl<StackPanel>("ProfilePinnedPlaceholders") is { } placeholders)
