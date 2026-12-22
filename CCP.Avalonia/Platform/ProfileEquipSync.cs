@@ -53,15 +53,21 @@ public static class ProfileEquipSync
         catch (Exception ex) { Log.Debug("ProfileEquipSync own look listeners failed: {E}", ex.Message); }
     }
 
-    /// <summary>Called after a deliberate local save. Persist the debt before attempting the write.</summary>
+    /// <summary>Mark a deliberate edit pending before publishing the local look to any background sync.</summary>
     public static void SavedLook(ProfileCosmetics before, ProfileCosmetics chosen)
     {
-        if (JToken.DeepEquals(JObject.FromObject(before), JObject.FromObject(chosen))) return;
         var s = CoreSettings.Current;
         if (s == null) return;
+        if (JToken.DeepEquals(JObject.FromObject(before), JObject.FromObject(chosen)))
+        {
+            s.ProfileCosmetics = chosen;
+            CoreSettings.Save();
+            return;
+        }
         if (!string.IsNullOrEmpty(s.UnifiedId) && s.ProfileEquipAccount != s.UnifiedId)
             s.ProfileStudioRevision = 0;
         s.ProfileStudioPushOwed = true;
+        s.ProfileCosmetics = chosen;
         Send(chosen);
     }
 

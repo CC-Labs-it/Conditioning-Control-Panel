@@ -445,12 +445,11 @@ namespace ConditioningControlPanel.Services
             GoonShareDm = s.GoonShareDiscordDm,
         };
 
-        /// <summary>WPF PersistOwnCosmetics' push, after <paramref name="chosen"/> was saved to settings. Every push
-        /// sends the settings loadout (WPF BuildCosmeticsPayload), so a cooldown skip, a logout or a restart cannot
-        /// lose it; an empty <paramref name="chosen"/> is the explicit clear, held until a sync delivers it.</summary>
+        /// <summary>Request a sync after saving <paramref name="chosen"/>. The legacy sync holds an explicit
+        /// clear until delivered. Studio saves have their own durable pending state and equip validation.</summary>
         public Task<bool> PushCosmeticsAsync(ProfileCosmetics chosen)
         {
-            _pendingCosmeticsClear = chosen.IsEmpty;
+            _pendingCosmeticsClear = chosen.IsEmpty && !CoreSettings.Current.ProfileStudioPushOwed;
             return PushAsync("cosmetics");
         }
 
@@ -459,10 +458,12 @@ namespace ConditioningControlPanel.Services
         /// Any failure leaves the key out ("no change" never destroys anything).</summary>
         private ProfileCosmetics? CosmeticsPayload(AppSettings s, bool clear)
         {
-            if (_sanitizeCosmetics == null) return null;
+            // Only /v2/equip can validate a pending Studio edit, including an explicit clear.
+            var look = s.ProfileCosmetics;
+            if (_sanitizeCosmetics == null || s.ProfileStudioPushOwed) return null;
             try
             {
-                var clean = _sanitizeCosmetics(s.ProfileCosmetics);
+                var clean = _sanitizeCosmetics(look);
                 return !clean.IsEmpty || clear || _adopted ? clean : null;
             }
             catch (Exception ex) { Log.Debug("SyncPush cosmetics payload: {E}", ex.Message); return null; }
@@ -986,7 +987,7 @@ namespace ConditioningControlPanel.Services
                 // echo's frame and avatar are what the player just took off.
                 // A revisioned Studio edit from another device supersedes a nonempty local look,
                 // including a deliberate clear. No background sync may overwrite an unsent local edit.
-                if (_sanitizeCosmetics != null && !s.ProfileEquipPushOwed && !string.IsNullOrEmpty(syncAccount)
+                if (_sanitizeCosmetics != null && !s.ProfileEquipPushOwed && !s.ProfileStudioPushOwed && !string.IsNullOrEmpty(syncAccount)
                     && syncAccount == s.UnifiedId && reply["studio_revision"] is JValue { Type: JTokenType.Integer } revision
                     && revision.Value<long>() > 0 && (s.ProfileEquipAccount != syncAccount || revision.Value<long>() > s.ProfileStudioRevision)
                     && (reply["cosmetics"] is JObject || reply["cosmetics"]?.Type == JTokenType.Null))
@@ -997,7 +998,7 @@ namespace ConditioningControlPanel.Services
                 }
                 else if (_sanitizeCosmetics != null && reply["studio_revision"] == null
                     && reply["cosmetics"] is JObject c && s.ProfileCosmetics.IsEmpty && !s.ProfileEquipPushOwed
-                    && s.ProfileStudioRevision == 0)
+                    && !s.ProfileStudioPushOwed && s.ProfileStudioRevision == 0)
                 {
                     var clean = _sanitizeCosmetics(c.ToObject<ProfileCosmetics>());
                     if (!clean.IsEmpty)

@@ -228,8 +228,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void PersistOwnCosmetics(ProfileCosmetics chosen)
         {
             var before = SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics);
-            CoreSettings.Current.ProfileCosmetics = chosen;
-            CoreSettings.Save();
             Platform.ProfileEquipSync.SavedLook(before, chosen);
             Log.Information(
                 "Profile cosmetics saved: banner={Banner}, accent={Accent}, title={Title}, pins={Pins}, deco={Deco}, charms={Charms}",
