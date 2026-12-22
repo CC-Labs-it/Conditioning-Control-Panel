@@ -26,6 +26,7 @@ internal static class FypAssetManifest
     private const long MaxVideoBytes = 500L * 1024 * 1024;
     private const int MaxEntries = 5000;
     private const int MaxWalkDepth = 8;
+    private const int MaxDeepLooks = 20_000;
 
     public sealed class Entry
     {
@@ -56,10 +57,22 @@ internal static class FypAssetManifest
         public string? SmallUrl { get; init; }
     }
 
+    /// <summary>What the limits kept out of one build.</summary>
+    internal sealed class LimitHits
+    {
+        internal int OverCount, TooLarge, TooDeep;
+        internal bool StoppedLooking;
+        internal int DeepLooksLeft = MaxDeepLooks;
+        internal bool Any => OverCount > 0 || TooLarge > 0 || TooDeep > 0 || StoppedLooking;
+    }
+
     /// <summary>Build the asset list for the current EffectiveAssetsPath. Never throws.</summary>
-    public static List<Entry> Build(FypMetaStore meta)
+    public static List<Entry> Build(FypMetaStore meta) => Build(meta, out _);
+
+    internal static List<Entry> Build(FypMetaStore meta, out LimitHits hits)
     {
         var entries = new List<Entry>();
+        hits = new LimitHits();
         try
         {
             var root = CorePaths.EffectiveAssets;
@@ -67,8 +80,8 @@ internal static class FypAssetManifest
                 (CoreSettings.Current.DisabledAssetPaths ?? new()).Select(p => p.Replace('\\', '/')),
                 StringComparer.OrdinalIgnoreCase);
 
-            Collect(Path.Combine(root, "videos"), root, isVideo: true, entries, disabled);
-            Collect(Path.Combine(root, "images"), root, isVideo: false, entries, disabled);
+            Collect(Path.Combine(root, "videos"), root, isVideo: true, entries, disabled, hits);
+            Collect(Path.Combine(root, "images"), root, isVideo: false, entries, disabled, hits);
 
             // Files the page repeatedly failed to decode (HEVC re-encodes Chromium can't play,
             // corrupt downloads) stay out of the feed instead of rendering as dead tiles (#562).
@@ -88,8 +101,14 @@ internal static class FypAssetManifest
                     int j = i + rng.Next(entries.Count - i);
                     (entries[i], entries[j]) = (entries[j], entries[i]);
                 }
+                hits.OverCount = entries.Count - MaxEntries;
                 entries.RemoveRange(MaxEntries, entries.Count - MaxEntries);
             }
+            if (hits.Any)
+                Serilog.Log.Information(
+                    "FypAssetManifest: left out {Over} file(s) over the {Max} file limit{More}, {Large} too large (GIF over {Gif} MB, video over {Video} MB), {Deep} folder(s) deeper than {Depth} levels",
+                    hits.OverCount, MaxEntries, hits.StoppedLooking ? " (and stopped looking for more)" : "",
+                    hits.TooLarge, MaxGifBytes >> 20, MaxVideoBytes >> 20, hits.TooDeep, MaxWalkDepth);
 
             // Enrich: LibVLC duration cache (videos only) + the page's own probe backfills.
             foreach (var e in entries)
@@ -120,19 +139,24 @@ internal static class FypAssetManifest
         return entries;
     }
 
-    private static void Collect(string dir, string root, bool isVideo, List<Entry> entries, HashSet<string> disabled)
+    private static void Collect(string dir, string root, bool isVideo, List<Entry> entries, HashSet<string> disabled, LimitHits hits)
     {
         if (!Directory.Exists(dir)) return;
         long cap = isVideo ? MaxVideoBytes : MaxGifBytes;
-        foreach (var f in Walk(dir, 0))
+        string Rel(string f) => Path.GetRelativePath(root, f).Replace('\\', '/');
+        bool Wanted(string f)
         {
-            if (entries.Count >= MaxEntries * 2) return; // sample later, but bound the walk
             var ext = Path.GetExtension(f).ToLowerInvariant();
-            if (isVideo ? !VideoExts.Contains(ext) : ext != ".gif") continue;
-            var rel = Path.GetRelativePath(root, f).Replace('\\', '/');
-            if (disabled.Count > 0 && disabled.Contains(rel)) continue;
+            return (isVideo ? VideoExts.Contains(ext) : ext == ".gif") && (disabled.Count == 0 || !disabled.Contains(Rel(f)));
+        }
+        foreach (var f in Walk(dir, 0, hits, Wanted))
+        {
+            if (entries.Count >= MaxEntries * 2) { hits.StoppedLooking = true; return; } // sample later, but bound the walk
+            if (!Wanted(f)) continue;
+            var rel = Rel(f);
             long len;
             try { len = new FileInfo(f).Length; } catch { continue; }
+            if (len > cap) hits.TooLarge++;
             if (len <= 0 || len > cap) continue;
             entries.Add(new Entry
             {
@@ -145,9 +169,30 @@ internal static class FypAssetManifest
         }
     }
 
-    private static IEnumerable<string> Walk(string dir, int depth)
+    /// <summary>Whether a folder below the depth limit holds a wanted file, at any level.
+    /// shortcut: one build looks at MaxDeepLooks entries in all such folders together, raise it if the notice stays away on huge trees.</summary>
+    private static bool HoldsWanted(string dir, LimitHits hits, Func<string, bool> wanted)
     {
-        if (depth > MaxWalkDepth) yield break;
+        try
+        {
+            // Folders count as entries too, so a huge tree without files is bounded as well.
+            foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true }))
+            {
+                if (hits.DeepLooksLeft-- <= 0) return false;
+                if (entry is FileInfo && wanted(entry.FullName)) return true;
+            }
+        }
+        catch (Exception ex) { Diag.Swallowed(ex, "For You deep folder look"); }
+        return false;
+    }
+
+    private static IEnumerable<string> Walk(string dir, int depth, LimitHits hits, Func<string, bool> wanted)
+    {
+        if (depth > MaxWalkDepth)
+        {
+            if (hits.DeepLooksLeft > 0 && HoldsWanted(dir, hits, wanted)) hits.TooDeep++;
+            yield break;
+        }
         IEnumerable<string> files;
         try { files = Directory.EnumerateFiles(dir); }
         catch { yield break; }
@@ -158,7 +203,7 @@ internal static class FypAssetManifest
         foreach (var d in subs)
         {
             if (Path.GetFileName(d).StartsWith('.')) continue;
-            foreach (var f in Walk(d, depth + 1)) yield return f;
+            foreach (var f in Walk(d, depth + 1, hits, wanted)) yield return f;
         }
     }
 }
