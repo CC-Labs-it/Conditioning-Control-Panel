@@ -87,7 +87,14 @@ export async function clipSource(url, { signal, onFrame, maxEdge = MAX_EDGE, kin
   try {
     await new Promise((resolve, reject) => {
       const fail = (why) => { cleanup(); reject(new Error(why)); };
-      const done = () => { cleanup(); resolve(); };
+      const done = async () => {
+        // Metadata can arrive even if the first frame never does. Keep the same
+        // deadline and cancellation handler through startup of the decoder.
+        if (!video.videoWidth || !video.videoHeight) { fail('missing dimensions'); return; }
+        try { await video.play(); } catch { /* a refused autoplay can still provide a poster */ }
+        cleanup();
+        resolve();
+      };
       const abort = () => fail('clip load cancelled');
       // MEDIA_LIMITS.loadMs is the same budget a GIF gets. A clip that has not produced its
       // dimensions by then is not going to be worth waiting for on a wall.
@@ -133,7 +140,7 @@ export async function clipSource(url, { signal, onFrame, maxEdge = MAX_EDGE, kin
     return true;
   };
 
-  try { await video.play(); } catch { /* a refused play still paints its first frame below */ }
+  if (signal?.aborted) { stop(); return null; }
   paint();
 
   return {

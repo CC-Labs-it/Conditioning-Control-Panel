@@ -152,6 +152,23 @@ test('a clip that never answers gives up on the same budget a GIF gets', async (
   assert.equal(await pending, null, 'MEDIA_LIMITS.loadMs, not forever');
 });
 
+for (const reason of ['timeout', 'abort']) {
+  test('a clip that stalls after metadata releases its decoder on ' + reason, async () => {
+    const dom = stubDom();
+    const controller = new AbortController();
+    const pending = clipSource('https://ccp.assets/.temp/a.webm', { signal: controller.signal });
+    const video = dom.video();
+    video.play = () => { video.paused = false; return new Promise(() => {}); };
+    await Promise.resolve();
+    assert.equal(video.paused, false);
+    if (reason === 'abort') controller.abort();
+    else dom.run(10_000);
+    assert.equal(await pending, null);
+    assert.equal(video.paused, true);
+    assert.equal('src' in video.attrs, false);
+  });
+}
+
 test('an aborted load does not leave a video running', async () => {
   const dom = stubDom({ never: true });
   const controller = new AbortController();

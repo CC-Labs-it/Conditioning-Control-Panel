@@ -357,6 +357,7 @@ export async function createScreens(o) {
       try { playing = await animatedSource(u, { signal: controller.signal }); }
       catch(error) { if (refusedMedia(error)) return null; playing = null; }
       if (playing) return playing;
+      if (controller.signal.aborted || VIDEO_URL_RE.test(u)) return null;
       const t = await loader.loadAsync(u).then(prep).catch(() => null);
       return t && t.image && t.image.width > 0 ? still(t) : null;
     })();}}));
