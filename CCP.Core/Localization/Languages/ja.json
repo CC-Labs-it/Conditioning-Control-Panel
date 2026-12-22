@@ -2374,6 +2374,7 @@
   "profile_friends_where_body": "パネルとランチャーの左下: コードで追加、オンラインの確認、つつき、招待。",
   "profile_sharing_summary": "{0} 件オン · {1} 件非公開",
   "profile_studio_heading": "プロフィールスタジオ",
+  "profile_studio_changed": "プロフィールが変更されました。プロフィールスタジオを開き直して最新版を編集してください。",
   "profile_studio_mini": "ミニ",
   "profile_studio_share": "共有カード",
   "profile_studio_save": "スタイルを保存",
