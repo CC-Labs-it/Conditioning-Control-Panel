@@ -147,6 +147,20 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnOffloadChoiceIsChosenPreviewedAndDownloadedByItsOwnId()
+    {
+        var split = Models[0] with { Builds = [Models[0].Builds[0] with { Offload = [new(8, [new(16384, 2000, false, 3000, 5000), new(65536, 2100, false, 3500, 5500)])] }] };
+        var manager = Create(models: [split]);
+        await manager.RefreshAsync();
+        Assert.Equal(new LocalVramFigure(2000, true, 9000, false, 3000), manager.Snapshot("small@8").Vram);
+        await manager.DownloadAsync("small@8").WaitAsync(Patience);
+        Assert.Equal(("small@8", "small@8"), (_settings.CompanionPrompt.LocalAiBuild, manager.Snapshot().Selected!.Id));
+        await Ready(manager);
+        manager.Choose("small");   // another split is another start
+        await Until(() => _host.All.Count == 2);
+    }
+
+    [Fact]
     public async Task ASliderDragRestartsOnceWithTheLastValue()
     {
         Install("big");

@@ -73,6 +73,33 @@ public sealed class LocalModelPickerTests
     public void MeasurementsRuleABuildOut(double? speed, bool? dropsFrames, LocalBuildVerdict expected) =>
         Assert.Equal(expected, Verdict(Pick(measured: ("small", new(speed, dropsFrames))), "small"));
 
+    private static readonly LocalModel[] Splits =
+        [new("m", "m", 4000, [Build("m", ExLlamaV3, 20000) with { Offload = [new(8, [new(1000, 7000, false, 12000, 16000), new(2000, 7100, false, 13000, 17000)]),
+            new(12, [new(1000, 11000, false, 8000, 12000), new(2000, 11100, false, 9000, 13000)])] }])];
+
+    [Theory]
+    [InlineData(20000, "m")]      // all of it on the card before any offload
+    [InlineData(19999, "m@12")]   // then the least offload
+    [InlineData(10999, "m@8")]
+    [InlineData(6999, null)]
+    public void EveryOffloadChoiceIsItsOwnOption(int budget, string? recommended)
+    {
+        var pick = LocalModelPicker.Pick(Splits, [ExLlamaV3], budget, 1000);
+        Assert.Equal(recommended, pick.Recommended?.Id);
+        Assert.Equal(["m", "m@12", "m@8"], pick.Options.OrderByDescending(o => o.Vram.Mib).Select(o => o.Id));
+        Assert.Equal(new LocalVramPoint(1000, 7000, false, 12000, 16000), pick.Options.Single(o => o.Id == "m@8").Vram);
+    }
+
+    [Theory]
+    [InlineData(5120, 6)]   // 1 GB stays free
+    [InlineData(5121, 8)]
+    [InlineData(15360, 16)]
+    [InlineData(23553, 32)]
+    [InlineData(40000, 41)]
+    public void TheCardSizeIsTheSmallestThatHoldsTheModel(int mib, int gb) =>
+        Assert.Equal(gb, new LocalBuildOption(Models[0], Build("x", LlamaCpp, mib) with { Vram = [new(16384, mib, true), new(65536, mib + 9000, true)] },
+            LocalBuildVerdict.Fits, new(65536, mib + 9000, true)).CardGb);
+
     [Fact]
     public void NothingIsRecommendedWhenNothingFits() => Assert.Null(Pick(budget: 0).Recommended);
 

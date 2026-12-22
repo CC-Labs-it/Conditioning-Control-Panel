@@ -9,9 +9,30 @@ public enum LocalBuildVerdict { Fits, EngineNotAllowed, ContextTooLong, NotEnoug
 /// <summary>What was measured on this PC. Null means not measured.</summary>
 public sealed record LocalBuildMeasurement(double? TokensPerSecond = null, bool? DropsFrames = null);
 
-public sealed record LocalBuildOption(LocalModel Model, LocalModelBuild Build, LocalBuildVerdict Verdict, LocalVramPoint Vram);
+/// <param name="Vram">What it needs at the chosen context.</param>
+/// <param name="Offload">Null: all of it on the card.</param>
+public sealed record LocalBuildOption(LocalModel Model, LocalModelBuild Build, LocalBuildVerdict Verdict, LocalVramPoint Vram, LocalOffload? Offload = null)
+{
+    private static readonly int[] CardSizes = [6, 8, 12, 16, 24, 32];
 
-/// <param name="Options">Every build in the catalog, best first, with the usable ones on top.</param>
+    /// <summary>The build's id, with the card size behind it when it offloads. This is what the settings keep.</summary>
+    public string Id => Offload == null ? Build.Id : $"{Build.Id}@{Offload.CardGb}";
+
+    /// <summary>The card this suits: the smallest that holds it at 16k with 1 GB free. It does not follow the sliders.</summary>
+    public int CardGb
+    {
+        get
+        {
+            if (Offload != null) return Offload.CardGb;
+            var mib = Build.VramAt(16384).Mib + 1024;
+            return CardSizes.FirstOrDefault(gb => mib <= gb * 1024, (mib + 1023) / 1024);
+        }
+    }
+
+    public LocalVramPoint VramAt(int context) => LocalVramPoint.At(Offload?.Vram ?? Build.Vram, context);
+}
+
+/// <param name="Options">Every build in the catalog, once for each offload choice too, best first, with the usable ones on top.</param>
 /// <param name="Recommended">Null when nothing can be used.</param>
 public sealed record LocalModelPick(IReadOnlyList<LocalBuildOption> Options, LocalBuildOption? Recommended);
 
@@ -21,31 +42,37 @@ public static class LocalModelPicker
 
     /// <param name="engines">Engines this PC may use, preferred one first: the order settles ties.</param>
     /// <param name="vramBudgetMib">VRAM the model may take, with the user's reserve already subtracted.</param>
-    /// <param name="measured">Measurements by build id.</param>
+    /// <param name="measured">Measurements by <see cref="LocalBuildOption.Id"/>.</param>
     public static LocalModelPick Pick(IReadOnlyList<LocalModel> models, IReadOnlyList<LocalEngineKind> engines,
         int vramBudgetMib, int context, IReadOnlyDictionary<string, LocalBuildMeasurement>? measured = null)
     {
-        LocalBuildMeasurement? Of(LocalModelBuild build) => measured?.GetValueOrDefault(build.Id);
+        LocalBuildMeasurement? Of(LocalBuildOption option) => measured?.GetValueOrDefault(option.Id);
 
-        var options = models.SelectMany(model => model.Builds.Select(build =>
+        // The sort below keeps this order on a tie: the least offload first.
+        var options = models.SelectMany(model => model.Builds.SelectMany(build =>
+                (build.Offload ?? []).OrderByDescending(o => o.CardGb).Prepend(null).Select(offload => (model, build, offload))))
+            .Select(choice =>
             {
-                var vram = build.VramAt(context);
+                var (model, build, offload) = choice;
+                var vram = LocalVramPoint.At(offload?.Vram ?? build.Vram, context);
+                var option = new LocalBuildOption(model, build, LocalBuildVerdict.Fits, vram, offload);
                 var verdict = !engines.Contains(build.Engine) ? LocalBuildVerdict.EngineNotAllowed
                     : context > model.MaxContext ? LocalBuildVerdict.ContextTooLong
                     : vram.Mib > vramBudgetMib ? LocalBuildVerdict.NotEnoughVram
-                    : Of(build)?.TokensPerSecond < MinTokensPerSecond ? LocalBuildVerdict.TooSlow
-                    : Of(build)?.DropsFrames == true ? LocalBuildVerdict.DropsFrames
+                    : Of(option)?.TokensPerSecond < MinTokensPerSecond ? LocalBuildVerdict.TooSlow
+                    : Of(option)?.DropsFrames == true ? LocalBuildVerdict.DropsFrames
                     : LocalBuildVerdict.Fits;
-                return new LocalBuildOption(model, build, verdict, vram);
-            }))
+                return option with { Verdict = verdict };
+            })
             .ToList();
         // One measured build says nothing about how fast its unmeasured sibling is.
         var comparable = options.Where(o => o.Verdict == LocalBuildVerdict.Fits).GroupBy(o => o.Model)
-            .Where(g => g.All(o => Of(o.Build)?.TokensPerSecond != null)).Select(g => g.Key).ToHashSet();
+            .Where(g => g.All(o => Of(o)?.TokensPerSecond != null)).Select(g => g.Key).ToHashSet();
         options = options
             .OrderByDescending(o => o.Verdict == LocalBuildVerdict.Fits)
             .ThenByDescending(o => o.Model.RpScore ?? 0)
-            .ThenByDescending(o => comparable.Contains(o.Model) ? Of(o.Build)?.TokensPerSecond ?? 0 : 0)
+            .ThenBy(o => o.Offload != null)
+            .ThenByDescending(o => comparable.Contains(o.Model) ? Of(o)?.TokensPerSecond ?? 0 : 0)
             .ThenBy(o => engines.TakeWhile(e => e != o.Build.Engine).Count())
             .ToList();
         return new(options, options.FirstOrDefault(o => o.Verdict == LocalBuildVerdict.Fits));

@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
@@ -31,6 +32,20 @@ public sealed class LocalAiSectionTests : IDisposable
     private static readonly GpuInfo Card = new(GpuVendor.Nvidia, "GeForce RTX 4080", 16376, 14800, false, false);
     private static readonly LocalModelBuild Small = Build("castor-e4b-gguf"), Other = Build("nyx-rp-9b-gguf"), Big = Build("dark-thoughts-v2-31b-exl3");
 
+    // The shipped catalog plus offload choices, which it does not have yet. Calculated figures, so all estimated.
+    private static readonly IReadOnlyList<LocalModel> WithOffload = LocalModelCatalog.Models.Select(m => m with
+    {
+        Builds = m.Builds.Select(b => b.Id switch
+        {
+            "qwen4-35b-unbound-exl3" => b with { Offload = [Split(8, 7075, 7099, 12206, 13002, 16302, 17098), Split(12, 11222, 11246, 8012, 8808, 12108, 12904), Split(16, 15317, 15341, 3871, 4667, 7967, 8763)] },
+            "meromero-26b-exl3" => b with { Offload = [Split(8, 7017, 7062, 14937, 15520, 19033, 19616), Split(12, 11194, 11239, 10738, 11322, 14834, 15418), Split(16, 15254, 15299, 6656, 7240, 10752, 11336)] },
+            _ => b,
+        }).ToList(),
+    }).ToList();
+
+    private static LocalOffload Split(int card, int vram16, int vram64, int ram16, int ram64, int free16, int free64) =>
+        new(card, [new(16384, vram16, false, ram16, free16), new(65536, vram64, false, ram64, free64)]);
+
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "ccp-local-ai-" + Guid.NewGuid().ToString("N"));
     private readonly AppSettings _settings = new() { AiChatEnabled = true };
     private readonly FakePc _pc = new();
@@ -52,16 +67,19 @@ public sealed class LocalAiSectionTests : IDisposable
     private static LocalModelBuild Build(string id) => LocalModelCatalog.Models.SelectMany(m => m.Builds).Single(b => b.Id == id);
 
     /// <summary>The recommended model, installed and stopped, on a card with room. Each state changes what it needs.</summary>
-    private static LocalAiSnapshot Base(LocalModelBuild? selected = null, IReadOnlyList<LocalEngineKind>? engines = null, int budget = 13776)
+    private static LocalAiSnapshot Base(LocalModelBuild? selected = null, IReadOnlyList<LocalEngineKind>? engines = null, int budget = 13776,
+        IReadOnlyList<LocalModel>? models = null, string? id = null)
     {
-        var pick = LocalModelPicker.Pick(LocalModelCatalog.Models, engines ?? [LocalEngineKind.LlamaCpp], budget, 32768);
-        var chosen = pick.Options.FirstOrDefault(o => o.Build == selected) ?? pick.Recommended;
+        var pick = LocalModelPicker.Pick(models ?? LocalModelCatalog.Models, engines ?? [LocalEngineKind.LlamaCpp], budget, 32768);
+        var chosen = pick.Options.FirstOrDefault(o => id != null ? o.Id == id : o.Build == selected) ?? pick.Recommended;
         return new(new HardwareReport(HostOs.Linux, [Card], 64000, 32000), pick.Options, pick.Recommended, chosen, true, 32768, 1024,
-            chosen == null ? null : new(chosen.Vram.Mib, true, budget - chosen.Vram.Mib, false), new(EngineState.Stopped), null, null, false, IsProvider: true);
+            chosen == null ? null : new(chosen.Vram.Mib, true, budget - chosen.Vram.Mib, false, chosen.Vram.RamMib), new(EngineState.Stopped), null, null, false, IsProvider: true);
     }
 
     private static LocalAiSnapshot Failed(DownloadFailure why) => Base() with
     { SelectedInstalled = false, Download = new(Small.Id, new(1_000_000_000, 5_400_000_000), false, new DownloadException(why, "")) };
+
+    private static readonly LocalEngineKind[] Nvidia = [LocalEngineKind.ExLlamaV3, LocalEngineKind.LlamaCpp];
 
     // state: snapshot, title key, button key (null: no button)
     private static readonly Dictionary<string, (LocalAiSnapshot Now, string Title, string? Button)> States = new()
@@ -87,6 +105,8 @@ public sealed class LocalAiSectionTests : IDisposable
         ["panic"] = (Base() with { Panicked = true }, "local_ai_panic", "btn_start"),
         ["panic-missing"] = (Base() with { Panicked = true, SelectedInstalled = false }, "local_ai_panic", "local_ai_btn_download_fmt"),
         ["panic-stuck"] = (Base() with { Panicked = true, Engine = new(EngineState.Broken, EngineFault.CouldNotStop) }, "local_ai_broken", "btn_try_again"),
+        ["table-shipped"] = (Base(engines: Nvidia) with { SelectedInstalled = false }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
+        ["table-offload"] = (Base(engines: Nvidia, models: WithOffload, id: "qwen4-35b-unbound-exl3@12") with { SelectedInstalled = false }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
         ["in-use"] = (Base() with { InUseElsewhere = true }, "local_ai_in_use", "btn_try_again"),
     };
 
@@ -139,6 +159,14 @@ public sealed class LocalAiSectionTests : IDisposable
             Assert.Equal(now.Download is { Active: true }, Get<ProgressBar>(section, "Progress").IsVisible);
             Assert.DoesNotContain(section.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text?.Contains("local_ai_") == true);
             Picture(window, name);
+            if (name.StartsWith("table"))
+            {
+                Get<Expander>(section, "Others").IsExpanded = true;
+                window.Width = 820;
+                window.Height = 1100;
+                Dispatcher.UIThread.RunJobs();
+                Picture(window, name + "-open");
+            }
         }
         finally { window.Close(); }
         return Task.CompletedTask;
@@ -169,7 +197,7 @@ public sealed class LocalAiSectionTests : IDisposable
         {
             var (offered, others) = (Get<StackPanel>(section, "ModelList").Children, Get<StackPanel>(section, "OtherList").Children);
             var rows = now.Options.Select(o => offered.Concat(Get<StackPanel>(section, "OtherList").Children).Cast<RadioButton>()
-                .Single(r => AutomationProperties.GetName(r)!.StartsWith(o.Model.Builds.Count > 1 ? $"{o.Model.Name} ({o.Build.Engine})" : o.Model.Name))).ToList();
+                .Single(r => AutomationProperties.GetName(r)!.StartsWith(NameOf(o)))).ToList();
             Assert.False(Get<Expander>(section, "Others").IsExpanded);
             Assert.Equal(Loc.GetF("local_ai_others_fmt", others.Count), Get<Expander>(section, "Others").Header);
             Assert.Equal(now.Options.Count, rows.Count);
@@ -183,6 +211,118 @@ public sealed class LocalAiSectionTests : IDisposable
             }
         }
         finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    private static string NameOf(LocalBuildOption o) => o.Model.Builds.Count > 1
+        ? $"{o.Model.Name} ({(o.Build.Engine == LocalEngineKind.LlamaCpp ? "llama.cpp" : o.Build.Engine.ToString())})" : o.Model.Name;
+
+    private static List<RadioButton> Rows(LocalAiSection section, string list) => Get<StackPanel>(section, list).Children.Cast<RadioButton>().ToList();
+    private static List<string?> Cells(RadioButton row) => row.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+
+    [Fact]
+    public Task AModelThatOffloadsHasARowForEachCardSizeAndTheRowsStayWhenASliderMoves() => OnUi(() =>
+    {
+        string? asked = null;
+        var now = Base(engines: Nvidia, budget: 40000, models: WithOffload) with { SelectedInstalled = false };
+        var section = new LocalAiSection(_manager) { Read = preview => { asked = preview; return now; } };
+        var window = Show(section);
+        try
+        {
+            var rows = Rows(section, "ModelList");
+            List<int> Sizes() => Rows(section, "ModelList").Select(r => int.Parse(Cells(r)[0]!.Split(' ')[0])).ToList();
+            var sizes = Sizes();
+            Assert.Equal(sizes.Order(), sizes);
+            var qwen = rows.Where(r => AutomationProperties.GetName(r)!.StartsWith("Qwen4 35B Unbound v2.0 (ExLlamaV3)")).ToList();
+            Assert.Equal(["8 GB", "12 GB", "16 GB", "24 GB"], qwen.Select(r => Cells(r)[0]));
+            var at32 = now.Options.Single(o => o.Id == "qwen4-35b-unbound-exl3@8").Vram;
+            string Gb(int mib) => $"{mib / 1024.0:0.0} GB";
+            Assert.Equal([$"≈ {Gb(at32.Mib)}", $"≈ {Gb(at32.RamMib)}", $"≈ {Gb(at32.FreeRamMib)}", "36.2 GB"], Cells(qwen[0])[^4..]);
+            Assert.Contains($"{Loc.Get("local_ai_col_ram")}: {Gb(at32.RamMib)} ({Loc.Get("local_ai_estimated")})", AutomationProperties.GetName(qwen[0]));
+            Assert.Equal(["-", "-"], Cells(qwen[3])[^3..^1]);
+            Assert.Contains($"{Loc.Get("local_ai_col_ram")}: {Loc.Get("local_ai_none")}", AutomationProperties.GetName(qwen[3]));
+
+            qwen[0].IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("qwen4-35b-unbound-exl3@8", asked);
+
+            now = Base(engines: Nvidia, budget: 40000, models: WithOffload, id: asked) with { SelectedInstalled = false };
+            now = now with { Options = LocalModelPicker.Pick(WithOffload, Nvidia, 40000, 65536).Options };
+            _manager.SetReserve(1024);   // raises Changed
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(rows, Rows(section, "ModelList"));
+            Assert.Equal(sizes, Sizes());
+            Assert.Contains("≈ 12.7 GB", Cells(qwen[0]));
+            Assert.True(Get<StackPanel>(section, "RamPanel").IsVisible);
+            Assert.Equal($"{Gb(at32.RamMib)} ({Loc.Get("local_ai_estimated")})", Text(section, "RamText"));
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task TheKeyboardReachesEveryRowAndSpacePicksIt() => OnUi(() =>
+    {
+        string? asked = null;
+        var section = new LocalAiSection(_manager) { Read = p => { asked = p; return Base(engines: Nvidia, models: WithOffload, id: p) with { SelectedInstalled = false }; } };
+        var window = Show(section);
+        try
+        {
+            void Press(Key key, PhysicalKey physical) { window.KeyPress(key, RawInputModifiers.None, physical, null); window.KeyRelease(key, RawInputModifiers.None, physical, null); Dispatcher.UIThread.RunJobs(); }
+            var rows = Rows(section, "ModelList");
+            rows[0].Focus(NavigationMethod.Tab);
+            for (var i = 1; i < rows.Count; i++)
+            {
+                Press(Key.Tab, PhysicalKey.Tab);
+                Assert.Same(rows[i], window.FocusManager!.GetFocusedElement());
+            }
+            var other = rows.First(r => r.IsChecked != true);
+            other.Focus(NavigationMethod.Tab);
+            Press(Key.Space, PhysicalKey.Space);
+            Assert.True(other.IsChecked);
+            Assert.NotNull(asked);
+            Assert.Same(other, window.FocusManager!.GetFocusedElement());
+            Picture(window, "keyboard");
+
+            Rows(section, "ModelList")[^1].Focus(NavigationMethod.Tab);
+            Press(Key.Tab, PhysicalKey.Tab);
+            Press(Key.Space, PhysicalKey.Space);
+            Assert.True(Get<Expander>(section, "Others").IsExpanded);
+            Press(Key.Tab, PhysicalKey.Tab);
+            Assert.Same(Rows(section, "OtherList")[0], window.FocusManager!.GetFocusedElement());
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory, InlineData("de"), InlineData("en"), InlineData("es"), InlineData("fr"), InlineData("it"), InlineData("ja"), InlineData("ko"), InlineData("pt-BR"), InlineData("ru"), InlineData("zh-CN")]
+    public Task TheTableFitsTheNarrowestPageAt130PercentInEveryLanguage(string language) => OnUi(() =>
+    {
+        var before = LocalizationManager.Instance.CurrentLanguage;
+        LocalizationManager.Instance.SetLanguage(language);
+        var section = new LocalAiSection(_manager) { Read = _ => States["table-offload"].Now };
+        var window = Show(section);
+        try
+        {
+            Get<Expander>(section, "Others").IsExpanded = true;
+            window.Height = 1100;
+            Dispatcher.UIThread.RunJobs();
+            Picture(window, "language-" + language);
+            window.Width = 820 / 1.3;
+            Dispatcher.UIThread.RunJobs();
+            foreach (var cell in Get<StackPanel>(section, "ModelPanel").GetLogicalDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text?.Length > 0))
+            {
+                // A word wider than its column would be cut or broken in the middle.
+                var widest = cell.Text!.Split(' ').Max(word => new global::Avalonia.Media.TextFormatting.TextLayout(word,
+                    new global::Avalonia.Media.Typeface(cell.FontFamily, cell.FontStyle, cell.FontWeight), cell.FontSize, null).Width);
+                if (language is not ("ja" or "zh-CN")) Assert.True(widest <= cell.Bounds.Width + 0.5, $"{cell.Text}: {widest} in {cell.Bounds.Width}");
+            }
+        }
+        finally
+        {
+            window.Close();
+            LocalizationManager.Instance.SetLanguage(before);
+        }
         return Task.CompletedTask;
     });
 

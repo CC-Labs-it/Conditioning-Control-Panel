@@ -7,6 +7,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -22,10 +24,16 @@ public partial class LocalAiSection : UserControl
 {
     private sealed record Status(IconKind Icon, string Title, string Detail = "", string? Button = null, Action? Do = null,
         bool Quiet = false, bool Warn = false);
-    private sealed record Row(RadioButton Radio, TextBlock Detail);
+    private sealed record Row(RadioButton Radio, TextBlock[] Cells, TextBlock Recommended, TextBlock Detail);
+
+    // Fixed, so the headings, the list and the closed list line up.
+    private const string TableColumns = "60,*,90,78,90,76";
+    private static readonly string[] Headings =
+        ["local_ai_col_card", "local_ai_models", "local_ai_col_gpu", "local_ai_col_ram", "local_ai_col_free_ram", "local_ai_col_disk"];
 
     private readonly LocalAiManager _manager;
     private readonly Dictionary<string, Row> _rows = [];
+    private readonly TextBlock[][] _heads;
     private TopLevel? _topLevel;
     private IDisposable? _visibility, _watch;
     private DownloadRate? _rate;
@@ -49,6 +57,13 @@ public partial class LocalAiSection : UserControl
         _manager = manager;
         Read = manager.Snapshot;
         InitializeComponent();
+        _heads = new[] { ModelHead, OtherHead }.Select(head =>
+        {
+            var cells = NewCells(12, "TextSecondaryBrush");
+            head.Child = TableRow(cells, cells[1]);
+            head.Padding = new Thickness(25, 0, 4, 0);   // a row's radio circle and padding
+            return cells;
+        }).ToArray();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -188,7 +203,7 @@ public partial class LocalAiSection : UserControl
         var build = selected.Build;
         string? size = null;
         string Size() => size ??= Bytes(_manager.DownloadBytes(build) ?? build.DownloadBytes);
-        void Download() => _ = _manager.DownloadAsync(build.Id);
+        void Download() => _ = _manager.DownloadAsync(selected.Id);
         var (go, act) = now.SelectedInstalled ? (Loc.Get("btn_start"), (Action)Start) : (Loc.GetF("local_ai_btn_download_fmt", Size()), Download);
 
         var misfit = selected.Verdict == LocalBuildVerdict.NotEnoughVram;
@@ -200,7 +215,7 @@ public partial class LocalAiSection : UserControl
         if (now.Panicked) return new(IconKind.Prohibited, Loc.Get("local_ai_panic"), Loc.Get("local_ai_panic_detail"), go, act, Warn: true);
         if (!now.SelectedInstalled)
         {
-            if (now.Download is { Error: { } error } && now.Download.BuildId == build.Id)
+            if (now.Download is { Error: { } error } && now.Download.BuildId == selected.Id)
             {
                 var key = (error as DownloadException)?.Reason switch
                 {
@@ -250,7 +265,7 @@ public partial class LocalAiSection : UserControl
     {
         var (received, total) = (download.Progress.Received, download.Progress.Total);
         var speed = (_rate ??= new()).Add(Environment.TickCount64, received);
-        var name = now.Options.FirstOrDefault(o => o.Build.Id == download.BuildId)?.Model.Name ?? download.BuildId;
+        var name = now.Options.FirstOrDefault(o => o.Id == download.BuildId)?.Model.Name ?? download.BuildId;
         var detail = total <= 0 ? "" : Loc.GetF("local_ai_progress_fmt", Bytes(received), Bytes(total))
             + (speed is > 0 and var s ? $" ({DownloadRate.FormatRate(s)})" : "");
         return new(IconKind.ArrowDownload, download.IsEngine ? Loc.Get("local_ai_getting_engine") : Loc.GetF("local_ai_getting_fmt", name),
@@ -286,26 +301,46 @@ public partial class LocalAiSection : UserControl
         {
             ModelList.Children.Clear();
             OtherList.Children.Clear();
-            foreach (var option in now.Options) AddRow(option);
+            foreach (var option in now.Options.OrderBy(o => o.CardGb)) AddRow(option);
         }
+        // Set here, because a language change repaints but keeps the rows.
+        foreach (var cells in _heads)
+            for (var i = 0; i < cells.Length; i++) cells[i].Text = Loc.Get(Headings[i]);
+
         bool HasModel(LocalModelBuild b) => now.InstalledBuilds?.Contains(b.Id) ?? _manager.HasModel(b);
         foreach (var option in now.Options)
         {
-            if (!_rows.TryGetValue(option.Build.Id, out var row)) continue;
-            List<string> parts = [VerdictText(option, now)];
-            if (option.Build.Id == now.Recommended?.Build.Id) parts.Insert(0, Loc.Get("local_ai_recommended"));
-            parts.Add(Loc.GetF("local_ai_row_needs_fmt", Gb(option.Vram.Mib)));
-            parts.Add(HasModel(option.Build) ? Loc.Get("local_ai_downloaded") : Loc.GetF("local_ai_btn_download_fmt", Bytes(option.Build.DownloadBytes)));
-            row.Detail.Text = string.Join(" · ", parts);
+            if (!_rows.TryGetValue(option.Id, out var row)) continue;
+            List<string> notes = [VerdictText(option, now)];
+            if (HasModel(option.Build)) notes.Add(Loc.Get("local_ai_downloaded"));
+            row.Detail.Text = string.Join(" · ", notes);
+            row.Recommended.IsVisible = option.Id == now.Recommended?.Id;
+            row.Recommended.Text = Loc.Get("local_ai_recommended");
+            if (row.Recommended.IsVisible) notes.Insert(0, row.Recommended.Text);
+
+            var need = option.Vram;
+            string?[] figures = [null, null, Gb(need.Mib), need.RamMib > 0 ? Gb(need.RamMib) : null, need.RamMib > 0 ? Gb(need.FreeRamMib) : null];
+            List<string> spoken = [$"{NameOf(option)}, {string.Join(", ", notes)}", $"{Loc.Get(Headings[0])}: {option.CardGb} GB"];
+            for (var i = 2; i < figures.Length; i++)
+            {
+                row.Cells[i].Text = figures[i] == null ? "-" : need.Measured ? figures[i] : $"≈ {figures[i]}";
+                var said = figures[i] == null ? Loc.Get("local_ai_none") : need.Measured ? figures[i]! : $"{figures[i]} ({Loc.Get("local_ai_estimated")})";
+                AutomationProperties.SetName(row.Cells[i], said);
+                spoken.Add($"{Loc.Get(Headings[i])}: {said}");
+            }
+            spoken.Add($"{Loc.Get(Headings[5])}: {row.Cells[5].Text}");
+            AutomationProperties.SetName(row.Radio, string.Join(", ", spoken));
+
             row.Radio.IsEnabled = option.Verdict != LocalBuildVerdict.EngineNotAllowed;
             row.Radio.Opacity = row.Radio.IsEnabled ? 1 : 0.6;
-            row.Radio.IsChecked = option.Build.Id == now.Selected?.Build.Id;
-            AutomationProperties.SetName(row.Radio, $"{NameOf(option)}, {string.Join(", ", parts)}");
+            row.Radio.IsChecked = option.Id == now.Selected?.Id;
         }
+        EstimatedNote.IsVisible = now.Options.Any(o => !o.Vram.Measured);
 
-        // Only what runs here is on offer, plus what the user already has or picked.
-        var offered = now.Options.Where(o => o.Verdict == LocalBuildVerdict.Fits || o.Build.Id == now.Selected?.Build.Id || HasModel(o.Build))
-            .Select(o => o.Build.Id).ToHashSet();
+        // Only what runs here is on offer, plus the picked row, plus one row for a downloaded model that does not run now.
+        var running = now.Options.Where(o => o.Verdict == LocalBuildVerdict.Fits).Select(o => o.Build.Id).ToHashSet();
+        var offered = now.Options.Where(o => o.Verdict == LocalBuildVerdict.Fits || o.Id == now.Selected?.Id
+            || (o.Offload == null && !running.Contains(o.Build.Id) && HasModel(o.Build))).Select(o => o.Id).ToHashSet();
         var (shown, hidden) = (0, 0);
         foreach (var (id, row) in _rows)
         {
@@ -316,6 +351,7 @@ public partial class LocalAiSection : UserControl
             list.Children.Insert(index, row.Radio);
             if (focused) row.Radio.Focus();
         }
+        ModelHead.IsVisible = shown > 0;
         Others.IsVisible = hidden > 0;
         var header = Loc.GetF("local_ai_others_fmt", hidden);
         if (Others.Header as string != header) Others.Header = header;
@@ -324,28 +360,63 @@ public partial class LocalAiSection : UserControl
 
     private void AddRow(LocalBuildOption option)
     {
-        var name = new TextBlock { Text = NameOf(option), FontSize = 14, FontWeight = global::Avalonia.Media.FontWeight.SemiBold, TextWrapping = global::Avalonia.Media.TextWrapping.Wrap };
-        name[!TextBlock.ForegroundProperty] = this.GetResourceObservable("TextLightBrush").ToBinding();
-        var detail = new TextBlock { FontSize = 12.5, TextWrapping = global::Avalonia.Media.TextWrapping.Wrap };
-        detail[!TextBlock.ForegroundProperty] = this.GetResourceObservable("TextSecondaryBrush").ToBinding();
+        var cells = NewCells(13, "TextLightBrush");
+        cells[0].Text = $"{option.CardGb} GB";
+        cells[1].Text = NameOf(option);
+        cells[5].Text = Bytes(option.Build.DownloadBytes);
+        cells[0].FontWeight = cells[1].FontWeight = FontWeight.SemiBold;
+        var (recommended, detail) = (NewText(12, "PinkBrush"), NewText(12, "TextSecondaryBrush"));
+        recommended.FontWeight = FontWeight.Bold;
         var radio = new RadioButton
         {
-            GroupName = "LocalAiModel", Padding = new Thickness(10, 0, 0, 0), Margin = new Thickness(0, 5),
-            Content = new StackPanel { Children = { name, detail } },
+            GroupName = "LocalAiModel", Padding = new Thickness(10, 3, 4, 3), Margin = new Thickness(0, 2),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = TableRow(cells, new StackPanel { Children = { cells[1], recommended, detail } }),
         };
-        radio.IsCheckedChanged += (_, _) => { if (!_painting && radio.IsChecked == true) Pick(option.Build); };
-        _rows[option.Build.Id] = new(radio, detail);
+        radio.IsCheckedChanged += (_, _) => { if (!_painting && radio.IsChecked == true) Pick(option); };
+        _rows[option.Id] = new(radio, cells, recommended, detail);
     }
 
-    private void Pick(LocalModelBuild build)
+    private TextBlock[] NewCells(double size, string brush) => Headings.Select(_ => NewText(size, brush)).ToArray();
+
+    private TextBlock NewText(double size, string brush)
     {
-        _preview = _manager.HasModel(build) ? null : build.Id;
-        if (_preview == null) _manager.Choose(build.Id);
+        var text = new TextBlock { FontSize = size, TextWrapping = TextWrapping.Wrap };
+        text[!TextBlock.ForegroundProperty] = this.GetResourceObservable(brush).ToBinding();
+        return text;
+    }
+
+    private static Grid TableRow(TextBlock[] cells, Control model)
+    {
+        var grid = new Grid { ColumnDefinitions = new(TableColumns) };
+        for (var i = 0; i < cells.Length; i++)
+        {
+            var cell = i == 1 ? model : cells[i];
+            Grid.SetColumn(cell, i);
+            if (i > 1) (cells[i].TextAlignment, cell.Margin) = (TextAlignment.Right, new Thickness(10, 0, 0, 0));
+            grid.Children.Add(cell);
+        }
+        return grid;
+    }
+
+    private void Pick(LocalBuildOption option)
+    {
+        _preview = _manager.HasModel(option.Build) ? null : option.Id;
+        if (_preview == null) _manager.Choose(option.Id);
         Queue();
     }
 
     /// <summary>A model with two builds shows which engine each one is for.</summary>
-    private static string NameOf(LocalBuildOption o) => o.Model.Builds.Count > 1 ? $"{o.Model.Name} ({o.Build.Engine})" : o.Model.Name;
+    private static string NameOf(LocalBuildOption o) => o.Model.Builds.Count > 1
+        ? $"{o.Model.Name} ({EngineLabel(o.Build.Engine)})" : o.Model.Name;
+
+    private static string EngineLabel(LocalEngineKind engine) => engine switch
+    {
+        LocalEngineKind.LlamaCpp => "llama.cpp",
+        LocalEngineKind.ExLlamaV3 => "ExLlamaV3",
+        LocalEngineKind.Basalt => "Basalt",
+        _ => engine.ToString(),
+    };
 
     private static string VerdictText(LocalBuildOption option, LocalAiSnapshot now) => Loc.Get(option.Verdict switch
     {
@@ -374,7 +445,9 @@ public partial class LocalAiSection : UserControl
         if (now is not { Selected: { } selected, Vram: { } vram }) return;
         string Marked(string figure, bool estimated) => $"{figure} ({Loc.Get(estimated ? "local_ai_estimated" : "local_ai_measured")})";
         NeedsText.Text = Marked(Gb(vram.NeededMib), vram.NeededEstimated);
-        ExtraText.Text = Gb(vram.NeededMib - selected.Build.VramAt(LocalAiManager.MinContext).Mib);
+        RamPanel.IsVisible = vram.RamMib > 0;
+        RamText.Text = Marked(Gb(vram.RamMib), vram.NeededEstimated);
+        ExtraText.Text = Gb(vram.NeededMib - selected.VramAt(LocalAiManager.MinContext).Mib);
         LeftText.Text = vram.LeftMib switch
         {
             null => Loc.Get("local_ai_unknown"),
