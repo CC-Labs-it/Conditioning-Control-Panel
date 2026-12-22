@@ -1357,18 +1357,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     {
                         SkiaSharp.SKImageInfo info;
                         int frameCount;
+                        bool turned;
                         using (var codec = SkiaSharp.SKCodec.Create(path))
                         {
                             if (codec is null) { LogDecodeFailure(path, "Unsupported or corrupt image"); continue; }
                             info = codec.Info;
                             frameCount = codec.FrameCount;
+                            turned = ImageOrientation.SwapsAxes(codec.EncodedOrigin);
                         }
                         if (info.Width <= 0 || info.Height <= 0) continue;
+                        var animated = frameCount > 1 && FlashFrames.IsSourceWithinGuard(info.Width, info.Height);
+                        // Only stills are turned upright, so only they are placed by their upright size.
+                        var (w, h) = turned && !animated ? (info.Height, info.Width) : (info.Width, info.Height);
                         var screen = leadTurn ? lead!.Value.Screen : screens[targets[Rng.Next(targets.Length)]];
-                        var rect = peripheral ? PlacePeripheral(screen.Bounds, info.Width, info.Height, Rng)
-                            : Place(screen.Bounds, screen.Scaling, info.Width, info.Height, s, Rng, occupied, size);
+                        var rect = peripheral ? PlacePeripheral(screen.Bounds, w, h, Rng)
+                            : Place(screen.Bounds, screen.Scaling, w, h, s, Rng, occupied, size);
                         if (leadTurn) rect = AtBubble(rect, screen.Bounds, lead!.Value.Request.X, lead!.Value.Request.Y);
-                        Bitmap? bmp = frameCount > 1 && FlashFrames.IsSourceWithinGuard(info.Width, info.Height)
+                        Bitmap? bmp = animated
                             ? DecodeAnimated(path, rect, decodeMax, cancellationToken, PictureDecodeBudget, left)
                             : null;
                         bmp ??= DecodeStill(path, info.Width, info.Height, rect, decodeMax, cancellationToken, left);
@@ -1483,7 +1488,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     bmp.Dispose();
                     cancellationToken.ThrowIfCancellationRequested();
                 }
-                return bmp;
+                using var codec = SkiaSharp.SKCodec.Create(path);
+                return codec == null ? bmp : Helpers.UprightBitmap.From(bmp, codec.EncodedOrigin);
             }, cancellationToken, maxWait);
     }
 }

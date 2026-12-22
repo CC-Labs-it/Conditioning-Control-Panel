@@ -204,10 +204,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     using var thin = h > w ? Bitmap.DecodeToWidth(stream, 1) : Bitmap.DecodeToHeight(stream, 1);
                     var size = h > w ? new PixelSize(1, target) : new PixelSize(target, 1);
-                    return (new() { thin.CreateScaledBitmap(size) }, 0, false);
+                    return (new() { Helpers.UprightBitmap.From(thin.CreateScaledBitmap(size), codec.EncodedOrigin) }, 0, false);
                 }
                 var still = h > w ? Bitmap.DecodeToHeight(stream, target) : Bitmap.DecodeToWidth(stream, target);
-                return (new() { still }, 0, false);
+                return (new() { Helpers.UprightBitmap.From(still, codec.EncodedOrigin) }, 0, false);
             }
             catch (Exception ex) { Log.Debug("Tease face decode: {E}", ex.Message); return (new(), 0, false); }
         }

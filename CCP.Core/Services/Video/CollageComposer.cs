@@ -306,7 +306,8 @@ namespace ConditioningControlPanel.Services.WallpaperEngine
 
                 var still = new SKBitmap(info);
                 var res = codec.GetPixels(info, still.GetPixels());
-                if (res == SKCodecResult.Success || res == SKCodecResult.IncompleteInput) return still;
+                if (res == SKCodecResult.Success || res == SKCodecResult.IncompleteInput)
+                    return ImageOrientation.Upright(still, codec.EncodedOrigin);
                 still.Dispose();
                 return SafeDecode(path);
             }

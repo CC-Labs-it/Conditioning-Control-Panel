@@ -1157,8 +1157,7 @@ public sealed class WebAssetServer : IDisposable
         if (srcW <= 0 || srcH <= 0) return null;
 
         var origin = codec.EncodedOrigin;
-        bool swapsAxes = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop
-            or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+        bool swapsAxes = ImageOrientation.SwapsAxes(origin);
         int natW = swapsAxes ? srcH : srcW;
         int natH = swapsAxes ? srcW : srcH;
         string aspect = ((double)natW / natH).ToString("0.####", CultureInfo.InvariantCulture);
@@ -1177,7 +1176,7 @@ public sealed class WebAssetServer : IDisposable
         {
             canvas.Clear(AtlasCabinetBackground);
             canvas.Save();
-            ApplyOriginTransform(canvas, origin, tilePx, tilePx);
+            ImageOrientation.ApplyTransform(canvas, origin, tilePx, tilePx);
             using var img = SKImage.FromBitmap(decoded);
             var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
             canvas.DrawImage(img, SKRect.Create(0, 0, tilePx, tilePx), sampling);
@@ -1186,39 +1185,6 @@ public sealed class WebAssetServer : IDisposable
                 DrawScrolllerCreditStrip(canvas, SKRect.Create(0, 0, tilePx, tilePx));
         }
         return EncodeAtlasBitmap(tile, frames: 1, cols: 1, fps: 0, aspect: aspect, tilePx: tilePx);
-    }
-
-    static void ApplyOriginTransform(SKCanvas canvas, SKEncodedOrigin origin, float w, float h)
-    {
-        switch (origin)
-        {
-            case SKEncodedOrigin.TopRight:
-                canvas.Scale(-1, 1, w * 0.5f, h * 0.5f);
-                break;
-            case SKEncodedOrigin.BottomRight:
-                canvas.RotateDegrees(180, w * 0.5f, h * 0.5f);
-                break;
-            case SKEncodedOrigin.BottomLeft:
-                canvas.Scale(1, -1, w * 0.5f, h * 0.5f);
-                break;
-            case SKEncodedOrigin.LeftTop:
-                canvas.Scale(-1, 1);
-                canvas.RotateDegrees(90);
-                break;
-            case SKEncodedOrigin.RightTop:
-                canvas.Translate(w, 0);
-                canvas.RotateDegrees(90);
-                break;
-            case SKEncodedOrigin.RightBottom:
-                canvas.Translate(w, h);
-                canvas.Scale(-1, 1);
-                canvas.RotateDegrees(270);
-                break;
-            case SKEncodedOrigin.LeftBottom:
-                canvas.Translate(0, h);
-                canvas.RotateDegrees(270);
-                break;
-        }
     }
 
     static RaceAtlasEntry? DecodeAnimatedAtlas(SKCodec codec, int srcW, int srcH, string aspect, int tilePx, int totalFrames, bool isScrolller, CancellationToken ct)
