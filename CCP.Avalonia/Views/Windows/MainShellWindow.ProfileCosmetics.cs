@@ -12,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -75,7 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var page = ProfilePageIfCreated;
                 if (page?.FindControl<ItemsControl>("ProfilePinnedShowcase")?.ItemsSource is not System.Collections.IEnumerable source) return;
                 var ids = source.OfType<ProfileAchievementTile>().Select(t => t.Id).ToList();
-                if (ids.Count > 0) PaintPins(page, ids);
+                if (ids.Count > 0) { PaintPins(page, ids); RefreshMemberPlate(); }
             }
             catch (Exception ex) { Log.Debug("RefreshShowcasePinArt: {E}", ex.Message); }
         }
@@ -190,13 +191,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void PaintPins(DiscordTabView page, List<string> pinnedIds)
         {
+            var accent = ProfilePlate.AccentFor(_visibleLook);
             var tiles = new List<ProfileAchievementTile>();
             foreach (var id in pinnedIds)
             {
                 if (!Achievement.All.TryGetValue(id, out var achievement)) continue;
-                var art = ModArt.TryLoad($"achievements/{achievement.ImageName}", 176);
-                if (art != null) tiles.Add(new ProfileAchievementTile(id, CoreMods.MakeModAware(achievement.TitleName), art));
+                var art = ModArt.FirstOf(new[] { $"achievements/{achievement.ImageName}" }, 160);
+                if (art != null) tiles.Add(new ProfileAchievementTile(id, CoreMods.MakeModAware(achievement.TitleName), ProfileBadge.For(art, accent)));
             }
+            page.PinBoard.BorderBrush = new SolidColorBrush(Color.FromArgb(132, accent.R, accent.G, accent.B));
+            page.PinBoard.Background = new SolidColorBrush(Color.FromArgb(24, accent.R, accent.G, accent.B));
             page.PinBoard.IsVisible = tiles.Count > 0;
             if (page.FindControl<ItemsControl>("ProfilePinnedShowcase") is { } pins)
                 pins.ItemsSource = tiles.Count > 0 ? tiles : null;

@@ -109,6 +109,19 @@ public class ProfilePlateTests
                 await Proof(editor, "studio-wardrobe");
             }
             finally { editor.Close(); }
+            var shelf = ProfileStudioDraft.FileFor(directory, "test-fixture");
+            ProfileStudioRecovery.Store(shelf, vault);
+            var recovered = new ProfileCustomizeDialog(control, null, displayName: "Unit_042", level: "42", shelfFile: shelf);
+            try
+            {
+                recovered.Show();
+                await Proof(recovered, "recovery");
+            }
+            finally
+            {
+                recovered.Close();
+                ProfileStudioRecovery.Remove(shelf, ProfileStudioRecovery.Read(shelf)!.Version);
+            }
             var main = new MainShellWindow { Width = 1366, Height = 768 };
             try
             {
@@ -117,6 +130,8 @@ public class ProfilePlateTests
                 main.ProfilePage!.DisplayOwnProfile();
                 main.ApplyViewedProfileWardrobe(arcade);
                 await Proof(main, "home");
+                main.ApplyViewedProfileWardrobe(null);
+                await Proof(main, "neutral");
                 main.SetProfileViewingSelf(false);
                 Assert.False(main.ProfilePage.FindControl<Button>("BtnProfileShare")!.IsVisible);
                 main.ApplyViewedProfileWardrobe(control);

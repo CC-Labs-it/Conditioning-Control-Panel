@@ -2388,6 +2388,8 @@
   "profile_studio_share": "共有カード",
   "profile_studio_save": "スタイルを保存",
   "profile_studio_redo": "やり直す",
+  "profile_studio_recovery": "未同期のスタイル",
+  "profile_studio_recovery_hint": "カードを選択して試着し、保存するとプロフィールに反映されます。",
   "profile_studio_looks": "マイスタイル",
   "profile_studio_store": "この端末に保存",
   "profile_studio_anonymous": "匿名",

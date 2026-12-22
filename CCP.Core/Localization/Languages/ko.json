@@ -2388,6 +2388,8 @@
   "profile_studio_share": "공유 카드",
   "profile_studio_save": "스타일 저장",
   "profile_studio_redo": "다시 실행",
+  "profile_studio_recovery": "동기화되지 않은 스타일",
+  "profile_studio_recovery_hint": "카드를 선택해 미리 본 후 저장하면 프로필에 적용됩니다.",
   "profile_studio_looks": "내 스타일",
   "profile_studio_store": "이 기기에 저장",
   "profile_studio_anonymous": "익명",

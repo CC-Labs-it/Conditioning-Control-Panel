@@ -2388,6 +2388,8 @@
   "profile_studio_share": "Teilkarte",
   "profile_studio_save": "Look speichern",
   "profile_studio_redo": "Wiederholen",
+  "profile_studio_recovery": "Nicht synchronisierter Look",
+  "profile_studio_recovery_hint": "Wähle die Karte zum Anprobieren aus und speichere den Look, um ihn für dein Profil zu übernehmen.",
   "profile_studio_looks": "Meine Looks",
   "profile_studio_store": "Auf diesem Gerät speichern",
   "profile_studio_anonymous": "Anonym",

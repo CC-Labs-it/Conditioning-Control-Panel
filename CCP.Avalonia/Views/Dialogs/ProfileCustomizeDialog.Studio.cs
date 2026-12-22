@@ -37,6 +37,7 @@ public partial class ProfileCustomizeDialog
             _shelfUnavailable = true;
         }
 
+        if (_history.Recovery != null) _section = "looks";
         AddSection("banner", IconKind.Image, BannerHost, "profile_customize_banner");
         AddSection("avatar", IconKind.Person, AvatarSection, "profile_customize_avatar");
         AddSection("frame", IconKind.Circle, FrameSection, "label_frames");
@@ -101,6 +102,7 @@ public partial class ProfileCustomizeDialog
         ItemScroll.Offset = default;
         PaintTabs();
         if (id == "looks") ShowShelf();
+        if (id == "pins") RefreshBadgeSamples();
     }
 
     internal void SetPreview(string id)
@@ -111,10 +113,7 @@ public partial class ProfileCustomizeDialog
         ShowPreview();
     }
 
-    private Color AccentColor => Color.Parse(_draft.Accent ?? (ProfilePlate.ThemeFor(_draft.BannerId) switch
-    {
-        "control" => "#60FBFF", "vault" => "#FFCF79", _ => "#FF88C4"
-    }));
+    private Color AccentColor => ProfilePlate.AccentFor(_draft);
 
     private void PaintTabs()
     {
@@ -184,8 +183,8 @@ public partial class ProfileCustomizeDialog
         Paint(_frameTiles, _draft.FrameId);
         Paint(_bannerTiles, _draft.BannerId);
         Paint(_accentTiles, _draft.Accent);
-        if (_frameTiles[NoneKey].Child is Grid stage && stage.Children.OfType<Image>().FirstOrDefault() is { } ring)
-            ring.Source = ProfilePlate.ThemeFor(_draft.BannerId) is { } theme ? ProfilePlate.StudioImage(theme + "-ring") : null;
+        RefreshFrameSamples(accent);
+        if (_section == "pins") RefreshBadgeSamples();
         ShowScenes(accent);
         if (_section == "looks") ShowShelf();
 
@@ -193,6 +192,38 @@ public partial class ProfileCustomizeDialog
         {
             foreach (var (key, tile) in tiles)
                 tile.BorderBrush = key == (selected ?? NoneKey) ? accent : IdleBorder;
+        }
+    }
+
+    private void RefreshBadgeSamples()
+    {
+        var ink = AccentColor;
+        foreach (var tile in _pinTiles.Values)
+            if (tile.Child is Grid grid && grid.Children[0] is Image { Tag: global::Avalonia.Media.Imaging.Bitmap art } image)
+                image.Source = ProfileBadge.For(art, ink);
+    }
+
+    private void RefreshFrameSamples(SolidColorBrush accent)
+    {
+        if (_sceneRing == null) return;
+        _sceneRing.Source = ProfilePlate.ThemeFor(_draft.BannerId) is { } theme ? ProfilePlate.StudioImage(theme + "-ring") : null;
+        var picture = ProfilePlate.PortraitFor(_draft, _draft.AvatarId == null ? _editorAvatar : null);
+        var c = accent.Color;
+        var image = picture == null ? null : new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+        var ground = Brush.Parse("#101827");
+        var selected = new SolidColorBrush(Color.FromArgb(45, c.R, c.G, c.B));
+        foreach (var (key, tile) in _frameTiles)
+        {
+            var active = key == (_draft.FrameId ?? NoneKey);
+            var portrait = _framePortraits[key];
+            portrait.Width = portrait.Height = key == NoneKey && _sceneRing.Source != null ? 61 : 69;
+            portrait.Background = image ?? (IBrush)ground;
+            portrait.BorderBrush = active ? accent : IdleBorder;
+            portrait.Child = picture != null ? null : new IconGlyph { Kind = IconKind.Person, Size = 34, Foreground = Muted };
+            tile.Background = active ? selected : ground;
+            var mark = _frameMarks[key];
+            mark.IsVisible = active || Equals(tile.Tag, "locked");
+            mark.Background = active ? accent : ground;
         }
     }
 
@@ -207,14 +238,15 @@ public partial class ProfileCustomizeDialog
 
     private void ShowScenes(IBrush accent)
     {
-        var group = CosmeticsPool.FindBanner(_draft.BannerId ?? "bambi_arcade")?.Group;
-        var scenes = CosmeticsPool.Banners.Where(b => b.Group == group && _bannerTiles.ContainsKey(b.Id))
+        var group = _draft.BannerId == null ? null : CosmeticsPool.FindBanner(_draft.BannerId)?.Group;
+        var scenes = CosmeticsPool.Banners.Where(b => _bannerTiles.ContainsKey(b.Id)
+            && (group == null ? ProfilePlate.ThemeFor(b.Id) != null : b.Group == group))
             .OrderBy(b => b.Id == "drone_bay" ? 0 : b.Id == "drone_control" ? 1 : 2).Take(3).ToArray();
         Scenes.Children.Clear();
         for (int i = 0; i < scenes.Length; i++)
         {
             var scene = scenes[i];
-            var active = scene.Id == (_draft.BannerId ?? "bambi_arcade");
+            var active = scene.Id == _draft.BannerId;
             var content = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
             content.Children.Add(new Border
             {
@@ -250,6 +282,20 @@ public partial class ProfileCustomizeDialog
     {
         BtnStore.IsEnabled = !_shelfUnavailable && _history.CanStore(_draft);
         SavedLooks.Children.Clear();
+        if (_history.Recovery is { } recovery)
+        {
+            SavedLooks.Children.Add(new TextBlock
+            {
+                Text = Loc.Get("profile_studio_recovery"), Foreground = new SolidColorBrush(AccentColor),
+                FontSize = 16, FontWeight = FontWeight.Bold
+            });
+            AddLook(SavedLooks, recovery, recoveryCopy: true);
+            SavedLooks.Children.Add(new TextBlock
+            {
+                Text = Loc.Get("profile_studio_recovery_hint"), Foreground = Muted, FontSize = 12,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10)
+            });
+        }
         for (int i = 0; i < _history.Shelf.Length; i++)
             AddLook(SavedLooks, _history.Shelf[i], i);
 
@@ -274,17 +320,17 @@ public partial class ProfileCustomizeDialog
         }
     }
 
-    private void AddLook(StackPanel host, ProfileCosmetics look, int slot = -1)
+    private void AddLook(StackPanel host, ProfileCosmetics look, int slot = -1, bool recoveryCopy = false)
     {
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var card = new ProfilePlate { IsHitTestVisible = false };
         card.ShowLook(look, _name, _level);
         var apply = new Button
         {
-            Content = card, Height = slot >= 0 ? 85 : 96, Padding = new Thickness(2),
+            Content = card, Height = slot >= 0 || recoveryCopy ? 85 : 96, Padding = new Thickness(2),
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
-        var label = CosmeticsPool.FindBanner(look.BannerId)?.Name ?? Loc.Get("tab_profile");
+        var label = recoveryCopy ? Loc.Get("profile_studio_recovery") : CosmeticsPool.FindBanner(look.BannerId)?.Name ?? Loc.Get("tab_profile");
         AutomationProperties.SetName(apply, label);
         ToolTip.SetTip(apply, label);
         apply.Click += (_, _) =>
@@ -293,7 +339,7 @@ public partial class ProfileCustomizeDialog
             RecordDraft();
         };
         row.Children.Add(apply);
-        if (slot >= 0)
+        if (slot >= 0 || recoveryCopy)
         {
             var remove = new Button
             {
@@ -304,7 +350,8 @@ public partial class ProfileCustomizeDialog
             AutomationProperties.SetName(remove, Loc.Get("btn_delete") + " " + label);
             remove.Click += (_, _) =>
             {
-                _history.Remove(slot);
+                if (recoveryCopy) _history.RemoveRecovery();
+                else _history.Remove(slot);
                 RecordDraft();
             };
             Grid.SetColumn(remove, 1);

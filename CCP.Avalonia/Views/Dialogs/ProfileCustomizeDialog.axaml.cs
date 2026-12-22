@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -131,7 +132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 
         private void BuildBanners()
         {
-            _bannerHost.Children.Add(BuildBannerTile(NoneKey, Loc.Get("label_default"), SceneBrush("bambi_arcade")));
+            _bannerHost.Children.Add(BuildBannerTile(NoneKey, Loc.Get("label_default"), ProfilePlate.NeutralGround()));
 
             foreach (var banner in CosmeticsPool.Banners)
             {
@@ -243,6 +244,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 tile.BorderBrush = id == key ? SelectedBorder : IdleBorder;
         }
 
+        private readonly Dictionary<string, Border> _framePortraits = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Border> _frameMarks = new(StringComparer.Ordinal);
+        private Image? _sceneRing;
         private readonly Dictionary<string, Border> _frameTiles = new(StringComparer.Ordinal);
 
         // WPF 7.4.4: a gift is never sold, so it is listed only for an account that holds it, never locked.
@@ -251,7 +255,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         {
             if (Platform.PrizeOwnership.IsGranted(item.Grant)) return;
             tile.Tag = "locked";
-            tile.Opacity = 0.45;
+            tile.Opacity = item.IsFrame ? 1 : .45;
             tile.Cursor = new Cursor(StandardCursorType.Arrow);
             ToolTip.SetTip(tile, Loc.Get(item.NameKey) + Environment.NewLine + Loc.Get("shop_locked_in_counter"));
         }
@@ -259,7 +263,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         private void BuildFrames()
         {
             var host = this.FindControl<WrapPanel>("FrameHost")!;
-            Add(NoneKey, Loc.Get("profile_customize_none"), null, null);
+            Add(NoneKey, Loc.Get("label_default"), null, null);
             foreach (var item in ShopCosmeticsRegistry.Frames)
                 // Shop previews preserve the established frame animation.
                 if (!HiddenGift(item) && ModArt.ShopFrame(item.Id, 122) is { } art) Add(item.Id, Loc.Get(item.NameKey), art, item);
@@ -268,24 +272,44 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 
             void Add(string key, string label, IImage? art, ShopProfileItem? item)
             {
-                var stage = new Grid { Margin = new Thickness(6), IsHitTestVisible = false };
-                stage.Children.Add(new Border { Width = 76, Height = 76, CornerRadius = new CornerRadius(38), Background = TileBg });
-                if (art != null)
+                var locked = item != null && !Platform.PrizeOwnership.IsGranted(item.Grant);
+                var stage = new Grid { Margin = new Thickness(5, 5, 5, 3), IsHitTestVisible = false,
+                    RowDefinitions = new RowDefinitions("*,Auto") };
+                var portrait = new Border
                 {
-                    var img = new Image { Source = art, Stretch = Stretch.Uniform };
-                    // WPF :254-256: a drawn frame moves in the picker too (the shared beat, only while the dialog is up and active).
-                    ProfileFrameArt.Attach(img, key, 122);
-                    stage.Children.Add(img);
-                }
-                else stage.Children.Add(new Image { Name = "DefaultRing", Stretch = Stretch.Uniform });
-                if (item != null && !Platform.PrizeOwnership.IsGranted(item.Grant))
-                    stage.Children.Add(new IconGlyph { Kind = IconKind.LockClosed, Foreground = Brushes.White, Size = 16,
-                        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });
-                var tile = new Border { Width = 134, Height = 112, Margin = new Thickness(0, 0, 7, 7),
-                    CornerRadius = new CornerRadius(8), Background = Brushes.Transparent,
-                    BorderBrush = IdleBorder, BorderThickness = new Thickness(2), Child = stage,
-                    Cursor = new Cursor(StandardCursorType.Hand) };
+                    Width = 70, Height = 70, CornerRadius = new CornerRadius(40), ClipToBounds = true,
+                    BorderThickness = new Thickness(1), BorderBrush = IdleBorder
+                };
+                _framePortraits[key] = portrait;
+                stage.Children.Add(portrait);
+                var image = new Image { Source = art, Stretch = Stretch.Uniform };
+                if (art != null) ProfileFrameArt.Attach(image, key, 122);
+                else _sceneRing = image;
+                stage.Children.Add(image);
+                var mark = new Border
+                {
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                    Width = 19, Height = 19, CornerRadius = new CornerRadius(10), Background = Brush.Parse("#EE121B29"),
+                    BorderThickness = new Thickness(1), BorderBrush = IdleBorder,
+                    Child = new IconGlyph { Kind = locked ? IconKind.LockClosed : IconKind.Checkmark,
+                        Foreground = locked ? Brushes.White : Brushes.Black, Size = 13 }
+                };
+                stage.Children.Add(mark);
+                _frameMarks[key] = mark;
+                var caption = new TextBlock
+                {
+                    Text = label, FontSize = 12, FontWeight = FontWeight.SemiBold,
+                    TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = locked ? Muted : Brushes.White, Margin = new Thickness(1, 2, 1, 1)
+                };
+                Grid.SetRow(caption, 1);
+                stage.Children.Add(caption);
+                var tile = new Border { Width = 134, Height = 125, Margin = new Thickness(0, 0, 7, 7),
+                    CornerRadius = new CornerRadius(12), BorderBrush = IdleBorder, BorderThickness = new Thickness(2),
+                    Child = stage, Cursor = new Cursor(StandardCursorType.Hand) };
                 ToolTip.SetTip(tile, label);
+                global::Avalonia.Automation.AutomationProperties.SetName(tile, locked
+                    ? label + " • " + Loc.Get("shop_locked_in_counter") : label);
                 Clickable(tile, () => SelectFrame(key));
                 if (item != null) LockShopTile(tile, item);
                 _frameTiles[key] = tile;
@@ -450,7 +474,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var content = new Grid();
             content.Children.Add(new Image
             {
-                Source = art,
+                Source = art, Tag = art,
                 Stretch = Stretch.Uniform,
                 Margin = new Thickness(5),
                 IsHitTestVisible = false
@@ -769,16 +793,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 
         private void BtnReset_Click()
         {
-            SelectBanner(NoneKey);
-            SelectAccent(NoneKey);
-            SelectTitle(NoneKey);
-            _draft.PinnedAchievements.Clear();
-            RefreshPinVisuals();
-            _draft.AvatarDeco = null;
-            _draft.Charms.Clear();
-            _draft.DecoTransform = null;
-            _draft.CharmTransforms = null;
-            RefreshWardrobeVisuals();
+            _draft = new ProfileCosmetics();
             RecordDraft();
         }
     }

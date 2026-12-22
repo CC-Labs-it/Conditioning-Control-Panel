@@ -3469,6 +3469,8 @@
   "profile_studio_share": "Share card",
   "profile_studio_save": "Save look",
   "profile_studio_redo": "Redo",
+  "profile_studio_recovery": "Unsynced look",
+  "profile_studio_recovery_hint": "Select the card to try it on. Save look applies it to your profile.",
   "profile_studio_looks": "My looks",
   "profile_studio_store": "Save on this device",
   "profile_studio_anonymous": "Anonymous",

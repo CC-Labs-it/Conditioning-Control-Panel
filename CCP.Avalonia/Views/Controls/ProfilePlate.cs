@@ -33,10 +33,26 @@ public sealed class ProfilePlate : UserControl
 
     internal static string? ThemeFor(string? banner) => banner switch
     {
-        "bambi_arcade" or null => "arcade",
+        "bambi_arcade" => "arcade",
         "drone_control" => "control",
         "lock_vault" => "vault",
         _ => null
+    };
+
+    internal static Color AccentFor(ProfileCosmetics c) => Color.Parse(c.Accent ?? (ThemeFor(c.BannerId) switch
+    {
+        "control" => "#48F3EE", "vault" => "#FFD18D", "arcade" => "#FF8DC9",
+        _ => c.BannerId == null ? "#B7C7E4" : "#F49AD1"
+    }));
+
+    internal static IBrush NeutralGround() => new LinearGradientBrush
+    {
+        StartPoint = RelativePoint.TopLeft, EndPoint = RelativePoint.BottomRight,
+        GradientStops =
+        {
+            new GradientStop(Color.Parse("#273A54"), 0), new GradientStop(Color.Parse("#111828"), .49),
+            new GradientStop(Color.Parse("#445E85"), 1)
+        }
     };
 
     internal static Bitmap? StudioImage(string id)
@@ -92,6 +108,19 @@ public sealed class ProfilePlate : UserControl
         return (204 - diameter / 2, 192 - diameter / 2, diameter);
     }
 
+    internal static IImageBrushSource? PortraitFor(ProfileCosmetics c, IImageBrushSource? photo)
+    {
+        if (photo != null) return photo;
+        if (ModArt.AvatarPreset(c.AvatarId) is { } picture) return picture;
+        return ThemeFor(c.BannerId) switch
+        {
+            "control" => ModArt.AvatarPreset("avatar_drone_3"),
+            "vault" => ModArt.AvatarPreset("avatar_circe_1"),
+            "arcade" => ModArt.AvatarPreset("avatar_bambi_3"),
+            _ => null
+        };
+    }
+
     public void ShowLook(ProfileCosmetics cosmetics, string name, string level, IImageBrushSource? photo = null,
         bool compact = false) => Compose(cosmetics, name, level, photo, compact, true);
 
@@ -107,7 +136,7 @@ public sealed class ProfilePlate : UserControl
         _surface.Height = height;
         var theme = ThemeFor(c.BannerId);
         var scene = theme == null ? null : StudioImage(theme);
-        var accent = Ink(c.Accent ?? (theme switch { "control" => "#60FBFF", "vault" => "#FFCF79", _ => "#FF88C4" }));
+        var accent = new SolidColorBrush(AccentFor(c));
         var face = theme switch
         {
             "control" => AppFonts.UiSansBlack,
@@ -117,14 +146,30 @@ public sealed class ProfilePlate : UserControl
         var ground = new Border
         {
             Background = scene != null ? new ImageBrush(scene) { Stretch = vertical ? Stretch.UniformToFill : Stretch.Fill, AlignmentX = AlignmentX.Right }
-                : ModArt.Banner(c.BannerId, 1500, AlignmentY.Top) ?? Ink("#221531"),
+                : c.BannerId == null ? NeutralGround() : ModArt.Banner(c.BannerId, 1500, AlignmentY.Top) ?? Ink("#221531"),
             CornerRadius = new CornerRadius(scene == null ? 28 : 0),
             BorderBrush = accent, BorderThickness = new Thickness(scene == null ? 4 : 0)
         };
         Place(ground, 0, 0, width, vertical ? height * .63 : height, "banner");
+        if (c.BannerId == null)
+        {
+            var orbit = new Canvas { ClipToBounds = true };
+            foreach (var orbitSize in new[] { 146, 230, 334, 466, 624 })
+            {
+                var curve = new global::Avalonia.Controls.Shapes.Ellipse
+                {
+                    Width = orbitSize, Height = orbitSize, StrokeThickness = 2,
+                    Stroke = accent, Opacity = orbitSize == 334 ? .46 : .17
+                };
+                Canvas.SetLeft(curve, width * .872 - orbitSize / 2);
+                Canvas.SetTop(curve, height * .37 - orbitSize / 2);
+                orbit.Children.Add(curve);
+            }
+            Place(orbit, 0, 0, width, vertical ? height * .63 : height);
+        }
         if (vertical)
         {
-            var color = Color.Parse(theme switch { "control" => "#061721", "vault" => "#210911", _ => "#260E23" });
+            var color = Color.Parse(theme switch { "control" => "#061721", "vault" => "#210911", null when c.BannerId == null => "#111828", _ => "#260E23" });
             Place(new Border
             {
                 Background = new LinearGradientBrush
@@ -154,9 +199,7 @@ public sealed class ProfilePlate : UserControl
         var dx = vertical ? width / 2 - 204 : 0;
         left += dx;
         top += inset;
-        var picture = photo ?? ModArt.AvatarPreset(c.AvatarId);
-        if (picture == null && theme != null)
-            picture = ModArt.AvatarPreset(theme switch { "control" => "avatar_drone_3", "vault" => "avatar_circe_1", _ => "avatar_bambi_3" });
+        var picture = PortraitFor(c, photo);
 
         var portrait = new AdornedAvatar
         {
@@ -173,9 +216,9 @@ public sealed class ProfilePlate : UserControl
         {
             var stamp = new Border
             {
-                Background = Ink(theme == "vault" ? "#701227" : theme == "control" ? "#0C2632" : "#56213B"),
+                Background = Ink(theme == "vault" ? "#701227" : theme == "control" || c.BannerId == null ? "#0C2632" : "#56213B"),
                 CornerRadius = new CornerRadius(theme == "control" ? 8 : 32),
-                BorderBrush = Ink(theme == "control" ? "#ADF9FF" : "#FFCE71"), BorderThickness = new Thickness(4),
+                BorderBrush = Ink(theme == "control" || c.BannerId == null ? "#B7DDF2" : "#FFCE71"), BorderThickness = new Thickness(4),
                 Child = Label(level, AppFonts.UiSansBlack, 34, Ink("#FFF3D7")), Padding = new Thickness(5, 0)
             };
             Place(stamp, 267 + dx, 261 + inset, 83, 60, "frame");
@@ -202,7 +245,7 @@ public sealed class ProfilePlate : UserControl
                 var img = new Border
                 {
                     Width = 79, Height = 79, CornerRadius = new CornerRadius(18),
-                    Background = new ImageBrush(icon) { Stretch = Stretch.UniformToFill },
+                    Background = new ImageBrush(ProfileBadge.For(icon, accent.Color)) { Stretch = Stretch.UniformToFill },
                     BorderThickness = new Thickness(1.7), BorderBrush = accent
                 };
                 ToolTip.SetTip(img, CoreMods.MakeModAware(a.TitleName));

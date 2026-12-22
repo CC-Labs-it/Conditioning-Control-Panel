@@ -2388,6 +2388,8 @@
   "profile_studio_share": "Tarjeta para compartir",
   "profile_studio_save": "Guardar estilo",
   "profile_studio_redo": "Rehacer",
+  "profile_studio_recovery": "Estilo sin sincronizar",
+  "profile_studio_recovery_hint": "Selecciona la tarjeta para probar el estilo y guárdalo para aplicarlo a tu perfil.",
   "profile_studio_looks": "Mis estilos",
   "profile_studio_store": "Guardar en este dispositivo",
   "profile_studio_anonymous": "Anónimo",

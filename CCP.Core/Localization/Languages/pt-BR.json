@@ -2388,6 +2388,8 @@
   "profile_studio_share": "Cartão para compartilhar",
   "profile_studio_save": "Salvar visual",
   "profile_studio_redo": "Refazer",
+  "profile_studio_recovery": "Visual não sincronizado",
+  "profile_studio_recovery_hint": "Selecione o cartão para experimentar o visual e salve para aplicá-lo ao perfil.",
   "profile_studio_looks": "Meus visuais",
   "profile_studio_store": "Salvar neste dispositivo",
   "profile_studio_anonymous": "Anônimo",

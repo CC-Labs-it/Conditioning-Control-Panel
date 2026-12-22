@@ -69,6 +69,49 @@ public sealed class ProfileStudioTests
     }
 
     [Fact]
+    public Task UnsyncedLooksAreOptInAndResetRemovesEverySelection() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var root = Directory.CreateTempSubdirectory("studio-recovery-");
+        var file = ProfileStudioDraft.FileFor(root.FullName, "member");
+        ProfileStudioRecovery.Store(file, new ProfileCosmetics { BannerId = "drone_control", AvatarId = "avatar_drone_3" });
+        var original = new ProfileCosmetics { BannerId = "lock_vault", AvatarId = "avatar_circe_1" };
+        var dialog = new ProfileCustomizeDialog(original, null, displayName: "Example", shelfFile: file);
+        static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            dialog.Show();
+            var saved = dialog.FindControl<StackPanel>("SavedLooks")!;
+            Assert.True(dialog.FindControl<StackPanel>("LooksSection")!.IsVisible);
+            Assert.Equal("lock_vault", dialog.Result.BannerId);
+            Press(saved.GetLogicalDescendants().OfType<Button>().First());
+            Assert.Equal("drone_control", dialog.Result.BannerId);
+            Press(dialog.FindControl<Button>("BtnReset")!);
+            Assert.True(dialog.Result.IsEmpty);
+            Assert.Null(ProfilePlate.ThemeFor(dialog.Result.BannerId));
+            Assert.Null(ProfilePlate.PortraitFor(dialog.Result, null));
+            Press(dialog.FindControl<Button>("BtnUndo")!);
+            Assert.Equal("drone_control", dialog.Result.BannerId);
+            Press(saved.GetLogicalDescendants().OfType<Button>().Last());
+            Assert.Empty(saved.Children);
+            Press(dialog.FindControl<Button>("BtnUndo")!);
+            Assert.NotEmpty(saved.Children);
+            Press(dialog.FindControl<Button>("BtnCancel")!);
+            Assert.NotNull(ProfileStudioRecovery.Read(file));
+            Assert.Equal("lock_vault", original.BannerId);
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            root.Delete(recursive: true);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task ApplyingALookIsOneUndoStepAndSharingHidesIdentity() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)

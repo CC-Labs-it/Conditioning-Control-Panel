@@ -2388,6 +2388,8 @@
   "profile_studio_share": "Carte à partager",
   "profile_studio_save": "Enregistrer le style",
   "profile_studio_redo": "Rétablir",
+  "profile_studio_recovery": "Style non synchronisé",
+  "profile_studio_recovery_hint": "Sélectionnez la carte pour l’essayer, puis enregistrez le style pour l’appliquer au profil.",
   "profile_studio_looks": "Mes styles",
   "profile_studio_store": "Enregistrer sur cet appareil",
   "profile_studio_anonymous": "Anonyme",

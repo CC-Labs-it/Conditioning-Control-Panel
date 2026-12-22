@@ -3144,6 +3144,8 @@
   "profile_studio_share": "分享卡片",
   "profile_studio_save": "保存外观",
   "profile_studio_redo": "重做",
+  "profile_studio_recovery": "未同步的装扮",
+  "profile_studio_recovery_hint": "选择卡片试用，保存后即可应用到个人资料。",
   "profile_studio_looks": "我的外观",
   "profile_studio_store": "保存到此设备",
   "profile_studio_anonymous": "匿名",

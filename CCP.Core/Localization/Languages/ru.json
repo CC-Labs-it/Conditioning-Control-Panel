@@ -2388,6 +2388,8 @@
   "profile_studio_share": "Для публикации",
   "profile_studio_save": "Сохранить образ",
   "profile_studio_redo": "Повторить",
+  "profile_studio_recovery": "Несинхронизированный образ",
+  "profile_studio_recovery_hint": "Выберите карточку, чтобы примерить образ, и сохраните его, чтобы применить к профилю.",
   "profile_studio_looks": "Мои образы",
   "profile_studio_store": "Сохранить на устройстве",
   "profile_studio_anonymous": "Анонимно",
