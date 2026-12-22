@@ -9,6 +9,7 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Services.LocalLlm;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace CCP.Core.Tests.LocalLlm;
@@ -188,6 +189,118 @@ public class EngineSupervisorTests
         Next(EngineState.Ready);
     }
 
+    /// <summary>A ready server on fake time, with the shipped timings. Its first check was answered.</summary>
+    private async Task<(EngineSupervisor Supervisor, FakeTimeProvider Time)> Watched()
+    {
+        var time = new FakeTimeProvider();
+        var supervisor = new EngineSupervisor(_host, new HttpClient(_health), time: time);
+        supervisor.Changed += _seen.Add;
+        await supervisor.StartAsync(Launch).WaitAsync(Patience);
+        Next(EngineState.Starting); Next(EngineState.Ready);
+        await _health.Asked(2);
+        await _health.Idle();
+        return (supervisor, time);
+    }
+
+    /// <summary>One interval later: the check that hung has given up, and the next one is out.</summary>
+    private async Task NextCheck(FakeTimeProvider time, TimeSpan? after = null)
+    {
+        int asked = _health.Count;
+        await Task.Delay(20);   // lets the supervisor set its timers, which only fire when time moves after that
+        time.Advance(after ?? new EngineTimings().CheckInterval);
+        await _health.Asked(asked + 1);
+    }
+
+    [Fact]
+    public async Task AFrozenServerIsReplacedWithinAMinuteWithoutAReplyTimeout()
+    {
+        var (_, time) = await Watched();
+        var frozen = time.GetUtcNow();
+        _health.Hang = true;
+        for (int i = 0; i < 3; i++) await NextCheck(time);
+        Assert.Empty(_seen);   // two misses, the third check is out
+        await Task.Delay(20);
+        _health.Hang = false;
+        time.Advance(new EngineTimings().CheckInterval);
+        Assert.Equal(EngineFault.Stuck, Next(EngineState.Restarting).Fault);
+        Assert.InRange(time.GetUtcNow() - frozen, TimeSpan.Zero, TimeSpan.FromSeconds(45));
+        Next(EngineState.Ready);
+        Assert.Equal(TimeSpan.Zero, _host.All[0].StoppedWith);
+        Assert.Equal(1, _health.MostAtOnce);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]   // tabbyAPI after one failed reply
+    public async Task AnAnswerBetweenMissesKeepsABusyServer(HttpStatusCode answer)
+    {
+        var (_, time) = await Watched();
+        _health.Answer = answer;
+        for (int round = 0; round < 4; round++)
+        {
+            _health.Hang = true;
+            await NextCheck(time); await NextCheck(time);
+            _health.Hang = false;
+            await NextCheck(time);
+            await _health.Idle();
+        }
+        Assert.Empty(_seen);
+        Assert.Single(_host.All);
+    }
+
+    [Fact]
+    public async Task TimeAsleepIsNoMiss()
+    {
+        var (_, time) = await Watched();
+        _health.Hang = true;
+        for (int i = 0; i < 3; i++) await NextCheck(time);
+        await NextCheck(time, TimeSpan.FromHours(8));   // would have been the third miss
+        await NextCheck(time); await NextCheck(time);
+        Assert.Empty(_seen);
+        Assert.Single(_host.All);
+    }
+
+    [Fact]
+    public async Task StopEndsARunningHealthCheckAtOnceAndForGood()
+    {
+        var (supervisor, time) = await Watched();
+        _health.Hang = true;
+        await NextCheck(time);
+        await supervisor.StopAsync().WaitAsync(Patience);   // fake time stands still: nothing waited for a timeout
+        Assert.Equal(0, _health.Open);
+        int asked = _health.Count;
+        time.Advance(TimeSpan.FromMinutes(5));
+        await Task.Delay(50);
+        Assert.Equal(asked, _health.Count);
+    }
+
+    [Fact]
+    public async Task AStopIsNeverTakenForAFrozenServer()
+    {
+        var supervisor = Create();
+        for (int i = 0; i < 300; i++)   // a race: the stop also ends the health checks
+        {
+            await supervisor.StartAsync(Launch).WaitAsync(Patience);
+            await supervisor.StopAsync().WaitAsync(Patience);
+        }
+        Assert.DoesNotContain(_seen, s => s.State == EngineState.Restarting);
+        Assert.All(_host.All, p => Assert.Equal(new EngineTimings().StopGrace, p.StoppedWith));
+    }
+
+    [Fact]
+    public async Task TheFourthFreezeInTenMinutesIsBroken()
+    {
+        var (_, time) = await Watched();
+        _health.HangWhenReady = _host;
+        for (int restart = 0; restart < 4; restart++)
+        {
+            for (int i = 0; i < 40 && _seen.Count == 0; i++) { time.Advance(TimeSpan.FromSeconds(5)); await Task.Delay(10); }
+            Assert.Equal(EngineFault.Stuck, Next(restart < 3 ? EngineState.Restarting : EngineState.Broken).Fault);
+            if (restart < 3) Next(EngineState.Ready);
+        }
+        Assert.Equal(4, _host.All.Count);
+    }
+
     [Fact]
     public async Task TheFourthCrashInTenMinutesIsBroken()
     {
@@ -310,7 +423,12 @@ public class EngineSupervisorTests
 
     private sealed class FakeHealth : HttpMessageHandler
     {
-        private int _asked;
+        private int _asked, _open, _most;
+        public FakeHost? HangWhenReady;   // answers during the start, then freezes
+        public int Count => Volatile.Read(ref _asked);
+        public int Open => Volatile.Read(ref _open);
+        public int MostAtOnce => Volatile.Read(ref _most);
+        public Task Idle() => Until(() => Open == 0);
         public HttpStatusCode? Answer = HttpStatusCode.OK;   // null: nothing listens
         public volatile bool Hang;
 
@@ -318,8 +436,10 @@ public class EngineSupervisorTests
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            _most = Math.Max(_most, Interlocked.Increment(ref _open));
             Interlocked.Increment(ref _asked);
-            if (Hang) await Task.Delay(Timeout.Infinite, ct);
+            try { if (Hang || HangWhenReady?.Last.Remembered == true) await Task.Delay(Timeout.Infinite, ct); }
+            finally { Interlocked.Decrement(ref _open); }
             return Answer is { } code ? new HttpResponseMessage(code) : throw new HttpRequestException("refused");
         }
     }

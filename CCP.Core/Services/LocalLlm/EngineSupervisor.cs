@@ -25,6 +25,10 @@ public sealed record EngineTimings
     public TimeSpan HealthTimeout { get; init; } = TimeSpan.FromSeconds(5);
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(500);
     public TimeSpan StopGrace { get; init; } = TimeSpan.FromSeconds(2);
+    /// <summary>Time between two health checks of a ready server, and how long each one waits for an answer.</summary>
+    public TimeSpan CheckInterval { get; init; } = TimeSpan.FromSeconds(10);
+    /// <summary>With <see cref="CheckInterval"/>: 30 s without any answer. A server under full load answers late, not never.</summary>
+    public int MissesUntilStuck { get; init; } = 3;
 }
 
 /// <summary>Keeps one engine server running: ready only once it answers, restarted when it crashes or hangs, broken when that
@@ -97,7 +101,9 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
     {
         (Uri Health, TaskCompletionSource<bool> Stuck)? asked;
         lock (_lock) asked = _ready;
-        if (asked is not { } server || await HealthyAsync(server.Health, CancellationToken.None).ConfigureAwait(false)) return false;
+        if (asked is not { } server) return false;
+        for (int miss = 0; miss < _timings.MissesUntilStuck; miss++)
+            if (await AskAsync(server.Health, _timings.HealthTimeout, CancellationToken.None).ConfigureAwait(false) == true) return false;
         server.Stuck.TrySetResult(true);
         return true;
     }
@@ -167,7 +173,7 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
         var started = _time.GetTimestamp();
         while (true)
         {
-            bool healthy = await HealthyAsync(health, stop).ConfigureAwait(false);
+            bool healthy = await AskAsync(health, _timings.HealthTimeout, stop).ConfigureAwait(false) == true;
             if (process.Exited.IsCompleted) return Failed(EngineFault.ExitedEarly);
             if (healthy) break;
             if (_time.GetElapsedTime(started) >= _timings.StartTimeout) return Failed(EngineFault.StartTimeout);
@@ -180,21 +186,49 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
         onReady();
         lock (_lock) _ready = (health, stuck);
         Set(new(EngineState.Ready));
-        await Task.WhenAny(process.Exited, stuck.Task).WaitAsync(stop).ConfigureAwait(false);
+        using var watching = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var frozen = UntilFrozenAsync(health, watching.Token);
+        try { await Task.WhenAny(process.Exited, stuck.Task, frozen).WaitAsync(stop).ConfigureAwait(false); }
+        finally
+        {
+            await watching.CancelAsync().ConfigureAwait(false);
+            await frozen.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+        stop.ThrowIfCancellationRequested();   // a stop ends the checks too, and must not look like a frozen server
         return Failed(process.Exited.IsCompleted ? EngineFault.Crashed : EngineFault.Stuck);
     }
 
-    private async Task<bool> HealthyAsync(Uri url, CancellationToken stop)
+    /// <summary>Completes when a ready server gave no answer several times in a row.</summary>
+    private async Task UntilFrozenAsync(Uri health, CancellationToken stop)
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        limit.CancelAfter(_timings.HealthTimeout);
+        var last = _time.GetUtcNow();
+        for (int misses = 0; misses < _timings.MissesUntilStuck;)
+        {
+            var pause = Task.Delay(_timings.CheckInterval, _time, stop);
+            // An error is an answer too: tabbyAPI keeps saying 503 after one failed reply, and still works.
+            bool answered = await AskAsync(health, _timings.CheckInterval, stop).ConfigureAwait(false) != null;
+            // Two results are at most two intervals apart, unless the PC slept. Wall clock: the monotonic one stops in sleep on Linux.
+            var now = _time.GetUtcNow();
+            bool slept = now - last > _timings.CheckInterval * 2.5;
+            last = now;
+            misses = answered || slept ? 0 : misses + 1;
+            if (misses > 0) Log.Debug("Local AI engine: no answer to health check, {Misses} in a row", misses);
+            await pause.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>True: healthy. False: it answered with an error. Null: no answer within the limit.</summary>
+    private async Task<bool?> AskAsync(Uri url, TimeSpan within, CancellationToken stop)
+    {
+        using var late = new CancellationTokenSource(within, _time);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop, late.Token);
         try
         {
             using var answer = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
             return answer.IsSuccessStatusCode;   // llama.cpp answers 503 while the model loads
         }
-        catch (HttpRequestException) { return false; }
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { return false; }
+        catch (HttpRequestException) { return null; }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { return null; }
     }
 
     private static void Check(EngineLaunch launch)
