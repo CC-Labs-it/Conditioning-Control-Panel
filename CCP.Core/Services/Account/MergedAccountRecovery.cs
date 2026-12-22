@@ -95,6 +95,11 @@ namespace ConditioningControlPanel.Services
             lock (_gate) return _swappedTo.Add(canonicalUnifiedId);
         }
 
+        internal void ReleaseUnapplied(string canonicalUnifiedId)
+        {
+            lock (_gate) _swappedTo.Remove(canonicalUnifiedId);
+        }
+
         public int SwapCount { get { lock (_gate) return _swappedTo.Count; } }
     }
 
@@ -147,6 +152,20 @@ namespace ConditioningControlPanel.Services
         internal static void ResetForTest() { _policy = new MergedSwapPolicy(); SettingsForTest = null; }
         private static Models.AppSettings Settings => SettingsForTest?.Invoke() ?? CoreSettings.Current;
 
+        // A body read and the serial swap queue can both outlive the requesting sign-in.
+        private sealed class Source
+        {
+            public readonly Models.AppSettings Local = Settings;
+            private readonly string? _account = CoreAccount.UnifiedUserId;
+            private readonly string? _id, _token;
+            public Source() => (_id, _token) = (Local.UnifiedId, Local.AuthToken);
+            public string? Id => _id ?? _account;
+            public bool SameToken => ReferenceEquals(Settings, Local) && _token == Local.AuthToken;
+            public bool SameSettings => SameToken && _id == Local.UnifiedId;
+            public bool Current => SameSettings && _account == CoreAccount.UnifiedUserId
+                && (_account == null || _id == null || _account == _id);
+        }
+
         /// <summary>
         /// Checks <paramref name="response"/> for a merged refusal and starts the swap if it is one.
         /// Returns true when the response WAS a merged 409 (whether the swap was started or the
@@ -161,13 +180,14 @@ namespace ConditioningControlPanel.Services
             if (response == null) return false;
             var status = (int)response.StatusCode;
             if (status != MergedAccountResponse.ConflictStatus) return false;
+            var source = new Source();
 
             if (body == null)
             {
                 try { body = await response.Content.ReadAsStringAsync(); }
                 catch { return false; }
             }
-            return TryHandle(status, body);
+            return TryHandle(status, body, source);
         }
 
         /// <summary>
@@ -176,10 +196,14 @@ namespace ConditioningControlPanel.Services
         /// network.
         /// </summary>
         public static bool TryHandle(int statusCode, string? body)
+            => statusCode == MergedAccountResponse.ConflictStatus && TryHandle(statusCode, body, new Source());
+
+        private static bool TryHandle(int statusCode, string? body, Source source)
         {
             if (!MergedAccountResponse.TryParse(statusCode, body, out var canonical)) return false;
 
-            var current = Settings.UnifiedId ?? CoreAccount.UnifiedUserId;
+            if (!source.Current) return true;
+            var current = source.Id;
             var decision = _policy.Decide(current, canonical);
             if (decision == MergedSwapDecision.Swap && !_policy.MarkSwapped(canonical!))
                 decision = MergedSwapDecision.IgnoreAlreadySwapped;   // lost the claim to a concurrent caller
@@ -191,18 +215,18 @@ namespace ConditioningControlPanel.Services
                 return true;
             }
 
-            LastSwap = Task.Run(() => RunSwapAsync(current, canonical!));
+            LastSwap = Task.Run(() => RunSwapAsync(source, canonical!));
             return true;
         }
 
-        private static async Task RunSwapAsync(string? fromUnifiedId, string canonical)
+        private static async Task RunSwapAsync(Source source, string canonical)
         {
             // Serialises successive swaps (a canonical that is itself merged later); the claim in
             // TryHandle already guarantees each canonical runs at most once.
             await SwapGate.WaitAsync();
             try
             {
-                await SwapAsync(fromUnifiedId, canonical);
+                await SwapAsync(source, canonical);
             }
             catch (Exception ex)
             {
@@ -214,10 +238,16 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        private static async Task SwapAsync(string? fromUnifiedId, string canonical)
+        private static async Task SwapAsync(Source source, string canonical)
         {
-            Log.Information("[MergedAccount] account {From} was merged into {Canonical}; adopting the canonical id and re-signing in",
-                fromUnifiedId ?? "(none)", canonical);
+            bool Stale()
+            {
+                if (source.Current) return false;
+                _policy.ReleaseUnapplied(canonical);
+                Log.Information("[MergedAccount] Discarded a merge for an earlier sign-in");
+                return true;
+            }
+            if (Stale()) return;
 
             // 1. Timers first, so nothing else writes to the tombstone while we swap. The sync must
             //    also READ the canonical before it PUSHes (same reason as a logout).
@@ -226,10 +256,17 @@ namespace ConditioningControlPanel.Services
 
             // 2. Identity: canonical id in, tombstone's token out. Persisted without a cloud backup
             //    (the backup door is one of the ones that just refused us).
+            if (Stale()) return;
+            var settings = source.Local;
+            bool OnCanonical() => ReferenceEquals(Settings, settings) && settings.UnifiedId == canonical
+                && CoreAccount.UnifiedUserId == canonical;
+            // Both setters can synchronously notify observers. A new login in a callback wins.
             CoreAccount.UnifiedUserId = canonical;
-            var settings = Settings;
+            if (CoreAccount.UnifiedUserId != canonical || !source.SameSettings) return;
             settings.UnifiedId = canonical;
+            if (!OnCanonical() || !source.SameToken) return;
             settings.AuthToken = null;
+            if (!OnCanonical()) return;
             if (SettingsForTest == null) CoreSettings.Save(suppressCloudBackup: true);
 
             // The local quest file is stamped with the owning id and is RESET by EnsureOwnedBy on
@@ -238,19 +275,14 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { Log.Debug("[MergedAccount] quest owner restamp failed: {Error}", ex.Message); }
 
             // 3. Re-run the provider sign-in. The OAuth doors land on the canonical and mint its token.
+            if (!OnCanonical()) return;
             bool reauthed = false;
             try { if (Reauthenticate is { } reauth) reauthed = await reauth(); }
             catch (Exception ex) { Log.Warning(ex, "[MergedAccount] provider re-auth threw"); }
 
+            if (!OnCanonical()) return;
             if (reauthed)
             {
-                var landed = Settings.UnifiedId;
-                if (!string.Equals(landed, canonical, StringComparison.Ordinal))
-                    Log.Warning("[MergedAccount] provider re-auth answered {Landed}, expected canonical {Canonical}; keeping the server's answer",
-                        landed, canonical);
-                else
-                    Log.Information("[MergedAccount] re-signed in on {Canonical}", canonical);
-
                 try { if (ReloadProfile is { } reload) await reload(); }
                 catch (Exception ex) { Log.Warning(ex, "[MergedAccount] profile reload after swap failed"); }
             }
@@ -261,6 +293,7 @@ namespace ConditioningControlPanel.Services
                 Log.Information("[MergedAccount] no provider credential to re-sign in with; offering the sign-in prompt for {Canonical}", canonical);
             }
 
+            if (!OnCanonical()) return;
             try { Finished?.Invoke(canonical, reauthed); }
             catch (Exception ex) { Log.Debug("[MergedAccount] finish hook failed: {Error}", ex.Message); }
         }

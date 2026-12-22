@@ -31,6 +31,7 @@ public sealed partial class AccountSeedTests
     {
         public readonly List<(string Path, JObject? Body)> Seen = new();
         public string? Profile;
+        public HttpStatusCode ProfileStatus = HttpStatusCode.OK;
         public HttpStatusCode SyncStatus = HttpStatusCode.OK;
         public HttpStatusCode HeartbeatStatus = HttpStatusCode.OK;
         public string SyncReply = "{\"success\":true}";
@@ -72,7 +73,7 @@ public sealed partial class AccountSeedTests
                 ReadSeen.TrySetResult();
                 if (ReadHold is { } readHold) await readHold.Task;
                 return Profile == null ? new(HttpStatusCode.InternalServerError) { Content = new StringContent("{}") }
-                    : new(HttpStatusCode.OK) { Content = new StringContent(Profile) };
+                    : new(ProfileStatus) { Content = new StringContent(Profile) };
             }
             if (path == "POST /v2/user/heartbeat" && HeartbeatHold is { } heartbeatHold)
             {
@@ -330,6 +331,50 @@ public sealed partial class AccountSeedTests
             Assert.False(wire.ReadSeen.Task.IsCompleted);
         }
         finally { CoreSettings.ServiceProvider = provider; }
+    });
+
+    [Fact]
+    public void A_current_profile_merge_still_reaches_recovery() => DelayedProfileMerge("unchanged", true);
+
+    [Theory]
+    [InlineData("account")]
+    [InlineData("token")]
+    [InlineData("session")]
+    [InlineData("settings")]
+    public void A_stale_profile_merge_cannot_start_recovery(string change) => DelayedProfileMerge(change, false);
+
+    private void DelayedProfileMerge(string change, bool expected) => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("first", """{"error":"merged","canonical_unified_id":"u_canon123"}""");
+        var oldRecovery = V2AuthService.MergedRecovery;
+        var oldSettings = CoreSettings.ServiceProvider;
+        var handled = false;
+        wire.ProfileStatus = HttpStatusCode.Conflict;
+        wire.ReadHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        V2AuthService.MergedRecovery = (_, _) => Task.FromResult(handled = true);
+        try
+        {
+            var loading = AccountSeed.LoadProfileAsync();
+            await wire.ReadSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (change == "account") CoreAccount.UnifiedUserId = CoreSettings.Current.UnifiedId = "second";
+            if (change == "token") CoreSettings.Current.AuthToken = "replacement";
+            if (change == "session") sync.Reset();
+            if (change == "settings")
+            {
+                var other = new SettingsService();
+                other.Current.UnifiedId = "first";
+                CoreSettings.ServiceProvider = () => other;
+            }
+            wire.ReadHold.TrySetResult();
+            Assert.False(await loading);
+            Assert.Equal(expected, handled);
+        }
+        finally
+        {
+            wire.ReadHold.TrySetResult();
+            V2AuthService.MergedRecovery = oldRecovery;
+            CoreSettings.ServiceProvider = oldSettings;
+        }
     });
 
     [Fact]

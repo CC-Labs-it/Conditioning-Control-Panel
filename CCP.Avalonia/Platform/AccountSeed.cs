@@ -576,7 +576,11 @@ internal static class AccountSeed
         var streakGeneration = LoginStreakHead.ProfileGeneration;
         var tokenAtRead = s.AuthToken;
         var accountAtRead = CoreAccount.UnifiedUserId;
-        var user = await v2.GetUserProfileAsync(id, transientFailure);
+        bool CurrentRead() => ReferenceEquals(s, CoreSettings.Current) && s.UnifiedId == id && !s.OfflineMode
+            && s.AuthToken == tokenAtRead && CoreAccount.UnifiedUserId == accountAtRead
+            && streakGeneration == LoginStreakHead.ProfileGeneration
+            && ReferenceEquals(Sync, syncAtRead) && syncAtRead?.SessionVersion == session;
+        var user = await v2.GetUserProfileAsync(id, transientFailure, CurrentRead);
         if (user == null)
         {
             Log.Warning("Profile load failed, cached access tier {Tier}, Studio premium gate={Premium}",
@@ -584,10 +588,7 @@ internal static class AccountSeed
             return false;
         }
         // The request may finish after logout or an account/settings switch (or a streak profile clear).
-        if (!ReferenceEquals(s, CoreSettings.Current) || s.UnifiedId != id || s.OfflineMode || s.AuthToken != tokenAtRead
-            || CoreAccount.UnifiedUserId != accountAtRead
-            || streakGeneration != LoginStreakHead.ProfileGeneration
-            || !ReferenceEquals(Sync, syncAtRead) || syncAtRead?.SessionVersion != session) return false;
+        if (!CurrentRead()) return false;
         // WPF ProfileSyncService: the profile read seeds ownership before the garage opens (#3854).
         PrizeOwnership.Feed.Apply(id, user.UnifiedId, user.Prizes, "V2 profile");
         LoginStreakHead.ProfileLoaded(id, user.Stats);
@@ -659,12 +660,12 @@ internal static class AccountSeed
         var session = owner?.SessionVersion;
         bool StillSigningOut() => ReferenceEquals(settings, CoreSettings.Current) && settings.UnifiedId == localId
             && CoreAccount.UnifiedUserId == account && ReferenceEquals(Sync, owner) && owner?.SessionVersion == session;
-        var relay = Views.Tabs.RemoteControlTabView.Relay;
-        if (relay.IsValueCreated) await relay.Value.StopAsync();
-        if (!StillSigningOut()) return;
         // WPF ClearAccountData: the VR home bridge serves this account's pictures, words and stats, so it closes first,
         // while the account is still known (it tells the website bridge: null).
         App.Vr?.SignedOut();
+        var relay = Views.Tabs.RemoteControlTabView.Relay;
+        if (relay.IsValueCreated) await relay.Value.StopAsync();
+        if (!StillSigningOut()) return;
         if (!accountDeleted && Sync is { Loaded: true } sync) await sync.PushAsync("pre-logout", waitForGate: true);
         if (!StillSigningOut()) return;
         Sync?.StopHeartbeat();

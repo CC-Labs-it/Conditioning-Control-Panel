@@ -661,8 +661,8 @@ namespace ConditioningControlPanel.Services
         public Task<V2User?> GetUserProfileAsync(string unifiedId)
             => GetUserProfileAsync(unifiedId, null);
 
-        internal async Task<V2User?> GetUserProfileAsync(string unifiedId, Action? transientFailure)
-            => (await GetUserProfileNodeAsync(unifiedId, transientFailure))?.ToObject<V2User>();
+        internal async Task<V2User?> GetUserProfileAsync(string unifiedId, Action? transientFailure, Func<bool>? sameSession = null)
+            => (await GetUserProfileNodeAsync(unifiedId, transientFailure, sameSession))?.ToObject<V2User>();
 
         /// <summary>
         /// The RAW `user` node of /v2/user/profile.
@@ -681,18 +681,26 @@ namespace ConditioningControlPanel.Services
         public Task<JObject?> GetUserProfileNodeAsync(string unifiedId)
             => GetUserProfileNodeAsync(unifiedId, null);
 
-        private async Task<JObject?> GetUserProfileNodeAsync(string unifiedId, Action? transientFailure)
+        private async Task<JObject?> GetUserProfileNodeAsync(string unifiedId, Action? transientFailure, Func<bool>? sameSession = null)
         {
             try
             {
-                var request = new HttpRequestMessage(HttpMethod.Get, $"{SERVER_URL}/v2/user/profile?unified_id={Uri.EscapeDataString(unifiedId)}");
-                AddAuthHeader(request);
-                var response = await _http.SendAsync(request);
+                var settings = _settings();
+                var account = CoreAccount.UnifiedUserId;
+                var token = settings?.AuthToken;
+                var identity = settings?.UnifiedId;
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"{SERVER_URL}/v2/user/profile?unified_id={Uri.EscapeDataString(unifiedId)}");
+                if (!string.IsNullOrEmpty(token)) request.Headers.Add("X-Auth-Token", token);
+                using var response = await _http.SendAsync(request);
                 var json = await response.Content.ReadAsStringAsync();
 
                 if (!response.IsSuccessStatusCode)
                 {
                     // Contract D: profile fetch on a merge tombstone.
+                    if (response.StatusCode == HttpStatusCode.Conflict
+                        && (!ReferenceEquals(settings, _settings()) || identity != settings?.UnifiedId
+                            || account != CoreAccount.UnifiedUserId || token != settings?.AuthToken
+                            || (identity ?? account) != unifiedId || sameSession?.Invoke() == false)) return null;
                     if (await TryHandleMergedAsync(response, json)) return null;
 
                     // A restored session can retry a dropped read. Authentication, rate limits and

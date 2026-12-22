@@ -218,7 +218,7 @@ public sealed class MergedSwapRunTests : IDisposable
     {
         CoreSecrets.RetrieveProvider = name => _secrets.TryGetValue(name, out var v) ? v : null;
         CoreSecrets.StoreProvider = (name, value) => _secrets[name] = value;
-        _settings.UnifiedId = "u_tombstone1";
+        CoreAccount.UnifiedUserId = _settings.UnifiedId = "u_tombstone1";
         _settings.AuthToken = "tok";
         ClearSeams();
         MergedAccountRecovery.SettingsForTest = () => _settings;
@@ -313,6 +313,76 @@ public sealed class MergedSwapRunTests : IDisposable
         Assert.Null(_settings.AuthToken);
         Assert.False(reloaded);
         Assert.Equal(("u_canon456", false), finished);
+    }
+
+    [Fact]
+    public async Task Swapping_accounts_while_stopping_sync_drops_the_old_claim_and_preserves_the_new_token()
+    {
+        const string body = """{"error":"merged","canonical_unified_id":"u_canon123"}""";
+        MergedAccountRecovery.StopSync = () =>
+        {
+            CoreAccount.UnifiedUserId = _settings.UnifiedId = "u_newlogin";
+            _settings.AuthToken = "replacement";
+        };
+        Assert.True(MergedAccountRecovery.TryHandle(409, body));
+        await MergedAccountRecovery.LastSwap;
+        Assert.Equal("u_newlogin", CoreAccount.UnifiedUserId);
+        Assert.Equal("u_newlogin", _settings.UnifiedId);
+        Assert.Equal("replacement", _settings.AuthToken);
+        MergedAccountRecovery.StopSync = null;
+        CoreAccount.UnifiedUserId = _settings.UnifiedId = "u_tombstone1";
+        Assert.True(MergedAccountRecovery.TryHandle(409, body));
+        await MergedAccountRecovery.LastSwap;
+        Assert.Equal("u_canon123", _settings.UnifiedId);
+    }
+
+    [Fact]
+    public async Task An_identity_observer_can_replace_a_login_without_losing_its_token()
+    {
+        void Replace(object? sender, EventArgs args)
+        {
+            if (CoreAccount.UnifiedUserId != "u_canon123") return;
+            CoreAccount.UnifiedUserId = _settings.UnifiedId = "u_newlogin";
+            _settings.AuthToken = "replacement";
+        }
+        CoreAccount.UnifiedIdentityChanged += Replace;
+        try
+        {
+            Assert.True(MergedAccountRecovery.TryHandle(409, """{"error":"merged","canonical_unified_id":"u_canon123"}"""));
+            await MergedAccountRecovery.LastSwap;
+            Assert.Equal("u_newlogin", CoreAccount.UnifiedUserId);
+            Assert.Equal("u_newlogin", _settings.UnifiedId);
+            Assert.Equal("replacement", _settings.AuthToken);
+        }
+        finally { CoreAccount.UnifiedIdentityChanged -= Replace; }
+    }
+
+    [Fact]
+    public async Task A_queued_merge_cannot_adopt_a_canonical_on_a_different_account()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        MergedAccountRecovery.Reauthenticate = () => { entered.TrySetResult(); return resume.Task; };
+        var notices = 0;
+        MergedAccountRecovery.Finished = (_, _) => notices++;
+        Assert.True(MergedAccountRecovery.TryHandle(409, """{"error":"merged","canonical_unified_id":"u_canon123"}"""));
+        var first = MergedAccountRecovery.LastSwap;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(MergedAccountRecovery.TryHandle(409, """{"error":"merged","canonical_unified_id":"u_canon456"}"""));
+            CoreAccount.UnifiedUserId = _settings.UnifiedId = "u_newlogin";
+            _settings.AuthToken = "replacement";
+        }
+        finally
+        {
+            resume.TrySetResult(true);
+            await Task.WhenAll(first, MergedAccountRecovery.LastSwap);
+        }
+        Assert.Equal("u_newlogin", _settings.UnifiedId);
+        Assert.Equal("u_newlogin", CoreAccount.UnifiedUserId);
+        Assert.Equal("replacement", _settings.AuthToken);
+        Assert.Equal(0, notices);
     }
 
     [Fact]
