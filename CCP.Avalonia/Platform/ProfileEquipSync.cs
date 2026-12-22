@@ -26,6 +26,9 @@ public static class ProfileEquipSync
     internal static HttpClient Http = new(new global::ConditioningControlPanel.Services.AccountTransport()) { Timeout = TimeSpan.FromSeconds(10) };
     private static string? _pulledFor;
     private static readonly SemaphoreSlim Writes = new(1, 1);
+    // Checked under Writes. An older server may accept just the portrait slots. Keep that
+    // Studio edit on disk and retry on the next launch or a new save, never on every heartbeat.
+    private static (string Account, long Stamp)? _deferredStudio;
     private static CancellationTokenSource _pending = new();
     internal static Action<Action>? PostForTests;
     internal static Func<string, bool>? ReadyForTests;
@@ -39,11 +42,14 @@ public static class ProfileEquipSync
     internal static void ResetForTests()
     {
         Interlocked.Exchange(ref _pending, new CancellationTokenSource()).Cancel();
-        _pulledFor = null; PostForTests = null; ReadyForTests = null;
+        _pulledFor = null; _deferredStudio = null; PostForTests = null; ReadyForTests = null;
     }
 
     /// <summary>Raised on the UI thread when an adoption changed a slot: repaint the card.</summary>
     public static event Action? Adopted;
+
+    /// <summary>A newer account revision took precedence over this edit. Raised on the UI thread.</summary>
+    internal static event Action? StudioConflict;
 
     /// <summary>WPF OwnProfileLook.Changed: the own frame or picture changed (a save here or an adoption). UI thread.</summary>
     public static event Action? OwnLookChanged;
@@ -146,7 +152,7 @@ public static class ProfileEquipSync
             }
             if (studio is { } full)
             {
-                if (!s.ProfileEquipPushOwed && full.Revision >= s.ProfileStudioRevision)
+                if (!s.ProfileEquipPushOwed && !s.ProfileStudioPushOwed && full.Revision >= s.ProfileStudioRevision)
                 {
                     AdoptStudio(s, account, full.Look, full.Revision, serverMs);
                     CoreSettings.Save();
@@ -181,6 +187,8 @@ public static class ProfileEquipSync
         s.ProfileCosmetics = MainShellWindow.SanitizeOwnWardrobe(look);
         s.ProfileStudioRevision = revision;
         s.ProfileEquipAccount = account;
+        s.ProfileEquipPushOwed = false;
+        s.ProfileStudioPushOwed = false;
         if (serverMs > 0) s.ProfileEquipUpdatedMs = serverMs;
         Adopted?.Invoke();
         RaiseOwnLook();
@@ -215,8 +223,10 @@ public static class ProfileEquipSync
             if (token.IsCancellationRequested || state == null || state.UnifiedId != account || !Ready(account)
                 || state.ProfileEquipUpdatedMs != stamp || (!firstRun && !state.ProfileEquipPushOwed)) return false;
             var full = !firstRun && state.ProfileStudioPushOwed;
+            if (full && _deferredStudio == (account, stamp)) return false;
+            var sentRevision = state.ProfileStudioRevision;
             var body = full
-                ? BuildStudioPut(account, MainShellWindow.SanitizeOwnWardrobe(state.ProfileCosmetics), state.ProfileStudioRevision)
+                ? BuildStudioPut(account, MainShellWindow.SanitizeOwnWardrobe(state.ProfileCosmetics), sentRevision)
                 : BuildPut(account, slots, keepEmpty: firstRun);
             using var req = new HttpRequestMessage(HttpMethod.Put, BackRoomApi.BaseUrl + Path)
             {
@@ -233,6 +243,11 @@ public static class ProfileEquipSync
             var stale = (string?)reply?["reason"] == "studio_stale";
             var studio = ReadStudio(reply);
             var stored = ReadProfile(reply);
+            if (full && (IsEquipReply(reply) || stale) && (studio == null || studio.Value.Revision <= sentRevision))
+            {
+                if (!token.IsCancellationRequested) _deferredStudio = (account, stamp);
+                return false;
+            }
             if (stored == null && !(stale && studio != null)) return false;
             // Settle before releasing the next queued save so the latter carries the new revision.
             void SettleWrite()
@@ -241,7 +256,9 @@ public static class ProfileEquipSync
                 {
                     var s = CoreSettings.Current;
                     // Unless the pick changed again while this PUT was out: that one still owes its own.
-                    if (token.IsCancellationRequested || s == null || !Ready(account) || s.UnifiedId != account) return;
+                    if (token.IsCancellationRequested || s == null || !Ready(account)
+                        || BackRoomApi.AppIdentity()?.UnifiedId != account
+                        || (s.ProfileEquipAccount != null && s.ProfileEquipAccount != account)) return;
                     if (s.ProfileEquipUpdatedMs != stamp)
                     {
                         if (!stale && studio is { } earlier && s.ProfileStudioPushOwed && s.ProfileEquipAccount == account)
@@ -252,14 +269,17 @@ public static class ProfileEquipSync
                         return;
                     }
                     if (!firstRun && !s.ProfileEquipPushOwed) return;
-                    s.ProfileEquipPushOwed = false;
-                    s.ProfileStudioPushOwed = false;
-                    s.ProfileEquipAccount = account;
                     // Settle on the server answer, including its clock.
                     if (studio is { } result)
                         AdoptStudio(s, account, result.Look, result.Revision, stored?.UpdatedMs ?? 0);
-                    else if (stored is { } legacy) Adopt(s, legacy.Slots, legacy.UpdatedMs);
+                    else if (stored is { } legacy)
+                    {
+                        s.ProfileEquipPushOwed = false;
+                        s.ProfileEquipAccount = account;
+                        Adopt(s, legacy.Slots, legacy.UpdatedMs);
+                    }
                     CoreSettings.Save();
+                    if (stale && full) StudioConflict?.Invoke();
                 }
                 catch (Exception ex) { Log.Debug("ProfileEquipSync PUT settle failed: {E}", ex.Message); }
             }
