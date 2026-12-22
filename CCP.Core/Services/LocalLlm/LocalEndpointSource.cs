@@ -89,7 +89,7 @@ namespace ConditioningControlPanel.Services.LocalLlm
             deadline.CancelAfter(ReplyTimeout);
             try
             {
-                // TICKET 05 JOIN: `using var writing = LocalModelActivity.Shared.Begin();` goes here.
+                using var writing = LocalModelActivity.Shared.Begin();
                 using var request = new HttpRequestMessage(HttpMethod.Post, endpoint.ChatUri)
                 {
                     Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
