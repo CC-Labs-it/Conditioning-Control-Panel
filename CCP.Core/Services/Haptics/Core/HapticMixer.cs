@@ -675,10 +675,10 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                                                Math.Min(companion * MasterIntensity * trim, companionCap));
                     if (QuantizeLevel(value2, 20, ceiling) == 0 && QuantizeLevel(companionLevel, 20, companionCap) == 0)
                         strokeLevel = 0;
-                    var position = NextStrokePosition(state, device, strokeLevel, now, out var yielded);
+                    var position = NextStrokePosition(state, device, strokeLevel, now);
                     if (position == null)
                     {
-                        if (yielded || !state.StrokeActive) continue;
+                        if (!state.StrokeActive) continue;
                         changed = true;
                         next[i] = -1;
                         outputs = new List<ActuatorOutput> { ActuatorOutput.HoldPosition(a.Index) };
@@ -761,26 +761,38 @@ namespace ConditioningControlPanel.Services.Haptics.Core
 
         /// <summary>Loop thread: this tick's position for a position-only toy, or null while it holds.
         /// It holds at a level of zero, and while something else is placing it.</summary>
-        private double? NextStrokePosition(DeviceState state, HapticDevice device, double level, long now, out bool yielding)
+        private double? NextStrokePosition(DeviceState state, HapticDevice device, double level, long now)
         {
             var drive = state.Stroke ??= new StrokeDrive();
             lock (_gate)
             {
-                yielding = now < _strokesYieldedUntil;
+                // A script cannot take over an excluded device. Keep its active flag
+                // until the hold has actually been dispatched, even while a script
+                // refreshes its claim on other devices.
+                if (!device.Enabled || !device.IsConnected)
+                {
+                    _positionTests.Remove(device.DeviceKey);
+                    drive.Rest();
+                    return null;
+                }
+                var yielding = now < _strokesYieldedUntil;
                 if (_placedElsewhere.TryGetValue(device.DeviceKey, out var placed))
                 {
                     var fresh = now - placed.At < StrokeDrive.YieldMs;
                     if (fresh || placed.At > state.PlacedSeenAt) drive.PlacedAt(placed.Position);
+                    // Only this device's own placement interrupts its automatic
+                    // move in the provider. A global yield still needs a hold.
+                    if (fresh) state.StrokeActive = false;
                     state.PlacedSeenAt = placed.At;
                     yielding |= fresh;
                 }
-                if (yielding) { drive.Rest(); state.StrokeActive = false; return null; }
+                if (yielding) { drive.Rest(); return null; }
                 if (_positionTests.TryGetValue(device.DeviceKey, out var test))
                 {
                     // The single-device preview replaces all other layers for this toy
                     // alone. Do not lift the selected level to a vibration motor's floor.
                     var raw = HapticPatterns.SampleAt(test.Steps, (int)(now - test.Start));
-                    level = test.Token.IsCancellationRequested || !device.IsConnected || !device.Enabled
+                    level = test.Token.IsCancellationRequested
                         ? 0 : Math.Min(raw * MasterIntensity, MasterCap) * Math.Clamp(device.IntensityTrim, 0, 1);
                 }
                 if (now < _panicMutedUntil || _draining || !IsGateOpen) level = 0;

@@ -165,8 +165,7 @@ namespace ConditioningControlPanel.Services.Haptics
                         _scriptPath = foundPath;
                         _lastReportMs = -1;
                         _lastReportAt = 0;
-                        _lastPositionSent = -1;
-                        _frames.Clear();
+                        ForgetPlacement();
                     }
 
                     Log.Information(
@@ -197,8 +196,7 @@ namespace ConditioningControlPanel.Services.Haptics
                 _scriptPath = null;
                 _lastReportMs = -1;
                 _lastReportAt = 0;
-                _lastPositionSent = -1;
-                _frames.Clear();
+                ForgetPlacement();
                 timer = _timer;
                 _timer = null;
             }
@@ -278,19 +276,27 @@ namespace ConditioningControlPanel.Services.Haptics
             }
         }
 
+        // A preview or automatic stroke may take over during a gap. On resume,
+        // even a completely flat script needs to reclaim the device and place it.
+        private void ForgetPlacement()
+        {
+            _lastPositionSent = -1;
+            _frames.Clear();
+        }
+
         private void RenderFrame(FunScript script, long reportMs, long reportAt)
         {
             var now = Environment.TickCount64;
-            if (!_settings.Enabled || !_settings.FunScriptEnabled || reportMs < 0 || now - reportAt > StaleMs)
+            var estimatedMs = reportMs + (now - reportAt);
+            if (!_settings.Enabled || !_settings.FunScriptEnabled || reportMs < 0 || now - reportAt > StaleMs
+                || estimatedMs > script.DurationMs + 1000)
             {
                 // Paused, seeking, or the video is gone: stop driving. Position is left where
                 // it is (a thruster snapping home on every pause is worse than holding).
+                ForgetPlacement();
                 ZeroLayer();
                 return;
             }
-
-            var estimatedMs = reportMs + (now - reportAt);
-            if (estimatedMs > script.DurationMs + 1000) { ZeroLayer(); return; }
 
             if (_haptics.HasPositionActuator)
             {
@@ -312,6 +318,7 @@ namespace ConditioningControlPanel.Services.Haptics
                     _ = SafeSetPositionAsync(pos);
                 }
             }
+            else ForgetPlacement();
 
             if (_settings.FunScriptToVibeConversion)
             {

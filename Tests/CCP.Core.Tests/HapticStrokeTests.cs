@@ -386,6 +386,91 @@ public sealed class HapticStrokeTests
         }
     }
 
+    [Theory]
+    [InlineData("pause")]
+    [InlineData("past end")]
+    [InlineData("lost axis")]
+    public async Task Resuming_a_flat_script_reclaims_the_device_after_a_gap(string gap)
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-resume-script-").FullName;
+        try
+        {
+            var video = Path.Combine(dir, "clip.mp4");
+            File.WriteAllText(Path.ChangeExtension(video, ".funscript"),
+                "{\"actions\":[{\"at\":0,\"pos\":50},{\"at\":30000,\"pos\":50},{\"at\":60000,\"pos\":50}]}");
+            var (haptics, toy) = await ConnectAsync(funScript: true);
+            using (haptics)
+            using (var cancel = new CancellationTokenSource())
+            {
+                var player = haptics.FunScript;
+                player.OnVideoStarted(video);
+                await toy.WaitForAsync(() => player.IsActive, "the script never loaded");
+                player.OnPlaybackTimeMs(2000);
+                await toy.WaitForAsync(() => toy.Count > 0, "the first placement never arrived");
+                Assert.Equal(new[] { .5 }, toy.Positions);
+                Task<bool>? preview = null;
+                if (gap == "pause")
+                {
+                    await Task.Delay(FunScriptService.StaleMs + StrokeDrive.YieldMs + 300);
+                    preview = haptics.TestDeviceAsync(Toy, durationMs: 8000, token: cancel.Token);
+                    await toy.WaitForAsync(() => toy.Paces.Length > 0, "the preview never took over");
+                }
+                else
+                {
+                    if (gap == "lost axis") haptics.DeviceManager.SetEnabled(Toy, false);
+                    player.OnPlaybackTimeMs(gap == "past end" ? 65000 : 2000);
+                    await Task.Delay(250);
+                    if (gap == "lost axis") haptics.DeviceManager.SetEnabled(Toy, true);
+                }
+                toy.Clear();
+                var holds = toy.Holds;
+                player.OnPlaybackTimeMs(2000);
+                await toy.WaitForAsync(() => toy.Positions.Length > toy.Paces.Length,
+                                       "the resumed flat position was skipped");
+                Assert.Equal(.5, toy.Positions.Last());
+                if (preview != null)
+                {
+                    Assert.True(toy.Holds > holds, "the resumed script did not halt the preview");
+                    cancel.Cancel();
+                    await preview.WaitAsync(TimeSpan.FromSeconds(2));
+                }
+            }
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task A_disabled_toy_still_gets_its_hold_while_a_script_claims_the_other_toy()
+    {
+        var (haptics, toy) = await ConnectAsync();
+        using (haptics)
+        using (var cancel = new CancellationTokenSource())
+        {
+            var other = new Recorder(new[] { ActuatorType.Position }, true) { Key = "second" };
+            haptics.DeviceManager.Register(other);
+            Assert.True(await other.ConnectAsync(CancellationToken.None));
+            haptics.DeviceManager.Rebuild();
+            var wire = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            toy.Acknowledgement = wire.Task;
+            try
+            {
+                var test = haptics.TestDeviceAsync(Toy, durationMs: 8000, token: cancel.Token);
+                await toy.WaitForAsync(() => toy.Count > 0, "the preview never started");
+                haptics.DeviceManager.SetEnabled(Toy, false);
+                haptics.Mixer.YieldStrokes(5000);
+                await haptics.SetPositionAsync(.5);
+                Assert.Equal(new[] { .5 }, other.Positions);
+                await toy.WaitForAsync(() => toy.Holds > 0, "the disabled toy never got a hold")
+                         .WaitAsync(TimeSpan.FromSeconds(2));
+                Assert.Single(toy.Positions);
+                Assert.Equal(0, other.Holds);
+                cancel.Cancel();
+                await test.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            finally { wire.TrySetResult(); }
+        }
+    }
+
     // A script writes a position only when it changes, so a flat passage is silence from it. Only its claim, renewed
     // on every render tick, keeps the level from stroking the toy meanwhile.
     [Fact]
