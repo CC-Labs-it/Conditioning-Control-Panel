@@ -98,7 +98,7 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
     /// <summary>Removes this engine's other releases and variants, but not the one that may be running: a later install does that.</summary>
     private void RemoveOthers(string target)
     {
-        foreach (var folder in Directory.GetDirectories(root, Path.GetFileName(target).Split('-')[0] + "-*"))
+        foreach (var folder in Directory.GetDirectories(root, Family(Path.GetFileName(target))))
             if (folder != target && folder != _started) TryDelete(folder);
     }
 
@@ -148,6 +148,11 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
             Converters = { new JsonStringEnumConverter() },
         })!;
     }
+
+    // By name: the race game keeps its own engine in the same root.
+    public IReadOnlyList<string> Folders => Directory.Exists(root) ? Directory.GetDirectories(root, Family(Variants[0].Folder)) : [];
+
+    private static string Family(string folder) => folder.Split('-')[0] + "-*";
 
     private static void DeleteFolder(string folder)
     {

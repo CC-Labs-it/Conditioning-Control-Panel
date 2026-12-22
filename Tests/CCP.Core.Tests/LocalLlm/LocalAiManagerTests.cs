@@ -498,6 +498,186 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         Assert.Equal(1, _host.Alive);
     }
 
+    private string Engine(string name = "engine-1")
+    {
+        var folder = Path.Combine(_root, "engines", name);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "server"), "");
+        return folder;
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task AResetStopsTheEngineRestoresTheSettingsAndDeletesModelsOnlyWhenTold(bool deleteModels)
+    {
+        Install("big");
+        Install("small");
+        File.Delete(Path.Combine(_root, "local-models", $"small-{new string('a', 40)}", "m.gguf"));   // unfinished
+        var old = Directory.CreateDirectory(Path.Combine(_root, "local-models", "old-revision")).FullName;   // no longer listed
+        var (engine, race) = (Engine(), Engine("electron-1"));
+        _engine.Has = [engine];
+        var manager = Create();
+        manager.SetContext(32768);
+        manager.SetReserve(2000);
+        manager.Choose("big");
+        await Ready(manager);
+        Assert.True(manager.HasModels);
+
+        await manager.ResetAsync(deleteModels).WaitAsync(Patience);
+        await Task.Delay(300);
+        var (now, prompt) = (manager.Snapshot(), _settings.CompanionPrompt);
+        Assert.Equal((0, 1, EngineState.Stopped, null), (_host.Alive, _host.All.Count, now.Engine.State, now.Reset));
+        Assert.Equal((true, null, 16384, 1024), (prompt.LocalAiEnabled, prompt.LocalAiBuild, prompt.LocalAiContext, prompt.LocalAiReserveMib));
+        Assert.Equal((false, true), (Directory.Exists(engine), Directory.Exists(race)));
+        Assert.Equal(deleteModels ? [] : [$"big-{new string('a', 40)}", "old-revision"],
+            Directory.GetDirectories(Path.Combine(_root, "local-models")).Select(Path.GetFileName).Order());
+        Assert.Equal(!deleteModels, manager.HasModels);
+        Assert.Equal(!deleteModels, manager.HasModel(Models[1].Builds[0]));
+
+        _engine.Installed = false;   // its files are gone
+        await manager.DownloadAsync("small").WaitAsync(Patience);
+        await Ready(manager);
+    }
+
+    [Fact]
+    public void IsInsideRootMatchesCasingDifferencesUnderOrdinalIgnoreCase()
+    {
+        var sub = Directory.CreateDirectory(Path.Combine(_root, "engines", "engine-1")).FullName;
+        var altCaseRoot = _root.ToUpperInvariant();
+        if (altCaseRoot == _root) altCaseRoot = _root.ToLowerInvariant();
+        Assert.True(LocalAiManager.IsInsideRoot(altCaseRoot, sub, StringComparison.OrdinalIgnoreCase));
+        Assert.False(LocalAiManager.IsInsideRoot(altCaseRoot, sub, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AResetWorksOnABrokenEngineAndAfterAPanic()
+    {
+        Install("big");
+        _engine.Has = [Engine()];
+        _host.Fails = true;
+        var manager = Create();
+        manager.Start();
+        await Until(() => manager.Snapshot().Engine.State == EngineState.Broken);
+        manager.Panic();
+        await manager.ResetAsync(false).WaitAsync(Patience);
+        Assert.Equal((EngineState.Stopped, false, null), (manager.Snapshot().Engine.State, manager.Snapshot().Panicked, manager.Snapshot().Reset));
+        Assert.False(Directory.Exists(_engine.Has[0]));
+    }
+
+    [Fact]
+    public async Task AResetEndsARunningDownloadAndRemovesIt()
+    {
+        _net.Hold = new();
+        var manager = Create();
+        var download = manager.DownloadAsync("small");
+        await Until(() => _net.Downloads == 1);
+        await manager.ResetAsync(false).WaitAsync(Patience);
+        Assert.True(download.IsCompleted);
+        Assert.Null(manager.Snapshot().Download);
+        Assert.Null(_settings.CompanionPrompt.LocalAiBuild);
+        Assert.False(manager.HasModels);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(_root, "local-models")));
+    }
+
+    [Fact]
+    public async Task AResetNeverFollowsALink()
+    {
+        var outside = Directory.CreateTempSubdirectory("ccp-outside-").FullName;
+        try
+        {
+            string Precious(string name)
+            {
+                var folder = Directory.CreateDirectory(Path.Combine(outside, name)).FullName;
+                File.WriteAllText(Path.Combine(folder, "precious"), "");
+                return folder;
+            }
+            var (engine, models) = (Engine(), Directory.CreateDirectory(Path.Combine(_root, "local-models")).FullName);
+            Directory.CreateSymbolicLink(Path.Combine(engine, "inner"), Precious("inner"));
+            Directory.CreateSymbolicLink(Path.Combine(_root, "engines", "engine-2"), Precious("whole"));
+            Directory.CreateSymbolicLink(Path.Combine(models, "linked"), Precious("model"));
+            _engine.Has = [engine, Path.Combine(_root, "engines", "engine-2")];
+            var manager = Create();
+            await manager.ResetAsync(true).WaitAsync(Patience);
+            Assert.Null(manager.Snapshot().Reset);
+            Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(_root, "engines")));
+            Assert.Empty(Directory.GetFileSystemEntries(models));
+
+            // The engines folder itself is a link: what is in there is not in CCP's folder.
+            Directory.Delete(Path.Combine(_root, "engines"));
+            Directory.CreateSymbolicLink(Path.Combine(_root, "engines"), outside);
+            _engine.Has = [Path.Combine(_root, "engines", "inner")];
+            await manager.ResetAsync(true).WaitAsync(Patience);
+            Assert.Equal(_engine.Has, manager.Snapshot().Reset!.Left);
+            _engine.Has = [Path.Combine(outside, "whole")];   // not in it at all
+            await manager.ResetAsync(true).WaitAsync(Patience);
+            Assert.Equal(_engine.Has, manager.Snapshot().Reset!.Left);
+            Assert.Equal(3, Directory.GetFiles(outside, "precious", SearchOption.AllDirectories).Length);
+        }
+        finally { Directory.Delete(outside, true); }
+    }
+
+    [Fact]
+    public async Task AHalfFailedResetSaysWhatIsLeftStaysOffAndCanRunAgain()
+    {
+        Install("big");
+        _engine.Has = [Engine(), Engine("engine-2")];
+        var stuck = Path.Combine(_engine.Has[0], "server");
+        using (var open = OperatingSystem.IsWindows() ? new FileStream(stuck, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+        {
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(_engine.Has[0], UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            var manager = Create();
+            manager.Start();
+            await Ready(manager);
+            await manager.ResetAsync(false).WaitAsync(Patience);
+            // Renamed where the system allows it, so what is left does not count as an engine.
+            var left = Assert.Single(manager.Snapshot().Reset!.Left);
+            Assert.Equal(OperatingSystem.IsWindows() ? _engine.Has[0] : _engine.Has[0] + ".removing", left);
+            Assert.False(manager.Snapshot().Reset!.Active);
+            _engine.Has = [left, _engine.Has[1]];
+            Assert.Equal((false, false), (Directory.Exists(_engine.Has[1]), _settings.CompanionPrompt.LocalAiEnabled));
+            manager.SettingsChanged();
+            await Task.Delay(300);
+            Assert.Equal((0, 1), (_host.Alive, _host.All.Count));
+
+            open?.Dispose();
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(left, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            await manager.ResetAsync(false).WaitAsync(Patience);
+            Assert.Null(manager.Snapshot().Reset);
+            Assert.True(_settings.CompanionPrompt.LocalAiEnabled);
+        }
+    }
+
+    [Fact]
+    public async Task APanicDuringAResetHoldsAndNothingStartsMeanwhile()
+    {
+        Install("big");
+        _engine.Has = [];   // the engine stays installed, so only the hold keeps it off
+        var manager = Create();
+        manager.Start();
+        await Ready(manager);
+        _save = () => { _save = () => { }; manager.Start(); _ = manager.DownloadAsync("small"); manager.Panic(); };   // in the middle of the reset
+        await manager.ResetAsync(false).WaitAsync(Patience);
+        manager.SettingsChanged();
+        await Task.Delay(400);
+        Assert.Equal((0, 1, 0), (_host.Alive, _host.All.Count, _net.Downloads));
+        Assert.True(manager.Snapshot().Panicked);
+        Assert.Null(manager.Source.Current);
+    }
+
+    [Fact]
+    public async Task AResetLeavesTheFilesOfAnotherCopyOfTheAppAlone()
+    {
+        Install("big");
+        _engine.Has = [Engine()];
+        var first = Create();
+        first.Start();
+        await Ready(first);
+        var second = Create();
+        await second.ResetAsync(true).WaitAsync(Patience);
+        Assert.True(second.Snapshot().InUseElsewhere);
+        Assert.Equal(2, second.Snapshot().Reset!.Left.Count);
+        Assert.True(Directory.Exists(_engine.Has[0]) && first.HasModels);
+    }
+
     [Fact]
     public void ACloneKeepsTheChoices()
     {
@@ -521,6 +701,8 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         public volatile bool Installed;
         public volatile int LastReserveMib;
         public long Left = 500;
+        public IReadOnlyList<string> Has = [];
+        public IReadOnlyList<string> Folders => Has.Where(Directory.Exists).ToList();
         public TaskCompletionSource? Hold;   // unpacking that does not notice a cancel
         public LocalEngineKind Kind => LocalEngineKind.LlamaCpp;
         public IReadOnlyList<DownloadFile> PackagesFor(HardwareReport pc) =>
@@ -547,10 +729,12 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
     {
         private readonly List<FakeProcess> _all = [];
         public int MostAlive;
+        public bool Fails;
         public IReadOnlyList<FakeProcess> All { get { lock (_all) return _all.ToList(); } }
         public int Alive => All.Count(p => !p.Exited.IsCompleted);
         public IEngineProcess Start(EngineLaunch launch)
         {
+            if (Fails) throw new IOException("no server");
             var process = new FakeProcess();
             lock (_all) { _all.Add(process); MostAlive = Math.Max(MostAlive, Alive); }
             return process;

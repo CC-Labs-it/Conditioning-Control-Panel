@@ -21,6 +21,9 @@ public sealed record LocalVramFigure(int NeededMib, bool NeededEstimated, long? 
 /// <param name="IsEngine">The engine is being fetched, which comes before the model.</param>
 public sealed record LocalDownloadState(string BuildId, DownloadProgress Progress, bool Active, Exception? Error = null, bool IsEngine = false);
 
+/// <param name="Left">What an ended reset could not remove: full paths. Another reset tries them again.</param>
+public sealed record LocalResetState(bool Active, IReadOnlyList<string> Left);
+
 /// <summary>Everything the page shows, at one moment.</summary>
 /// <param name="Hardware">Null until the first reading.</param>
 /// <param name="Options">Every build, best first, with its verdict.</param>
@@ -32,10 +35,11 @@ public sealed record LocalDownloadState(string BuildId, DownloadProgress Progres
 /// <param name="IsProvider">Chat is on and Local is the chosen provider: only then does the engine run.</param>
 /// <param name="Panicked">A panic stopped everything, and the user has not turned local AI on since.</param>
 /// <param name="FolderBlocked">The local AI folder cannot be written: read-only, or the disk is full. Nothing starts or downloads.</param>
+/// <param name="Reset">Null when none ran, or the last one removed everything.</param>
 public sealed record LocalAiSnapshot(HardwareReport? Hardware, IReadOnlyList<LocalBuildOption> Options, LocalBuildOption? Recommended,
     LocalBuildOption? Selected, bool SelectedInstalled, int Context, int ReserveMib, LocalVramFigure? Vram, EngineStatus Engine,
     LocalDownloadState? Download, double? TokensPerSecond, bool InUseElsewhere,
-    bool IsProvider = false, bool Panicked = false, bool FolderBlocked = false)
+    bool IsProvider = false, bool Panicked = false, bool FolderBlocked = false, LocalResetState? Reset = null)
 {
     /// <summary>Cached build ids whose model files are complete on disk (avoids UI-thread disk stat calls).</summary>
     public IReadOnlySet<string>? InstalledBuilds { get; init; }
@@ -57,9 +61,9 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     private readonly object _lock = new();
     private readonly SemaphoreSlim _gate = new(1, 1);   // one stop-and-start at a time
     private Wish? _wish;
-    private bool _held, _closed, _inUse, _blocked, _hooked;
+    private bool _held, _closed, _inUse, _blocked, _hooked, _resetting;
     private CancellationTokenSource? _settling, _downloading, _polling;
-    private Task _download = Task.CompletedTask, _started = Task.CompletedTask;
+    private Task _download = Task.CompletedTask, _started = Task.CompletedTask, _reset = Task.CompletedTask;
     private int _watchers;
     private FileStream? _folderLock;
     private volatile Running? _running;
@@ -67,6 +71,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     private volatile LocalEndpoint? _endpoint;
     private volatile LocalDownloadState? _downloadState;
     private volatile IReadOnlySet<string>? _installedModels;
+    private volatile LocalResetState? _resetState;
     private LocalEndpointSource? _source;
 
     /// <summary>Long enough to drag a slider without a restart at every step.</summary>
@@ -116,7 +121,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             selected != null && reading != null && IsInstalled(selected.Build, reading.Pc), context, prompt.LocalAiReserveMib,
             needed == null ? null : new(needed.Mib, !needed.Measured, budget - needed.Mib, estimated, needed.RamMib),
             supervisor.Status, _downloadState, Source.TokensPerSecond, Volatile.Read(ref _inUse),
-            IsProvider, Volatile.Read(ref _held), Volatile.Read(ref _blocked))
+            IsProvider, Volatile.Read(ref _held), Volatile.Read(ref _blocked), _resetState)
         { InstalledBuilds = installed };
     }
 
@@ -196,9 +201,38 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     {
         lock (_lock)
         {
-            if (_closed || !mayRun() || !_download.IsCompleted) return _download;
+            if (_closed || _resetting || !mayRun() || !_download.IsCompleted) return _download;
             var stop = _downloading = new CancellationTokenSource();
             return _download = Task.Run(() => RunDownloadAsync(buildId, stop.Token));
+        }
+    }
+
+    /// <summary>Back to a fresh start: stops the engine and any download, restores local AI's own settings, and removes the engine
+    /// and unfinished downloads. Never throws: what it could not remove is in <see cref="LocalAiSnapshot.Reset"/>.</summary>
+    /// <param name="deleteModels">Also removes the downloaded models.</param>
+    public Task ResetAsync(bool deleteModels)
+    {
+        lock (_lock)
+        {
+            if (_closed || _resetting || !mayRun()) return _reset;
+            _resetting = true;
+            _held = false;   // a panic from here on counts again
+            CancelDownload();
+            _endpoint = null;
+            CancelSafely(_settling);
+            _ = supervisor.StopAsync();
+            _resetState = new(true, []);
+            return _reset = Task.Run(() => RunResetAsync(deleteModels));
+        }
+    }
+
+    /// <summary>A finished model is on the disk, so a reset has something to ask about.</summary>
+    public bool HasModels
+    {
+        get
+        {
+            try { return ModelFolders().Any(f => !f.Unfinished); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }   // unreadable, so ask
         }
     }
 
@@ -243,6 +277,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         Panic();
         await supervisor.StopAsync().ConfigureAwait(false);
         await _download.ConfigureAwait(false);
+        await _reset.ConfigureAwait(false);
         lock (_lock) { _folderLock?.Dispose(); _folderLock = null; }
     }
 
@@ -280,7 +315,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         CancellationToken replaced;
         lock (_lock)
         {
-            if (_closed || unless.IsCancellationRequested) return;
+            if (_closed || _resetting || unless.IsCancellationRequested) return;
             _held = false;
             CancelSafely(_settling);
             replaced = (_settling = new CancellationTokenSource()).Token;
@@ -325,7 +360,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             var engine = engines.First(e => e.Kind == build.Engine);
             lock (_lock)   // with Panic and CloseAsync: they come before this start, or they stop it
             {
-                if (_held || _closed) return;
+                if (_held || _closed || _resetting) return;
                 _running = next;
                 Source.ForgetSpeed();   // it belongs to the model before this one
                 _started = supervisor.StartAsync(port =>
@@ -491,6 +526,111 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         {
             Log.Warning(ex, "Local AI: the download of {Build} stopped", buildId);
             Report(_downloadState!.Progress, active: false, ex);
+        }
+    }
+
+    // ---- Reset ----
+
+    private async Task RunResetAsync(bool deleteModels)
+    {
+        List<string> left = [];
+        Raise();
+        try
+        {
+            await _download.ConfigureAwait(false);   // it may still choose its model
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await supervisor.StopAsync().ConfigureAwait(false);
+                _running = null;
+                _downloadState = null;
+                Source.ForgetSpeed();
+                RestoreSettings(on: false);   // until all is gone, half an engine must not start with the app
+                var ours = TakeFolder();
+                foreach (var folder in engines.SelectMany(e => e.Folders)) left.AddRange(ours ? RemoveEngine(folder) : [folder]);
+                foreach (var folder in ModelFolders().Where(f => deleteModels || f.Unfinished).Select(f => f.Path))
+                    if (!ours || !Remove(folder)) left.Add(folder);
+                RefreshInstalledModels();
+                if (left.Count == 0) RestoreSettings(on: true);
+            }
+            finally { _gate.Release(); }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Local AI: the reset stopped");
+            left.Add(root);
+        }
+        lock (_lock)
+        {
+            _resetState = left.Count == 0 ? null : new(false, left);
+            _resetting = false;
+        }
+        Raise();
+    }
+
+    private void RestoreSettings(bool on)
+    {
+        var (prompt, fresh) = (Prompt, new CompanionPromptSettings());
+        prompt.LocalAiEnabled = on;
+        prompt.LocalAiBuild = fresh.LocalAiBuild;
+        prompt.LocalAiContext = fresh.LocalAiContext;
+        prompt.LocalAiReserveMib = fresh.LocalAiReserveMib;
+        lock (_lock) _wish = ReadWish();   // the save itself then queues nothing
+        save();
+    }
+
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    /// <summary>Also folders of a model or revision that this version no longer lists.</summary>
+    private List<(string Path, bool Unfinished)> ModelFolders()
+    {
+        var folder = Path.Combine(root, "local-models");
+        if (!Directory.Exists(folder)) return [];
+        var known = models.SelectMany(m => m.Builds).ToDictionary(ModelFolder, PathComparer);
+        return Directory.GetDirectories(folder).Select(path => (path, known.TryGetValue(path, out var build) ? !CheckModelOnDisk(build)
+            : Directory.EnumerateFiles(path, "*.partial", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }).Any())).ToList();
+    }
+
+    /// <summary>Renamed first: half an engine must not count as an installed one.</summary>
+    /// <returns>What is still there.</returns>
+    private IEnumerable<string> RemoveEngine(string folder)
+    {
+        const string Suffix = ".removing";
+        if (folder.EndsWith(Suffix, StringComparison.Ordinal)) return Remove(folder) ? [] : [folder];
+        var renamed = folder + Suffix;
+        if (!Remove(renamed) || !Remove(folder, renamed)) return Directory.Exists(folder) ? [folder] : [renamed];
+        return [];
+    }
+
+    /// <summary>True when <paramref name="folder"/> sits strictly beneath <paramref name="rootPath"/> with no symlink ancestors.</summary>
+    internal static bool IsInsideRoot(string rootPath, string folder, StringComparison comparison)
+    {
+        var top = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
+        for (var above = Directory.GetParent(Path.GetFullPath(folder));
+             !string.Equals(above?.FullName, top, comparison);
+             above = above.Parent)
+            if (above == null || above.LinkTarget != null) return false;
+        return true;
+    }
+
+    /// <summary>A link in the folder goes, never what is behind it. A folder that is only reached through a link stays.</summary>
+    private bool Remove(string folder, string? renameTo = null)
+    {
+        try
+        {
+            if (!IsInsideRoot(root, folder, PathComparison)) return false;
+            if (renameTo != null) Directory.Move(folder, folder = renameTo);
+            Directory.Delete(folder, recursive: new DirectoryInfo(folder).LinkTarget == null);
+            return true;
+        }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning("Local AI: {Folder} could not be removed: {Error}", folder, ex.Message);
+            return false;
         }
     }
 

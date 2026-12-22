@@ -236,6 +236,17 @@ public sealed class LlamaCppEngineTests : IDisposable
     }
 
     [Fact]
+    public void Its_folders_are_its_own_in_a_shared_root()
+    {
+        Assert.Empty(new LlamaCppEngine(new HttpClient(_server), Path.Combine(_dir, "none")).Folders);
+        foreach (var name in new[] { "llama.cpp-b1-linux-cuda", "llama.cpp-b1-linux-cuda.download", "exllamav3-1", "electron-1" })
+            Directory.CreateDirectory(Path.Combine(_dir, name));
+        Assert.Equal(["llama.cpp-b1-linux-cuda", "llama.cpp-b1-linux-cuda.download"],
+            new LlamaCppEngine(new HttpClient(_server), _dir).Folders.Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(["exllamav3-1"], new ExLlamaV3Engine(new HttpClient(_server), _dir).Folders.Select(Path.GetFileName));
+    }
+
+    [Fact]
     public async Task The_running_release_stays_until_a_later_session()
     {
         ServeBoth();
