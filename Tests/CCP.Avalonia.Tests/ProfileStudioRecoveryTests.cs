@@ -68,16 +68,25 @@ public sealed partial class AccountSeedTests
         Assert.Equal("bambi_arcade", ReadStudioDraft("acct a").Recovery?.BannerId);
     }));
 
-    [Fact]
-    public void StudioRecovery_ProviderSwitchDetachesThePreviousLookEvenOnAFailedRead() =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StudioRecovery_ProviderSwitchDetachesThePreviousLookEvenOnAFailedRead(bool pending) =>
         WithFreshInstall(() => WithEquipWire(async wire =>
     {
         SaveStudioOffline("bambi_arcade");
+        if (!pending)
+        {
+            var s = CoreSettings.Current;
+            s.ProfileStudioRevision = 4;
+            s.ProfileStudioPushOwed = s.ProfileEquipPushOwed = false;
+        }
         SignIn("acct b", null);
         Assert.False(await AccountSeed.LoadProfileAsync());
         Assert.True(CoreSettings.Current.ProfileCosmetics.IsEmpty);
         Assert.False(CoreSettings.Current.ProfileStudioPushOwed);
-        Assert.Equal("bambi_arcade", ReadStudioDraft("acct a").Recovery?.BannerId);
+        Assert.Equal(0L, CoreSettings.Current.ProfileStudioRevision);
+        Assert.Equal(pending ? "bambi_arcade" : null, ReadStudioDraft("acct a").Recovery?.BannerId);
         Assert.Null(ReadStudioDraft("acct b").Recovery);
         Assert.Empty(wire.Seen);
     }));

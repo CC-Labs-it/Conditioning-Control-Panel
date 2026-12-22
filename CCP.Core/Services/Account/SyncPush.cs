@@ -460,7 +460,8 @@ namespace ConditioningControlPanel.Services
         {
             // Only /v2/equip can validate a pending Studio edit, including an explicit clear.
             var look = s.ProfileCosmetics;
-            if (_sanitizeCosmetics == null || s.ProfileStudioPushOwed) return null;
+            if (_sanitizeCosmetics == null || s.ProfileStudioPushOwed
+                || (s.ProfileEquipAccount is { Length: > 0 } owner && owner != s.UnifiedId)) return null;
             try
             {
                 var clean = _sanitizeCosmetics(look);

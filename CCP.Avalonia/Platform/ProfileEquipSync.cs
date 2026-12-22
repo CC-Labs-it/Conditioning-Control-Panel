@@ -79,13 +79,13 @@ public static class ProfileEquipSync
             PreserveEdit(account, s.ProfileCosmetics);
     }
 
-    // An expired session or a provider handoff can leave the pending look as the only
+    // An expired session or a provider handoff can leave the stored look as the only
     // account-scoped state we can identify. Detach it even when the profile read fails.
     internal static void PrepareAccount(string? incoming)
     {
         var s = CoreSettings.Current;
         var owner = s.ProfileEquipAccount;
-        if (!s.ProfileStudioPushOwed || string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(incoming)
+        if (string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(incoming)
             || owner == incoming) return;
         LeaveAccount(owner);
         s.ProfileCosmetics = new ProfileCosmetics();
