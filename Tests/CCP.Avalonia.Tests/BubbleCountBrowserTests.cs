@@ -137,7 +137,18 @@ public sealed class BubbleCountBrowserTests {
         var browser = w.Browser!;
         browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         Assert.Equal(0.75, browser.Volume);
-        Send(browser, "playing"); Send(browser, terminal); Send(browser, terminal);
+        // Bubbles wait for the picture, the safety time starts over with it, and a repeated "playing" keeps both timers.
+        object? Timer(string name) => typeof(BubbleCountWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w);
+        var opening = Timer("_safetyTimer");
+        Assert.Null(Timer("_bubbleSpawnTimer"));
+        Send(browser, "playing");
+        var (spawn, safety) = (Timer("_bubbleSpawnTimer"), Timer("_safetyTimer"));
+        Assert.NotNull(spawn);
+        Assert.NotSame(opening, safety);
+        Send(browser, "playing");
+        Assert.Same(spawn, Timer("_bubbleSpawnTimer"));
+        Assert.Same(safety, Timer("_safetyTimer"));
+        Send(browser, terminal); Send(browser, terminal);
         global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Assert.Single(BubbleCountResultWindow.OpenWindows);
         BubbleCountWindow.ForceCloseAll(); BubbleCountResultWindow.ForceCloseAll();
@@ -312,8 +323,9 @@ public sealed class BubbleCountBrowserTests {
     public Task Browser_only_primary_media_failures_make_the_file_unsafe(int code, bool unsafeFile) => AvaloniaTestDispatcher.RunAsync(() => {
         EnsureApp();
         using var game = new BrowserGame();
+        using var noVlc = new SharedVlc(null); // the LibVLC replay of an unsafe file cannot start either: a skip, never a loss
         BubbleCountWindow.ShowOnAllMonitors(game.Clip, BubbleCountScheduler.Difficulty.Easy, true,
-            ok => { Assert.False(ok); game.Completed++; });
+            ok => { Assert.False(ok); game.Completed++; }, () => game.Skipped++);
         var primary = Assert.Single(BubbleCountWindow.OpenWindows);
         var (browser, create) = (primary.Browser!, BrowserVideoSurface.Create);
         browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
@@ -345,8 +357,34 @@ public sealed class BubbleCountBrowserTests {
         // WPF OnBrowserFailure (BubbleCountWindow.xaml.cs:1070-1079): a loaded page's error never stands the engine down.
         Assert.False(BrowserVideoSurface.StoodDown);
         Assert.Equal(!unsafeFile, BrowserVideoGate.ShouldUseBrowser(game.Clip));
-        Assert.Equal(1, game.Completed);
-        Assert.Equal(0, game.Skipped);
+        Assert.Equal(unsafeFile ? 0 : 1, game.Completed);
+        Assert.Equal(unsafeFile ? 1 : 0, game.Skipped);
+        Assert.Empty(BubbleCountWindow.OpenWindows);
+        Assert.Empty(BubbleCountResultWindow.OpenWindows);
+        return Task.CompletedTask;
+    });
+    /// <summary>A clip the web view cannot show starts the same round again without the web view, on a strict retry clip too.
+    /// LibVLC is missing here, so that second start fails: a skip, never a loss.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AClipTheWebViewCannotShowRestartsTheRoundWithoutIt(bool retry) => AvaloniaTestDispatcher.RunAsync(() => {
+        EnsureApp();
+        using var game = new BrowserGame();
+        using var noVlc = new SharedVlc(null);
+        var (create, surfaces, opened) = (BrowserVideoSurface.Create, 0, new List<BubbleCountWindow>());
+        BrowserVideoSurface.Create = () => { surfaces++; return create(); };
+        using var watch = global::Avalonia.Controls.Window.WindowOpenedEvent.AddClassHandler<BubbleCountWindow>((w, _) => opened.Add(w));
+        BubbleCountWindow.ShowOnAllMonitors(game.Clip, BubbleCountScheduler.Difficulty.Easy, true,
+            _ => game.Completed++, () => game.Skipped++, retry: retry);
+        var browser = Assert.Single(BubbleCountWindow.OpenWindows).Browser!;
+        browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
+        Send(browser, "error", code: 101);
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal((2, 1), (opened.Count, surfaces));
+        Assert.Equal((0, 1), (game.Completed, game.Skipped));
+        Assert.Empty(BubbleCountWindow.OpenWindows);
+        Assert.False(BrowserVideoSurface.SessionActive);
         Assert.Empty(BubbleCountResultWindow.OpenWindows);
         return Task.CompletedTask;
     });
@@ -484,6 +522,12 @@ public sealed class BubbleCountBrowserTests {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia().WithInterFont()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+    }
+    private sealed class SharedVlc : IDisposable {
+        private static readonly PropertyInfo Property = typeof(LibVlcAudio).GetProperty("Shared", BindingFlags.Static | BindingFlags.NonPublic)!;
+        private readonly object? _previous = Property.GetValue(null);
+        internal SharedVlc(object? engine) => Property.SetValue(null, engine);
+        public void Dispose() => Property.SetValue(null, _previous);
     }
     private sealed class BrowserGame : IDisposable {
         private readonly Func<string>? _assets = CorePaths.EffectiveAssetsProvider;
