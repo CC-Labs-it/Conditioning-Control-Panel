@@ -774,14 +774,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>
         /// Provider-aware "couldn't generate" message. Local-AI users got the cloud
         /// "daily limit" line even though the quiz now runs on their Ollama instance
-        /// (#334), which sent them chasing a limit that doesn't apply — point them at
-        /// Ollama instead.
+        /// (#334), which sent them chasing a limit that doesn't apply. Unlike WPF, Local
+        /// is CCP's own engine here, so point them at its page.
         /// </summary>
-        private static string QuizGenerationFailedMessage()
+        internal static string QuizGenerationFailedMessage()
         {
             bool useLocal = CoreSettings.Current.CompanionPrompt?.UseLocalAi == true;
             return useLocal
-                ? "Couldn't generate the quiz. Make sure Ollama is running and your model is pulled (Companion → AI), then try again."
+                ? Loc.GetF("local_ai_quiz_failed_fmt", Loc.Get("nav_door_companion"), Loc.Get("label_ai_badge"))
                 : "Couldn't generate the quiz. The AI might be busy or you've hit your daily limit. Try again in a moment.";
         }
 

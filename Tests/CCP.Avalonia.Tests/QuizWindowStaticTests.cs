@@ -15,6 +15,7 @@ using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Newtonsoft.Json.Linq;
 using Xunit;
@@ -31,6 +32,22 @@ public sealed class QuizWindowStaticTests
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
+    }
+
+    [Fact]
+    public void AFailedLocalQuizPointsToLocalAiAndNotToOllama()
+    {
+        var prompt = CoreSettings.Current.CompanionPrompt;
+        var before = prompt.AiProvider;
+        prompt.AiProvider = AiProviderType.Local;
+        try
+        {
+            var text = QuizWindow.QuizGenerationFailedMessage();
+            Assert.Equal(Loc.GetF("local_ai_quiz_failed_fmt", Loc.Get("nav_door_companion"), Loc.Get("label_ai_badge")), text);
+            Assert.DoesNotContain("Ollama", text);
+            Assert.DoesNotContain("local_ai_", text);
+        }
+        finally { prompt.AiProvider = before; }
     }
 
     [Fact]

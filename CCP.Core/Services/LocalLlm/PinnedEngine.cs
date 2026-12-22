@@ -47,6 +47,9 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
 
     public long UnpackedBytes(HardwareReport pc) => Find(pc)?.UnpackedBytes ?? 0;
 
+    public long LeftToDownload(HardwareReport pc) => Find(pc) is { } variant && !File.Exists(ServerPath(variant))
+        ? FileSetDownloader.NeededBytes(variant.Packages, DownloadsOf(variant)) : 0;
+
     public bool IsInstalled(HardwareReport pc) => Find(pc) is { } variant && File.Exists(ServerPath(variant));
 
     public async Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default)
@@ -54,7 +57,7 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
         var variant = Require(pc);
         var target = FolderOf(variant);
         if (File.Exists(ServerPath(variant))) { RemoveOthers(target); return; }
-        string downloads = target + ".download", unpacking = target + ".unpacking";
+        string downloads = DownloadsOf(variant), unpacking = target + ".unpacking";
         DeleteFolder(unpacking);
 
         await new FileSetDownloader(http).DownloadAsync(variant.Packages, downloads, progress, ct).ConfigureAwait(false);
@@ -131,6 +134,8 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
     private protected static string NewKey() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     private protected string FolderOf(Variant variant) => Path.Combine(root, variant.Folder);
+
+    private string DownloadsOf(Variant variant) => FolderOf(variant) + ".download";
 
     private protected string ServerPath(Variant variant) => Path.Combine(FolderOf(variant), variant.Server);
 

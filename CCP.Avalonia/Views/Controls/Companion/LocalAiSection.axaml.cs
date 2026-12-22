@@ -145,6 +145,8 @@ public partial class LocalAiSection : UserControl
                 ? Loc.GetF("local_ai_card_fmt", gpu.Name, Gb(free), Gb(total)) : gpu?.Name;
 
             PaintStatus(now);
+            CudaNote.Text = string.Join("\n", new[] { CudaText(LocalEngineKind.ExLlamaV3, "local_ai_exl3"), CudaText(LocalEngineKind.LlamaCpp, "local_ai_llama") }.OfType<string>());
+            CudaNote.IsVisible = CudaNote.Text.Length > 0;
             var usable = now.Hardware != null && !NoEngine(now);
             ModelPanel.IsVisible = TuningPanel.IsVisible = usable;
             if (usable) PaintModels(now);
@@ -152,6 +154,13 @@ public partial class LocalAiSection : UserControl
         }
         finally { _painting = false; }
     }
+
+    private string? CudaText(LocalEngineKind engine, string key) => _manager.CudaProblem(engine) switch
+    {
+        null => null,
+        { NeedsDriver: { } driver } => Loc.GetF(key + "_driver_fmt", driver),
+        _ => Loc.Get(key + "_card"),
+    };
 
     // ---- Status ----
 
@@ -178,13 +187,32 @@ public partial class LocalAiSection : UserControl
         if (this.TryFindResource(status.Quiet ? "SecondaryButton" : "ActionButton", out var theme)) MainButton.Theme = theme as ControlTheme;
 
         Progress.IsVisible = now.Download is { Active: true };
+        Progress.IsIndeterminate = now.Download is { Active: true, Progress.Unpacking: true };
         if (now.Download is { Active: true, Progress: { Total: > 0 } p }) Progress.Value = (double)p.Received / p.Total;
         else Progress.Value = 0;
+
+        PaintTerms(!now.SelectedInstalled && now.Selected is { } selected && status.Button != null && now.Download is not { Active: true }
+            ? _manager.EngineTerms(selected.Build) : []);
 
         SpeedText.IsVisible = now.Engine.State == EngineState.Ready;
         SpeedText.Text = now.TokensPerSecond is not { } speed ? Loc.Get("local_ai_speed_wait")
             : Loc.GetF(speed < LocalModelPicker.MinTokensPerSecond ? "local_ai_speed_slow_fmt" : "local_ai_speed_fmt",
-                Math.Round(speed), LocalModelPicker.MinTokensPerSecond);
+                Math.Floor(speed), LocalModelPicker.MinTokensPerSecond);
+    }
+
+    private void PaintTerms(IReadOnlyList<string> terms)
+    {
+        TermsPanel.IsVisible = terms.Count > 0;
+        if (terms.SequenceEqual(TermsLinks.Children.Select(link => (string)link.Tag!))) return;   // new links would lose the focus
+        TermsLinks.Children.Clear();
+        foreach (var url in terms)
+        {
+            var text = NewText(12, "PinkBrush");
+            (text.Text, text.TextDecorations) = (url, TextDecorations.Underline);
+            var link = new SafeHyperlinkButton { Content = text, NavigateUri = new Uri(url), Tag = url, Padding = new Thickness(0, 4, 0, 0) };
+            AutomationProperties.SetName(link, url);
+            TermsLinks.Children.Add(link);
+        }
     }
 
     private Status StatusOf(LocalAiSnapshot now)
@@ -201,34 +229,39 @@ public partial class LocalAiSection : UserControl
                 : new(IconKind.QuestionCircle, Loc.Get("local_ai_pick"), Loc.Get("local_ai_pick_detail"));
 
         var build = selected.Build;
-        string? size = null;
-        string Size() => size ??= Bytes(_manager.DownloadBytes(build) ?? build.DownloadBytes);
+        long? bytes = null, unpacked = null;
+        long DownloadSize() => bytes ??= _manager.DownloadBytes(build) ?? build.DownloadBytes;
+        long UnpackedSize() => unpacked ??= _manager.EngineSize(build)?.Unpacked ?? 0;   // on the disk next to the download, for a while
         void Download() => _ = _manager.DownloadAsync(selected.Id);
-        var (go, act) = now.SelectedInstalled ? (Loc.Get("btn_start"), (Action)Start) : (Loc.GetF("local_ai_btn_download_fmt", Size()), Download);
+        var (go, act) = now.SelectedInstalled ? (Loc.Get("btn_start"), (Action)Start) : (Loc.GetF("local_ai_btn_download_fmt", Bytes(DownloadSize())), Download);
 
         var misfit = selected.Verdict == LocalBuildVerdict.NotEnoughVram;
 
         if (now.InUseElsewhere)
             return new(IconKind.Warning, Loc.Get("local_ai_in_use"), Loc.Get("local_ai_in_use_detail"), Loc.Get("btn_try_again"), act, Warn: true);
+        if (now.FolderBlocked)
+            return new(IconKind.Warning, Loc.Get("local_ai_blocked"), Loc.Get("local_ai_blocked_detail"), Loc.Get("btn_try_again"), act, Warn: true);
         if (selected.Verdict == LocalBuildVerdict.EngineNotAllowed)
             return new(IconKind.Warning, Loc.Get("local_ai_no_engine"), Loc.Get("local_ai_no_engine_detail"), Warn: true);
+        // Before a panic: this download was started after it, because a panic's own cancel leaves no error.
+        if (!now.SelectedInstalled && now.Download is { Error: { } error } && now.Download.BuildId == selected.Id)
+        {
+            var key = (error as DownloadException)?.Reason switch
+            {
+                DownloadFailure.DiskFull => "local_ai_disk",
+                DownloadFailure.Network => "local_ai_offline",
+                DownloadFailure.Mismatch => "local_ai_damaged",
+                _ => "local_ai_failed",
+            };
+            return new(IconKind.Warning, Loc.Get(key), Loc.GetF(key + "_detail", Bytes(DownloadSize() + UnpackedSize())), Loc.Get("btn_try_again"), Download, Warn: true);
+        }
         if (now.Panicked) return new(IconKind.Prohibited, Loc.Get("local_ai_panic"), Loc.Get("local_ai_panic_detail"), go, act, Warn: true);
         if (!now.SelectedInstalled)
         {
-            if (now.Download is { Error: { } error } && now.Download.BuildId == selected.Id)
-            {
-                var key = (error as DownloadException)?.Reason switch
-                {
-                    DownloadFailure.DiskFull => "local_ai_disk",
-                    DownloadFailure.Network => "local_ai_offline",
-                    DownloadFailure.Mismatch => "local_ai_damaged",
-                    _ => "local_ai_failed",
-                };
-                return new(IconKind.Warning, Loc.Get(key), Loc.GetF(key + "_detail", Size()), Loc.Get("btn_try_again"), Download, Warn: true);
-            }
             var running = _preview != null && now.Engine.State == EngineState.Ready ? Read(null).Selected?.Model.Name : null;
             return new(IconKind.ArrowDownload, Loc.GetF("local_ai_missing_fmt", selected.Model.Name),
-                misfit ? Loc.Get("local_ai_no_fit_detail") : running == null ? Loc.Get("local_ai_missing_detail") : Loc.GetF("local_ai_keeps_fmt", running),
+                (misfit ? Loc.Get("local_ai_no_fit_detail") : running == null ? Loc.Get("local_ai_missing_detail") : Loc.GetF("local_ai_keeps_fmt", running))
+                    + (UnpackedSize() > 0 ? " " + Loc.GetF("local_ai_space_fmt", Bytes(DownloadSize() + UnpackedSize())) : ""),
                 go, act, Quiet: misfit, Warn: misfit);
         }
         return now.Engine.State switch
@@ -263,6 +296,8 @@ public partial class LocalAiSection : UserControl
 
     private Status Downloading(LocalAiSnapshot now, LocalDownloadState download)
     {
+        if (download.Progress.Unpacking)
+            return new(IconKind.HourglassHalf, Loc.Get("local_ai_unpacking"), Loc.Get("local_ai_unpacking_detail"), Loc.Get("btn_cancel"), Cancel, Quiet: true);
         var (received, total) = (download.Progress.Received, download.Progress.Total);
         var speed = (_rate ??= new()).Add(Environment.TickCount64, received);
         var name = now.Options.FirstOrDefault(o => o.Id == download.BuildId)?.Model.Name ?? download.BuildId;

@@ -31,10 +31,11 @@ public sealed record LocalDownloadState(string BuildId, DownloadProgress Progres
 /// <param name="InUseElsewhere">Another copy of CCP uses the local AI folder, so this one starts and downloads nothing.</param>
 /// <param name="IsProvider">Chat is on and Local is the chosen provider: only then does the engine run.</param>
 /// <param name="Panicked">A panic stopped everything, and the user has not turned local AI on since.</param>
+/// <param name="FolderBlocked">The local AI folder cannot be written: read-only, or the disk is full. Nothing starts or downloads.</param>
 public sealed record LocalAiSnapshot(HardwareReport? Hardware, IReadOnlyList<LocalBuildOption> Options, LocalBuildOption? Recommended,
     LocalBuildOption? Selected, bool SelectedInstalled, int Context, int ReserveMib, LocalVramFigure? Vram, EngineStatus Engine,
     LocalDownloadState? Download, double? TokensPerSecond, bool InUseElsewhere,
-    bool IsProvider = false, bool Panicked = false)
+    bool IsProvider = false, bool Panicked = false, bool FolderBlocked = false)
 {
     /// <summary>Cached build ids whose model files are complete on disk (avoids UI-thread disk stat calls).</summary>
     public IReadOnlySet<string>? InstalledBuilds { get; init; }
@@ -56,7 +57,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     private readonly object _lock = new();
     private readonly SemaphoreSlim _gate = new(1, 1);   // one stop-and-start at a time
     private Wish? _wish;
-    private bool _held, _closed, _inUse, _hooked;
+    private bool _held, _closed, _inUse, _blocked, _hooked;
     private CancellationTokenSource? _settling, _downloading, _polling;
     private Task _download = Task.CompletedTask, _started = Task.CompletedTask;
     private int _watchers;
@@ -115,7 +116,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             selected != null && reading != null && IsInstalled(selected.Build, reading.Pc), context, prompt.LocalAiReserveMib,
             needed == null ? null : new(needed.Mib, !needed.Measured, budget - needed.Mib, estimated, needed.RamMib),
             supervisor.Status, _downloadState, Source.TokensPerSecond, Volatile.Read(ref _inUse),
-            IsProvider, Volatile.Read(ref _held))
+            IsProvider, Volatile.Read(ref _held), Volatile.Read(ref _blocked))
         { InstalledBuilds = installed };
     }
 
@@ -138,6 +139,11 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     public (long Download, long Unpacked)? EngineSize(LocalModelBuild build) =>
         _reading is not { } reading || EngineFor(build, reading.Pc) is not { } engine ? null
         : engine.IsInstalled(reading.Pc) ? (0, 0) : (EngineBytes(build, reading.Pc), engine.UnpackedBytes(reading.Pc));
+
+    /// <summary>The terms a download of this build accepts for its engine. Empty when that is installed, or before the first hardware reading.</summary>
+    public IReadOnlyList<string> EngineTerms(LocalModelBuild build) =>
+        _reading is not { } reading || EngineFor(build, reading.Pc) is not { } engine || engine.IsInstalled(reading.Pc) ? []
+        : engine.PackagesFor(reading.Pc)!.Select(f => f.Terms).OfType<string>().Distinct().ToList();
 
     /// <summary>Why this engine cannot use CUDA here, for the page to explain. Null: it can, or nobody can tell.</summary>
     public CudaProblem? CudaProblem(LocalEngineKind engine) =>
@@ -178,16 +184,11 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     {
         settings().AiChatEnabled = true;
         Prompt.AiProvider = AiProviderType.Local;
-        Write(p => p.LocalAiEnabled = true);
-        Queue(TimeSpan.Zero);
+        Turn(on: true);
     }
 
     /// <summary>Stays off, also after a restart of the app, until <see cref="Start"/>.</summary>
-    public void Stop()
-    {
-        Write(p => p.LocalAiEnabled = false);
-        Queue(TimeSpan.Zero);
-    }
+    public void Stop() => Turn(on: false);
 
     /// <summary>Downloads the build and its engine, then chooses it. Continues an earlier download; a call during one returns
     /// that one. Never throws: the result is in <see cref="LocalAiSnapshot.Download"/>.</summary>
@@ -208,15 +209,15 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     /// <summary>Call it at startup and after every settings save: it does nothing unless local AI's own settings changed.</summary>
     public void SettingsChanged()
     {
-        var wish = ReadWish();
-        lock (_lock)
+        lock (_lock)   // from the reading to the queueing: a panic in between would be undone
         {
+            var wish = ReadWish();
             if (wish == _wish) return;
             var turned = wish.On != _wish?.On;
             _wish = wish;
             if (_held && !turned) return;   // after a panic a slider or another model must not start it again
+            Queue(SettleTime);
         }
-        Queue(SettleTime);
     }
 
     /// <summary>Stops the engine and any download now, without waiting. Both stay off until the user turns local AI on, downloads
@@ -258,6 +259,18 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         change(Prompt);
         save();
         SettingsChanged();
+        Raise();
+    }
+
+    private void Turn(bool on)
+    {
+        Prompt.LocalAiEnabled = on;
+        lock (_lock)
+        {
+            _wish = ReadWish();   // the save itself then queues nothing, so a panic during it holds
+            Queue(TimeSpan.Zero);
+        }
+        save();
         Raise();
     }
 
@@ -340,14 +353,17 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             {
                 Directory.CreateDirectory(root);
                 _folderLock ??= new FileStream(Path.Combine(root, "local-ai.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                _inUse = false;
+                _inUse = _blocked = false;
+                return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Log.Warning("Local AI: another copy of the app uses this folder ({Error})", ex.Message);
-                _inUse = true;
+                // A sharing or lock violation on Windows, EAGAIN on Linux.
+                _inUse = ex.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021) or 11;
+                _blocked = !_inUse;
+                Log.Warning("Local AI: the folder is {Problem} ({Error})", _inUse ? "used by another copy of the app" : "not writable", ex.Message);
+                return false;
             }
-            return !_inUse;
         }
     }
 
@@ -429,8 +445,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
 
     private bool IsInstalled(LocalModelBuild build, HardwareReport pc) => EngineFor(build, pc)?.IsInstalled(pc) == true && HasModel(build);
 
-    private long EngineBytes(LocalModelBuild build, HardwareReport pc) =>
-        EngineFor(build, pc) is { } engine && !engine.IsInstalled(pc) ? engine.PackagesFor(pc)!.Sum(f => f.Size) : 0;
+    private long EngineBytes(LocalModelBuild build, HardwareReport pc) => EngineFor(build, pc)?.LeftToDownload(pc) ?? 0;
 
     private async Task RunDownloadAsync(string buildId, CancellationToken stop)
     {
@@ -454,7 +469,8 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             if (Free(root) is long free && free < needed)
                 throw new DownloadException(DownloadFailure.DiskFull, $"{needed} bytes needed, {free} free");
 
-            var (files, engineBytes) = (ModelFiles(build), EngineBytes(build, pc));
+            // All of it, not what is left: the progress counts what was there already.
+            var (files, engineBytes) = (ModelFiles(build), engine.IsInstalled(pc) ? 0 : engine.PackagesFor(pc)!.Sum(f => f.Size));
             var total = engineBytes + build.DownloadBytes;
             await engine.InstallAsync(pc, new Relay(p => Report(new(Math.Min(p.Received, engineBytes), total, p.Unpacking), engine: true)), stop).ConfigureAwait(false);
             await new FileSetDownloader(http) { Free = Free }.DownloadAsync(files, ModelFolder(build),

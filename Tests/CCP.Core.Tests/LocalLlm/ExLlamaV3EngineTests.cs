@@ -78,6 +78,9 @@ public sealed class ExLlamaV3EngineTests : IDisposable
             Assert.Equal(packages.Count, packages.Select(p => p.Path).Distinct().Count());
             Assert.InRange(packages.Sum(p => p.Size), 2_000_000_000, 3_500_000_000);
             Assert.InRange(Shipped().UnpackedBytes(pc), 3_000_000_000, 6_000_000_000);
+            // The page shows them before the download.
+            Assert.Contains("https://docs.nvidia.com/cuda/eula/index.html", packages.Select(p => p.Terms));
+            Assert.All(packages.Where(p => p.Terms != null), p => Assert.StartsWith("https://docs.nvidia.com/", p.Terms));
             Assert.Contains(packages, p => p.Url.Contains(Tabby.Split('-')[1]));   // the folder the launch expects
         }
     }

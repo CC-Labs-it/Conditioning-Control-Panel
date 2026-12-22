@@ -15,10 +15,12 @@ using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.AIService;
 using ConditioningControlPanel.Services.LocalLlm;
 using ConditioningControlPanel.Tests;
 using Newtonsoft.Json.Linq;
@@ -46,22 +48,29 @@ public sealed class LocalAiSectionTests : IDisposable
     private static LocalOffload Split(int card, int vram16, int vram64, int ram16, int ram64, int free16, int free64) =>
         new(card, [new(16384, vram16, false, ram16, free16), new(65536, vram64, false, ram64, free64)]);
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "ccp-local-ai-" + Guid.NewGuid().ToString("N"));
+    private readonly List<string> _dirs = [];
+    private readonly List<LocalAiManager> _managers = [];
     private readonly AppSettings _settings = new() { AiChatEnabled = true };
     private readonly FakePc _pc = new();
     private readonly LocalAiManager _manager;
 
-    public LocalAiSectionTests()
+    public LocalAiSectionTests() => _manager = Manager(new FakeEngine());
+
+    private LocalAiManager Manager(params FakeEngine[] engines)
     {
         var http = new HttpClient(new NoNet());
-        _manager = new([new FakeEngine()], LocalModelCatalog.Models, _pc, new EngineSupervisor(new NoHost(), http), http, () => _settings, () => { },
-            _dir, () => false) { PollInterval = TimeSpan.FromMilliseconds(20) };
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-local-ai-" + Guid.NewGuid().ToString("N"));
+        _dirs.Add(dir);
+        var manager = new LocalAiManager(engines, LocalModelCatalog.Models, _pc, new EngineSupervisor(new NoHost(), http), http, () => _settings, () => { },
+            dir, () => false) { PollInterval = TimeSpan.FromMilliseconds(20) };
+        _managers.Add(manager);
+        return manager;
     }
 
     public void Dispose()
     {
-        _manager.CloseAsync().Wait(TimeSpan.FromSeconds(5));
-        if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
+        foreach (var manager in _managers) manager.CloseAsync().Wait(TimeSpan.FromSeconds(5));
+        foreach (var dir in _dirs) if (Directory.Exists(dir)) Directory.Delete(dir, true);
     }
 
     private static LocalModelBuild Build(string id) => LocalModelCatalog.Models.SelectMany(m => m.Builds).Single(b => b.Id == id);
@@ -92,6 +101,7 @@ public sealed class LocalAiSectionTests : IDisposable
         ["missing"] = (Base() with { SelectedInstalled = false }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
         ["no-engine"] = (Base(Big) with { SelectedInstalled = false }, "local_ai_no_engine", null),
         ["engine-download"] = (Base() with { SelectedInstalled = false, Download = new(Small.Id, new(30_000_000, 5_400_000_000), true, IsEngine: true) }, "local_ai_getting_engine", "btn_cancel"),
+        ["unpacking"] = (Base() with { SelectedInstalled = false, Download = new(Small.Id, new(700_000_000, 5_400_000_000, Unpacking: true), true, IsEngine: true) }, "local_ai_unpacking", "btn_cancel"),
         ["downloading"] = (Base() with { SelectedInstalled = false, Download = new(Small.Id, new(2_100_000_000, 5_400_000_000), true) }, "local_ai_getting_fmt", "btn_cancel"),
         ["disk"] = (Failed(DownloadFailure.DiskFull), "local_ai_disk", "btn_try_again"),
         ["offline"] = (Failed(DownloadFailure.Network), "local_ai_offline", "btn_try_again"),
@@ -100,14 +110,18 @@ public sealed class LocalAiSectionTests : IDisposable
         ["ready"] = (Base(), "local_ai_ready_fmt", "btn_start"),
         ["loading"] = (Base() with { Engine = new(EngineState.Starting) }, "local_ai_loading_fmt", "btn_stop"),
         ["running"] = (Base() with { Engine = new(EngineState.Ready), TokensPerSecond = 41.6 }, "local_ai_running_fmt", "btn_stop"),
+        ["running-slow"] = (Base() with { Engine = new(EngineState.Ready), TokensPerSecond = 14.6 }, "local_ai_running_fmt", "btn_stop"),
         ["restarting"] = (Base() with { Engine = new(EngineState.Restarting) }, "local_ai_restarting", "btn_stop"),
         ["broken"] = (Base() with { Engine = new(EngineState.Broken, EngineFault.Crashed) }, "local_ai_broken", "btn_try_again"),
         ["panic"] = (Base() with { Panicked = true }, "local_ai_panic", "btn_start"),
         ["panic-missing"] = (Base() with { Panicked = true, SelectedInstalled = false }, "local_ai_panic", "local_ai_btn_download_fmt"),
+        ["panic-cancelled"] = (Base() with { Panicked = true, SelectedInstalled = false, Download = new(Small.Id, new(1, 2), false) }, "local_ai_panic", "local_ai_btn_download_fmt"),
+        ["panic-offline"] = (Failed(DownloadFailure.Network) with { Panicked = true }, "local_ai_offline", "btn_try_again"),
         ["panic-stuck"] = (Base() with { Panicked = true, Engine = new(EngineState.Broken, EngineFault.CouldNotStop) }, "local_ai_broken", "btn_try_again"),
         ["table-shipped"] = (Base(engines: Nvidia) with { SelectedInstalled = false }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
         ["table-offload"] = (Base(engines: Nvidia, models: WithOffload, id: "qwen4-35b-unbound-exl3@12") with { SelectedInstalled = false }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
         ["in-use"] = (Base() with { InUseElsewhere = true }, "local_ai_in_use", "btn_try_again"),
+        ["blocked"] = (Base() with { FolderBlocked = true }, "local_ai_blocked", "btn_try_again"),
     };
 
     public static TheoryData<string> StateNames => new(States.Keys);
@@ -132,7 +146,11 @@ public sealed class LocalAiSectionTests : IDisposable
     private static T Get<T>(LocalAiSection section, string name) where T : Control => section.FindControl<T>(name)!;
     private static string Text(LocalAiSection section, string name) => Get<TextBlock>(section, name).Text ?? "";
     private static string? ButtonText(LocalAiSection section) => (Get<Button>(section, "MainButton").Content as TextBlock)?.Text;
-    private static bool Matches(string key, string? text) => text != null && text.Contains(Loc.Get(key).Replace("{0}", "").Trim());
+    private static string Size(long bytes) => OllamaSetupService.FormatBytes(bytes);
+
+    /// <summary>The whole text, with the size on a download button and the model's name in a title.</summary>
+    private static string Full(string key, LocalAiSnapshot now) => !key.EndsWith("_fmt") ? Loc.Get(key)
+        : Loc.GetF(key, key.Contains("btn") ? Size(now.Selected!.Build.DownloadBytes) : now.Selected!.Model.Name);
 
     private static async Task Until(Func<bool> done)
     {
@@ -148,14 +166,18 @@ public sealed class LocalAiSectionTests : IDisposable
         var window = Show(section);
         try
         {
-            Assert.True(Matches(title, Text(section, "StatusTitle")), Text(section, "StatusTitle"));
+            Assert.Equal(Full(title, now), Text(section, "StatusTitle"));
             Assert.Equal(button != null, Get<Button>(section, "MainButton").IsVisible);
             if (button != null)
             {
-                Assert.True(Matches(button, ButtonText(section)), ButtonText(section));
+                Assert.Equal(Full(button, now), ButtonText(section));
                 Assert.Equal(ButtonText(section), AutomationProperties.GetName(Get<Button>(section, "MainButton")));
             }
-            Assert.Equal(name == "running", Get<TextBlock>(section, "SpeedText").IsVisible);
+            Assert.Equal(name.StartsWith("running"), Get<TextBlock>(section, "SpeedText").IsVisible);
+            // Rounded up, 14.6 would read as "15, below the recommended 15".
+            if (name.StartsWith("running")) Assert.Equal(name == "running" ? Loc.GetF("local_ai_speed_fmt", 41, 15) : Loc.GetF("local_ai_speed_slow_fmt", 14, 15), Text(section, "SpeedText"));
+            if (now.Download is { Active: true, Progress: { Unpacking: false } p }) Assert.Equal(Loc.GetF("local_ai_progress_fmt", Size(p.Received), Size(p.Total)), Text(section, "StatusDetail"));
+            Assert.Equal(name == "unpacking", Get<ProgressBar>(section, "Progress").IsIndeterminate);
             Assert.Equal(now.Download is { Active: true }, Get<ProgressBar>(section, "Progress").IsVisible);
             Assert.DoesNotContain(section.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text?.Contains("local_ai_") == true);
             Picture(window, name);
@@ -170,6 +192,81 @@ public sealed class LocalAiSectionTests : IDisposable
         }
         finally { window.Close(); }
         return Task.CompletedTask;
+    });
+
+    [Theory, InlineData(true), InlineData(false)]
+    public Task TheDiskSpaceCountsTheUnpackedEngineToo(bool full) => OnUi(async () =>
+    {
+        var manager = Manager(new FakeEngine { Installed = false, Unpacked = 3_000_000_000 });
+        await manager.RefreshAsync();
+        var now = full ? Failed(DownloadFailure.DiskFull) : Base() with { SelectedInstalled = false };
+        var section = new LocalAiSection(manager) { Read = _ => now };
+        var window = Show(section);
+        try
+        {
+            // 2 GB of engine to fetch and 3 GB of it unpacked.
+            var needed = Size(Small.DownloadBytes + 5_000_000_000);
+            Assert.Equal(full ? Loc.GetF("local_ai_disk_detail", needed) : $"{Loc.Get("local_ai_missing_detail")} {Loc.GetF("local_ai_space_fmt", needed)}", Text(section, "StatusDetail"));
+            if (!full) Assert.Equal(Loc.GetF("local_ai_btn_download_fmt", Size(Small.DownloadBytes + 2_000_000_000)), ButtonText(section));
+            Picture(window, full ? "disk-engine" : "space");
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(CudaProblemKind.CardTooOld, null, null)]
+    [InlineData(CudaProblemKind.DriverTooOld, 580, 620)]
+    [InlineData(null, null, null)]
+    public Task ThePageSaysWhyCudaIsOutAndWhatToDo(CudaProblemKind? why, int? exl3, int? llama) => OnUi(async () =>
+    {
+        CudaProblem? Problem(int? driver) => why is { } kind ? new(kind, driver) : null;
+        var manager = Manager(new FakeEngine { Kind = LocalEngineKind.ExLlamaV3, Runs = why == null, Problem = Problem(exl3) }, new FakeEngine { Problem = Problem(llama) });
+        await manager.RefreshAsync();
+        var section = new LocalAiSection(manager) { Read = _ => Base() };
+        var window = Show(section);
+        try
+        {
+            Assert.Equal(why switch
+            {
+                CudaProblemKind.CardTooOld => Loc.Get("local_ai_exl3_card") + "\n" + Loc.Get("local_ai_llama_card"),
+                CudaProblemKind.DriverTooOld => Loc.GetF("local_ai_exl3_driver_fmt", 580) + "\n" + Loc.GetF("local_ai_llama_driver_fmt", 620),
+                _ => "",
+            }, Text(section, "CudaNote"));
+            Assert.Equal(why != null, Get<TextBlock>(section, "CudaNote").IsVisible);
+            Picture(window, "cuda-" + why);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task TheTermsShowOnlyWhereADownloadWouldAcceptThem() => OnUi(async () =>
+    {
+        string[] terms = ["https://docs.nvidia.com/cuda/eula/index.html", "https://docs.nvidia.com/deeplearning/cudnn/latest/reference/eula.html"];
+        var manager = Manager(new FakeEngine { Kind = LocalEngineKind.ExLlamaV3, Installed = false, Terms = terms }, new FakeEngine());
+        await manager.RefreshAsync();
+        var missing = Base(Big, Nvidia, budget: 40000) with { SelectedInstalled = false };
+        var now = missing;
+        var section = new LocalAiSection(manager) { Read = _ => now };
+        var window = Show(section);
+        try
+        {
+            void Now(LocalAiSnapshot next) { now = next; manager.SetReserve(1024); Dispatcher.UIThread.RunJobs(); }   // raises Changed
+            bool Shown() => Get<StackPanel>(section, "TermsPanel").IsVisible;
+            Assert.True(Shown());
+            var links = Get<StackPanel>(section, "TermsLinks").Children.Cast<SafeHyperlinkButton>().ToList();
+            Assert.Equal(terms, links.Select(l => l.NavigateUri!.AbsoluteUri));
+            Assert.Equal(terms, links.Select(l => ((TextBlock)l.Content!).Text));
+            Picture(window, "terms");
+            Now(missing with { Panicked = true });
+            Assert.True(Shown());
+            Assert.Same(links[0], Get<StackPanel>(section, "TermsLinks").Children[0]);   // a repaint keeps the focus
+
+            Now(missing with { Download = new(Big.Id, new(1, 2), true, IsEngine: true) });
+            Assert.False(Shown());
+            Now(Base() with { SelectedInstalled = false });   // a llama.cpp model
+            Assert.False(Shown());
+        }
+        finally { window.Close(); }
     });
 
     private static void Picture(Window window, string name)
@@ -390,7 +487,7 @@ public sealed class LocalAiSectionTests : IDisposable
             now = now with { Download = now.Download! with { Active = false } };
             _manager.SetReserve(1024);   // raises Changed
             await Until(() => button.IsEnabled);
-            Assert.True(Matches("local_ai_btn_download_fmt", ButtonText(section)));
+            Assert.Equal(Full("local_ai_btn_download_fmt", now), ButtonText(section));
         }
         finally { window.Close(); }
     });
@@ -492,10 +589,17 @@ public sealed class LocalAiSectionTests : IDisposable
 
     private sealed class FakeEngine : ILocalEngine
     {
-        public LocalEngineKind Kind => LocalEngineKind.LlamaCpp;
-        public IReadOnlyList<DownloadFile> PackagesFor(HardwareReport pc) => [];
-        public long UnpackedBytes(HardwareReport pc) => 0;
-        public bool IsInstalled(HardwareReport pc) => true;
+        public LocalEngineKind Kind { get; init; } = LocalEngineKind.LlamaCpp;
+        public bool Installed { get; init; } = true;
+        public bool Runs { get; init; } = true;
+        public long Unpacked { get; init; }
+        public string[] Terms { get; init; } = [];
+        public CudaProblem? Problem { get; init; }
+        public CudaProblem? CudaProblem(HardwareReport pc) => Problem;
+        public IReadOnlyList<DownloadFile>? PackagesFor(HardwareReport pc) => !Runs ? null
+            : [new("https://engine.invalid/", "e", 2_000_000_000), .. Terms.Select(t => new DownloadFile("https://engine.invalid/t", "t", 0) { Terms = t })];
+        public long UnpackedBytes(HardwareReport pc) => Unpacked;
+        public bool IsInstalled(HardwareReport pc) => Installed;
         public Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress, CancellationToken ct) => throw new NotSupportedException();
         public LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib) => throw new NotSupportedException();
     }
