@@ -34,6 +34,9 @@ namespace ConditioningControlPanel.Services.LocalLlm
         // Effects block (about 1,800 tokens, added after the prompt is fitted) plus the chat template.
         internal const int PromptMargin = 2048;
 
+        // Local RP chat gets room for longer replies without raising AiCallOptions.OwnEndpointMaxTokens (512) for WPF/BYO.
+        internal const int LocalChatMaxTokens = 1024;
+
         // No proxy: with http_proxy set, .NET sends even 127.0.0.1 there, prompt and key included.
         // ReplyTimeout is the only deadline, so a timeout is always told apart from a cancel.
         private readonly HttpClient _http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
@@ -51,7 +54,7 @@ namespace ConditioningControlPanel.Services.LocalLlm
 
         /// <summary>What the prompt may use of the engine's context, or null while no engine runs.</summary>
         internal int? PromptBudget => Current is { } endpoint
-            ? endpoint.ContextTokens - AiCallOptions.OwnEndpointMaxTokens - PromptMargin : null;
+            ? endpoint.ContextTokens - LocalChatMaxTokens - PromptMargin : null;
 
         /// <summary>One reply at a time: a user's message waits, an ambient line gets null and is dropped.</summary>
         internal async Task<IDisposable?> EnterAsync(bool wait, CancellationToken cancellationToken)
@@ -67,7 +70,7 @@ namespace ConditioningControlPanel.Services.LocalLlm
         /// <summary>One completion; the caller holds <see cref="EnterAsync"/>. Null means it failed or was
         /// cancelled, empty means the engine answered without usable text.</summary>
         internal async Task<string?> CompleteAsync(IReadOnlyList<MessageDto> messages, int maxTokens,
-            double? temperature, bool rejectTruncated, CancellationToken cancellationToken)
+            double? temperature, bool rejectTruncated, CancellationToken cancellationToken, bool allowTrimToSentence = false)
         {
             if (Current is not { } endpoint) return null;
             if (!SandboxNet.IsLoopbackLiteral(endpoint.BaseUri))
@@ -107,13 +110,21 @@ namespace ConditioningControlPanel.Services.LocalLlm
                 using var doc = JsonDocument.Parse(json);
                 NoteSpeed(doc.RootElement);
                 var choice = doc.RootElement.GetProperty("choices")[0];
+                var cleaned = AiTextHygiene.Clean(choice.GetProperty("message").GetProperty("content").GetString()) ?? string.Empty;
                 if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String
                     && reason.GetString() == "length")
                 {
                     Log.Warning("[AI] local engine reply truncated at the token cap");
-                    if (rejectTruncated) return string.Empty;
+                    if (rejectTruncated)
+                    {
+                        if (!allowTrimToSentence || string.IsNullOrWhiteSpace(cleaned)) return string.Empty;
+                        if (!AiTextHygiene.EndsMidSentence(cleaned)) return cleaned;
+                        // finish_reason == "length" already proves truncation, so pass 1 to bypass the char-length heuristic.
+                        var repaired = AiTextHygiene.TrimCutOffTail(cleaned, 1, out var trimmed);
+                        return trimmed ? repaired : string.Empty;
+                    }
                 }
-                return AiTextHygiene.Clean(choice.GetProperty("message").GetProperty("content").GetString()) ?? string.Empty;
+                return cleaned;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return null; }
             catch (OperationCanceledException)

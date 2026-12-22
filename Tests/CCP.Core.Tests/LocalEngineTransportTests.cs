@@ -316,15 +316,73 @@ public sealed class LocalEngineTransportTests : IDisposable
         Assert.Equal(new[] { "quiz quiz ok", "quiz quiz refused_output" }, _meter.Lines);
     }
 
+    [Fact]
+    public async Task Local_preview_chat_gets_1024_tokens_and_trims_long_truncated_replies_to_last_sentence()
+    {
+        using var ai = Engine();
+        var preview = AiCallOptions.ForPreview(AiCallOptions.Chat);
+        var complete = string.Concat(Enumerable.Repeat("Good girl, keep listening closely to every word. ", 60)).TrimEnd();
+        _reply = Reply(complete + " And then you start to drift", finish: "length");
+        var res = await Send(ai, preview);
+        Assert.True(res.IsAiGenerated);
+        Assert.Equal(complete, res.Text);
+        Assert.Equal(LocalEndpointSource.LocalChatMaxTokens, JsonDocument.Parse(_hits[^1].Body).RootElement.GetProperty("max_tokens").GetInt32());
+
+        // A reply that hit the cap right on a complete sentence boundary stays intact instead of being discarded.
+        _reply = Reply(complete, finish: "length");
+        var exact = await Send(ai, preview);
+        Assert.True(exact.IsAiGenerated);
+        Assert.Equal(complete, exact.Text);
+    }
+
     [Theory]
-    [InlineData(16384, 13824)]
-    [InlineData(65536, 62976)]
+    [InlineData(16384, 13312)]
+    [InlineData(65536, 62464)]
     public void The_prompt_budget_follows_the_engines_context(int context, int budget)
     {
         _endpoint = _endpoint! with { ContextTokens = context };
         LocalEndpointSource.Shared = Source();
         Assert.Equal(budget, PromptAssembler.ContextFitTokenBudgetFor(AiProviderType.Local));
         Assert.Equal(PromptAssembler.ContextFitTokenBudget, PromptAssembler.ContextFitTokenBudgetFor(AiProviderType.Cloud));
+    }
+
+    [Fact]
+    public void Local_64k_keeps_long_chat_history_and_full_system_tail_while_cloud_stays_capped()
+    {
+        _endpoint = _endpoint! with { ContextTokens = 65536 };
+        LocalEndpointSource.Shared = Source();
+        var dir = Directory.CreateTempSubdirectory("ccp-prompt-64k-").FullName;
+        try
+        {
+            using var memory = new MemoryStore(Path.Combine(dir, "memory.json"));
+            var session = new ChatSession();
+            // 60 turns (~4,500+ tokens), well past Cloud's 1,600-token / 40-message cap.
+            for (var i = 0; i < 60; i++)
+            {
+                var line = $"turn {i}: " + new string('a', 300);
+                session.Append(new CompanionTurn($"t{i}", DateTime.UtcNow,
+                    i % 2 == 0 ? TurnKind.UserChat : TurnKind.AssistantChat, line, null, false, ChatSession.ApproxTokens(line)));
+            }
+            var longPrefix = new string('p', PromptAssembler.ProxyHardRejectCap - 300);
+            var assembler = new PromptAssembler(memory, new RecentRecommendations(),
+                systemPromptProvider: () => longPrefix, linkPool: () => Array.Empty<(string, string)>(),
+                poolTitles: () => Array.Empty<string>(), preview: () => false);
+
+            var localReq = assembler.BuildRequest(AiPurpose.Chat, session, null);
+            var localHistoryTokens = localReq.Messages.Skip(1).Sum(m => ChatSession.ApproxTokens(m.Content));
+            Assert.True(localReq.Messages.Count > 50, $"expected >50 messages, got {localReq.Messages.Count}");
+            Assert.True(localHistoryTokens > 3000, $"expected >3000 history tokens, got {localHistoryTokens}");
+            Assert.True(localReq.SystemPrompt.Length > PromptAssembler.ProxyHardRejectCap);
+
+            _settings.Current.CompanionPrompt.AiProvider = AiProviderType.Cloud;
+            var cloudReq = assembler.BuildRequest(AiPurpose.Chat, session, null);
+            var cloudHistoryTokens = cloudReq.Messages.Skip(1).Sum(m => ChatSession.ApproxTokens(m.Content));
+            Assert.True(cloudReq.Messages.Count <= ChatSession.MaxWindowMessages + 1);
+            Assert.True(cloudHistoryTokens <= ChatSession.ChatHistoryTokenBudget);
+            Assert.True(cloudReq.SystemPrompt.Length < localReq.SystemPrompt.Length);
+            Assert.True(cloudReq.SystemPrompt.Length <= PromptAssembler.ProxyHardRejectCap);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]

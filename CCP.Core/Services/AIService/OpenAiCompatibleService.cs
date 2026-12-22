@@ -639,11 +639,13 @@ namespace ConditioningControlPanel.Services.AIService
             if (turn == null) return null;
 
             var preview = options?.CompanionV2 == true;
+            var localChat = preview && options!.Purpose == AiPurpose.Chat && !options.IsStructuredUtility;
             var maxTokens = options == null ? AiCallOptions.OwnEndpointMaxTokens
+                : localChat ? Math.Max(AiCallOptions.OwnEndpointTokenLimit(options), LocalEndpointSource.LocalChatMaxTokens)
                 : preview ? AiCallOptions.OwnEndpointTokenLimit(options)
                 : Math.Clamp(options.MaxTokens, 1, AiCallOptions.OwnEndpointMaxTokens);
             var content = await local.CompleteAsync(messages, maxTokens, options?.Temperature,
-                rejectTruncated: preview, cancellationToken).ConfigureAwait(false);
+                rejectTruncated: preview, cancellationToken, allowTrimToSentence: localChat).ConfigureAwait(false);
             if (content == null || cancellationToken.IsCancellationRequested)
             {
                 meter(AiMeter.OutcomeError, 0);
