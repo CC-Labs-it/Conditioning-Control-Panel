@@ -11,7 +11,7 @@ using ConditioningControlPanel.Services.Companion.Rain;
 namespace ConditioningControlPanel.Services.LocalLlm;
 
 /// <summary>
-/// Unpacks a verified <c>.zip</c> or <c>.tar.gz</c>. Anything that could leave the folder throws
+/// Unpacks a verified <c>.zip</c>, <c>.whl</c> or <c>.tar.gz</c>. Anything that could leave the folder throws
 /// <see cref="InvalidDataException"/> and what was written so far stays: extract into a folder you can throw away.
 /// </summary>
 public static class ArchiveExtractor
@@ -23,7 +23,7 @@ public static class ArchiveExtractor
         // Links come last, so no entry of this archive is written through one of its own.
         var links = new List<(string Name, string Target)>();
 
-        if (archive.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        if (archive.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || archive.EndsWith(".whl", StringComparison.OrdinalIgnoreCase))
         {
             using var zip = ZipFile.OpenRead(archive);
             foreach (var entry in zip.Entries)
@@ -54,7 +54,7 @@ public static class ArchiveExtractor
                 }
             }
         }
-        else throw new InvalidDataException("Only .zip and .tar.gz archives are supported.");
+        else throw new InvalidDataException("Only .zip, .whl and .tar.gz archives are supported.");
 
         var byRel = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, target) in links)

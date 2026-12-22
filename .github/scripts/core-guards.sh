@@ -61,11 +61,11 @@ trap 'rm -rf "$WORK"' EXIT
 # CCP.Core/Services/Race/RaceEngineFetcher.cs:155
 # CCP.Core/Services/LocalLlm/LocalModelCatalog.cs:64 - the embedded model catalog; its <EmbeddedResource> is in CCP.Core.csproj,
 # and LocalModelCatalogTests.ShippedCatalogIsCompleteUniqueAndPinned fails without it.
-# CCP.Core/Services/LocalLlm/LlamaCppEngine.cs:25 - the pinned llama.cpp packages; their <EmbeddedResource> is in CCP.Core.csproj,
+# CCP.Core/Services/LocalLlm/PinnedEngine.cs:96 - the pinned engine packages; their <EmbeddedResource> is in CCP.Core.csproj,
 # and LlamaCppEngineTests.Each_card_gets_its_pinned_packages fails without it.
 cat > "$WORK/baseline.txt" <<'EOF'
 CCP.Core/Services/LocalLlm/LocalModelCatalog.cs:64
-CCP.Core/Services/LocalLlm/LlamaCppEngine.cs:25
+CCP.Core/Services/LocalLlm/PinnedEngine.cs:96
 CCP.Core/Models/Quest.cs:336
 CCP.Core/Services/Race/RaceEngineFetcher.cs:155
 CCP.Core/Services/Awareness/AwarenessAngleCards.cs:247

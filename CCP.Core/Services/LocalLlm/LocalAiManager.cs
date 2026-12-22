@@ -130,6 +130,12 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     public long? DownloadBytes(LocalModelBuild build) => _reading is not { } reading ? null
         : FileSetDownloader.NeededBytes(ModelFiles(build), ModelFolder(build)) + EngineBytes(build, reading.Pc);
 
+    /// <summary>What a download of this build adds for its engine: bytes to fetch, and bytes on the disk afterwards. Both 0 when the
+    /// engine is installed. Null before the first hardware reading, or when no engine here runs the build.</summary>
+    public (long Download, long Unpacked)? EngineSize(LocalModelBuild build) =>
+        _reading is not { } reading || EngineFor(build, reading.Pc) is not { } engine ? null
+        : engine.IsInstalled(reading.Pc) ? (0, 0) : (EngineBytes(build, reading.Pc), engine.UnpackedBytes(reading.Pc));
+
     /// <summary>Keeps the figures fresh until disposed: hold it only while the page is visible.</summary>
     public IDisposable Watch()
     {
@@ -437,8 +443,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             var engine = EngineFor(build, pc) ?? throw new InvalidOperationException($"No engine for {buildId} on this PC.");
 
             // Before the first byte: otherwise the engine downloads and only then the model turns out not to fit.
-            // shortcut: the engine's unpacked size (up to 1 GB) is not counted, add it to ILocalEngine if that gap is reported.
-            var needed = DownloadBytes(build)!.Value;
+            var needed = DownloadBytes(build)!.Value + (EngineSize(build)?.Unpacked ?? 0);
             if (Free(root) is long free && free < needed)
                 throw new DownloadException(DownloadFailure.DiskFull, $"{needed} bytes needed, {free} free");
 

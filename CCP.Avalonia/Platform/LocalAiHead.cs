@@ -18,7 +18,8 @@ internal static class LocalAiHead
     private static readonly Lazy<LocalAiManager> Lazy = new(() =>
     {
         var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };   // a model takes hours; the downloader has its own stall limit
-        return new LocalAiManager([new LlamaCppEngine(http, Path.Combine(CorePaths.UserData, "engines"))], LocalModelCatalog.Models,
+        var engines = Path.Combine(CorePaths.UserData, "engines");
+        return new LocalAiManager([new ExLlamaV3Engine(http, engines), new LlamaCppEngine(http, engines)], LocalModelCatalog.Models,
             new HardwareProbe(), Supervisor, http, () => CoreSettings.Current, () => CoreSettings.Save(),
             CorePaths.UserData, () => MayRun(App.SplashOnStartup, SandboxNet.Active));
     });

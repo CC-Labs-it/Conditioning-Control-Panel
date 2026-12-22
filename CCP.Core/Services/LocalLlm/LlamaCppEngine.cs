@@ -4,76 +4,20 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace ConditioningControlPanel.Services.LocalLlm;
 
 /// <summary>llama.cpp's own server from a pinned release. For a new release, edit <c>llamacpp-packages.json</c> next to this
-/// file, with the digests from the GitHub release's asset data.</summary>
+/// file, with the digests from the GitHub release's asset data. NVIDIA never gets Vulkan: it hung in 1 of 8 test runs.</summary>
 /// <param name="root">CCP's engines folder. Each release and variant gets its own folder in it.</param>
-public sealed class LlamaCppEngine(HttpClient http, string root) : ILocalEngine
+public sealed class LlamaCppEngine(HttpClient http, string root) : PinnedEngine(http, root, "llamacpp-packages.json")
 {
-    /// <summary>The packages for one system and card. Paths are relative to <paramref name="Folder"/>.</summary>
-    internal sealed record Variant(string Folder, HostOs Os, GpuVendor Gpu, string Server, IReadOnlyList<string> LibraryFolders,
-        long UnpackedBytes, IReadOnlyList<DownloadFile> Packages);
+    public override LocalEngineKind Kind => LocalEngineKind.LlamaCpp;
 
-    private static readonly Lazy<IReadOnlyList<Variant>> Shipped = new(() =>
-    {
-        using var stream = typeof(LlamaCppEngine).Assembly.GetManifestResourceStream("llamacpp-packages.json")!;
-        return JsonSerializer.Deserialize<List<Variant>>(stream, new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true,
-            Converters = { new JsonStringEnumConverter() },
-        })!;
-    });
-
-    internal IReadOnlyList<Variant> Variants { get; init; } = Shipped.Value;
-    internal Func<string, long?> Free { get; init; } = FileSetDownloader.FreeBytes;
-    internal Func<string, string?> GetEnv { get; init; } = Environment.GetEnvironmentVariable;
-
-    public LocalEngineKind Kind => LocalEngineKind.LlamaCpp;
-
-    public IReadOnlyList<DownloadFile>? PackagesFor(HardwareReport pc) => Find(pc)?.Packages;
-
-    public bool IsInstalled(HardwareReport pc) => Find(pc) is { } variant && File.Exists(ServerPath(variant));
-
-    public async Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default)
+    public override LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib)
     {
         var variant = Require(pc);
-        if (File.Exists(ServerPath(variant))) return;
-        var target = Path.Combine(root, variant.Folder);
-        string downloads = target + ".download", unpacking = target + ".unpacking";
-        DeleteFolder(unpacking);
-
-        var needed = FileSetDownloader.NeededBytes(variant.Packages, downloads) + variant.UnpackedBytes;
-        if (Free(root) is long free && free < needed)
-            throw new DownloadException(DownloadFailure.DiskFull, $"{needed} bytes needed, {free} free");
-        await new FileSetDownloader(http) { Free = Free }.DownloadAsync(variant.Packages, downloads, progress, ct).ConfigureAwait(false);
-
-        try
-        {
-            foreach (var package in variant.Packages)
-                await ArchiveExtractor.ExtractAsync(Path.Combine(downloads, package.Path), unpacking, ct).ConfigureAwait(false);
-            if (!File.Exists(Path.Combine(unpacking, variant.Server)))
-                throw new InvalidDataException($"The packages hold no {variant.Server}.");
-        }
-        catch (InvalidDataException)
-        {
-            DeleteFolder(downloads);   // damaged on disk after its check: the downloader would keep it for its size
-            throw;
-        }
-        DeleteFolder(target);   // an install that lost its server file
-        Directory.Move(unpacking, target);
-        DeleteFolder(downloads);
-    }
-
-    public LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib)
-    {
-        var variant = Require(pc);
-        var folder = Path.Combine(root, variant.Folder);
+        var folder = FolderOf(variant);
         var model = Path.Combine(modelFolder, build.Files.First(f => f.Path.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)).Path);
         var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var address = $"http://127.0.0.1:{port}";
@@ -101,19 +45,5 @@ public sealed class LlamaCppEngine(HttpClient http, string root) : ILocalEngine
         // /health answers without the key.
         return new(new EngineLaunch(ServerPath(variant), arguments, environment, folder, new Uri(address + "/health")),
             new LocalEndpoint(new Uri(address + "/v1"), key, build.Id, context));
-    }
-
-    // The strongest card decides. NVIDIA never gets Vulkan: it hung in 1 of 8 test runs.
-    private Variant? Find(HardwareReport pc) =>
-        pc.Gpus.Count == 0 ? null : Variants.FirstOrDefault(v => v.Os == pc.Os && v.Gpu == pc.Gpus[0].Vendor);
-
-    private Variant Require(HardwareReport pc) =>
-        Find(pc) ?? throw new InvalidOperationException("llama.cpp has no package for this PC.");
-
-    private string ServerPath(Variant variant) => Path.Combine(root, variant.Folder, variant.Server);
-
-    private static void DeleteFolder(string folder)
-    {
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
     }
 }
