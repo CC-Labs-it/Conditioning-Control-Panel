@@ -12,7 +12,7 @@ public sealed class NvidiaSmiTests
         // Captured 2026-12-22, driver 620.73.04.
         var gpu = Assert.Single(NvidiaSmi.Parse("0, 0x2D5810DE, 8151, 7707, 620.73.04, NVIDIA GeForce RTX 5070 Laptop GPU\n"));
         Assert.Equal(new GpuInfo(GpuVendor.Nvidia, "NVIDIA GeForce RTX 5070 Laptop GPU", 8151, 7707, true, false, 0)
-            { DeviceId = 0x2d58, DriverMajor = 620 }, gpu);
+            { DeviceId = 0x2d58, DriverMajor = 620, DriverVersion = new(620, 73, 4) }, gpu);
     }
 
     [Fact]

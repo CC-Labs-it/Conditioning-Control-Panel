@@ -87,14 +87,4 @@ public sealed class ExLlamaV3Engine(HttpClient http, string root) : PinnedEngine
         // The catalog's RAM figures assume both: 0.4 GB less for the embedding, and 512 instead of 4096 MB of checkpoints.
         "--embed-stream-from-disk", "true", "--sysmem-recurrent-cache", "512",
     ];
-
-    /// <summary>Readable by this user only. On Windows the user's own data folder sees to that.</summary>
-    private static void WritePrivate(string path, string text, UnixFileMode extra = UnixFileMode.None)
-    {
-        File.Delete(path);   // the mode counts only for a new file
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | extra;
-        using var writer = new StreamWriter(path, options);
-        writer.Write(text);
-    }
 }

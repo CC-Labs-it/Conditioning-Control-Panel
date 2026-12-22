@@ -5269,6 +5269,8 @@
   "local_ai_blocked": "ローカルAIのファイルを保存できません",
   "local_ai_blocked_detail": "ディスクがいっぱいか、アプリのフォルダーが読み取り専用です。直してから再試行してください。",
   "local_ai_space_fmt": "空き容量が {0} 必要です。",
+  "local_ai_basalt_driver_fmt": "Basaltのモデルは選べません：NVIDIAドライバー {0} 以降が必要です。ドライバーを更新してPCを再起動してください。",
+  "local_ai_basalt_system": "Basaltのモデルは選べません：このLinuxのバージョンは古すぎます。glibc 2.38 以降が必要です。",
   "local_ai_exl3_card": "ExLlamaV3のモデルは選べません：このグラフィックカードは古すぎます。",
   "local_ai_exl3_driver_fmt": "ExLlamaV3のモデルは選べません：NVIDIAドライバー {0} 以降が必要です。ドライバーを更新してPCを再起動してください。",
   "local_ai_llama_card": "このグラフィックカードはCUDAには古すぎるため、llama.cppのモデルはVulkanで動きます。",

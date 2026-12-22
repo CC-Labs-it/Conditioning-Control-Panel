@@ -2887,6 +2887,8 @@
   "local_ai_blocked": "本地 AI 无法保存文件",
   "local_ai_blocked_detail": "磁盘已满，或应用文件夹为只读。请解决后重试。",
   "local_ai_space_fmt": "需要 {0} 的可用磁盘空间。",
+  "local_ai_basalt_driver_fmt": "不提供 Basalt 模型：需要 NVIDIA 驱动 {0} 或更新版本。请更新驱动并重启电脑。",
+  "local_ai_basalt_system": "不提供 Basalt 模型：这个 Linux 版本太旧，需要 glibc 2.38 或更新版本。",
   "local_ai_exl3_card": "不提供 ExLlamaV3 模型：这块显卡太旧，无法运行。",
   "local_ai_exl3_driver_fmt": "不提供 ExLlamaV3 模型：需要 NVIDIA 驱动 {0} 或更新版本。请更新驱动并重启电脑。",
   "local_ai_llama_card": "这块显卡太旧，不支持 CUDA，因此 llama.cpp 模型在这里通过 Vulkan 运行。",

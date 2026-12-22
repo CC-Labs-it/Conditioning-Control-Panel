@@ -9180,6 +9180,8 @@
   "local_ai_blocked": "L'AI locale non può salvare i suoi file",
   "local_ai_blocked_detail": "Il disco è pieno o la cartella dell'app è di sola lettura. Risolvi e riprova.",
   "local_ai_space_fmt": "Servono {0} di spazio libero su disco.",
+  "local_ai_basalt_driver_fmt": "I modelli Basalt non sono disponibili: serve il driver NVIDIA {0} o più recente. Aggiorna il driver e riavvia il PC.",
+  "local_ai_basalt_system": "I modelli Basalt non sono disponibili: questa versione di Linux è troppo vecchia per loro. Serve glibc 2.38 o più recente.",
   "local_ai_exl3_card": "I modelli ExLlamaV3 non sono disponibili: questa scheda grafica è troppo vecchia per loro.",
   "local_ai_exl3_driver_fmt": "I modelli ExLlamaV3 non sono disponibili: serve il driver NVIDIA {0} o più recente. Aggiorna il driver e riavvia il PC.",
   "local_ai_llama_card": "I modelli llama.cpp qui usano Vulkan, perché questa scheda grafica è troppo vecchia per CUDA.",

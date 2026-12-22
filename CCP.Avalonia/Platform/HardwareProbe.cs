@@ -48,11 +48,21 @@ internal sealed class HardwareProbe : IHardwareProbe
             Merge(cards, nvidia),
             totalRam, availableRam)
         {
+            Glibc = OperatingSystem.IsLinux() ? GlibcVersion() : null,
             HasAvx2AndFma = Avx2.IsSupported && Fma.IsSupported,
             // Two threads per core is the usual case when the system does not say.
             PhysicalCores = (OperatingSystem.IsWindows() ? WindowsCores() : LinuxCores(ReadText("/proc/cpuinfo"))) ?? Math.Max(1, Environment.ProcessorCount / 2),
         };
     });
+
+    private static Version? GlibcVersion()
+    {
+        try { return Version.TryParse(Marshal.PtrToStringUTF8(gnu_get_libc_version()), out var version) ? version : null; }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException) { return null; }   // another C library
+    }
+
+    [DllImport("libc.so.6")]
+    private static extern IntPtr gnu_get_libc_version();
 
     /// <summary>Counts the different pairs of socket and core.</summary>
     internal static int? LinuxCores(string? cpuInfo)

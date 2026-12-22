@@ -151,7 +151,7 @@ public partial class LocalAiSection : UserControl
                 ? Loc.GetF("local_ai_card_fmt", gpu.Name, Gb(free), Gb(total)) : gpu?.Name;
 
             PaintStatus(now);
-            CudaNote.Text = string.Join("\n", new[] { CudaText(LocalEngineKind.ExLlamaV3, "local_ai_exl3"), CudaText(LocalEngineKind.LlamaCpp, "local_ai_llama") }.OfType<string>());
+            CudaNote.Text = string.Join("\n", new[] { CudaText(LocalEngineKind.Basalt, "local_ai_basalt"), CudaText(LocalEngineKind.ExLlamaV3, "local_ai_exl3"), CudaText(LocalEngineKind.LlamaCpp, "local_ai_llama") }.OfType<string>());
             CudaNote.IsVisible = CudaNote.Text.Length > 0;
             var usable = now.Hardware != null && !NoEngine(now);
             ModelPanel.IsVisible = TuningPanel.IsVisible = usable;
@@ -165,7 +165,8 @@ public partial class LocalAiSection : UserControl
     private string? CudaText(LocalEngineKind engine, string key) => _manager.CudaProblem(engine) switch
     {
         null => null,
-        { NeedsDriver: { } driver } => Loc.GetF(key + "_driver_fmt", driver),
+        { DriverDisplay: { } driver } => Loc.GetF(key + "_driver_fmt", driver),
+        { Kind: CudaProblemKind.SystemTooOld } => Loc.Get(key + "_system"),
         _ => Loc.Get(key + "_card"),
     };
 

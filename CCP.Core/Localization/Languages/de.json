@@ -5269,6 +5269,8 @@
   "local_ai_blocked": "Die lokale KI kann ihre Dateien nicht speichern",
   "local_ai_blocked_detail": "Die Festplatte ist voll oder der Ordner der App ist schreibgeschützt. Behebe das und versuche es erneut.",
   "local_ai_space_fmt": "Dafür werden {0} freier Speicherplatz gebraucht.",
+  "local_ai_basalt_driver_fmt": "Basalt-Modelle werden nicht angeboten: Sie brauchen den NVIDIA-Treiber {0} oder neuer. Aktualisiere den Treiber und starte den PC neu.",
+  "local_ai_basalt_system": "Basalt-Modelle werden nicht angeboten: Diese Linux-Version ist zu alt dafür. Sie brauchen glibc 2.38 oder neuer.",
   "local_ai_exl3_card": "ExLlamaV3-Modelle werden nicht angeboten: Diese Grafikkarte ist zu alt dafür.",
   "local_ai_exl3_driver_fmt": "ExLlamaV3-Modelle werden nicht angeboten: Sie brauchen den NVIDIA-Treiber {0} oder neuer. Aktualisiere den Treiber und starte den PC neu.",
   "local_ai_llama_card": "llama.cpp-Modelle laufen hier über Vulkan, weil diese Grafikkarte zu alt für CUDA ist.",

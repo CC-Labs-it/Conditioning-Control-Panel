@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -23,6 +24,9 @@ public sealed record GpuInfo(
 
     /// <summary>The first number of the NVIDIA driver version, 580 for 580.65.06. Null when it could not be read.</summary>
     public int? DriverMajor { get; init; }
+
+    /// <summary>The whole NVIDIA driver version. Null when it could not be read.</summary>
+    public Version? DriverVersion { get; init; }
 }
 
 /// <summary>What local AI needs to know about this PC. <see cref="Gpus"/> holds the strongest discrete card first.</summary>
@@ -36,6 +40,9 @@ public sealed record HardwareReport(
     public bool HasAvx2AndFma { get; init; }
 
     public int PhysicalCores { get; init; }
+
+    /// <summary>The version of the Linux C library. Null on Windows and when it could not be read.</summary>
+    public Version? Glibc { get; init; }
 
     /// <summary>Discrete before integrated, then the most VRAM; a card of unknown size follows the known ones.</summary>
     public static IReadOnlyList<GpuInfo> StrongestFirst(IEnumerable<GpuInfo> gpus) =>
