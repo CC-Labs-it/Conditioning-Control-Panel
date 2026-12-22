@@ -1,0 +1,487 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using ConditioningControlPanel.Models;
+using Serilog;
+
+namespace ConditioningControlPanel.Services.LocalLlm;
+
+/// <param name="NeededMib">What the build takes at the context it would run with.</param>
+/// <param name="LeftMib">Free afterwards, on top of the reserve. Negative: too little. Null: this PC's VRAM is unknown.</param>
+/// <param name="LeftEstimated">Free VRAM could not be read, so <paramref name="LeftMib"/> counts from the card's total.</param>
+public sealed record LocalVramFigure(int NeededMib, bool NeededEstimated, long? LeftMib, bool LeftEstimated);
+
+/// <param name="Error">Why the last download stopped, a <see cref="DownloadException"/> when expected. Null after a cancel.</param>
+public sealed record LocalDownloadState(string BuildId, DownloadProgress Progress, bool Active, Exception? Error = null);
+
+/// <summary>Everything the page shows, at one moment.</summary>
+/// <param name="Hardware">Null until the first reading.</param>
+/// <param name="Options">Every build, best first, with its verdict.</param>
+/// <param name="Recommended">Null when nothing fits or this PC's VRAM is unknown.</param>
+/// <param name="Selected">The user's choice, else the recommendation.</param>
+/// <param name="Context">What the selected build runs with: the setting, cut to the build's own limit.</param>
+/// <param name="Vram">For <paramref name="Selected"/>.</param>
+/// <param name="InUseElsewhere">Another copy of CCP uses the local AI folder, so this one starts and downloads nothing.</param>
+public sealed record LocalAiSnapshot(HardwareReport? Hardware, IReadOnlyList<LocalBuildOption> Options, LocalBuildOption? Recommended,
+    LocalBuildOption? Selected, bool SelectedInstalled, int Context, int ReserveMib, LocalVramFigure? Vram, EngineStatus Engine,
+    LocalDownloadState? Download, double? TokensPerSecond, bool InUseElsewhere)
+{
+    /// <summary>Cached build ids whose model files are complete on disk (avoids UI-thread disk stat calls).</summary>
+    public IReadOnlySet<string>? InstalledBuilds { get; init; }
+}
+
+/// <summary>Local AI as one object: hardware, models, download and the running engine. The settings say what should run;
+/// <see cref="SettingsChanged"/> makes it so. Methods return at once unless they return a task, from any thread.</summary>
+/// <param name="root">CCP's user data folder.</param>
+/// <param name="mayRun">False in a sandbox or a headless run: then nothing is started or downloaded.</param>
+public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnlyList<LocalModel> models, IHardwareProbe probe,
+    EngineSupervisor supervisor, HttpClient http, Func<AppSettings> settings, Action save, string root, Func<bool> mayRun)
+{
+    public const int MinContext = 16384, MaxContext = 65536;
+
+    private sealed record Wish(bool On, string? Build, int Context, int ReserveMib);
+    private sealed record Running(string Build, int Context, int ReserveMib, int NeededMib);
+    private sealed record Reading(HardwareReport Pc, int HeldMib);
+
+    private readonly object _lock = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);   // one stop-and-start at a time
+    private Wish? _wish;
+    private bool _held, _closed, _inUse, _hooked;
+    private CancellationTokenSource? _settling, _downloading, _polling;
+    private Task _download = Task.CompletedTask, _started = Task.CompletedTask;
+    private int _watchers;
+    private FileStream? _folderLock;
+    private volatile Running? _running;
+    private volatile Reading? _reading;
+    private volatile LocalEndpoint? _endpoint;
+    private volatile LocalDownloadState? _downloadState;
+    private volatile IReadOnlySet<string>? _installedModels;
+    private LocalEndpointSource? _source;
+
+    /// <summary>Long enough to drag a slider without a restart at every step.</summary>
+    internal TimeSpan SettleTime { get; init; } = TimeSpan.FromSeconds(1);
+    internal TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(3);
+    internal Func<string, long?> Free { get; init; } = FileSetDownloader.FreeBytes;
+
+    /// <summary>Raised on any thread, several times a second during a download. Read <see cref="Snapshot"/> again.</summary>
+    public event Action? Changed;
+
+    /// <summary>For <see cref="LocalEndpointSource.Shared"/>.</summary>
+    public LocalEndpointSource Source
+    {
+        get { lock (_lock) return _source ??= new(() => supervisor.Status.State == EngineState.Ready ? _endpoint : null,
+            () => _ = Task.Run(async () =>
+            {
+                try { await supervisor.ReplyTimedOutAsync().ConfigureAwait(false); }
+                catch (Exception ex) { Log.Warning(ex, "Local AI: reply timeout check failed"); }
+            })); }
+    }
+
+    private CompanionPromptSettings Prompt => settings().CompanionPrompt;
+
+    // ---- What the page shows ----
+
+    public LocalAiSnapshot Snapshot()
+    {
+        var (reading, prompt) = (_reading, Prompt);
+        var (budget, estimated) = Budget(reading, prompt.LocalAiReserveMib);
+        var chosenModel = prompt.LocalAiBuild == null ? null
+            : models.FirstOrDefault(m => m.Builds.Any(b => b.Id == prompt.LocalAiBuild));
+        var evalAt = chosenModel != null ? ContextFor(chosenModel, prompt.LocalAiContext)
+            : models.Count > 0 ? Math.Min(ContextFor(null, prompt.LocalAiContext), models.Max(m => m.MaxContext))
+            : ContextFor(null, prompt.LocalAiContext);
+        var pick = LocalModelPicker.Pick(models, reading == null ? [] : Allowed(reading.Pc),
+            (int)Math.Clamp(budget ?? int.MaxValue, int.MinValue, int.MaxValue), evalAt);
+        var recommended = budget == null ? null : pick.Recommended;
+        var selected = pick.Options.FirstOrDefault(o => o.Build.Id == prompt.LocalAiBuild) ?? recommended;
+        var context = ContextFor(selected?.Model, prompt.LocalAiContext);
+        var needed = selected?.Build.VramAt(context);
+        var installed = _installedModels;
+        return new(reading?.Pc, pick.Options, recommended, selected,
+            selected != null && reading != null && IsInstalled(selected.Build, reading.Pc), context, prompt.LocalAiReserveMib,
+            needed == null ? null : new(needed.Mib, !needed.Measured, budget - needed.Mib, estimated),
+            supervisor.Status, _downloadState, Source.TokensPerSecond, Volatile.Read(ref _inUse))
+        { InstalledBuilds = installed };
+    }
+
+    /// <summary>True when the build's files are complete, whatever engine is there.</summary>
+    public bool HasModel(LocalModelBuild build) => _installedModels is { } cached
+        ? cached.Contains(build.Id) : CheckModelOnDisk(build);
+
+    private bool CheckModelOnDisk(LocalModelBuild build) => build.Files.All(f =>
+        new FileInfo(Path.Combine(ModelFolder(build), f.Path)) is { Exists: true } file && file.Length == f.Bytes);
+
+    private void RefreshInstalledModels() =>
+        _installedModels = models.SelectMany(m => m.Builds).Where(CheckModelOnDisk).Select(b => b.Id).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Bytes a download of this build still has to fetch, its engine included. Null before the first hardware reading.</summary>
+    public long? DownloadBytes(LocalModelBuild build) => _reading is not { } reading ? null
+        : FileSetDownloader.NeededBytes(ModelFiles(build), ModelFolder(build)) + EngineBytes(build, reading.Pc);
+
+    /// <summary>Keeps the figures fresh until disposed: hold it only while the page is visible.</summary>
+    public IDisposable Watch()
+    {
+        lock (_lock)
+            if (_watchers++ == 0)
+            {
+                var stop = (_polling = new CancellationTokenSource()).Token;
+                _ = Task.Run(() => PollAsync(stop));
+            }
+        return new Watcher(this);
+    }
+
+    // ---- What the page does ----
+
+    /// <summary>Null goes back to the recommendation.</summary>
+    public void Choose(string? buildId) => Write(p => p.LocalAiBuild = buildId);
+    public void SetContext(int tokens)
+    {
+        var max = Snapshot().Selected?.Model.MaxContext ?? MaxContext;
+        Write(p => p.LocalAiContext = Math.Clamp(tokens, Math.Min(MinContext, max), MaxContext));
+    }
+    public void SetReserve(int mib) => Write(p =>
+    {
+        var next = Math.Max(0, mib);
+        var raised = next > p.LocalAiReserveMib;
+        p.LocalAiReserveMib = next;
+        if (raised && p.LocalAiBuild != null && Snapshot().Selected is { Verdict: LocalBuildVerdict.NotEnoughVram })
+            p.LocalAiBuild = null;
+    });
+
+    /// <summary>Also the retry after a fault or a panic. Runs only while Local is the chosen provider.</summary>
+    public void Start()
+    {
+        Write(p => p.LocalAiEnabled = true);
+        Queue(TimeSpan.Zero);
+    }
+
+    /// <summary>Stays off, also after a restart of the app, until <see cref="Start"/>.</summary>
+    public void Stop()
+    {
+        Write(p => p.LocalAiEnabled = false);
+        Queue(TimeSpan.Zero);
+    }
+
+    /// <summary>Downloads the build and its engine, then chooses it. Continues an earlier download; a call during one returns
+    /// that one. Never throws: the result is in <see cref="LocalAiSnapshot.Download"/>.</summary>
+    public Task DownloadAsync(string buildId)
+    {
+        lock (_lock)
+        {
+            if (_closed || !mayRun() || !_download.IsCompleted) return _download;
+            var stop = _downloading = new CancellationTokenSource();
+            return _download = Task.Run(() => RunDownloadAsync(buildId, stop.Token));
+        }
+    }
+
+    public void CancelDownload() { lock (_lock) CancelSafely(_downloading); }
+
+    // ---- What the app does ----
+
+    /// <summary>Call it at startup and after every settings save: it does nothing unless local AI's own settings changed.</summary>
+    public void SettingsChanged()
+    {
+        var wish = ReadWish();
+        lock (_lock)
+        {
+            if (wish == _wish) return;
+            _wish = wish;
+        }
+        Queue(SettleTime);
+    }
+
+    /// <summary>Stops the engine and any download now, without waiting. Both stay off until the user acts on local AI again or
+    /// the app restarts; what was downloaded stays.</summary>
+    public void Panic()
+    {
+        lock (_lock)
+        {
+            _held = true;
+            _running = null;
+            CancelDownload();
+        }
+        _endpoint = null;
+        _ = supervisor.StopAsync();
+    }
+
+    /// <summary>For app exit: nothing starts after this. The task completes when the engine and any download are gone.</summary>
+    public async Task CloseAsync()
+    {
+        lock (_lock) { _closed = true; CancelSafely(_polling); }
+        Panic();
+        await supervisor.StopAsync().ConfigureAwait(false);
+        await _download.ConfigureAwait(false);
+        lock (_lock) { _folderLock?.Dispose(); _folderLock = null; }
+    }
+
+    // ---- Engine ----
+
+    private Wish ReadWish()
+    {
+        var (all, prompt) = (settings(), Prompt);
+        return new(all.AiChatEnabled && prompt.AiProvider == AiProviderType.Local && prompt.LocalAiEnabled,
+            prompt.LocalAiBuild, prompt.LocalAiContext, prompt.LocalAiReserveMib);
+    }
+
+    private void Write(Action<CompanionPromptSettings> change)
+    {
+        change(Prompt);
+        save();
+        SettingsChanged();
+        Raise();
+    }
+
+    /// <param name="unless">Cancelled by a panic, which must win from a download that ends at the same moment.</param>
+    private void Queue(TimeSpan delay, CancellationToken unless = default)
+    {
+        CancellationToken replaced;
+        lock (_lock)
+        {
+            if (_closed || unless.IsCancellationRequested) return;
+            _held = false;
+            CancelSafely(_settling);
+            replaced = (_settling = new CancellationTokenSource()).Token;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delay, replaced).ConfigureAwait(false);
+                await ApplyAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (replaced.IsCancellationRequested) { }
+            catch (Exception ex) { Log.Warning(ex, "Local AI: the settings could not be applied"); }
+        });
+    }
+
+    /// <summary>Makes the engine match the settings of this moment, so of overlapping calls the last one decides.</summary>
+    private async Task ApplyAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!mayRun()) return;
+            if (!_hooked) { _hooked = true; supervisor.Changed += _ => Raise(); }
+            var wish = ReadWish();
+            if (wish.On) RefreshInstalledModels();
+            // Free VRAM only matters to a recommendation; the card itself does not change.
+            if (wish.On && (_reading == null || wish.Build == null)) await RefreshAsync().ConfigureAwait(false);
+            var now = wish.On ? Snapshot() : null;
+            var next = now is { SelectedInstalled: true, Selected: { Verdict: not LocalBuildVerdict.NotEnoughVram } s, Vram: { } vram }
+                ? new Running(s.Build.Id, now.Context, wish.ReserveMib, vram.NeededMib) : null;
+            // The supervisor still says Stopped for a moment after a start, so its start must have settled too.
+            var ended = _started.IsCompleted && supervisor.Status.State is EngineState.Stopped or EngineState.Broken;
+            if (next == _running && (next == null || !ended)) return;
+
+            _endpoint = null;
+            await supervisor.StopAsync().ConfigureAwait(false);
+            _running = null;
+            if (next == null || !TakeFolder()) return;
+
+            var (pc, build) = (now!.Hardware!, now.Selected!.Build);
+            var engine = engines.First(e => e.Kind == build.Engine);
+            lock (_lock)   // with Panic and CloseAsync: they come before this start, or they stop it
+            {
+                if (_held || _closed) return;
+                _running = next;
+                _started = supervisor.StartAsync(port =>
+                {
+                    var start = engine.Describe(pc, build, ModelFolder(build), next.Context, port, next.ReserveMib);
+                    _endpoint = start.Endpoint;
+                    return start.Launch;
+                });
+            }
+        }
+        finally
+        {
+            _gate.Release();
+            Raise();
+        }
+    }
+
+    /// <summary>One copy of the app per data folder, held until this one ends: the system frees it however that happens.</summary>
+    private bool TakeFolder()
+    {
+        lock (_lock)
+        {
+            if (_closed) return false;
+            try
+            {
+                Directory.CreateDirectory(root);
+                _folderLock ??= new FileStream(Path.Combine(root, "local-ai.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                _inUse = false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Warning("Local AI: another copy of the app uses this folder ({Error})", ex.Message);
+                _inUse = true;
+            }
+            return !_inUse;
+        }
+    }
+
+    // ---- Hardware ----
+
+    /// <summary>Reads the hardware once.</summary>
+    public async Task RefreshAsync()
+    {
+        RefreshInstalledModels();
+        var held = HeldMib();
+        if (held == null && _reading != null) return;
+        var pc = await probe.ReadAsync().ConfigureAwait(false);
+        // A reading from before a start or a stop does not belong to what the engine holds now.
+        if (_reading == null || (held != null && held == HeldMib())) _reading = new(pc, held ?? 0);
+        Raise();
+    }
+
+    /// <summary>What our own engine takes, or null while it loads or stops and nobody can tell.</summary>
+    private int? HeldMib() => supervisor.Status.State switch
+    {
+        EngineState.Ready => _endpoint == null ? null : _running?.NeededMib,
+        EngineState.Stopped or EngineState.Broken => 0,
+        _ => null,
+    };
+
+    /// <summary>VRAM a model may take, or null when neither the free nor the total size is known.</summary>
+    private static (long? Mib, bool Estimated) Budget(Reading? reading, int reserveMib) =>
+        reading?.Pc.Gpus.FirstOrDefault() switch
+        {
+            { FreeVramMib: { } free } gpu => (Math.Min(free + reading.HeldMib, gpu.TotalVramMib ?? long.MaxValue) - reserveMib, false),
+            { TotalVramMib: { } total } => (total - reserveMib, true),
+            _ => (null, true),
+        };
+
+    /// <summary>The engines for the strongest card, preferred one first, that CCP can really run here.</summary>
+    private IReadOnlyList<LocalEngineKind> Allowed(HardwareReport pc)
+    {
+        LocalEngineKind[] rule = pc.Gpus.FirstOrDefault() switch
+        {
+            { Vendor: GpuVendor.Nvidia, IsBlackwell: true } => [LocalEngineKind.Basalt, LocalEngineKind.ExLlamaV3, LocalEngineKind.LlamaCpp],
+            { Vendor: GpuVendor.Nvidia } => [LocalEngineKind.ExLlamaV3, LocalEngineKind.LlamaCpp],
+            { Vendor: GpuVendor.Amd } => [LocalEngineKind.LlamaCpp],
+            _ => [],
+        };
+        return rule.Where(kind => engines.Any(e => e.Kind == kind && e.PackagesFor(pc) != null)).ToList();
+    }
+
+    private static int ContextFor(LocalModel? model, int setting)
+    {
+        var max = Math.Min(MaxContext, model?.MaxContext ?? MaxContext);
+        return Math.Clamp(setting, Math.Min(MinContext, max), max);
+    }
+
+    private async Task PollAsync(CancellationToken stop)
+    {
+        try
+        {
+            while (true)
+            {
+                await RefreshAsync().ConfigureAwait(false);
+                await Task.Delay(PollInterval, stop).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log.Warning(ex, "Local AI: live figures stopped"); }
+    }
+
+    // ---- Files ----
+
+    // A finished file is known by its size only, so every pinned revision has its own folder.
+    private string ModelFolder(LocalModelBuild build) => Path.Combine(root, "local-models", $"{build.Id}-{build.Revision}");
+
+    private static List<DownloadFile> ModelFiles(LocalModelBuild build) => build.Files.Select(f => new DownloadFile(
+        $"https://huggingface.co/{build.Repo}/resolve/{build.Revision}/{string.Join('/', f.Path.Split('/').Select(Uri.EscapeDataString))}",
+        f.Path, f.Bytes, f.Sha256)).ToList();
+
+    private ILocalEngine? EngineFor(LocalModelBuild build, HardwareReport pc) =>
+        Allowed(pc).Contains(build.Engine) ? engines.First(e => e.Kind == build.Engine) : null;
+
+    private bool IsInstalled(LocalModelBuild build, HardwareReport pc) => EngineFor(build, pc)?.IsInstalled(pc) == true && HasModel(build);
+
+    private long EngineBytes(LocalModelBuild build, HardwareReport pc) =>
+        EngineFor(build, pc) is { } engine && !engine.IsInstalled(pc) ? engine.PackagesFor(pc)!.Sum(f => f.Size) : 0;
+
+    private async Task RunDownloadAsync(string buildId, CancellationToken stop)
+    {
+        void Report(DownloadProgress progress, bool active = true, Exception? error = null)
+        {
+            _downloadState = new(buildId, progress, active, error);
+            Raise();
+        }
+
+        Report(default);
+        try
+        {
+            if (!TakeFolder()) { Report(default, active: false); return; }
+            if (_reading == null) await RefreshAsync().ConfigureAwait(false);
+            var pc = _reading!.Pc;
+            var build = models.SelectMany(m => m.Builds).First(b => b.Id == buildId);
+            var engine = EngineFor(build, pc) ?? throw new InvalidOperationException($"No engine for {buildId} on this PC.");
+
+            // Before the first byte: otherwise the engine downloads and only then the model turns out not to fit.
+            // shortcut: the engine's unpacked size (up to 1 GB) is not counted, add it to ILocalEngine if that gap is reported.
+            var needed = DownloadBytes(build)!.Value;
+            if (Free(root) is long free && free < needed)
+                throw new DownloadException(DownloadFailure.DiskFull, $"{needed} bytes needed, {free} free");
+
+            var (files, engineBytes) = (ModelFiles(build), EngineBytes(build, pc));
+            var total = engineBytes + build.DownloadBytes;
+            await engine.InstallAsync(pc, new Relay(p => Report(new(Math.Min(p.Received, engineBytes), total))), stop).ConfigureAwait(false);
+            await new FileSetDownloader(http) { Free = Free }.DownloadAsync(files, ModelFolder(build),
+                new Relay(p => Report(new(engineBytes + p.Received, total))), stop).ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested();
+            RefreshInstalledModels();
+            Report(new(total, total), active: false);
+            Prompt.LocalAiBuild = buildId;
+            lock (_lock) _wish = ReadWish();   // the save itself then queues nothing
+            save();
+            Queue(TimeSpan.Zero, stop);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            Report(_downloadState!.Progress, active: false);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Local AI: the download of {Build} stopped", buildId);
+            Report(_downloadState!.Progress, active: false, ex);
+        }
+    }
+
+    private void Raise()
+    {
+        try { Changed?.Invoke(); }
+        catch (Exception ex) { Log.Warning(ex, "Local AI: a listener failed"); }
+    }
+
+    // Not Progress<T>: that posts each report on its own, so an old one can arrive last.
+    private sealed class Relay(Action<DownloadProgress> report) : IProgress<DownloadProgress>
+    {
+        public void Report(DownloadProgress value) => report(value);
+    }
+
+    private static void CancelSafely(CancellationTokenSource? cts)
+    {
+        if (cts == null) return;
+        var task = cts.CancelAsync();
+        if (task.IsCompletedSuccessfully) return;
+        _ = task.ContinueWith(
+            t => Log.Warning(t.Exception?.GetBaseException(), "Local AI: cancellation failed"),
+            TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    private sealed class Watcher(LocalAiManager owner) : IDisposable
+    {
+        private int _done;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) != 0) return;
+            lock (owner._lock)
+                if (--owner._watchers == 0) CancelSafely(owner._polling);
+        }
+    }
+}

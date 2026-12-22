@@ -168,7 +168,7 @@ public sealed class SandboxNetTests
             .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VrBridgeNet.cs:"))
             // CCP's own engine only ever connects to a loopback address (LocalEngineTransportTests, EngineSupervisor.Check).
             .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LocalEndpointSource.cs:"))
-            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LocalEngineHead.cs:"));
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LocalAiHead.cs:"));
         Assert.Empty(hits);
     }
 

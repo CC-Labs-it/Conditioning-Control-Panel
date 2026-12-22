@@ -140,7 +140,7 @@ namespace ConditioningControlPanel.Services.LocalLlm
             }
         }
 
-        private void ReportTimeout()
+        internal void ReportTimeout()
         {
             try { replyTimedOut?.Invoke(); }
             catch (Exception ex) { Log.Warning(ex, "Local engine: timeout callback failed"); }
