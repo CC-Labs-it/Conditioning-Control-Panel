@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -13,6 +14,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.LocalLlm;
@@ -47,6 +49,9 @@ public partial class LocalAiSection : UserControl
     /// <summary>Tests show a state without bringing a manager into it.</summary>
     internal Func<string?, LocalAiSnapshot> Read { get; set; }
 
+    /// <summary>A question with No as the default: title, text.</summary>
+    internal Func<string, string, Task<bool>> Ask { get; set; }
+
     /// <summary>Start made Local the chat provider.</summary>
     public event Action? ProviderChanged;
 
@@ -56,6 +61,7 @@ public partial class LocalAiSection : UserControl
     {
         _manager = manager;
         Read = manager.Snapshot;
+        Ask = (title, text) => MessageDialog.AskConsentAsync(TopLevel.GetTopLevel(this) as Window, title, text, MessageIcon.Warning);
         InitializeComponent();
         _heads = new[] { ModelHead, OtherHead }.Select(head =>
         {
@@ -151,6 +157,7 @@ public partial class LocalAiSection : UserControl
             ModelPanel.IsVisible = TuningPanel.IsVisible = usable;
             if (usable) PaintModels(now);
             PaintTuning(now, gpu);
+            PaintReset(now);
         }
         finally { _painting = false; }
     }
@@ -186,7 +193,7 @@ public partial class LocalAiSection : UserControl
         Label(MainButton, status.Button);
         if (this.TryFindResource(status.Quiet ? "SecondaryButton" : "ActionButton", out var theme)) MainButton.Theme = theme as ControlTheme;
 
-        Progress.IsVisible = now.Download is { Active: true };
+        Progress.IsVisible = now is { Download.Active: true, Reset: not { Active: true } };
         Progress.IsIndeterminate = now.Download is { Active: true, Progress.Unpacking: true };
         if (now.Download is { Active: true, Progress: { Total: > 0 } p }) Progress.Value = (double)p.Received / p.Total;
         else Progress.Value = 0;
@@ -217,6 +224,7 @@ public partial class LocalAiSection : UserControl
 
     private Status StatusOf(LocalAiSnapshot now)
     {
+        if (now.Reset is { Active: true }) return new(IconKind.HourglassHalf, Loc.Get("local_ai_reset_busy"));
         if (now.Download is { Active: true } download) return Downloading(now, download);
         _rate = null;
         if (now.Hardware == null) return new(IconKind.HourglassHalf, Loc.Get("local_ai_checking"));
@@ -326,6 +334,31 @@ public partial class LocalAiSection : UserControl
         _lastPress = Environment.TickCount64;
         _do?.Invoke();
         Queue();
+    }
+
+    // ---- Reset ----
+
+    private void PaintReset(LocalAiSnapshot now)
+    {
+        ModelPanel.IsEnabled = TuningPanel.IsEnabled = ResetButton.IsEnabled = now.Reset is not { Active: true };
+        ResetButton.Opacity = ResetButton.IsEnabled ? 1 : 0.5;
+        ResetLeft.IsVisible = now.Reset is { Left.Count: > 0 };
+        ResetLeft.Text = ResetLeft.IsVisible ? Loc.GetF("local_ai_reset_left_fmt", string.Join("\n", now.Reset!.Left)) : "";
+    }
+
+    private async void ResetButton_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var panicBefore = ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount;
+            if (!await Ask(Loc.Get("local_ai_reset_title"), Loc.Get("local_ai_reset_text"))) return;
+            if (_closed || ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore) return;
+            var models = _manager.HasModels && await Ask(Loc.Get("local_ai_reset_models_title"), Loc.Get("local_ai_reset_models_text"));
+            if (_closed || ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore) return;
+            _preview = null;
+            await _manager.ResetAsync(models);
+        }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "Local AI: the reset could not start"); }
     }
 
     // ---- Models ----

@@ -121,6 +121,8 @@ public sealed class LocalAiSectionTests : IDisposable
         ["table-shipped"] = (Base(engines: Nvidia) with { SelectedInstalled = false }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
         ["table-offload"] = (Base(engines: Nvidia, models: WithOffload, id: "qwen4-35b-unbound-exl3@12") with { SelectedInstalled = false }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
         ["in-use"] = (Base() with { InUseElsewhere = true }, "local_ai_in_use", "btn_try_again"),
+        ["resetting"] = (Base() with { Reset = new(true, []), Download = new(Small.Id, new(1, 2), true) }, "local_ai_reset_busy", null),
+        ["reset-left"] = (Base() with { SelectedInstalled = false, Reset = new(false, ["/home/user/.local/share/ConditioningControlPanel/engines/exllamav3-1.7.5-29d9c46a-linux.removing"]) }, "local_ai_missing_fmt", "local_ai_btn_download_fmt"),
         ["blocked"] = (Base() with { FolderBlocked = true }, "local_ai_blocked", "btn_try_again"),
     };
 
@@ -176,11 +178,20 @@ public sealed class LocalAiSectionTests : IDisposable
             Assert.Equal(name.StartsWith("running"), Get<TextBlock>(section, "SpeedText").IsVisible);
             // Rounded up, 14.6 would read as "15, below the recommended 15".
             if (name.StartsWith("running")) Assert.Equal(name == "running" ? Loc.GetF("local_ai_speed_fmt", 41, 15) : Loc.GetF("local_ai_speed_slow_fmt", 14, 15), Text(section, "SpeedText"));
-            if (now.Download is { Active: true, Progress: { Unpacking: false } p }) Assert.Equal(Loc.GetF("local_ai_progress_fmt", Size(p.Received), Size(p.Total)), Text(section, "StatusDetail"));
+            if (name != "resetting" && now.Download is { Active: true, Progress: { Unpacking: false } p }) Assert.Equal(Loc.GetF("local_ai_progress_fmt", Size(p.Received), Size(p.Total)), Text(section, "StatusDetail"));
             Assert.Equal(name == "unpacking", Get<ProgressBar>(section, "Progress").IsIndeterminate);
-            Assert.Equal(now.Download is { Active: true }, Get<ProgressBar>(section, "Progress").IsVisible);
+            Assert.Equal(now.Download is { Active: true } && name != "resetting", Get<ProgressBar>(section, "Progress").IsVisible);
+            Assert.Equal(name != "resetting", Get<Button>(section, "ResetButton").IsEnabled);
+            Assert.Equal(name == "reset-left" ? Loc.GetF("local_ai_reset_left_fmt", now.Reset!.Left[0]) : "", Text(section, "ResetLeft"));
             Assert.DoesNotContain(section.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text?.Contains("local_ai_") == true);
             Picture(window, name);
+            if (name.StartsWith("reset"))
+            {
+                window.Width = 820;
+                window.Height = 1100;
+                Dispatcher.UIThread.RunJobs();
+                Picture(window, name + "-whole");
+            }
             if (name.StartsWith("table"))
             {
                 Get<Expander>(section, "Others").IsExpanded = true;
@@ -491,6 +502,109 @@ public sealed class LocalAiSectionTests : IDisposable
         }
         finally { window.Close(); }
     });
+
+    [Theory]
+    [InlineData(false, true, null)]   // no to the first question: nothing happens
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public Task TheResetAsksTwiceAndDeletesModelsOnlyAfterTheSecondYes(bool reset, bool models, bool? modelLeft) => OnUi(async () =>
+    {
+        var root = Directory.CreateTempSubdirectory("ccp-local-ai-").FullName;
+        var http = new HttpClient(new NoNet());
+        var manager = new LocalAiManager([new FakeEngine()], LocalModelCatalog.Models, _pc, new EngineSupervisor(new NoHost(), http), http,
+            () => _settings, () => { }, root, () => true);
+        var model = Directory.CreateDirectory(Path.Combine(root, "local-models", "a-model")).FullName;
+        _settings.CompanionPrompt.LocalAiContext = 32768;
+        List<string> asked = [];
+        var section = new LocalAiSection(manager) { Ask = (title, _) => { asked.Add(title); return Task.FromResult(asked.Count == 1 ? reset : models); } };
+        var window = Show(section);
+        try
+        {
+            Get<Button>(section, "ResetButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (modelLeft == null) await Task.Delay(100); else await Until(() => _settings.CompanionPrompt.LocalAiContext == 16384 && manager.Snapshot().Reset == null);
+            Assert.Equal(reset ? [Loc.Get("local_ai_reset_title"), Loc.Get("local_ai_reset_models_title")] : [Loc.Get("local_ai_reset_title")], asked);
+            Assert.Equal(modelLeft ?? true, Directory.Exists(model));
+            Assert.Equal(reset ? 16384 : 32768, _settings.CompanionPrompt.LocalAiContext);
+        }
+        finally
+        {
+            window.Close();
+            await manager.CloseAsync();
+            Directory.Delete(root, true);
+        }
+    });
+
+    [Fact]
+    public Task PanicDuringResetConsentCancelsTheReset() => OnUi(async () =>
+    {
+        var root = Directory.CreateTempSubdirectory("ccp-reset-panic-").FullName;
+        var model = Path.Combine(root, "local-models", $"m1-{new string('a', 40)}");
+        Directory.CreateDirectory(model);
+        File.WriteAllBytes(Path.Combine(model, "m.gguf"), new byte[10]);
+        _settings.CompanionPrompt.LocalAiContext = 32768;
+        var manager = new LocalAiManager([new FakeEngine()],
+            [new("m", "Model", 65536, [new("m1", LocalEngineKind.LlamaCpp, "r/m", new string('a', 40), [new(16384, 4000, true), new(65536, 5000, true)], [new("m.gguf", 10)])])],
+            _pc, new(new NoHost(), new HttpClient(new NoNet())), new HttpClient(new NoNet()), () => _settings, () => { }, root, () => true);
+        var asked = 0;
+        var section = new LocalAiSection(manager)
+        {
+            Ask = (_, _) =>
+            {
+                asked++;
+                ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
+                return Task.FromResult(true);
+            },
+        };
+        var window = Show(section);
+        try
+        {
+            Get<Button>(section, "ResetButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(120);
+            Assert.Equal(1, asked);
+            Assert.True(Directory.Exists(model));
+            Assert.Equal(32768, _settings.CompanionPrompt.LocalAiContext);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            window.Close();
+            await manager.CloseAsync();
+            Directory.Delete(root, true);
+        }
+    });
+
+    [Theory, InlineData("title", "text", "reset-ask"), InlineData("models_title", "models_text", "reset-ask-models")]
+    public Task BothQuestionsAnswerNoOnEnterAndEscape(string title, string text, string picture) => OnUi(() =>
+    {
+        foreach (var (key, physical) in new[] { (Key.Enter, PhysicalKey.Enter), (Key.Escape, PhysicalKey.Escape) })
+        {
+            var dialog = ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog.BuildConsent(Loc.Get("local_ai_reset_" + title), Loc.Get("local_ai_reset_" + text),
+                ConditioningControlPanel.Avalonia.Views.Dialogs.MessageIcon.Warning);
+            bool? answer = null;
+            dialog.Closing += (_, _) => answer = false;
+            dialog.FindControl<Button>("BtnOk")!.Click += (_, _) => answer = true;
+            dialog.Show();
+            Dispatcher.UIThread.RunJobs();
+            if (key == Key.Enter) DialogPicture(dialog, picture);
+            dialog.KeyPress(key, RawInputModifiers.None, physical, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(answer);
+            Assert.False(dialog.IsVisible);
+        }
+        return Task.CompletedTask;
+    });
+
+    private static void DialogPicture(Window dialog, string name)
+    {
+        if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is not { Length: > 0 } dir) return;
+        Directory.CreateDirectory(dir);
+        foreach (var (scale, suffix) in new[] { (1.0, ""), (1.3, "-130") })
+        {
+            using var picture = new RenderTargetBitmap(PixelSize.FromSize(dialog.ClientSize, scale), new Vector(96 * scale, 96 * scale));
+            picture.Render(dialog);
+            picture.Save(Path.Combine(dir, $"local-ai-{name}{suffix}.png"));
+        }
+    }
 
     [Fact]
     public Task APanicShowsAtOnceAndPollingStopsWithThePage() => OnUi(async () =>

@@ -36,6 +36,9 @@ public interface ILocalEngine
 
     bool IsInstalled(HardwareReport pc);
 
+    /// <summary>Every folder on the disk that holds this engine: any release or variant, and unfinished downloads.</summary>
+    IReadOnlyList<string> Folders => [];
+
     /// <summary>Downloads and unpacks the engine; does nothing when it is installed. After a cancel or a failure, call it
     /// again to continue. One call at a time. Throws <see cref="DownloadException"/>, or an IO error from unpacking.</summary>
     Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default);

@@ -80,6 +80,13 @@
                     <rows:RowValue x:Name="ReserveValue" Grid.Column="2"/>
                 </Grid>
             </StackPanel>
+
+            <TextBlock x:Name="ResetLeft" Theme="{StaticResource Type.Body}" Foreground="{DynamicResource IconWarnBrush}" Margin="0,12,0,0"
+                       AutomationProperties.LiveSetting="Polite"/>
+            <Button x:Name="ResetButton" Theme="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0" Padding="16,8"
+                    Click="ResetButton_Click" AutomationProperties.Name="{loc:Str local_ai_reset}">
+                <TextBlock Text="{loc:Str local_ai_reset}"/>
+            </Button>
         </StackPanel>
     </Border>
 </UserControl>
