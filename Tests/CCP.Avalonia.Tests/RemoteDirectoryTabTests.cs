@@ -35,12 +35,14 @@ public sealed class RemoteDirectoryTabTests
     {
         public readonly List<(string Path, JObject Body)> Seen = new();
         public string Poll = "{}";
+        public TaskCompletionSource? HoldStop;
         public HttpStatusCode OptIn = HttpStatusCode.OK;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
         {
             var path = r.RequestUri!.AbsolutePath;
             var body = JObject.Parse(await r.Content!.ReadAsStringAsync(ct));
             lock (Seen) Seen.Add((path, body));
+            if (path == "/v2/remote/stop" && HoldStop is { } stop) await stop.Task.WaitAsync(ct);
             var (status, json) = path switch
             {
                 "/v2/remote/start" => (HttpStatusCode.OK, "{\"code\":\"ABC123\"}"),
@@ -66,6 +68,89 @@ public sealed class RemoteDirectoryTabTests
         box.IsChecked = !(box.IsChecked ?? false);
         box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
+
+    [Fact]
+    public Task A_tier_change_applies_only_the_displayed_waiver_even_during_a_slow_stop() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureAvalonia();
+        var oldRelay = RemoteControlTabView.Relay;
+        var stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wire = new FakeRelay { HoldStop = stop };
+        using var relay = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => null, _ => { }, wire) { AutoPoll = false };
+        RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => relay);
+        Window? host = null;
+        try
+        {
+            Assert.NotNull(await relay.StartAsync("full"));
+            var view = new RemoteControlTabView();
+            host = new Window { Content = view };
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var choice = view.FindControl<ComboBox>("CmbRemoteTier")!;
+            Assert.Equal(2, choice.SelectedIndex);
+            view.ConfirmTier = (_, _) => Task.FromResult(false);
+            choice.SelectedIndex = 0;
+            await view.TierChange!;
+            Assert.Equal(2, choice.SelectedIndex);
+            Assert.Equal("full", relay.Tier);
+            var approved = new List<string>();
+            view.ConfirmTier = (_, tier) => { approved.Add(tier); return Task.FromResult(true); };
+            choice.SelectedIndex = 1;
+            Assert.False(relay.IsActive);
+            choice.SelectedIndex = 2;
+            stop.TrySetResult();
+            await view.TierChange!.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(new[] { "standard" }, approved);
+            Assert.Equal("standard", relay.Tier);
+            Assert.Equal(1, choice.SelectedIndex);
+        }
+        finally
+        {
+            stop.TrySetResult();
+            host?.Close();
+            await relay.StopAsync();
+            RemoteControlTabView.Relay = oldRelay;
+        }
+    });
+
+    [Fact]
+    public Task Reopening_and_restarting_remote_keeps_the_live_controller_status() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureAvalonia();
+        var oldRelay = RemoteControlTabView.Relay;
+        var wire = new FakeRelay { Poll = """{"controller_connected":true}""" };
+        using var relay = new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => null, _ => { }, wire) { AutoPoll = false };
+        RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => relay);
+        Window? host = null;
+        try
+        {
+            Assert.NotNull(await relay.StartAsync("light"));
+            await relay.PollOnceAsync();
+            var view = new RemoteControlTabView();
+            host = new Window { Content = view };
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var enabled = view.FindControl<CheckBox>("ChkRemoteControlEnabled")!;
+            var status = view.FindControl<TextBlock>("TxtRemoteStatus")!;
+            Assert.True(enabled.IsChecked);
+            Assert.Equal(Loc.Get("label_controller_connected"), status.Text);
+            // A tier restart can complete before the previous SessionEnded callback drains.
+            await relay.StopAsync();
+            Assert.NotNull(await relay.StartAsync("light"));
+            await relay.PollOnceAsync();
+            await view.StartAsync(host, "light");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(enabled.IsChecked);
+            Assert.Equal(Loc.Get("label_controller_connected"), status.Text);
+            Assert.True(view.FindControl<Panel>("RemoteControlPanel")!.IsVisible);
+        }
+        finally
+        {
+            host?.Close();
+            relay.EndSessionNow();
+            RemoteControlTabView.Relay = oldRelay;
+        }
+    });
 
     [Fact]
     public Task ModChangeRedrawsSessionQrAndPendingRedrawStopsOnPanicOrEnd() => AvaloniaTestDispatcher.RunAsync(async () =>

@@ -173,6 +173,140 @@ public sealed class RemoteRelayTests
         Assert.Single(f.Seen.Where(x => x.Path == "/v2/remote/stop"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Stopping_releases_a_stalled_poll_so_the_next_controller_is_seen(bool ignoreCancellation)
+    {
+        var f = new FakeRelay { IgnoreCancellation = ignoreCancellation };
+        using var r = Relay(f);
+        Assert.NotNull(await r.StartAsync("light"));
+        f.Hold = true;
+        var stalled = r.PollOnceAsync();
+        f.Hold = false;
+        try
+        {
+            Assert.False(stalled.IsCompleted);
+            await r.StopAsync();
+            if (!ignoreCancellation) await stalled.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotNull(await r.StartAsync("light"));
+            Poll(f, """{"controller_connected":true}""");
+            await r.PollOnceAsync();
+            Assert.True(r.ControllerConnected);
+        }
+        finally
+        {
+            f.Ready.TrySetResult();
+            await stalled.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    [Fact]
+    public async Task A_late_rate_limit_cannot_suppress_status_for_a_replacement_session()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        Assert.NotNull(await r.StartAsync("light"));
+        var normal = f.Answer;
+        f.Answer = path => path == "/v2/remote/status" ? Json(HttpStatusCode.TooManyRequests, "{}") : normal(path);
+        f.IgnoreCancellation = f.Hold = true;
+        var pending = r.PushStatusNowAsync();
+        f.Hold = false;
+        try
+        {
+            Assert.False(pending.IsCompleted);
+            await r.StopAsync();
+            Assert.NotNull(await r.StartAsync("light"));
+            f.Ready.TrySetResult();
+            await pending;
+            f.Answer = normal;
+            await r.PushStatusNowAsync();
+            Assert.Equal(2, f.Seen.Count(x => x.Path == "/v2/remote/status"));
+        }
+        finally { f.Ready.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task Changing_accounts_during_a_poll_drops_commands_and_ends_only_the_old_local_session()
+    {
+        var uid = "first";
+        var f = new FakeRelay();
+        using var relay = new RemoteRelay(() => "tok", () => uid, "9.9.9",
+            (action, _) => { _ran.Add(action); return null; }, force => _stops.Add(force), f) { AutoPoll = false };
+        Assert.NotNull(await relay.StartAsync("light"));
+        Poll(f, """{"controller_connected":true,"commands":[{"id":"one","action":"start_flash"}]}""");
+        f.Hold = true;
+        var pending = relay.PollOnceAsync();
+        uid = "second";
+        f.Ready.TrySetResult();
+        await pending;
+        Assert.False(relay.IsActive);
+        Assert.False(relay.ControllerConnected);
+        Assert.Empty(_ran);
+        Assert.Single(_stops);
+        Assert.Equal(new[] { "/v2/remote/start", "/v2/remote/poll" }, f.Seen.Select(x => x.Path));
+    }
+
+    [Theory]
+    [InlineData("poll")]
+    [InlineData("status")]
+    [InlineData("signal")]
+    [InlineData("emote")]
+    [InlineData("directory")]
+    [InlineData("exit")]
+    [InlineData("stop")]
+    public async Task A_relay_never_sends_for_the_account_that_replaced_its_owner(string operation)
+    {
+        var uid = "first";
+        var f = new FakeRelay();
+        using var relay = new RemoteRelay(() => "tok", () => uid, "9.9.9", (_, _) => null, _ => { }, f) { AutoPoll = false };
+        Assert.NotNull(await relay.StartAsync("light"));
+        uid = "second";
+        Assert.Null(await relay.StartAsync("full"));
+        switch (operation)
+        {
+            case "poll": await relay.PollOnceAsync(); break;
+            case "status": await relay.PushStatusNowAsync(); break;
+            case "signal": Assert.False(await relay.SendSignalAsync("more")); break;
+            case "emote": Assert.False((await relay.SendEmoteAsync("test", "", "preset")).ok); break;
+            case "directory": Assert.False(await relay.OptInToDirectoryAsync(null, "")); break;
+            case "exit": await relay.NotifyExitOnce(); break;
+            case "stop": await relay.StopAsync(); break;
+        }
+        await relay.StopAsync();
+        Assert.False(relay.IsActive);
+        Assert.Equal("/v2/remote/start", Assert.Single(f.Seen).Path);
+    }
+
+    [Fact]
+    public async Task An_account_change_during_UI_dispatch_drops_even_a_stop_command_and_its_notification()
+    {
+        var saved = CoreDispatch.InvokeProvider;
+        var uid = "first";
+        var f = new FakeRelay();
+        using var relay = new RemoteRelay(() => "tok", () => uid, "9.9.9",
+            (action, _) => { _ran.Add(action); return null; }, _ => { }, f) { AutoPoll = false };
+        var notifications = 0;
+        relay.CommandReceived += (_, _) => notifications++;
+        try
+        {
+            Assert.NotNull(await relay.StartAsync("light"));
+            Poll(f, """{"controller_connected":true,"commands":[{"id":"one","action":"stop_flash"}]}""");
+            CoreDispatch.InvokeProvider = (fn, _) =>
+            {
+                CoreDispatch.InvokeProvider = saved;
+                uid = "second";
+                return (true, fn());
+            };
+            await relay.PollOnceAsync();
+            Assert.False(relay.IsActive);
+            Assert.Empty(_ran);
+            Assert.Equal(0, notifications);
+            Assert.Equal(new[] { "/v2/remote/start", "/v2/remote/poll" }, f.Seen.Select(x => x.Path));
+        }
+        finally { CoreDispatch.InvokeProvider = saved; }
+    }
+
     [Fact]
     public async Task ExpiredPollCannotCloseAReplacementSession()
     {
@@ -266,6 +400,7 @@ public sealed class RemoteRelayTests
     private sealed class FakeRelay : HttpMessageHandler
     {
         public bool Hold;
+        public bool IgnoreCancellation;
         public readonly TaskCompletionSource Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly List<(string Path, JObject Body)> Seen = new();
         public Func<string, HttpResponseMessage> Answer = path => path switch
@@ -277,7 +412,7 @@ public sealed class RemoteRelayTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
         {
             Seen.Add((r.RequestUri!.AbsolutePath, JObject.Parse(await r.Content!.ReadAsStringAsync(ct))));
-            if (Hold) await Ready.Task.WaitAsync(ct);
+            if (Hold) await Ready.Task.WaitAsync(IgnoreCancellation ? CancellationToken.None : ct);
             return Answer(r.RequestUri.AbsolutePath);
         }
     }

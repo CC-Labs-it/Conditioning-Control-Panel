@@ -58,7 +58,36 @@ namespace ConditioningControlPanel.Services
         private readonly Func<string, JObject?, string?> _execute;
         private readonly Action<bool, bool, bool> _stopEffects;
         private CancellationTokenSource? _loop;
-        private int _pollBusy, _consecutiveFailures;
+        // A stuck request must never hold the next controller's poll gate. Cancel outside
+        // the safety cleanup path so a slow HTTP handler cannot delay the hand-back.
+        private sealed class SessionRequests
+        {
+            public int PollBusy;
+            private readonly CancellationTokenSource _source = new();
+            public CancellationToken Token { get; }
+            public string Account { get; }
+            public SessionRequests(string account) => (Token, Account) = (_source.Token, account);
+
+            public async Task CancelAsync()
+            {
+                try { await _source.CancelAsync().ConfigureAwait(false); }
+                catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Request cancellation failed"); }
+                finally { _source.Dispose(); }
+            }
+        }
+
+        private SessionRequests? _sessionRequests;
+        // The account that opened the relay owns every command and reply. A switch
+        // without a normal logout ends locally and must never stop the new account.
+        private bool OwnsSession(SessionRequests requests)
+        {
+            var generation = SessionGeneration;
+            if (!ReferenceEquals(requests, _sessionRequests) || !IsActive || requests.Token.IsCancellationRequested) return false;
+            if (requests.Account == _unifiedId()) return true;
+            _ = EndLocal(false, generation);
+            return false;
+        }
+        private int _consecutiveFailures;
         private DateTime? _idleSince;
         private bool _autoDisconnected;
         private DateTime _lastStatusPush = DateTime.MinValue, _statusBackoffUntil = DateTime.MinValue;
@@ -147,14 +176,19 @@ namespace ConditioningControlPanel.Services
         /// <summary>Head-provided merged-account recovery, as in WPF AuthPostAsync (RemoteControlService.cs:129); the Avalonia head seeds it in Platform/MergedAccountRecoveryHead.Seed.</summary>
         public static volatile Func<HttpResponseMessage, Task<bool>>? MergedRecovery;
 
-        private async Task<HttpResponseMessage> PostAsync(string path, object body)
+        private async Task<HttpResponseMessage> PostAsync(string path, string account, object body, CancellationToken cancellation = default)
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, _baseUrl + path)
             { Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json") };
+            cancellation.ThrowIfCancellationRequested();
+            if (account != _unifiedId()) throw new OperationCanceledException("Remote account changed");
             var token = _token();
+            if (account != _unifiedId()) throw new OperationCanceledException("Remote account changed");
             if (!string.IsNullOrEmpty(token)) req.Headers.Add("X-Auth-Token", token);
-            var response = await _http.SendAsync(req).ConfigureAwait(false);
-            if (MergedRecovery is { } recover) await recover(response).ConfigureAwait(false);
+            var response = await _http.SendAsync(req, cancellation).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.Conflict && MergedRecovery is { } recover
+                && !cancellation.IsCancellationRequested && account == _unifiedId() && token == _token())
+                await recover(response).ConfigureAwait(false);
             return response;
         }
 
@@ -165,7 +199,8 @@ namespace ConditioningControlPanel.Services
             {
                 if (_starting is { IsCompleted: false })
                     return _startingTier == tier && _startingAccount == _unifiedId() ? _starting : Task.FromResult<string?>(null);
-                if (IsActive && _stopping.IsCompleted) return Task.FromResult(SessionCode);
+                if (IsActive && _stopping.IsCompleted)
+                    return Task.FromResult(_sessionRequests is { } current && current.Account == _unifiedId() ? SessionCode : null);
                 var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _startingTier = tier;
                 _startingAccount = _unifiedId();
@@ -214,7 +249,7 @@ namespace ConditioningControlPanel.Services
             try
             {
                 var pin = NewPin(PinRng);
-                using var resp = await PostAsync("/v2/remote/start", new { unified_id = uid, tier, connect_pin = pin }).ConfigureAwait(false);
+                using var resp = await PostAsync("/v2/remote/start", uid, new { unified_id = uid, tier, connect_pin = pin }).ConfigureAwait(false);
                 var json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
@@ -232,6 +267,7 @@ namespace ConditioningControlPanel.Services
                     stale = _starting != attempt || uid != _unifiedId();
                     if (!stale)
                     {
+                        _sessionRequests = new SessionRequests(uid);
                         (SessionCode, ConnectPin, Tier, IsActive) = (code, pin, tier, true);
                         // The wearer's own values, handed back at every end (owner 2026-10-22, RemoteWearer).
                         _missingToyReported = false;
@@ -291,7 +327,7 @@ namespace ConditioningControlPanel.Services
                 released = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 _uiCleanup = released.Task;
             }
-            var uid = expiredSession.HasValue ? null : _unifiedId();
+            var uid = expiredSession.HasValue ? null : _sessionRequests?.Account;
             try { Cleanup(leashCut, released); }
             finally
             {
@@ -308,7 +344,8 @@ namespace ConditioningControlPanel.Services
         private async Task NotifyStopAsync(string? uid)
         {
             if (string.IsNullOrEmpty(uid)) return;
-            try { using var response = await PostAsync("/v2/remote/stop", new { unified_id = uid }).ConfigureAwait(false); }
+            if (uid != _unifiedId()) return;
+            try { using var response = await PostAsync("/v2/remote/stop", uid, new { unified_id = uid }).ConfigureAwait(false); }
             catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Stop request failed"); }
         }
 
@@ -317,7 +354,7 @@ namespace ConditioningControlPanel.Services
         {
             if (IsActive && Interlocked.Exchange(ref _exitStopSent, 1) == 0)
             {
-                var uid = _unifiedId();
+                var uid = _sessionRequests?.Account;
                 ExitStop = Task.Run(() => NotifyStopAsync(uid));
             }
             return ExitStop;
@@ -331,6 +368,7 @@ namespace ConditioningControlPanel.Services
             Interlocked.Increment(ref _sessionGeneration);
             _loop?.Cancel();
             _loop = null;
+            if (Interlocked.Exchange(ref _sessionRequests, null) is { } requests) _ = requests.CancelAsync();
             (IsActive, SessionCode, ConnectPin, Tier, ControllerIdle, _idleSince, _autoDisconnected) = (false, null, null, null, false, null, false);
             LastEndedUtc = Now();
             (_pollBackedOff, _lastControllerCommand) = (false, DateTime.MinValue);
@@ -370,19 +408,19 @@ namespace ConditioningControlPanel.Services
         public async Task PollOnceAsync()
         {
             var session = Volatile.Read(ref _sessionGeneration);
-            bool CurrentSession() => IsActive && session == Volatile.Read(ref _sessionGeneration);
-            if (!CurrentSession() || Interlocked.Exchange(ref _pollBusy, 1) == 1) return;
+            if (_sessionRequests is not { } requests) return;
+            bool CurrentSession() => session == SessionGeneration && OwnsSession(requests);
+            if (!CurrentSession() || Interlocked.Exchange(ref requests.PollBusy, 1) == 1) return;
             try
             {
-                var uid = _unifiedId();
-                if (string.IsNullOrEmpty(uid)) return;
+                var uid = requests.Account;
                 // Fetched before a panic, a leave, the session's end or the exit: never runs after it, however late
                 // the request or its dispatch lands. Noted BEFORE the request goes out (row C39: read after it
                 // returned, a panic or an exit during the request let what it fetched run behind them) and so
                 // before the controller state is applied, so a leave in this same poll makes these commands stale
                 // too (review M1, row B22).
                 var gen = (Volatile.Read(ref _leaveGeneration), RemoteCommands.PanicGeneration, session);
-                using var resp = await PostAsync("/v2/remote/poll", new { unified_id = uid }).ConfigureAwait(false);
+                using var resp = await PostAsync("/v2/remote/poll", uid, new { unified_id = uid }, requests.Token).ConfigureAwait(false);
                 if (!CurrentSession()) return;
                 if (!resp.IsSuccessStatusCode)
                 {
@@ -393,6 +431,7 @@ namespace ConditioningControlPanel.Services
                     {   // from at least 5 s, so hot mode backs off as hard as cold (WPF d39969827)
                         _pollBackedOff = true;
                         PollInterval = Math.Min(Math.Max(PollInterval, PollIntervalSeconds) * 2, MaxBackoffSeconds);
+                        Log.Information("[RemoteControl] Poll rate limited, next attempt in {Seconds}s", PollInterval);
                     }
                     else if (resp.StatusCode == HttpStatusCode.Unauthorized && _consecutiveFailures >= 3)
                     { Log.Error("[RemoteControl] 3 consecutive auth failures - terminating session"); _ = EndLocal(false, session); }
@@ -401,6 +440,7 @@ namespace ConditioningControlPanel.Services
                 }
                 var result = JObject.Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
                 if (!CurrentSession()) return;
+                if (_consecutiveFailures > 0) Log.Information("[RemoteControl] Poll recovered after {Count} failures", _consecutiveFailures);
                 _consecutiveFailures = 0;
                 _pollBackedOff = false;
                 var changed = ApplyControllerState(result["controller_connected"]?.Value<bool>() ?? false,
@@ -413,9 +453,10 @@ namespace ConditioningControlPanel.Services
                     var action = cmd["action"]?.ToString();
                     // No controller connected after this poll: nothing it queued runs (a leave, or the idle drop),
                     // except a stop (row C1): a "Stop everything" pressed just before leaving still stops.
-                    if (string.IsNullOrEmpty(action) || !IsActive) continue;
+                    if (!CurrentSession()) return;
+                    if (string.IsNullOrEmpty(action)) continue;
                     if (!ControllerConnected && !RemoteCommandGate.OnlyStops(action)) continue;
-                    RunCommand(action, cmd["params"] as JObject, gen);
+                    RunCommand(action, cmd["params"] as JObject, gen, requests);
                     (lastId, lastAction) = (cmd["id"]?.ToString(), action);
                 }
 
@@ -426,10 +467,10 @@ namespace ConditioningControlPanel.Services
                 {
                     // Row C7: the poll itself succeeded; a throw while the status is built or sent (its UI call) is
                     // not a failed poll and must not count toward the toy stop below. A failed poll request still does.
-                    try { await SendStatusAsync(lastId, lastAction, screen).ConfigureAwait(false); }
+                    try { await SendStatusAsync(session, lastId, lastAction, screen).ConfigureAwait(false); }
                     catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Status update error"); }
                 }
-                if (!_pollBackedOff) PollInterval = PollBase;
+                if (CurrentSession() && !_pollBackedOff) PollInterval = PollBase;
             }
             catch (Exception ex)
             {
@@ -438,7 +479,7 @@ namespace ConditioningControlPanel.Services
                 Log.Warning(ex, "[RemoteControl] Poll error (consecutive: {Count})", _consecutiveFailures);
                 StopToysAfterFailedPolls();
             }
-            finally { Interlocked.Exchange(ref _pollBusy, 0); }
+            finally { Interlocked.Exchange(ref requests.PollBusy, 0); }
         }
 
         /// <summary>Failed polls in a row after which the remote toys stop (review Y8, row B27).</summary>
@@ -472,6 +513,7 @@ namespace ConditioningControlPanel.Services
                 _missingToyReported = false;
                 if (connected) _lastEmoteSent = DateTime.MinValue;
                 ControllerConnected = connected;
+                Log.Information("[RemoteControl] Controller connected={Connected}, idle={Idle}", connected, idle);
                 ControllerConnectedSinceUtc = connected ? Now() : null;
                 if (!connected) { ControllerLeft(); LastRepublish = RepublishDirectoryIfOptedInAsync(); }
                 ControllerConnectedChanged?.Invoke(this, EventArgs.Empty);
@@ -562,7 +604,7 @@ namespace ConditioningControlPanel.Services
         private int _leaveGeneration;
         private bool _missingToyReported;
 
-        private void RunCommand(string action, JObject? parameters, (int Leave, int Panic, int Session) gen)
+        private void RunCommand(string action, JObject? parameters, (int Leave, int Panic, int Session) gen, SessionRequests requests)
         {
             (_lastStatus, _lastReason) = ("ok", null);
             _lastControllerCommand = Now();          // WPF NoteControllerActivity: every command, refused or not
@@ -579,11 +621,11 @@ namespace ConditioningControlPanel.Services
                     // Row C14: once the session ended (or the app began its exit) nothing from it runs, stops
                     // included: the end already stopped everything and handed the member's values back, and a
                     // late stop_brain_drain would save their own switch off with no record left to hand it back.
-                    if (gen.Session != Volatile.Read(ref _sessionGeneration)) return "the controller left";
+                    if (gen.Session != SessionGeneration || !OwnsSession(requests)) return "the controller left";
                     if (!onlyStops && gen.Leave != Volatile.Read(ref _leaveGeneration)) return "the controller left";
                     if (!onlyStops && gen.Panic != RemoteCommands.PanicGeneration) return "stopped by panic";
                     bool StillCurrent() => gen.Leave == Volatile.Read(ref _leaveGeneration)
-                        && gen.Panic == RemoteCommands.PanicGeneration && gen.Session == Volatile.Read(ref _sessionGeneration);
+                        && gen.Panic == RemoteCommands.PanicGeneration && gen.Session == SessionGeneration && OwnsSession(requests);
                     try { return action == "resume_session" && ResumeSession is { } resume
                         ? resume(StillCurrent) : action == "start_session" && StartSession is { } start
                         ? start(parameters, StillCurrent, leashed) : _execute(action, parameters); }
@@ -591,6 +633,7 @@ namespace ConditioningControlPanel.Services
                 }, TimeSpan.FromSeconds(10));
                 reason = done ? refused : "timed out";
             }
+            if (gen.Session != SessionGeneration || !OwnsSession(requests)) return;
             bool missingToy = reason == "no_device" && action is "trigger_haptic" or "haptic_pattern" or "haptic_level";
             if (!missingToy && action is "trigger_haptic" or "haptic_pattern" or "haptic_level") _missingToyReported = false;
             if (reason != null)
@@ -632,7 +675,7 @@ namespace ConditioningControlPanel.Services
         public async Task<bool> SendSignalAsync(string kind)
         {
             kind = (kind ?? "").Trim().ToLowerInvariant();
-            if (!IsActive || kind is not ("more" or "easy" or "stop")) return false;
+            if (_sessionRequests is not { } requests || !OwnsSession(requests) || kind is not ("more" or "easy" or "stop")) return false;
             Action? local = kind == "easy" ? RemoteCommands.ApplyEasy
                 : kind == "stop" ? () => { if (Safety.VoicePanicReach.PanicKeyRuns(LockdownService.Current?.IsActive == true, CoreSettings.Current.PanicKeyEnabled)) _stopEffects(true, false, false);
                     else { RemoteCommands.StopHaptics(); RemoteCommands.HandBackAndRelease(); } }
@@ -643,18 +686,19 @@ namespace ConditioningControlPanel.Services
                 // dispatch reads the step as done and never posts it a second time; the signal still goes out.
                 void Step()
                 {
+                    if (!OwnsSession(requests)) return;
                     try { local(); }
                     catch (Exception ex) { Log.Warning(ex, "[RemoteControl] wearer {Kind} step failed", kind); }
                 }
                 var (done, _) = CoreDispatch.Invoke(() => { Step(); return 0; }, TimeSpan.FromSeconds(10));
                 if (!done) CoreDispatch.Post(Step);
             }
-            var uid = _unifiedId();
-            if (string.IsNullOrEmpty(uid)) return false;
+            if (!OwnsSession(requests)) return false;
+            var uid = requests.Account;
             try
             {
-                using var response = await PostAsync("/v2/remote/emote", new { unified_id = uid, text = kind, icon = "", kind = "signal" }).ConfigureAwait(false);
-                return response.IsSuccessStatusCode;
+                using var response = await PostAsync("/v2/remote/emote", uid, new { unified_id = uid, text = kind, icon = "", kind = "signal" }, requests.Token).ConfigureAwait(false);
+                return OwnsSession(requests) && response.IsSuccessStatusCode;
             }
             catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Signal failed"); return false; }
         }
@@ -669,9 +713,8 @@ namespace ConditioningControlPanel.Services
         /// "session not active", "no unified id", "debounced" (silent), "rate_limited" + retry seconds, "http N".</summary>
         public async Task<(bool ok, string? error, int? retryAfterSeconds)> SendEmoteAsync(string text, string icon, string kind)
         {
-            if (!IsActive) return (false, "session not active", null);
-            var uid = _unifiedId();
-            if (string.IsNullOrEmpty(uid)) return (false, "no unified id", null);
+            if (_sessionRequests is not { } requests || !OwnsSession(requests)) return (false, "session not active", null);
+            var uid = requests.Account;
             if (IsWithinDebounceWindow) return (false, "debounced", null);
             _lastEmoteSent = Now();
             var trimmed = (text ?? "").Trim();
@@ -682,7 +725,8 @@ namespace ConditioningControlPanel.Services
             if (kind is not ("preset" or "custom")) return (false, "invalid kind", null);
             try
             {
-                using var resp = await PostAsync("/v2/remote/emote", new { unified_id = uid, text = trimmed, icon = safeIcon, kind }).ConfigureAwait(false);
+                using var resp = await PostAsync("/v2/remote/emote", uid, new { unified_id = uid, text = trimmed, icon = safeIcon, kind }, requests.Token).ConfigureAwait(false);
+                if (!OwnsSession(requests)) return (false, "session not active", null);
                 if (resp.IsSuccessStatusCode) { Log.Information("[RemoteControl] Emote sent (kind={Kind}, len={Len})", kind, trimmed.Length); return (true, null, null); }
                 if ((int)resp.StatusCode == 429)
                 {
@@ -699,7 +743,7 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>WPF PushStatusNowAsync: a settings change (share avatar) reaches the controller now,
         /// not at the next ~15 s push. No-op without a session.</summary>
-        public Task PushStatusNowAsync() => IsActive ? SendStatusAsync(null, null) : Task.CompletedTask;
+        public Task PushStatusNowAsync() => SendStatusAsync(Volatile.Read(ref _sessionGeneration), null, null);
 
         /// <summary>WPF OptInToDirectoryAsync (RemoteControlService.cs:247): list the live session in the
         /// directory. Best-effort: false on any failure, the session itself is untouched. The body carries
@@ -711,15 +755,15 @@ namespace ConditioningControlPanel.Services
                 Log.Warning("[RemoteControl] OptIn called without active session");
                 return false;
             }
-            var uid = _unifiedId();
-            if (string.IsNullOrEmpty(uid) || _baseUrl == null) return false;
+            if (_sessionRequests is not { } requests || !OwnsSession(requests) || _baseUrl == null) return false;
+            var uid = requests.Account;
             tags ??= new List<string>();
             statusText ??= "";
             var generation = Volatile.Read(ref _sessionGeneration);
             try
             {
-                using var resp = await PostAsync("/v2/directory/opt-in",
-                    new { unified_id = uid, code = SessionCode, pin = ConnectPin, tags, status_text = statusText }).ConfigureAwait(false);
+                using var resp = await PostAsync("/v2/directory/opt-in", uid,
+                    new { unified_id = uid, code = SessionCode, pin = ConnectPin, tags, status_text = statusText }, requests.Token).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
                     Log.Warning("[RemoteControl] Directory opt-in failed: {Status}", resp.StatusCode);
@@ -729,7 +773,7 @@ namespace ConditioningControlPanel.Services
                 // the claim flag across a disconnect, so the subject would stay "taken").
                 // A stop while the POST was in flight forgets it, so the next session is not shown as listed
                 // (nor re-published) without its own consent. (WPF records it regardless.)
-                if (generation != Volatile.Read(ref _sessionGeneration)) return false;
+                if (generation != SessionGeneration || !OwnsSession(requests)) return false;
                 (_lastOptInTags, _lastOptInStatus) = (tags, statusText);
                 Log.Information("[RemoteControl] Directory opt-in OK ({TagCount} tags, status={StatusLen}c)", tags.Count, statusText.Length);
                 return true;
@@ -743,6 +787,7 @@ namespace ConditioningControlPanel.Services
         private List<string>? _lastOptInTags;
         private string? _lastOptInStatus;
         private int _sessionGeneration;
+        internal int SessionGeneration => Volatile.Read(ref _sessionGeneration);
 
         /// <summary>The re-publish the last controller leave started (tests await it instead of sleeping).</summary>
         internal Task LastRepublish { get; private set; } = Task.CompletedTask;
@@ -759,9 +804,11 @@ namespace ConditioningControlPanel.Services
         private bool ScreenWantsPush(JObject? screen) => screen != null
             && Remote.RemoteScreenState.ChangeKey(screen) != _lastPushedScreenKey && (Now() - _lastStatusPush).TotalSeconds >= 1.0;
 
-        private async Task SendStatusAsync(string? lastId, string? lastAction, JObject? screen = null)
+        private async Task SendStatusAsync(int generation, string? lastId, string? lastAction, JObject? screen = null)
         {
-            if (Now() < _statusBackoffUntil) return;
+            if (_sessionRequests is not { } requests) return;
+            bool CurrentSession() => generation == SessionGeneration && OwnsSession(requests);
+            if (!CurrentSession() || Now() < _statusBackoffUntil) return;
             screen ??= Remote.RemoteScreenFeed.BuildSafe();
             var s = CoreSettings.Current;
             var (_, sessionStatus) = CoreDispatch.Invoke(() =>
@@ -778,9 +825,10 @@ namespace ConditioningControlPanel.Services
                 }
                 return (Sessions: sessions, Progress: progress);
             }, TimeSpan.FromSeconds(10));
+            if (!CurrentSession()) return;
             var body = new
             {
-                unified_id = _unifiedId(),
+                unified_id = requests.Account,
                 active_services = ActiveServices(s),
                 level = s.PlayerLevel,
                 last_executed = lastId == null ? null : new { id = lastId, action = lastAction, status = _lastStatus, reason = _lastReason, at = Now().ToString("o") },
@@ -795,7 +843,8 @@ namespace ConditioningControlPanel.Services
             };
             try
             {
-                using var resp = await PostAsync("/v2/remote/status", body).ConfigureAwait(false);
+                using var resp = await PostAsync("/v2/remote/status", requests.Account, body, requests.Token).ConfigureAwait(false);
+                if (!CurrentSession()) return;
                 if ((int)resp.StatusCode == 429) _statusBackoffUntil = Now().AddSeconds(StatusBackoffSeconds);
                 else if (resp.IsSuccessStatusCode)
                 {
@@ -803,6 +852,7 @@ namespace ConditioningControlPanel.Services
                     if (screen != null) _lastPushedScreenKey = Remote.RemoteScreenState.ChangeKey(screen);
                 }
             }
+            catch (OperationCanceledException) when (requests.Token.IsCancellationRequested) { }
             catch (Exception ex) { Log.Warning(ex, "[RemoteControl] Status update error"); }
         }
 
@@ -830,6 +880,7 @@ namespace ConditioningControlPanel.Services
         public void Dispose()
         {
             _loop?.Cancel();
+            if (Interlocked.Exchange(ref _sessionRequests, null) is { } requests) _ = requests.CancelAsync();
             _http.Dispose();
         }
     }

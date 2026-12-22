@@ -53,9 +53,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             LstRemoteCommandLog.ItemsSource = _log;
             global::ConditioningControlPanel.Avalonia.Controls.WpfItemWheel.ThreeRows(LstRemoteCommandLog);   // WPF ListBox item scrolling: three rows a notch
             var r = Relay.Value;
-            EventHandler connected = (_, _) => Dispatcher.UIThread.Post(() => { UpdateRemoteStatus(r.ControllerConnected); UpdateDirectoryListingStatus(); });
+            EventHandler connected = (_, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (!r.IsActive) return;
+                UpdateRemoteStatus(r.ControllerConnected);
+                UpdateDirectoryListingStatus();
+            });
             EventHandler<string> received = (_, a) => Dispatcher.UIThread.Post(() => AppendRemoteCommandLog(a));
-            EventHandler ended = (_, _) => Dispatcher.UIThread.Post(() => ShowSession(null));
+            EventHandler ended = (_, _) => Dispatcher.UIThread.Post(() => { if (!r.IsActive) ShowSession(null); });
             // The relay outlives windows. Hidden tabs stay attached, closed tabs must unsubscribe.
             AttachedToVisualTree += (_, _) =>
             {
@@ -63,12 +68,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 r.CommandReceived += received;
                 r.SessionEnded += ended;
                 ShowSession(r.SessionCode);
-                UpdateRemoteStatus(r.ControllerConnected, idle: !r.IsActive);
                 CoreMods.ModChanged += OnModChanged;
                 QueueFeatureArt();
             };
             DetachedFromVisualTree += (_, _) =>
             {
+                ++_startGeneration;
                 r.ControllerConnectedChanged -= connected;
                 r.CommandReceived -= received;
                 r.SessionEnded -= ended;
@@ -124,6 +129,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private string SelectedTier => CmbRemoteTier.SelectedIndex switch { 1 => "standard", 2 => "full", _ => "light" };
 
+        private void ShowTier(string? tier)
+        {
+            var wasLoading = _isLoading;
+            _isLoading = true;
+            try { CmbRemoteTier.SelectedIndex = tier switch { "standard" => 1, "full" => 2, _ => 0 }; }
+            finally { _isLoading = wasLoading; }
+        }
+
         /// <summary>WPF 7.1.5 ShowRemoteControlWaiver, word for word: no strict lock or panic-off line on any tier
         /// (the server refuses both since Remote v2), and the panic sentence says so.</summary>
         internal static string Waiver(string tier)
@@ -170,7 +183,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 return;
             }
             var tier = SelectedTier;
-            if (!await WarningDialog.ShowDoubleWarningAsync(owner, "Remote Control", Waiver(tier))) { SetChecked(false); return; }
+            int request = ++_startGeneration;
+            var panic = RemoteCommands.PanicGeneration;
+            var account = CoreAccount.UnifiedUserId;
+            var accepted = await ConfirmTier(owner, tier);
+            if (request != _startGeneration) return;
+            if (!accepted || panic != RemoteCommands.PanicGeneration || account != CoreAccount.UnifiedUserId ||
+                tier != SelectedTier || TopLevel.GetTopLevel(this) != owner) { SetChecked(false); return; }
             await StartAsync(owner, tier);
         }
 
@@ -195,6 +214,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 else await MessageDialog.ShowAsync(owner, Loc.Get("title_connection_error"), Loc.Get("msg_remote_connection_error"));
                 return;
             }
+            if (!r.IsActive || code != r.SessionCode) return;
             Platform.FriendsHead.Service?.EnterActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Remote); // WPF RemoteControlService.cs:198
             ShowSession(code);
             OptInChain = RunOptInChainAsync();
@@ -207,7 +227,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void ShowSession(string? code)
         {
             var on = code != null;
-            if (!on) SetChecked(false);
+            if (on) ShowTier(Relay.Value.Tier);
+            SetChecked(on);
             TxtRemoteCode.Text = on ? string.Join(" ", code!.ToCharArray()) : "- - - - - - - -";
             var pin = on ? Relay.Value.ConnectPin : null;
             TxtRemotePin.Text = string.IsNullOrEmpty(pin) ? "" : $"PIN: {pin}";
@@ -221,7 +242,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // collapse it when one stops; before the first session it stands as the markup draws it.
             if (on) _sessionSeen = true;
             RemoteStatusPanel.IsVisible = on || !_sessionSeen;
-            UpdateRemoteStatus(false, idle: !on);
+            UpdateRemoteStatus(on && Relay.Value.ControllerConnected, idle: !on);
             UpdateDirectoryListingStatus();
             ImgRemoteQrCode.Source = on ? QrCode(RemoteRelay.PairingUrl(code!, pin)) : null;
         }
@@ -274,24 +295,54 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private async void BtnStopRemote_Click(object? sender, RoutedEventArgs e) => await StopRemoteControl();
 
-        /// <summary>WPF CmbRemoteTier_SelectionChanged: a live session restarts on the new tier after a fresh waiver.</summary>
+        internal Func<Window, string, Task<bool>> ConfirmTier = (owner, tier) =>
+            WarningDialog.ShowDoubleWarningAsync(owner, "Remote Control", Waiver(tier));
+        internal Task? TierChange;
+        private string? _pendingTier;
+
+        /// <summary>A live session restarts only on the exact tier the user approved.</summary>
         private async void CmbRemoteTier_SelectionChanged(object? sender, SelectionChangedEventArgs e)
         {
             if (!IsInitialized) return;
             RefreshTierCardHighlight();
+            if (_isLoading) return;
+            if (_pendingTier != null) { ShowTier(_pendingTier); return; }
             var r = Relay.Value;
-            if (_isLoading || !r.IsActive || SelectedTier == r.Tier || TopLevel.GetTopLevel(this) is not Window owner) return;
-            if (!await WarningDialog.ShowDoubleWarningAsync(owner, "Remote Control", Waiver(SelectedTier))) return;
+            if (!r.IsActive || SelectedTier == r.Tier || TopLevel.GetTopLevel(this) is not Window owner) return;
+            await (TierChange = ChangeTierAsync(owner, r, SelectedTier));
+        }
+
+        private async Task ChangeTierAsync(Window owner, RemoteRelay r, string tier)
+        {
             var request = ++_startGeneration;
-            await r.StopAsync();
-            if (request != _startGeneration) return;
-            SetChecked(true);
-            await StartAsync(owner, SelectedTier);
+            var session = r.SessionGeneration;
+            var panic = RemoteCommands.PanicGeneration;
+            var account = CoreAccount.UnifiedUserId;
+            bool Current() => request == _startGeneration && TopLevel.GetTopLevel(this) == owner &&
+                account == CoreAccount.UnifiedUserId && panic == RemoteCommands.PanicGeneration &&
+                session == r.SessionGeneration && ReferenceEquals(r, Relay.Value);
+            _pendingTier = tier;
+            try
+            {
+                if (!await ConfirmTier(owner, tier) || !Current() || !r.IsActive) return;
+                ShowSession(null);
+                var stopping = r.StopAsync();
+                session = r.SessionGeneration;
+                await stopping;
+                if (!Current() || r.IsActive) return;
+                SetChecked(true);
+                await StartAsync(owner, tier);
+            }
+            finally
+            {
+                _pendingTier = null;
+                if (r.IsActive) ShowTier(r.Tier);
+            }
         }
 
         private void TierCard_Click(object? sender, PointerReleasedEventArgs e)
         {
-            if (sender is Control { Tag: string t } && int.TryParse(t, out var idx) && CmbRemoteTier.SelectedIndex != idx)
+            if (_pendingTier == null && sender is Control { Tag: string t } && int.TryParse(t, out var idx) && CmbRemoteTier.SelectedIndex != idx)
                 CmbRemoteTier.SelectedIndex = idx;
         }
 
