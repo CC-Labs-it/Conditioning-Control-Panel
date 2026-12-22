@@ -527,7 +527,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return FallbackDurationSeconds;
         }
 
-        // The game clock: the cached duration or the 30 s fallback, then the safety timer and bubbles.
+        // The game clock: the cached duration or the 30 s fallback, then the safety timer.
         // WPF BubbleCountWindow.xaml.cs:293-295, 833-898, 935-1010, 1053-1080.
         // Keep strict failures on the existing retry flow; only media errors poison the file.
         private void InitializePlaybackClock()
@@ -540,7 +540,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             CalculateTargetBubbles();
             _sharedTargetCount = _targetBubbleCount;
             StartSafetyTimer(_videoDurationSeconds);
-            StartBubbleSpawning();
         }
 
         private bool StartBrowserPlayback()
@@ -573,7 +572,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Dispatcher.UIThread.Post(() =>
             {
                 if (_closed || _gameCompleted || _videoEnded) return;
-                if (played) OnVideoEnded(); else FailedToStart();
+                if (played) OnVideoEnded();
+                else if (mediaFailure)
+                {
+                    // The clip is marked browser-unsafe by now, so the same round starts again in LibVLC and costs no attempt.
+                    // retry: true makes a second failure a skip, not a loss.
+                    ForceCloseAll();
+                    ShowOnAllMonitors(_videoPath, _difficulty, _strictMode, _onComplete, _onSkipped, _onDuration, retry: true);
+                }
+                else FailedToStart();
             });
         }
 
@@ -594,6 +601,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     break;
                 case "playing":
                     MarkWatchPlaying();
+                    // Not before the picture: a clip that moves to LibVLC starts the count again. "playing" can repeat.
+                    if (_bubbleSpawnTimer == null)
+                    {
+                        StartSafetyTimer(_videoDurationSeconds);   // a slow start must not eat the clip's time
+                        StartBubbleSpawning();
+                    }
                     break;
                 case "error":
                     if (message.TryGetProperty("code", out var error) && error.TryGetInt32(out var code)
@@ -628,6 +641,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (LibVlcAudio.Shared == null) return false;
             InitializePlaybackClock();
+            StartBubbleSpawning();
             var vlc = CreateGameEngine();
             _gameVlc = vlc;
 

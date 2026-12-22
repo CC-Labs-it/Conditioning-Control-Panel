@@ -283,11 +283,17 @@ internal sealed class BrowserVideoSurface : IDisposable
         };
         const meta=()=>{if(fillIndex<0) send({type:'meta',durationMs:Number.isFinite(v.duration)?v.duration*1000:0,width:v.videoWidth,height:v.videoHeight});};
         v.onloadedmetadata=meta; v.ondurationchange=meta;
-        v.onplaying=()=>{started=true; lastAdvance=performance.now(); reveal(); send({type:'playing'});};
+        // WebKitGTK plays the sound of a clip whose video it cannot decode, with videoWidth 0. "playing" waits for a picture size,
+        // so the host still replays the whole clip in LibVLC. Frame callbacks are no proof: they stop in a hidden window.
+        let sounding=false;
+        const announce=()=>{if(!sounding||!v.videoWidth) return; started=true; reveal(); send({type:'playing'});};
+        v.onplaying=()=>{sounding=true; lastAdvance=performance.now(); announce();};
+        v.onresize=()=>{if(!started) announce();};
         // WPF player.js:445: played ranges exclude seeks and pauses from watch credit; later passes add onto finished passes.
         v.ontimeupdate=postTime;
         v.onended=()=>{
           if(ended||hostPaused) return;
+          if(!v.videoWidth){fail(101); return;}
           if(loopUntilMs>0){
             const pass=loopPlayedMs>0?Math.round((v.currentTime||0)*1000):(v.played?playedRangesMs():Math.round((v.currentTime||0)*1000));
             if(fillUrls.length>0){
@@ -305,6 +311,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         // WPF player.js:486-493: the start and stall clocks are suspended while the host holds a pause.
         watchdog=setInterval(()=>{
           if(hostPaused||ended||v.ended) return;
+          if(v.readyState>=1&&!v.videoWidth&&playedRangesMs()>=2000){fail(101); return;}
           if(!started){if(performance.now()-startAt>=10000){fail(101);} return;}
           if(v.paused) return;
           if(v.currentTime!==lastTime){lastTime=v.currentTime; lastAdvance=performance.now();}
