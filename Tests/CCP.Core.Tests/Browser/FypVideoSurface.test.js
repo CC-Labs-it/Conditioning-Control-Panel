@@ -78,3 +78,16 @@ test('preview waits for promotion, whole clips loop and hidden or stopped tiles 
   late.expire();
   assert.equal(late.video.plays, 0);
 });
+
+test('the feed shows the host note about left out files, except in an online only feed', () => {
+  const start = read('main.js').match(/^function startFeed\(\) \{[\s\S]*?^\}/m)[0];
+  for (const [source, libraryNote, expected] of [['library', 'left out', ['left out']], ['online', 'left out', []], ['library', null, []]]) {
+    const notes = [];
+    const el = { classList: { add() {}, remove() {} } };
+    vm.runInNewContext(`${start}\nstartFeed();`, {
+      started: false, feed: {}, settings: { source }, libraryNote, INTRO_EXIT_MS: 0, $: () => el, document: { body: el },
+      setTimeout: fn => fn(), applyConfig() {}, scheduleAttention() {}, ensureRemoteBuffer() {}, showFeedNote: text => notes.push(text),
+    });
+    assert.deepEqual(notes, expected);
+  }
+});

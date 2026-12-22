@@ -848,6 +848,7 @@ function onSubProbe(data) {
 }
 
 let feedNoteTimer = null;
+let libraryNote = null; // host's line about files the limits left out
 
 /** A small transient line over the feed itself. Same mechanism as the ghost-mode
  *  note (#ct-note): fades in, fades out, never takes a click. */
@@ -1125,6 +1126,7 @@ function startFeed() {
     applyConfig();
     scheduleAttention();
     ensureRemoteBuffer();   // online/mixed: start filling before the user hits the end
+    if (libraryNote && settings.source !== 'online') showFeedNote(libraryNote, 5000);
   }, INTRO_EXIT_MS);
 }
 
@@ -1358,6 +1360,7 @@ function onHostMessage(data) {
   switch (data.type) {
     case 'init': {
       assets = Array.isArray(data.assets) ? data.assets : [];
+      libraryNote = data.libraryNote || null;
       settings = { ...settings, ...(data.settings || {}) };
       // Host may omit either (older builds) — both default rather than go undefined.
       settings.audioGlow = settings.audioGlow !== false;
