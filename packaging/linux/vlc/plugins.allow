@@ -20,7 +20,8 @@ demux/libwav_plugin.so
 demux/libps_plugin.so
 demux/libflacsys_plugin.so
 demux/librawaud_plugin.so
-# Decoders. avcodec = FFmpeg (H.264/HEVC/AAC/VP9/...); the rest are VLC's preferred natives.
+# Decoders. avcodec = FFmpeg (H.264/HEVC/AAC/VP9/...); the rest are VLC's preferred natives,
+# rawvideo = uncompressed .avi.
 codec/libavcodec_plugin.so
 codec/libmpg123_plugin.so
 codec/libvorbis_plugin.so
@@ -29,6 +30,7 @@ codec/libflac_plugin.so
 codec/libvpx_plugin.so
 codec/libdav1d_plugin.so
 codec/libaraw_plugin.so
+codec/librawvideo_plugin.so
 packetizer/libpacketizer_copy_plugin.so
 packetizer/libpacketizer_h264_plugin.so
 packetizer/libpacketizer_hevc_plugin.so
@@ -57,5 +59,7 @@ video_chroma/libswscale_plugin.so
 video_chroma/libchain_plugin.so
 video_chroma/libi420_rgb_plugin.so
 video_chroma/libi422_i420_plugin.so
+# transform = the rotation tag of phone videos; without it VLC shows no picture at all.
+video_filter/libtransform_plugin.so
 video_output/libvmem_plugin.so
 logger/libconsole_logger_plugin.so

@@ -208,7 +208,7 @@ internal sealed partial class MandatoryVideoOverlay
                 f.Sink = new VlcFrameSink(player, () => sinkMedia, bmp =>
                 {
                     if (f.Closed) return;
-                    FitFloatingFrame(f.Surface.Window, bmp.PixelSize);
+                    FitFloatingFrame(f.Surface, bmp.PixelSize);
                     f.Surface.Video.Source = bmp;
                 }, () =>
                 {

@@ -12,7 +12,7 @@
 #   2. No GLIBC symbol above GLIBC_CEILING, no GLIBCXX above GLIBCXX_CEILING.
 #   3. The plugin tree equals plugins.allow exactly, and no plugin declares a GPL license.
 #   4. probe.py decodes H.264+AAC (mp4, ts), VP9+Opus (webm), WMV2+WMA2 (wmv), FLV1+MP3 (flv)
-#      and MP3 through the bundled libvlc
+#      and MP3, plus a rotated mp4 and an uncompressed avi, through the bundled libvlc
 #      into vmem/amem, headless, with the default plugin discovery (no VLC_PLUGIN_PATH).
 # Test clips come from ffmpeg in CLIP_IMAGE and are cached in out/clips; nothing from it ships.
 set -euo pipefail
@@ -61,7 +61,8 @@ if [ "${1:-}" = --inside ]; then
 
     echo "== 4. decode"
     for c in "h264_aac.mp4 40 1.5" "vp9_opus.webm 40 1.5" "audio.mp3 0 1.5" \
-        "h264_aac.ts 40 1.5" "wmv2_wma.wmv 40 1.5" "flv1_mp3.flv 40 1.5"; do
+        "h264_aac.ts 40 1.5" "wmv2_wma.wmv 40 1.5" "flv1_mp3.flv 40 1.5" \
+        "rotated.mp4 40 1.5" "raw.avi 40 1.5"; do
         read -r clip frames secs <<<"$c"
         python3 /src/probe.py "$rt/libvlc.so.5" "/clips/$clip" "$frames" "$secs" || bad "decode $clip"
     done
@@ -72,9 +73,9 @@ fi
 engine=${CONTAINER_ENGINE:-$(command -v podman || command -v docker || true)}
 [ -n "$engine" ] || { echo "check.sh: neither podman nor docker found" >&2; exit 1; }
 clips=$here/out/clips
-# Regenerate all when any is missing: a cache from before the ts/wmv/flv clips holds only mp4/webm/mp3.
+# Regenerate all when any is missing: an older cache holds fewer clips.
 all_clips=1
-for c in h264_aac.mp4 vp9_opus.webm h264_aac.ts wmv2_wma.wmv flv1_mp3.flv audio.mp3; do
+for c in h264_aac.mp4 vp9_opus.webm h264_aac.ts wmv2_wma.wmv flv1_mp3.flv rotated.mp4 raw.avi audio.mp3; do
     [ -f "$clips/$c" ] || all_clips=0
 done
 if [ "$all_clips" = 0 ]; then
@@ -90,6 +91,8 @@ if [ "$all_clips" = 0 ]; then
         ffmpeg -v error -y $v $a -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest /clips/h264_aac.ts
         ffmpeg -v error -y $v $a -c:v wmv2 -c:a wmav2 -shortest /clips/wmv2_wma.wmv
         ffmpeg -v error -y $v $a -c:v flv -c:a libmp3lame -ar 44100 -shortest /clips/flv1_mp3.flv
+        ffmpeg -v error -y -display_rotation 90 -i /clips/h264_aac.mp4 -c copy /clips/rotated.mp4
+        ffmpeg -v error -y $v $a -c:v rawvideo -pix_fmt yuv420p -c:a pcm_s16le -shortest /clips/raw.avi
         chown '"$(id -u):$(id -g)"' /clips/*'
 fi
 [ "${1:-}" != --clips ] || exit 0   # smoke-tarball.sh: only the clips
