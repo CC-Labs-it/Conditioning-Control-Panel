@@ -40,6 +40,8 @@ public class ProfileEquipRulesTests
         Assert.Equal("bambi_arcade", got!.Value.Look.BannerId);
         Assert.Equal(20, got.Value.Look.CharmTransforms!["bambi_plush_bunny"].Rotation);
         Assert.Equal(7, got.Value.Revision);
+        // Adding a token with an existing parent clones it. Mutate the reply under test.
+        value = (JObject)answer["equip"]!["studio"]!;
         value["studio_revision"] = 0;
         Assert.Null(ProfileEquipSync.ReadStudio(answer));
         value["studio_revision"] = 10;
