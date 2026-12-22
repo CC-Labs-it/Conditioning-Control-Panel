@@ -34,26 +34,35 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             }
         }
 
-        private static SKEncodedOrigin ReadOrigin(Stream stream)
+        private static SKEncodedOrigin ReadOrigin(Stream stream, out SKImageInfo size)
         {
             var origin = SKEncodedOrigin.TopLeft;
             using (var view = new SKManagedStream(stream, disposeManagedStream: false))
             using (var codec = SKCodec.Create(view))
+            {
+                size = codec?.Info ?? default;
                 if (codec != null) origin = codec.EncodedOrigin;
+            }
             stream.Position = 0;
             return origin;
         }
 
-        internal static Bitmap Decode(Stream stream)
+        internal static Bitmap DecodeFit(Stream stream, int maxWidth, int maxHeight)
         {
-            var origin = ReadOrigin(stream);
+            var origin = ReadOrigin(stream, out var size);
+            if (size.Width <= 0 || size.Height <= 0) throw new InvalidDataException("Invalid photo dimensions");
+            if (ImageOrientation.SwapsAxes(origin)) (maxWidth, maxHeight) = (maxHeight, maxWidth);
+            if (size.Width > maxWidth || size.Height > maxHeight)
+                return From((long)size.Width * maxHeight >= (long)size.Height * maxWidth
+                    ? Bitmap.DecodeToWidth(stream, maxWidth)
+                    : Bitmap.DecodeToHeight(stream, maxHeight), origin);
             return From(new Bitmap(stream), origin);
         }
 
         /// <summary>Upright picture <paramref name="width"/> pixels wide from a seekable stream.</summary>
         internal static Bitmap DecodeToWidth(Stream stream, int width)
         {
-            var origin = ReadOrigin(stream);
+            var origin = ReadOrigin(stream, out _);
             return From(ImageOrientation.SwapsAxes(origin) ? Bitmap.DecodeToHeight(stream, width) : Bitmap.DecodeToWidth(stream, width), origin);
         }
     }

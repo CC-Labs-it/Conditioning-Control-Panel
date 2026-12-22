@@ -45,6 +45,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             _progress = progress;
 
             _imgFullPhoto = this.FindControl<Image>("ImgFullPhoto")!;
+            Closed += (_, _) =>
+            {
+                var photo = _imgFullPhoto.Source as Bitmap;
+                _imgFullPhoto.Source = null;
+                photo?.Dispose();
+            };
             _txtNoPhoto = this.FindControl<TextBlock>("TxtNoPhoto")!;
             _txtUserNote = this.FindControl<TextBox>("TxtUserNote")!;
 
@@ -93,7 +99,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 if (!string.IsNullOrEmpty(fullPath) && File.Exists(fullPath))
                 {
                     using var stream = File.OpenRead(fullPath);
-                    _imgFullPhoto.Source = Helpers.UprightBitmap.Decode(stream);
+                    // The diary preview is 446 by 280 DIPs. Allow 2x before rotating the pixels.
+                    _imgFullPhoto.Source = Helpers.UprightBitmap.DecodeFit(stream, 892, 560);
                     _txtNoPhoto.IsVisible = false;
                     return;
                 }

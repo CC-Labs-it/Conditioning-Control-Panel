@@ -59,7 +59,18 @@ public sealed class ExifOrientationTests
             AssertUpright(flash.Bitmap);
             AssertUpright(Assert.Single(BubbleOverlay.DecodeTeaseFace(path, 100, true).Frames));
             using (var stream = File.OpenRead(path)) AssertUpright(UprightBitmap.DecodeToWidth(stream, 100));
-            using (var stream = File.OpenRead(path)) AssertUpright(UprightBitmap.Decode(stream));
+            using (var stream = File.OpenRead(path))
+            {
+                var small = UprightBitmap.DecodeFit(stream, 892, 560);
+                Assert.Equal(new PixelSize(W, H), small.PixelSize);
+                AssertUpright(small);
+            }
+            using (var stream = File.OpenRead(path))
+            {
+                var scaled = UprightBitmap.DecodeFit(stream, 110, 50);
+                Assert.Equal(new PixelSize(100, 50), scaled.PixelSize);
+                AssertUpright(scaled);
+            }
 
             using var collage = CollageComposer.DecodeRepresentativeFrame(path);
             Assert.Equal((W, H), (collage!.Width, collage.Height));
