@@ -29,8 +29,8 @@ public class EngineSupervisorTests
     {
         var supervisor = new EngineSupervisor(_host, new HttpClient(_health), new EngineTimings
         {
-            StartTimeout = TimeSpan.FromMilliseconds(startTimeoutMs), HealthTimeout = TimeSpan.FromMilliseconds(100),
-            PollInterval = TimeSpan.FromMilliseconds(5)
+            StartTimeout = TimeSpan.FromMilliseconds(startTimeoutMs), HealthTimeout = TimeSpan.FromMilliseconds(20),
+            PollInterval = TimeSpan.FromMilliseconds(5), CheckInterval = TimeSpan.FromMilliseconds(250),
         }, _clock);
         supervisor.Changed += _seen.Add;
         return supervisor;
@@ -170,6 +170,39 @@ public class EngineSupervisorTests
         Assert.False(await supervisor.ReplyTimedOutAsync());
         Assert.Null(_host.Last.StoppedWith);
         Assert.Equal(EngineState.Ready, supervisor.Status.State);
+    }
+
+    [Fact]
+    public async Task ReplyTimeoutLeavesA503ServerAloneAndStopsWhenSupervisorStops()
+    {
+        var supervisor = Create();
+        await supervisor.StartAsync(Launch).WaitAsync(Patience);
+        Next(EngineState.Starting); Next(EngineState.Ready);
+
+        // tabbyAPI keeps answering 503 after one failed reply while still serving: not frozen.
+        _health.Answer = HttpStatusCode.ServiceUnavailable;
+        Assert.False(await supervisor.ReplyTimedOutAsync().WaitAsync(Patience));
+        Assert.Null(_host.Last.StoppedWith);
+        Assert.Equal(EngineState.Ready, supervisor.Status.State);
+
+        // Stopping the supervisor cancels an in-flight ReplyTimedOutAsync probe cleanly.
+        _health.Hang = true;
+        var probe = supervisor.ReplyTimedOutAsync();
+        await supervisor.StopAsync().WaitAsync(Patience);
+        Assert.False(await probe.WaitAsync(Patience));
+
+        // Racing ReplyTimedOutAsync against a crash or stop never throws ObjectDisposedException.
+        _health.Answer = HttpStatusCode.OK;
+        for (int i = 0; i < 40; i++)
+        {
+            _health.Hang = false;
+            await supervisor.StartAsync(Launch).WaitAsync(Patience);
+            _health.Hang = true;
+            var racing = supervisor.ReplyTimedOutAsync();
+            if (i % 2 == 0) _host.Last.End(1);
+            await supervisor.StopAsync().WaitAsync(Patience);
+            Assert.False(await racing.WaitAsync(Patience));
+        }
     }
 
     [Fact]

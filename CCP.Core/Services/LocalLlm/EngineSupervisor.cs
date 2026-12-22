@@ -45,7 +45,7 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
     private CancellationTokenSource? _stop;   // non-null while a run is active
     private Task _run = Task.CompletedTask;
     private TaskCompletionSource<EngineStatus> _settled = NewSignal<EngineStatus>();
-    private (Uri Health, TaskCompletionSource<bool> Stuck)? _ready;   // the server that is ready now
+    private (Uri Health, TaskCompletionSource<bool> Stuck, CancellationToken Stop)? _ready;   // the server that is ready now
 
     public EngineStatus Status { get; private set; } = new(EngineState.Stopped);
 
@@ -99,11 +99,21 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
     /// still answers its health check (so the reply is only slow) or was not ready.</summary>
     public async Task<bool> ReplyTimedOutAsync()
     {
-        (Uri Health, TaskCompletionSource<bool> Stuck)? asked;
+        (Uri Health, TaskCompletionSource<bool> Stuck, CancellationToken Stop)? asked;
         lock (_lock) asked = _ready;
         if (asked is not { } server) return false;
-        for (int miss = 0; miss < _timings.MissesUntilStuck; miss++)
-            if (await AskAsync(server.Health, _timings.HealthTimeout, CancellationToken.None).ConfigureAwait(false) == true) return false;
+        try
+        {
+            for (int miss = 0; miss < _timings.MissesUntilStuck; miss++)
+            {
+                if (server.Stop.IsCancellationRequested) return false;
+                // Any HTTP response (including 503) means the server process is alive, not frozen.
+                if (await AskAsync(server.Health, _timings.HealthTimeout, server.Stop).ConfigureAwait(false) != null) return false;
+                if (miss + 1 < _timings.MissesUntilStuck)
+                    await Task.Delay(_timings.CheckInterval, _time, server.Stop).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { return false; }
         server.Stuck.TrySetResult(true);
         return true;
     }
@@ -184,13 +194,14 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
         var stuck = NewSignal<bool>();
         process.MarkReady();
         onReady();
-        lock (_lock) _ready = (health, stuck);
-        Set(new(EngineState.Ready));
         using var watching = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        lock (_lock) _ready = (health, stuck, watching.Token);
+        Set(new(EngineState.Ready));
         var frozen = UntilFrozenAsync(health, watching.Token);
         try { await Task.WhenAny(process.Exited, stuck.Task, frozen).WaitAsync(stop).ConfigureAwait(false); }
         finally
         {
+            lock (_lock) _ready = null;
             await watching.CancelAsync().ConfigureAwait(false);
             await frozen.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }

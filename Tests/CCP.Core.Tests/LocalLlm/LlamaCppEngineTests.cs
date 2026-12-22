@@ -33,9 +33,10 @@ public sealed class LlamaCppEngineTests : IDisposable
     private LlamaCppEngine Shipped() => new(new HttpClient(_server), _dir);
 
     // A new engine every time, as after an app restart.
-    private LlamaCppEngine Fake(long? free = null, string server = "bin/llama-server") => new(new HttpClient(_server), _dir)
+    private LlamaCppEngine Fake(long? free = null, string server = "bin/llama-server", Func<string, string?>? getEnv = null) => new(new HttpClient(_server), _dir)
     {
         Free = _ => free,
+        GetEnv = getEnv ?? (_ => null),
         Variants = [new("fake", HostOs.Linux, GpuVendor.Nvidia, server, ["bin", "cudart"], 1000,
             [Package("engine.zip"), Package("cudart.zip")])],
     };
@@ -165,9 +166,10 @@ public sealed class LlamaCppEngineTests : IDisposable
     public void Launch_uses_the_measured_arguments_and_keeps_the_key_out_of_them()
     {
         ServeBoth();
-        var (launch, endpoint) = Fake().Describe(Pc, Build, "/models/nyx", 16384, 4242);
-        Assert.Equal(["-m", Path.Combine("/models/nyx", "q4/nyx.gguf"), "-c", "16384", "-ngl", "999", "-fa", "on", "-np", "1",
-            "--host", "127.0.0.1", "--port", "4242", "--jinja"], launch.Arguments);
+        var (launch, endpoint) = Fake().Describe(Pc, Build, "/models/nyx", 16384, 4242, 1024);
+        Assert.Equal(["-m", Path.Combine("/models/nyx", "q4/nyx.gguf"), "-c", "16384", "-fa", "on", "-np", "1",
+            "--host", "127.0.0.1", "--port", "4242", "--jinja", "--no-webui", "--sleep-idle-seconds", "600", "--fit-target", "1024"], launch.Arguments);
+        Assert.DoesNotContain("-ngl", launch.Arguments);
         Assert.Equal(Path.Combine(Folder, "bin/llama-server"), launch.Executable);
         Assert.Equal("http://127.0.0.1:4242/health", launch.HealthUrl.AbsoluteUri);
         Assert.Equal($"{Path.Combine(Folder, "bin")}:{Path.Combine(Folder, "cudart")}", launch.Environment["LD_LIBRARY_PATH"]);
@@ -176,12 +178,26 @@ public sealed class LlamaCppEngineTests : IDisposable
         Assert.Equal(16384, endpoint.ContextTokens);
         Assert.Matches("^[0-9A-F]{64}$", endpoint.ApiKey);
         Assert.Equal(endpoint.ApiKey, launch.Environment["LLAMA_API_KEY"]);
-        Assert.NotEqual(endpoint.ApiKey, Fake().Describe(Pc, Build, "/models/nyx", 16384, 4242).Endpoint.ApiKey);
+        Assert.NotEqual(endpoint.ApiKey, Fake().Describe(Pc, Build, "/models/nyx", 16384, 4242, 1024).Endpoint.ApiKey);
+    }
+
+    [Fact]
+    public void Launch_pins_cuda_gpu_index_prepends_library_path_and_passes_zero_reserve()
+    {
+        ServeBoth();
+        var pc = new HardwareReport(HostOs.Linux, [new GpuInfo(GpuVendor.Nvidia, "RTX 5090", 32607, 31000, true, false, Index: 1)], null, null);
+        var (launch, _) = Fake(getEnv: k => k == "LD_LIBRARY_PATH" ? "/run/opengl-driver/lib" : null)
+            .Describe(pc, Build, "/models/nyx", 16384, 4242, 0);
+        var fitIdx = launch.Arguments.ToList().IndexOf("--fit-target");
+        Assert.True(fitIdx >= 0 && launch.Arguments[fitIdx + 1] == "0");
+        Assert.Equal("PCI_BUS_ID", launch.Environment["CUDA_DEVICE_ORDER"]);
+        Assert.Equal("1", launch.Environment["CUDA_VISIBLE_DEVICES"]);
+        Assert.Equal($"{Path.Combine(Folder, "bin")}:{Path.Combine(Folder, "cudart")}:/run/opengl-driver/lib", launch.Environment["LD_LIBRARY_PATH"]);
     }
 
     [Fact]
     public void Windows_needs_no_library_path()
-        => Assert.Equal(["LLAMA_API_KEY"], Shipped().Describe(Report(HostOs.Windows, GpuVendor.Nvidia), Build, _dir, 16384, 4242)
+        => Assert.Equal(["LLAMA_API_KEY"], Shipped().Describe(Report(HostOs.Windows, GpuVendor.Nvidia), Build, _dir, 16384, 4242, 1024)
             .Launch.Environment.Keys);
 
     private sealed class FakeServer : HttpMessageHandler

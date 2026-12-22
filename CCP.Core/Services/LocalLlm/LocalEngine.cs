@@ -25,5 +25,6 @@ public interface ILocalEngine
     /// <summary>Describes one start, with a new key every time. Call it from <see cref="EngineSupervisor.StartAsync"/>,
     /// which chooses the port.</summary>
     /// <param name="modelFolder">The folder that holds the build's files.</param>
-    LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port);
+    /// <param name="reserveMib">VRAM in MiB to keep free for games and other apps (0 means engine default).</param>
+    LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib);
 }
