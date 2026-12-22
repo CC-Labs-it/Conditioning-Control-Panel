@@ -549,6 +549,7 @@ internal static class AccountSeed
         var id = s.UnifiedId;
         var syncAtRead = Sync;
         var session = syncAtRead?.SessionVersion;
+        ProfileEquipSync.PrepareAccount(id);
         if (s.OfflineMode || string.IsNullOrEmpty(id)) return false;
         PrizeOwnership.Feed.NoteAccount(id);
         var streakGeneration = LoginStreakHead.ProfileGeneration;

@@ -79,6 +79,23 @@ public static class ProfileEquipSync
             PreserveEdit(account, s.ProfileCosmetics);
     }
 
+    // An expired session or a provider handoff can leave the pending look as the only
+    // account-scoped state we can identify. Detach it even when the profile read fails.
+    internal static void PrepareAccount(string? incoming)
+    {
+        var s = CoreSettings.Current;
+        var owner = s.ProfileEquipAccount;
+        if (!s.ProfileStudioPushOwed || string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(incoming)
+            || owner == incoming) return;
+        LeaveAccount(owner);
+        s.ProfileCosmetics = new ProfileCosmetics();
+        s.ProfileEquipAccount = null;
+        s.ProfileEquipUpdatedMs = 0;
+        s.ProfileStudioRevision = 0;
+        s.ProfileEquipPushOwed = false;
+        s.ProfileStudioPushOwed = false;
+    }
+
     /// <summary>Raised on the UI thread when an adoption changed a slot: repaint the card.</summary>
     public static event Action? Adopted;
 
@@ -178,13 +195,9 @@ public static class ProfileEquipSync
         {
             var s = CoreSettings.Current;
             if (s == null || !Ready(account) || BackRoomApi.AppIdentity()?.UnifiedId != account) return;
+            PrepareAccount(account);
             if (s.ProfileEquipAccount != null && s.ProfileEquipAccount != account)
             {
-                if (s.ProfileStudioPushOwed)
-                {
-                    PreserveEdit(s.ProfileEquipAccount, s.ProfileCosmetics);
-                    s.ProfileCosmetics = new ProfileCosmetics();
-                }
                 s.ProfileStudioRevision = 0;
                 s.ProfileStudioPushOwed = false;
                 s.ProfileEquipPushOwed = false;

@@ -845,8 +845,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         internal static void ClearIfOtherAccount(string? newId)
         {
             // WPF MainWindow.Login.cs:91: an expired session nulls the stored id; the launch snapshot still names the old account.
-            var previousId = CoreSettings.Current.UnifiedId ?? CoreAccount.UnifiedUserId ?? AccountSeed.LastKnownUnifiedId
-                ?? CoreSettings.Current.ProfileEquipAccount;
+            var previousId = CoreSettings.Current.UnifiedId ?? CoreAccount.UnifiedUserId ?? AccountSeed.LastKnownUnifiedId;
             if (!string.IsNullOrEmpty(previousId) && !string.IsNullOrEmpty(newId) && previousId != newId)
             {
                 ProfileEquipSync.LeaveAccount(previousId);
@@ -860,6 +859,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 // (AccountSeed.ClaimLocalQuests), one path for every sign-in route.
                 App.Quests?.StampOwner(previousId);
             }
+            else ProfileEquipSync.PrepareAccount(newId);
             if (!string.IsNullOrEmpty(newId)) App.SwitchDayLog(newId);
         }
 

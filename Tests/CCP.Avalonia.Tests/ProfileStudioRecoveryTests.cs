@@ -41,8 +41,13 @@ public sealed partial class AccountSeedTests
         if (door == "logout") await AccountSeed.Logout();
         else
         {
-            if (door == "expired") s.UnifiedId = CoreAccount.UnifiedUserId = null;
+            if (door == "expired")
+            {
+                s.UnifiedId = CoreAccount.UnifiedUserId = null;
+                s.PlayerLevel = 30;
+            }
             LoginDialog.ClearIfOtherAccount("acct b");
+            if (door == "expired") Assert.Equal(30, s.PlayerLevel);
         }
 
         Assert.True(s.ProfileCosmetics.IsEmpty);
@@ -61,6 +66,20 @@ public sealed partial class AccountSeedTests
         Assert.Equal("lock_vault", s.ProfileCosmetics.BannerId);
         Assert.Equal(5, s.ProfileStudioRevision);
         Assert.Equal("bambi_arcade", ReadStudioDraft("acct a").Recovery?.BannerId);
+    }));
+
+    [Fact]
+    public void StudioRecovery_ProviderSwitchDetachesThePreviousLookEvenOnAFailedRead() =>
+        WithFreshInstall(() => WithEquipWire(async wire =>
+    {
+        SaveStudioOffline("bambi_arcade");
+        SignIn("acct b", null);
+        Assert.False(await AccountSeed.LoadProfileAsync());
+        Assert.True(CoreSettings.Current.ProfileCosmetics.IsEmpty);
+        Assert.False(CoreSettings.Current.ProfileStudioPushOwed);
+        Assert.Equal("bambi_arcade", ReadStudioDraft("acct a").Recovery?.BannerId);
+        Assert.Null(ReadStudioDraft("acct b").Recovery);
+        Assert.Empty(wire.Seen);
     }));
 
     [Fact]
