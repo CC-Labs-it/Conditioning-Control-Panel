@@ -18,6 +18,17 @@ public sealed class LinuxMediaDefaultTests : IDisposable
     public void Dispose() => Directory.Delete(_root, true);
 
     [Fact]
+    public void ExistingCustomFolderDoesNotCreateAnotherLibraryAtEveryLaunch()
+    {
+        var custom = Directory.CreateDirectory(Path.Combine(_root, "external")).FullName;
+        string Default() => App.DefaultAssetsPath(true, Home, Data, false);
+        Assert.Equal(custom, App.LaunchAssetsPath(true, custom, Default));
+        Assert.False(Directory.Exists(Media));
+        Assert.Equal(Media, App.LaunchAssetsPath(true, null, Default));
+        Assert.Equal(Legacy, App.LaunchAssetsPath(false, custom, () => Legacy));
+    }
+
+    [Fact]
     public void LinuxDefaultsToCcpMediaUnderHomeAndCreatesIt()
     {
         Assert.Equal(Media, App.DefaultAssetsPath(true, Home, Data, false));

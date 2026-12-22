@@ -258,7 +258,7 @@ public class LaunchMigrationsTests
     {
         var app = File.ReadAllText(Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot, "CCP.Avalonia", "App.axaml.cs"));
         Assert.Contains("SeedPortraitProbe();", app);
-        Assert.Contains("RunLaunchMigrations(Settings, DefaultAssetsRoot, CorePaths.UserData);", app);
+        Assert.Contains("RunLaunchMigrations(Settings, launchAssets, CorePaths.UserData);", app);
         Assert.Contains("FlushEmiDeskOnExit();", app[app.IndexOf("private void OnDesktopExit", StringComparison.Ordinal)..]);
     }
 }

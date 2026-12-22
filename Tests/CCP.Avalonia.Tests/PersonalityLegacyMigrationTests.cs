@@ -145,7 +145,7 @@ public class PersonalityLegacyMigrationTests
         Assert.True(start >= 0);
         var load = src.IndexOf("CoreSettings.ServiceProvider = () => Settings;", start, StringComparison.Ordinal);
         Assert.True(load > start);
-        var call = src.IndexOf("RunLaunchMigrations(Settings, DefaultAssetsRoot, CorePaths.UserData);", start, StringComparison.Ordinal);
+        var call = src.IndexOf("RunLaunchMigrations(Settings, launchAssets, CorePaths.UserData);", start, StringComparison.Ordinal);
         Assert.True(call > load, "StartDesktop must run launch migrations after settings load");
     }
 

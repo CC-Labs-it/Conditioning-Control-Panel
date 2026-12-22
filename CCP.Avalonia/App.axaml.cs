@@ -1482,7 +1482,8 @@ namespace ConditioningControlPanel.Avalonia
 
                 // WPF App.xaml.cs:2582-2624: scaffold and the Flash decoupling migration run before the heal
                 // below (2630), so the migration reads the profile's saved FlashClickable, not the journal's.
-                RunLaunchMigrations(Settings, DefaultAssetsRoot, CorePaths.UserData);
+                var launchAssets = LaunchAssetsPath(OperatingSystem.IsLinux(), Settings.Current.CustomAssetsPath, () => DefaultAssetsRoot);
+                RunLaunchMigrations(Settings, launchAssets, CorePaths.UserData);
                 // Main 8a89eaeb0 / 36370021a: a session or intensity ramp that crashed or was killed before
                 // it handed the user's settings back gets them back now, before anything reads them.
                 try
@@ -2407,6 +2408,10 @@ namespace ConditioningControlPanel.Avalonia
             // WPF App.xaml.cs:3701: file quietly, independently of the toast.
             Views.Windows.MainShellWindow.Current?.PostPatronGalleryRow(a);
         }
+
+        // The Linux default creates a directory under home. Resolve it only if it is needed.
+        internal static string LaunchAssetsPath(bool linux, string? custom, Func<string> getDefault) =>
+            linux && !string.IsNullOrWhiteSpace(custom) && Directory.Exists(custom) ? custom : getDefault();
 
         private string ResolveEffectiveAssetsPath()
         {

@@ -7,7 +7,7 @@
 # Needs no VLC on the host: run it in a container without one, and on Fedora with vlc-plugin-pipewire (#4441).
 set -euo pipefail
 # The AUR PKGBUILD downloads the release asset by pkgver, so it must follow Version.props (it sat at 6.11.3 under 7.0.5).
-pkgver=$(sed -n 's/^pkgver=//p' "$(dirname "$0")/../aur/PKGBUILD")
+pkgver=$(sed -n 's/^pkgver=//p' "$(dirname "$0")/../aur/PKGBUILD" | tr -d '\r')
 case "$(basename "$1")" in
   "ConditioningControlPanel-$pkgver-linux-x64.tar.gz") ;;
   *) echo "packaging/aur/PKGBUILD pkgver=$pkgver does not match $(basename "$1"); bump it (see the PKGBUILD header)" >&2; exit 1 ;;
@@ -19,6 +19,14 @@ app=$tmp/ConditioningControlPanel
 test -x "$app/CCP.Avalonia"
 test -x "$app/conditioning-control-panel.sh"
 test -f "$app/libvosk.so"
+# A reused runtime can carry translations from the previous release (#1996).
+for language in "$(dirname "$0")"/../../CCP.Core/Localization/Languages/*.json; do
+  packed="$app/Localization/Languages/$(basename "$language")"
+  if [[ ! -s "$language" || ! -s "$packed" ]] || ! cmp -s <(tr -d '\r' < "$language") <(tr -d '\r' < "$packed"); then
+    echo "smoke-tarball: missing or stale translation $(basename "$language")" >&2
+    exit 1
+  fi
+done
 # Screen OCR models (Platform/RapidScreenOcrEngine): one missing recognizer quietly drops its script (CJK, Korean, Cyrillic).
 for m in latin_PP-OCRv5_rec_mobile_infer.onnx ch_PP-OCRv5_rec_mobile.onnx ppocrv5_dict.txt korean_PP-OCRv5_rec_mobile.onnx \
          ppocrv5_korean_dict.txt eslav_PP-OCRv5_rec_mobile.onnx ppocrv5_eslav_dict.txt; do
