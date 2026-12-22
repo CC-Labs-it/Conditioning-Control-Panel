@@ -57,5 +57,7 @@ video_chroma/libswscale_plugin.so
 video_chroma/libchain_plugin.so
 video_chroma/libi420_rgb_plugin.so
 video_chroma/libi422_i420_plugin.so
+# transform = the rotation tag of phone videos; without it VLC shows no picture at all.
+video_filter/libtransform_plugin.so
 video_output/libvmem_plugin.so
 logger/libconsole_logger_plugin.so
