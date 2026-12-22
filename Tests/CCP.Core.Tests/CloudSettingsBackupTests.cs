@@ -424,6 +424,38 @@ public sealed class CloudSettingsBackupTests : IDisposable
         Assert.Equal(40, restored.WalletNetSeen["u_abc"]);
     }
 
+    [Theory]
+    [InlineData(3, true, true, true)]
+    [InlineData(3, false, false, true)]
+    [InlineData(0, true, true, true)]
+    [InlineData(0, false, true, true)]
+    [InlineData(0, false, false, false)]
+    public async Task RestoreKeepsTheLookWithItsRevisionOrPendingSave(long revision, bool studio, bool equip, bool keep)
+    {
+        var here = Signed();
+        here.ProfileEquipAccount = here.UnifiedId;
+        here.ProfileStudioRevision = revision;
+        here.ProfileStudioPushOwed = studio;
+        here.ProfileEquipPushOwed = equip;
+        here.ProfileEquipUpdatedMs = 321;
+        here.ProfileCosmetics = new ProfileCosmetics { BannerId = "bambi_arcade", Charms = { "bambi_plush_bunny" } };
+        var cloud = new AppSettings { ProfileCosmetics = new ProfileCosmetics { BannerId = "lock_vault" } };
+        _fake.Body = new JObject { ["backup"] = new JObject
+            { ["settings_data"] = Pack(JsonConvert.SerializeObject(cloud)) } }.ToString();
+
+        var restored = await new CloudSettingsBackup(_fake).DownloadAsync(here);
+
+        Assert.NotNull(restored);
+        Assert.Equal(here.UnifiedId, restored.ProfileEquipAccount);
+        Assert.Equal(revision, restored.ProfileStudioRevision);
+        Assert.Equal(studio, restored.ProfileStudioPushOwed);
+        Assert.Equal(equip, restored.ProfileEquipPushOwed);
+        Assert.Equal(321, restored.ProfileEquipUpdatedMs);
+        Assert.Equal(keep ? "bambi_arcade" : "lock_vault", restored.ProfileCosmetics.BannerId);
+        Assert.Equal(keep ? 1 : 0, restored.ProfileCosmetics.Charms.Count);
+        Assert.NotSame(here.ProfileCosmetics.Charms, restored.ProfileCosmetics.Charms);
+    }
+
     [Fact]
     public async Task AWindowsBackupRestoredHereKeepsThisMachinesPathsAndProgression()
     {
