@@ -112,33 +112,54 @@
                             <fx:IconLabel Key="profile_back_to_me" IconSize="11"/>
                         </Button>
 
+                        <WrapPanel Grid.Column="2" Margin="8,0,14,0" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <!-- Local image export and a separate public link action. -->
+                                <Button x:Name="BtnProfileShare"
+                                        Theme="{StaticResource PinkButton}"
+                                        FontSize="11" Padding="14,6" BorderThickness="1"
+                                        Margin="0,0,8,0" VerticalAlignment="Center"
+                                        ToolTip.ShowOnDisabled="True"
+                                        ToolTip.Tip="{loc:Str profile_btn_share_tip}"
+                                        Click="BtnProfileShare_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <fx:IconGlyph Kind="Share" Size="11" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{loc:Str profile_btn_share}" Foreground="White"
+                                                   FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- Phase 2: opens the customization kit, which always edits YOUR
+                                     loadout. Both this and Privacy below are therefore self-only -
+                                     SetProfileViewingSelf collapses the pair while somebody else's
+                                     card is on screen, so neither can read as an offer to edit a
+                                     stranger's profile (bug #1113). -->
+                                <!-- Own card, signed in, no Discord linked: the short way to a real picture
+                                     (WPF DiscordTabView.xaml:706-712). Blurple is Discord's. -->
+                                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfileLinkDiscord" IsVisible="False"
+                                        Background="#5865F2" Foreground="White" BorderThickness="0"
+                                        Padding="14,6" Margin="0,0,8,0" Cursor="Hand"
+                                        Click="BtnDiscordTabLogin_Click">
+                                    <TextBlock Text="{loc:Str btn_link_discord_2}" FontSize="11" FontWeight="SemiBold"/>
+                                </Button>
+                                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfileCustomize"
+                                        Background="#DA4786" Foreground="White" BorderThickness="0"
+                                        Padding="14,6" Margin="0,0,8,0" FontSize="11" FontWeight="SemiBold"
+                                        Cursor="Hand" ToolTip.Tip="{loc:Str profile_btn_customize_tip}"
+                                        Click="BtnProfileCustomize_Click">
+                                    <TextBlock Text="{loc:Str profile_studio_heading}" FontSize="13" FontWeight="Bold"/>
+                                </Button>
+                                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfilePrivacy"
+                                        Background="#33B478FF" Foreground="#E7DEFF" BorderThickness="0"
+                                        Padding="14,6" FontSize="11" FontWeight="Bold" Cursor="Hand"
+                                        ToolTip.Tip="{loc:Str profile_btn_privacy_tip}"
+                                        Click="BtnProfilePrivacy_Click">
+                                    <TextBlock Text="{loc:Str profile_btn_privacy}" FontSize="11" FontWeight="Bold"/>
+                                </Button>
+                        </WrapPanel>
                         <Button Grid.Column="3" x:Name="HelpBtnDiscordProfile"
                                 Theme="{StaticResource HelpButtonStyle}" HorizontalAlignment="Right"
                                 Tag="DiscordProfile"/>
                     </Grid>
-
-                    <!-- Link-your-account notice. Up only while no Discord is linked
-                         (MainWindow.Browser.cs UpdateDiscordTabUI). The Privacy panel's own
-                         "Not Connected" line cannot do this job: that panel lives inside the
-                         Privacy DIALOG, so a logged-out user opening this tab never sees it.
-                         Inline and quiet on purpose; the tab still shows the local card
-                         underneath, so this informs rather than blocks. -->
-                    <Border x:Name="ProfileLinkNotice" IsVisible="False"
-                            Background="#22212A44" BorderBrush="#5865F2" BorderThickness="1"
-                            CornerRadius="10" Padding="14,11" Margin="0,0,0,14">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"
-                                       Text="{loc:Str profile_link_discord_notice}"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
-                            <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" x:Name="BtnProfileLinkNotice"
-                                    Background="#5865F2"
-                                    Foreground="White" BorderThickness="0" Padding="15,8" Margin="12,0,0,0"
-                                    FontWeight="Bold" FontSize="11" Cursor="Hand"
-                                    Click="BtnDiscordTabLogin_Click">
-                                <TextBlock Text="{loc:Str btn_link_discord_2}" FontSize="11" FontWeight="Bold"/>
-                            </Button>
-                        </Grid>
-                    </Border>
 
                     <!-- ===================== 2. the hero ===================== -->
                     <Grid x:Name="ProfileCardWrapper" IsVisible="False" Margin="0,0,0,14">
@@ -176,54 +197,29 @@
                                 </Canvas>
                             </Grid>
                         </Border>
-                        <Grid Grid.Row="1" Margin="10,4,10,10" ColumnDefinitions="*,Auto">
-                            <TextBlock Text="{loc:Str profile_showcase_title}" FontFamily="Fredoka, Segoe UI"
-                                       FontSize="19" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                                            <!-- Local image export and a separate public link action. -->
-                                            <Button x:Name="BtnProfileShare"
-                                                    Theme="{StaticResource PinkButton}"
-                                                    FontSize="11" Padding="14,6" BorderThickness="1"
-                                                    Margin="0,0,8,0" VerticalAlignment="Center"
-                                                    ToolTip.ShowOnDisabled="True"
-                                                    ToolTip.Tip="{loc:Str profile_btn_share_tip}"
-                                                    Click="BtnProfileShare_Click">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <fx:IconGlyph Kind="Share" Size="11" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                                    <TextBlock Text="{loc:Str profile_btn_share}" Foreground="White"
-                                                               FontSize="11" FontWeight="Bold" VerticalAlignment="Center"/>
-                                                </StackPanel>
-                                            </Button>
+                        <!-- Link-your-account notice. Up only while no Discord is linked
+                             (MainWindow.Browser.cs UpdateDiscordTabUI). The Privacy panel's own
+                             "Not Connected" line cannot do this job: that panel lives inside the
+                             Privacy DIALOG, so a logged-out user opening this tab never sees it.
+                             Inline and quiet on purpose; the tab still shows the local card
+                             underneath, so this informs rather than blocks. -->
+                        <Border Grid.Row="1" x:Name="ProfileLinkNotice" IsVisible="False"
+                                Background="#22212A44" BorderBrush="#5865F2" BorderThickness="1"
+                                CornerRadius="10" Padding="14,11" Margin="8,5,8,14">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Text="{loc:Str profile_link_discord_notice}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
+                                <Button Theme="{StaticResource Aero2Button}" Grid.Column="1" x:Name="BtnProfileLinkNotice"
+                                        Background="#5865F2"
+                                        Foreground="White" BorderThickness="0" Padding="15,8" Margin="12,0,0,0"
+                                        FontWeight="Bold" FontSize="11" Cursor="Hand"
+                                        Click="BtnDiscordTabLogin_Click">
+                                    <TextBlock Text="{loc:Str btn_link_discord_2}" FontSize="11" FontWeight="Bold"/>
+                                </Button>
+                            </Grid>
+                        </Border>
 
-                                            <!-- Phase 2: opens the customization kit, which always edits YOUR
-                                                 loadout. Both this and Privacy below are therefore self-only -
-                                                 SetProfileViewingSelf collapses the pair while somebody else's
-                                                 card is on screen, so neither can read as an offer to edit a
-                                                 stranger's profile (bug #1113). -->
-                                            <!-- Own card, signed in, no Discord linked: the short way to a real picture
-                                                 (WPF DiscordTabView.xaml:706-712). Blurple is Discord's. -->
-                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfileLinkDiscord" IsVisible="False"
-                                                    Background="#5865F2" Foreground="White" BorderThickness="0"
-                                                    Padding="14,6" Margin="0,0,8,0" Cursor="Hand"
-                                                    Click="BtnDiscordTabLogin_Click">
-                                                <TextBlock Text="{loc:Str btn_link_discord_2}" FontSize="11" FontWeight="SemiBold"/>
-                                            </Button>
-                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfileCustomize"
-                                                    Background="#33B478FF" Foreground="#E7DEFF" BorderThickness="0"
-                                                    Padding="14,6" Margin="0,0,8,0" FontSize="11" FontWeight="SemiBold"
-                                                    Cursor="Hand" ToolTip.Tip="{loc:Str profile_btn_customize_tip}"
-                                                    Click="BtnProfileCustomize_Click">
-                                                <TextBlock Text="{loc:Str profile_btn_customize}" FontSize="11" FontWeight="SemiBold"/>
-                                            </Button>
-                                            <Button Theme="{StaticResource Aero2Button}" x:Name="BtnProfilePrivacy"
-                                                    Background="#FF69B4" Foreground="#1A1A2E" BorderThickness="0"
-                                                    Padding="14,6" FontSize="11" FontWeight="Bold" Cursor="Hand"
-                                                    ToolTip.Tip="{loc:Str profile_btn_privacy_tip}"
-                                                    Click="BtnProfilePrivacy_Click">
-                                                <TextBlock Text="{loc:Str profile_btn_privacy}" FontSize="11" FontWeight="Bold"/>
-                                            </Button>
-                                        </StackPanel>
-                        </Grid>
                         <Border Grid.Row="2" x:Name="PinBoard" IsVisible="False" CornerRadius="14" Margin="8,0,8,12"
                                 Padding="12,4" Background="#881D1023" BorderBrush="#7BE5BA64" BorderThickness="1">
                             <!-- Up to 4 pinned achievements at full size. Phase 2's customization

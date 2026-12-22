@@ -109,7 +109,8 @@ public sealed class ProfileStudioTests
             dialog.SetPreview("share");
             var labels = dialog.FindControl<Control>("StudioPlate")!.GetLogicalDescendants()
                 .OfType<TextBlock>().Select(t => t.Text).ToList();
-            Assert.Contains(Loc.Get("profile_studio_anonymous"), labels);
+            Assert.Contains(ProfilePlate.AnonymousMark, labels);
+            Assert.Contains(Loc.Get("profile_studio_anonymous"), dialog.FindControl<TextBlock>("StudioNotice")!.Text);
             Assert.DoesNotContain("Example", labels);
             Assert.DoesNotContain("42", labels);
             Press(dialog.FindControl<Button>("BtnSave")!);

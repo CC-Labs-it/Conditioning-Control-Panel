@@ -131,7 +131,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 
         private void BuildBanners()
         {
-            _bannerHost.Children.Add(BuildBannerTile(NoneKey, Loc.Get("profile_customize_none"), SceneBrush("bambi_arcade")));
+            _bannerHost.Children.Add(BuildBannerTile(NoneKey, Loc.Get("label_default"), SceneBrush("bambi_arcade")));
 
             foreach (var banner in CosmeticsPool.Banners)
             {

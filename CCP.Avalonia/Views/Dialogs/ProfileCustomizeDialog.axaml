@@ -75,7 +75,7 @@
                     <Border Background="#09FFFFFF" CornerRadius="12" Padding="3" BorderThickness="1" BorderBrush="#25B7CAE0">
                         <UniformGrid x:Name="SectionTabs" Rows="1"/>
                     </Border>
-                    <TextBlock x:Name="SectionTitle" FontSize="22" FontWeight="Bold" Margin="2,10,0,8" TextWrapping="Wrap"/>
+                    <TextBlock Grid.Row="1" x:Name="SectionTitle" FontSize="22" FontWeight="Bold" Margin="2,10,0,8" TextWrapping="Wrap"/>
                     <ScrollViewer Grid.Row="2" x:Name="ItemScroll" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
                             <WrapPanel x:Name="BannerHost"/>

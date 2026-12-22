@@ -97,6 +97,12 @@ public class ProfilePlateTests
             {
                 editor.Show();
                 await Proof(editor, "editor");
+                var tabs = editor.FindControl<Control>("SectionTabs")!;
+                var title = editor.FindControl<TextBlock>("SectionTitle")!;
+                Assert.True(tabs.TranslatePoint(new Point(0, tabs.Bounds.Height), title)!.Value.Y <= 0);
+                editor.SetPreview("share");
+                await Proof(editor, "studio-share");
+                editor.SetPreview("profile");
                 editor.SelectSection("banner");
                 await Proof(editor, "studio-scenes");
                 editor.SelectSection("wardrobe");
@@ -111,6 +117,13 @@ public class ProfilePlateTests
                 main.ProfilePage!.DisplayOwnProfile();
                 main.ApplyViewedProfileWardrobe(arcade);
                 await Proof(main, "home");
+                main.SetProfileViewingSelf(false);
+                Assert.False(main.ProfilePage.FindControl<Button>("BtnProfileShare")!.IsVisible);
+                main.ApplyViewedProfileWardrobe(control);
+                await Proof(main, "view-other");
+                var plate = main.ProfilePage.FindControl<ProfilePlate>("MemberPlate")!;
+                Assert.Contains(plate.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == CoreMods.MakeModAware(Achievement.All["modder"].TitleName));
+                Assert.DoesNotContain(plate.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == CoreMods.MakeModAware(Achievement.All["pillow_talk"].TitleName));
             }
             finally { main.Close(); }
         }

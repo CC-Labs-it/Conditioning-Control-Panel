@@ -79,6 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
                 var customize = page.FindControl<Button>("BtnProfileCustomize");
                 if (customize is not null) customize.IsVisible = isSelf;
+                if (page.FindControl<Button>("BtnProfileShare") is { } share) share.IsVisible = isSelf;
                 var privacy = page.FindControl<Button>("BtnProfilePrivacy");
                 if (privacy is not null) privacy.IsVisible = isSelf;
 

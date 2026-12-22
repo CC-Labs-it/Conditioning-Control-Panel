@@ -19,6 +19,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls;
 public sealed class ProfilePlate : UserControl
 {
     private const double W = 1200, H = 400;
+    internal const string AnonymousMark = "ccp.";
     private static readonly Dictionary<string, Bitmap?> Art = new(StringComparer.Ordinal);
     private readonly Canvas _surface = new() { Width = W, Height = H, ClipToBounds = true };
     public event Action<string>? PartClicked;
@@ -198,7 +199,12 @@ public sealed class ProfilePlate : UserControl
             {
                 if (!Achievement.All.TryGetValue(id, out var a)) continue;
                 if (ModArt.FirstOf(new[] { $"achievements/{a.ImageName}" }, 160) is not { } icon) continue;
-                var img = new Image { Width = 79, Height = 79, Source = icon };
+                var img = new Border
+                {
+                    Width = 79, Height = 79, CornerRadius = new CornerRadius(18),
+                    Background = new ImageBrush(icon) { Stretch = Stretch.UniformToFill },
+                    BorderThickness = new Thickness(1.7), BorderBrush = accent
+                };
                 ToolTip.SetTip(img, CoreMods.MakeModAware(a.TitleName));
                 pins.Children.Add(img);
             }
@@ -206,6 +212,9 @@ public sealed class ProfilePlate : UserControl
         }
         if (milestone != null)
             Place(Label(milestone, AppFonts.UiSans, 27, Ink("#FFF3D7")), tx, inset + (vertical ? 611 : 306), tw, 40);
+        if (export != null && name != AnonymousMark && (!vertical || height >= 800))
+            Place(Label(AnonymousMark, AppFonts.Fredoka, 33, Ink("#FFF3D7")), 0,
+                vertical ? height - 69 : height - 99, width, 54);
         if (includeCharms && !compact) AddCharms(c, vertical, inset);
     }
 

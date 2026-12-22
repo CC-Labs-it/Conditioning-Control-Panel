@@ -121,7 +121,7 @@ internal sealed class ProfileCardExport : Window
         _stage.Children.Add(plate);
         try
         {
-            var name = _identity.IsChecked == true ? _name : "ccp.";
+            var name = _identity.IsChecked == true ? _name : ProfilePlate.AnonymousMark;
             var level = _showLevel.IsChecked == true ? _level : "";
             var days = _showDays.IsChecked == true && _days >= 0 ? $"{Loc.Get("plate_days")}   {_days}" : null;
             plate.Compose(_look, name, level, null, false, true, days, px);

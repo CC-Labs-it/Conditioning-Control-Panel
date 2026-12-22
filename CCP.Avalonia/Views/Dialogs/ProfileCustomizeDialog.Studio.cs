@@ -141,9 +141,10 @@ public partial class ProfileCustomizeDialog
         StudioPlate.MaxWidth = mini ? 360 : double.PositiveInfinity;
         StudioPlate.HorizontalAlignment = mini ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
         var photo = sharing || _draft.AvatarId != null ? null : _editorAvatar;
-        StudioPlate.ShowLook(_draft, sharing ? Loc.Get("profile_studio_anonymous") : _name,
-            sharing ? string.Empty : _level, photo, mini);
+        if (sharing) StudioPlate.Compose(_draft, ProfilePlate.AnonymousMark, "", null, false, true, export: new global::Avalonia.PixelSize(1200, 630));
+        else StudioPlate.ShowLook(_draft, _name, _level, photo, mini);
         StudioNotice.Text = _shelfUnavailable ? Loc.Get("profile_studio_error")
+            : sharing ? Loc.Get("profile_studio_anonymous") + " • " + Loc.Get("plate_local")
             : _editorAvatar != null && _draft.AvatarId != null && !sharing ? Loc.Get("profile_studio_photo") : "";
     }
 
