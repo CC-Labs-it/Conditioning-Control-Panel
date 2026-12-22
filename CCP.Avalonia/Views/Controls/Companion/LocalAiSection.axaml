@@ -26,8 +26,13 @@
                     </Grid>
                     <ProgressBar x:Name="Progress" Height="6" MinHeight="6" MinWidth="0" Margin="0,12,0,0" Maximum="1"
                                  Foreground="{DynamicResource PinkBrush}" AutomationProperties.Name="{loc:Str local_ai_title}"/>
+                    <StackPanel x:Name="TermsPanel" Margin="0,12,0,0">
+                        <TextBlock Text="{loc:Str local_ai_terms}" Theme="{StaticResource Type.Body}"/>
+                        <StackPanel x:Name="TermsLinks"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
+            <TextBlock x:Name="CudaNote" Theme="{StaticResource Type.Body}" Margin="0,10,0,0"/>
 
             <StackPanel x:Name="ModelPanel">
                 <Border x:Name="ModelHead" Margin="0,16,0,0"/>

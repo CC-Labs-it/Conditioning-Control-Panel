@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -21,6 +22,9 @@ public interface ILocalEngine
 
     /// <summary>What an install downloads on this PC, or null when this engine does not run here.</summary>
     IReadOnlyList<DownloadFile>? PackagesFor(HardwareReport pc);
+
+    /// <summary>Bytes an install still has to fetch, less than the packages when an earlier one stopped halfway.</summary>
+    long LeftToDownload(HardwareReport pc) => IsInstalled(pc) ? 0 : PackagesFor(pc)?.Sum(f => f.Size) ?? 0;
 
     /// <summary>Null when CUDA runs here, when nobody can tell, or when the strongest card is not NVIDIA's. An engine with a
     /// package that needs no CUDA still runs here: <see cref="PackagesFor"/> decides that.</summary>

@@ -335,6 +335,23 @@ public sealed class LocalEngineTransportTests : IDisposable
         Assert.Equal(complete, exact.Text);
     }
 
+    [Fact]
+    public async Task With_the_engine_off_the_quiz_fails_and_asks_nobody_else()
+    {
+        var account = CoreAccount.UnifiedUserId;
+        CoreAccount.UnifiedUserId = "someone";   // without it the cloud would not be asked anyway
+        try
+        {
+            _settings.Current.AiChatEnabled = false;
+            _endpoint = null;
+            LocalEndpointSource.Shared = Source();
+            using var quiz = new QuizService(_baseUrl);
+            Assert.Null(await quiz.StartQuizAsync(QuizCategory.Bambi));
+            Assert.Equal(0, HitCount);
+        }
+        finally { CoreAccount.UnifiedUserId = account; }
+    }
+
     [Theory]
     [InlineData(16384, 13312)]
     [InlineData(65536, 62464)]

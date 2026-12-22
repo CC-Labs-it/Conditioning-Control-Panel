@@ -12,7 +12,11 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 
 /// <param name="Path">Relative to the target folder, with forward slashes.</param>
 /// <param name="Sha256">Pinned hex sha256 verified before the file gets its final name.</param>
-public sealed record DownloadFile(string Url, string Path, long Size, string? Sha256 = null);
+public sealed record DownloadFile(string Url, string Path, long Size, string? Sha256 = null)
+{
+    /// <summary>A page with terms that whoever downloads this file accepts.</summary>
+    public string? Terms { get; init; }
+}
 
 /// <summary>Bytes over the whole set. Received drops when a file has to restart.</summary>
 /// <param name="Unpacking">The download is complete and its files are being unpacked, which takes a while without news.</param>

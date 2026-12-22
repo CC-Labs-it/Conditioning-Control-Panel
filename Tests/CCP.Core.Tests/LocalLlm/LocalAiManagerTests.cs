@@ -33,6 +33,8 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
     private readonly FakeHost _host = new();
     private readonly FakeNet _net = new();
     private readonly List<LocalAiManager> _all = [];
+    private Func<AppSettings> _read;
+    private Action _save = () => { };
 
     private static LocalModel Model(string id, LocalEngineKind engine, int mib, double score, int maxContext = 40000) => new(id, id, maxContext,
         [new(id, engine, "me/" + id, new string('a', 40), [new(16384, mib, true), new(65536, mib + 1000, true)], [new("m.gguf", 1000, ModelSha)])], score);
@@ -41,7 +43,7 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
     {
         var manager = new LocalAiManager([_engine], models ?? Models, _pc, new EngineSupervisor(_host, new HttpClient(_net),
                 new EngineTimings { PollInterval = TimeSpan.FromMilliseconds(5), HealthTimeout = TimeSpan.FromMilliseconds(20), CheckInterval = TimeSpan.FromMilliseconds(50) }),
-            new HttpClient(_net), () => _settings, () => { }, _root, () => mayRun)
+            new HttpClient(_net), () => _read(), () => _save(), _root, () => mayRun)
             { SettleTime = TimeSpan.FromMilliseconds(150), PollInterval = TimeSpan.FromMilliseconds(10), Free = _ => free };
         _all.Add(manager);
         return manager;
@@ -49,6 +51,7 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
 
     public LocalAiManagerTests()
     {
+        _read = () => _settings;
         _settings.CompanionPrompt.AiProvider = AiProviderType.Local;
         _settings.CompanionPrompt.LocalAiReserveMib = 1000;
     }
@@ -335,6 +338,107 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         Assert.True(manager.Snapshot().Panicked);
     }
 
+    [Fact]
+    public async Task APanicWhileStartSavesWins()
+    {
+        Install("big");
+        _settings.CompanionPrompt.LocalAiEnabled = false;
+        var manager = Create();
+        manager.SettingsChanged();
+        await Task.Delay(300);
+        _save = manager.Panic;
+        manager.Start();
+        await Task.Delay(400);
+        Assert.Equal(0, _host.Alive);
+        Assert.True(manager.Snapshot().Panicked);
+    }
+
+    [Fact]
+    public async Task APanicWhileASaveIsReadWins()
+    {
+        Install("big");
+        var before = new AppSettings { AiChatEnabled = true };
+        before.CompanionPrompt.AiProvider = AiProviderType.Cloud;
+        var manager = Create();
+        _read = () => before;
+        manager.SettingsChanged();
+        await Task.Delay(300);
+
+        // The save still sees the old provider, and the panic, which sees the new one, comes in between.
+        var (saving, panic) = (Environment.CurrentManagedThreadId, (Task?)null);
+        _read = () =>
+        {
+            if (Environment.CurrentManagedThreadId != saving) return _settings;
+            (panic ??= Task.Run(manager.Panic)).Wait(TimeSpan.FromMilliseconds(200));
+            return before;
+        };
+        manager.SettingsChanged();
+        _read = () => _settings;
+        await panic!.WaitAsync(Patience);
+        await Task.Delay(400);
+        Assert.Empty(_host.All);
+        Assert.True(manager.Snapshot().Panicked);
+    }
+
+    [Fact]
+    public async Task AnEngineInstallThatEndsAfterThePanicStartsNothing()
+    {
+        _engine.Hold = new();
+        var manager = Create();
+        var download = manager.DownloadAsync("small");
+        await Until(() => manager.Snapshot().Download is { Progress.Unpacking: true });
+        manager.Panic();
+        _engine.Hold.SetResult();
+        await download.WaitAsync(Patience);
+        await Task.Delay(300);
+        Assert.True(_engine.Installed);
+        Assert.Equal((0, 0), (_host.All.Count, _net.Downloads));
+        Assert.Equal((false, null), (manager.Snapshot().Download!.Active, manager.Snapshot().Download!.Error));
+        Assert.True(manager.Snapshot().Panicked);
+    }
+
+    [Fact]
+    public async Task AFolderThatCannotBeWrittenIsNotAnotherCopyOfTheApp()
+    {
+        File.WriteAllText(_root, "");   // a file where the folder should be fails on every system, also for root
+        try
+        {
+            var manager = Create();
+            await manager.DownloadAsync("small").WaitAsync(Patience);
+            Assert.Equal((true, false), (manager.Snapshot().FolderBlocked, manager.Snapshot().InUseElsewhere));
+            Assert.Equal(0, _net.Downloads);
+
+            File.Delete(_root);
+            await manager.DownloadAsync("small").WaitAsync(Patience);
+            Assert.False(manager.Snapshot().FolderBlocked);
+        }
+        finally { if (File.Exists(_root)) File.Delete(_root); }
+    }
+
+    [Fact]
+    public async Task APartlyDownloadedEngineCountsOnlyWhatIsLeftButTheBarCountsItAll()
+    {
+        _engine.Left = 200;
+        var manager = Create();
+        await manager.RefreshAsync();
+        Assert.Equal(1200, manager.DownloadBytes(Models[0].Builds[0]));
+        Assert.Equal((200L, 300L), manager.EngineSize(Models[0].Builds[0]));
+        await manager.DownloadAsync("small").WaitAsync(Patience);
+        Assert.Equal(new DownloadProgress(1500, 1500), manager.Snapshot().Download!.Progress);
+    }
+
+    [Fact]
+    public async Task TheTermsOfAnEngineShowUntilItIsInstalled()
+    {
+        var manager = Create();
+        Assert.Empty(manager.EngineTerms(Models[0].Builds[0]));   // no reading yet
+        await manager.RefreshAsync();
+        Assert.Equal(["https://terms.invalid/"], manager.EngineTerms(Models[0].Builds[0]));
+        Assert.Empty(manager.EngineTerms(Models[2].Builds[0]));   // nothing here runs it
+        _engine.Installed = true;
+        Assert.Empty(manager.EngineTerms(Models[0].Builds[0]));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -416,16 +520,20 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
     {
         public volatile bool Installed;
         public volatile int LastReserveMib;
+        public long Left = 500;
+        public TaskCompletionSource? Hold;   // unpacking that does not notice a cancel
         public LocalEngineKind Kind => LocalEngineKind.LlamaCpp;
-        public IReadOnlyList<DownloadFile> PackagesFor(HardwareReport pc) => [new("https://engine.invalid/e.zip", "e.zip", 500)];
+        public IReadOnlyList<DownloadFile> PackagesFor(HardwareReport pc) =>
+            [new("https://engine.invalid/e.zip", "e.zip", 400) { Terms = "https://terms.invalid/" }, new("https://engine.invalid/f.zip", "f.zip", 100) { Terms = "https://terms.invalid/" }];
+        public long LeftToDownload(HardwareReport pc) => Installed ? 0 : Left;
         public CudaProblem? CudaProblem(HardwareReport pc) => new(CudaProblemKind.DriverTooOld, 580);
         public long UnpackedBytes(HardwareReport pc) => 300;
         public bool IsInstalled(HardwareReport pc) => Installed;
-        public Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress, CancellationToken ct)
+        public async Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress, CancellationToken ct)
         {
             progress?.Report(new(500, 500, Unpacking: true));
+            if (Hold != null) await Hold.Task;
             Installed = true;
-            return Task.CompletedTask;
         }
         public LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib)
         {

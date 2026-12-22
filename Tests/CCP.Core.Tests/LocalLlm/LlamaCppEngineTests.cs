@@ -136,9 +136,11 @@ public sealed class LlamaCppEngineTests : IDisposable
         _server.Files.Remove("cudart.zip", out var cudart);
         await Assert.ThrowsAsync<DownloadException>(() => engine.InstallAsync(Pc));
         Assert.False(engine.IsInstalled(Pc));
+        Assert.Equal(cudart!.Length, engine.LeftToDownload(Pc));
 
         _server.Files["cudart.zip"] = cudart!;
         await engine.InstallAsync(Pc);
+        Assert.Equal(0, engine.LeftToDownload(Pc));
         Assert.True(engine.IsInstalled(Pc));
         Assert.Equal(3, _server.Requests);   // engine.zip came once
     }

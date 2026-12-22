@@ -9,7 +9,9 @@ using System.Net.Sockets;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services.LocalLlm;
 using ConditioningControlPanel.Tests;
 using Xunit;
@@ -161,7 +163,7 @@ public sealed class LocalEngineProcessHostTests : IDisposable
     }
 
     [Fact]
-    public Task HealthChecksNeverGoThroughTheProxy() => WithTheAppsEngineBehindAProxy(() => { });
+    public Task HealthChecksNeverGoThroughTheProxy() => WithTheAppsEngineBehindAProxy(() => Task.CompletedTask);
 
     [Fact]
     public async Task AppExitStopsTheEngineInItsOwnTryBlock()
@@ -170,14 +172,31 @@ public sealed class LocalEngineProcessHostTests : IDisposable
         {
             LocalAiHead.StopOnExit();
             Assert.Equal(EngineState.Stopped, LocalAiHead.Supervisor.Status.State);
+            return Task.CompletedTask;
         });
         var source = File.ReadAllText(Path.Combine(SourceRoots.RepoRoot, "CCP.Avalonia", "App.axaml.cs"));
         Assert.Contains("try { Platform.LocalAiHead.StopOnExit(); }",
             source[source.IndexOf("private void OnDesktopExit", StringComparison.Ordinal)..]);
     }
 
+    /// <summary>Both routes of a panic: the surface, and the watchdog's fallback for a UI thread that hangs.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public Task APanicStopsTheRealEngineProcess(bool fallback) => AvaloniaTestDispatcher.RunAsync(() => WithTheAppsEngineBehindAProxy(async () =>
+    {
+        var record = Path.Combine(ConditioningControlPanel.CorePaths.UserData, "engines", "running.json");
+        await Until(() => File.Exists(record));
+        // Only the pid: this health server answers before the shell has become the engine, so the recorded path can be the shell's.
+        var pid = JsonSerializer.Deserialize<LocalEngineProcessHost.Record>(File.ReadAllText(record))!.Server.Pid;
+        Assert.NotNull(LocalEngineProcessHost.Identify(pid));
+
+        if (fallback) await PanicLeftoversTests.RunRealTeardownAsync();
+        else PanicSurfaces.All.Single(s => s.Id == "local-ai").Stop(null);
+        await Until(() => LocalAiHead.Supervisor.Status.State == EngineState.Stopped);
+        await AllGone([pid]);
+    }));
+
     /// <summary>The app's own supervisor with a real process, a real health server and a proxy that answers nothing.</summary>
-    private static async Task WithTheAppsEngineBehindAProxy(Action whenReady)
+    private static async Task WithTheAppsEngineBehindAProxy(Func<Task> whenReady)
     {
         using var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start();
@@ -195,7 +214,7 @@ public sealed class LocalEngineProcessHostTests : IDisposable
                 ? new EngineLaunch(Path.Combine(Environment.SystemDirectory, "ping.exe"), new[] { "-n", "300", "127.0.0.1" }, new Dictionary<string, string>(), Path.GetTempPath(), health)
                 : new EngineLaunch("/bin/sleep", new[] { "300" }, new Dictionary<string, string>(), Path.GetTempPath(), health);
             Assert.Equal(EngineState.Ready, (await LocalAiHead.Supervisor.StartAsync(launch).WaitAsync(Patience)).State);
-            whenReady();
+            await whenReady();
         }
         finally
         {

@@ -91,7 +91,7 @@ public sealed class PanicLeftoversTests
 
     /// <summary>Row C41: the real teardown arms the quiet-after-panic window, the engine hold and the panic count;
     /// a test that runs it puts all three back, so they never leak into the tests after it.</summary>
-    private static async Task RunRealTeardownAsync(Action? whileArmed = null, Action? before = null, Action? run = null)
+    internal static async Task RunRealTeardownAsync(Action? whileArmed = null, Action? before = null, Action? run = null)
     {
         var saved = global::ConditioningControlPanel.Services.Safety.PanicAftermath.SnapshotForTest();
         try
