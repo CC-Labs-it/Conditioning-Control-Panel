@@ -88,6 +88,7 @@ public sealed class ShopProfileTests
             if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
             {
                 System.IO.Directory.CreateDirectory(evidence);
+                dialog.SelectSection("avatar");
                 dialog.Show();
                 global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
                 dialog.FindControl<WrapPanel>("AvatarHost")!.Children.Last().BringIntoView();

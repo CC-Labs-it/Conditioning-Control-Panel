@@ -26,6 +26,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     {
         /// <summary>The charm loadout currently painted, kept for re-layout on card resize.</summary>
         private List<string>? _appliedCharmIds;
+        private string? _bannerForCharms;
         private Dictionary<string, CosmeticTransform>? _appliedCharmTransforms;
         private bool _charmResizeHooked;
 
@@ -78,6 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // and reaches it through ApplyProfileAvatarPreset alone (#847: never over a pending picture).
             if (ProfilePageIfCreated?.ProfileHeroAvatar is { } avatar) avatar.FrameId = cosmetics.FrameId;
             ApplyProfileAvatarDecoration(cosmetics.AvatarDeco, cosmetics.DecoTransform);
+            _bannerForCharms = cosmetics.BannerId;
             ApplyProfileCharms(cosmetics.Charms, cosmetics.CharmTransforms);
         }
 
@@ -154,8 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     CosmeticTransform? t = null;
                     if (id != null) _appliedCharmTransforms?.TryGetValue(id, out t);
 
-                    var anchors = WardrobeCatalog.DefaultCharmAnchors;
-                    var anchor = i < anchors.Count ? anchors[i] : anchors[0];
+                    var anchor = Controls.ProfilePlate.Anchor(_bannerForCharms, id, i);
                     var (left, top, size) = WardrobeStageGeometry.CharmRect(
                         width, height, t?.X ?? anchor.X, t?.Y ?? anchor.Y, t?.Scale ?? 0.8);
 
@@ -192,11 +193,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     .Where(a => unlockedSet.Contains(a.Id))
                     .Select(a => (a.Id, CoreMods.MakeModAware(a.TitleName))); // WPF ResolveAchievementTitle
                 // The stage shows your avatar only while YOUR card is on screen.
-                var avatar = _profileViewingSelf ? page?.ProfileHeroAvatar.AvatarBrush.Source : null;
+                var avatar = _profileViewingSelf && _profilePictureLoad == ProfilePictureLoad.Loaded
+                    ? page?.ProfileHeroAvatar.AvatarBrush.Source : null;
                 var card = page?.ProfileHeroCard.Bounds;
 
-                var dialog = new ProfileCustomizeDialog(current, unlocked, avatar, card?.Width ?? 0, card?.Height ?? 0);
-                if (await dialog.ShowDialogSafe<bool>(this) != true) return;
+                var account = CoreSettings.Current.UnifiedId;
+                var revision = CoreSettings.Current.ProfileStudioRevision;
+                bool StillCurrent() => account == CoreSettings.Current.UnifiedId
+                    && revision == CoreSettings.Current.ProfileStudioRevision;
+                var dialog = new ProfileCustomizeDialog(current, unlocked, avatar, card?.Width ?? 0, card?.Height ?? 0,
+                    CoreAccount.DisplayName ?? CoreSettings.Current.UserDisplayName, CoreSettings.Current.PlayerLevel.ToString(),
+                    ProfileStudioDraft.FileFor(CorePaths.UserData, account)) { StillCurrent = StillCurrent };
+                if (!await dialog.ShowDialogSafe<bool>(this) || !StillCurrent()) return;
 
                 PersistOwnCosmetics(SanitizeOwnWardrobe(dialog.Result));
             }
@@ -219,10 +227,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF PersistOwnCosmetics: save, repaint and push a sanitized loadout.</summary>
         internal void PersistOwnCosmetics(ProfileCosmetics chosen)
         {
-            var slotsBefore = ConditioningControlPanel.Services.ProfileEquip.ProfileSlots.Of(SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics));
+            var before = SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics);
             CoreSettings.Current.ProfileCosmetics = chosen;
             CoreSettings.Save();
-            Platform.ProfileEquipSync.Saved(slotsBefore, chosen);   // WPF MainWindow.ProfileCosmetics.cs:416
+            Platform.ProfileEquipSync.SavedLook(before, chosen);
             Log.Information(
                 "Profile cosmetics saved: banner={Banner}, accent={Accent}, title={Title}, pins={Pins}, deco={Deco}, charms={Charms}",
                 chosen.BannerId ?? "none", chosen.Accent ?? "none", chosen.TitleId ?? "none",

@@ -69,7 +69,7 @@ public sealed class ProfileFrameArtTests
         Assert.Contains("ProfileFrameArt.Attach(FrameLayer, FrameId", WpfMotionParityTests.Wpf("Views/Controls/AdornedAvatar.xaml.cs"));
         Assert.Contains("Helpers.ModArt.WearFrame(_frameLayer, FrameId", WpfMotionParityTests.Head("Views/Controls/AdornedAvatar.axaml.cs"));
         Assert.Contains("ProfileFrameArt.Attach(img, key, 56);", WpfMotionParityTests.Wpf("Dialogs/ProfileCustomizeDialog.xaml.cs"));
-        Assert.Contains("ProfileFrameArt.Attach(img, key, 56);", WpfMotionParityTests.Head("Views/Dialogs/ProfileCustomizeDialog.axaml.cs"));
+        Assert.Contains("ProfileFrameArt.Attach(img, key, 122);", WpfMotionParityTests.Head("Views/Dialogs/ProfileCustomizeDialog.axaml.cs"));
         Assert.Contains("new ProfileFrameArt.Live(frame, ProfileFrames.YearOne, FrameBox)", WpfMotionParityTests.Wpf("Windows/PromoCardWindow.YearOne.cs"));
         Assert.Contains("Helpers.ProfileFrameArt.Attach(frame, FrameCore.ProfileFrames.YearOne, FrameBox)", WpfMotionParityTests.Head("Views/Windows/PromoCardWindow.YearOne.cs"));
     }
