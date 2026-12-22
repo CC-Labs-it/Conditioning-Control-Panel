@@ -200,7 +200,7 @@ namespace ConditioningControlPanel.Services.Browser
 
         // Native controls and autoplay need not call the instance's play override.
         video.addEventListener('playing', () => {
-            if (!video.paused && !current(video) && prepare(video)) video.pause();
+            if (!video.paused && prepare(video)) video.pause();
         });
         video.addEventListener('emptied', () => {
             if (activeVideo === video && !current(video)) releaseVideo();
@@ -229,7 +229,8 @@ namespace ConditioningControlPanel.Services.Browser
 
         video.addEventListener('ended', () => {
             console.log('[HapticSync] Video ended');
-            if (current(video)) releaseVideo();
+            // An earlier site handler can already have started the next item on this element.
+            if (video.ended && current(video)) releaseVideo();
         });
     };
 

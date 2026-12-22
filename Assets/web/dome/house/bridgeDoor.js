@@ -292,7 +292,13 @@ export function installBridgeDoor({ bridge, base = 'site', xr = null, doc = (typ
     await bridge.connect();
   };
   // any answer from the CCP app proves this headset trusts the PC's certificate
-  const offs = [bridge.onChange((s) => { if (s === 'on') trust(); render(); })];
+  let observedPair = bridge.pair;
+  const offs = [bridge.onChange((s) => {
+    if (observedPair !== bridge.pair || s === 'on') step = null;
+    observedPair = bridge.pair;
+    if (s === 'on') trust();
+    render();
+  })];
   if (bridge.state === 'on') trust();
   if (xr && typeof xr.on === 'function') { offs.push(xr.on('start', () => { step = null; render(); })); offs.push(xr.on('end', () => render())); }
   if (doc && win && typeof win.setInterval === 'function') timer = win.setInterval(() => { quiet(); }, LOBBY.retryMs);

@@ -216,6 +216,22 @@ test('a stale connection after a restart can repeat setup without clearing site 
   assert.equal(retry.hidden, true);
 });
 
+test('a new live pairing clears the previous certificate prompt without a back press', async () => {
+  const storage = memStore();
+  storage.setItem(LOBBY.askedKey, '1');
+  storage.setItem(LOBBY.trustKey, JSON.stringify({ 'https://192.168.1.50:47820': Date.now() }));
+  const r = rig({ perm: 'granted', storage });
+  await r.door.live(LIVE);
+  r.doc.getElementById('bridge-reconnect').click();
+  await tick();
+  assert.equal(r.door.state().step, 'cert');
+  r.state.answer = () => res(200, { app: 'ccp' });
+  await r.door.live({ ...LIVE, token: 'M'.repeat(43) });
+  assert.equal(r.door.state().step, null);
+  assert.equal(lineOf(r.doc), BRIDGE_COPY.home);
+  assert.notEqual(r.doc.getElementById('enter-vr').style.visibility, 'hidden');
+});
+
 test('a denied permission never offers a stale connection retry', async () => {
   const storage = memStore();
   storage.setItem(LOBBY.trustKey, JSON.stringify({ 'https://192.168.1.50:47820': Date.now() }));
