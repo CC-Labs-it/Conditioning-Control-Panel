@@ -54,8 +54,6 @@ namespace ConditioningControlPanel.Services.Haptics
         private readonly object _sync = new();
 
         private DateTime _lastOutputErrorUtc = DateTime.MinValue;
-        /// <summary>Bumped by every all-stop; a write batch parked before the stop is not delivered after it.</summary>
-        private long _stopEpoch;
         private ButtplugClient? _client;
         private ButtplugWebsocketConnector? _connector;
         private string? _urlOverride;
@@ -72,6 +70,9 @@ namespace ConditioningControlPanel.Services.Haptics
             public readonly Dictionary<(ActuatorType Type, int Index), Target> Targets = new();
             /// <summary>Last quantized step value written per actuator (unchanged-send suppression).</summary>
             public readonly Dictionary<(ActuatorType Type, int Index), int> LastSent = new();
+            /// <summary>ccp-bugs #1971: where each hardware-timed position output can be, so a move
+            /// gets the time its pace needs. A missing entry means "unknown".</summary>
+            public readonly Dictionary<(ActuatorType Type, int Index), MovePacer> Pacers = new();
         }
 
         private readonly struct Target
@@ -92,12 +93,98 @@ namespace ConditioningControlPanel.Services.Haptics
         /// added or removed, and the in-flight flag has to outlive that or two writes for the same
         /// toy could overlap across the rebuild.
         /// </summary>
-        private sealed class SendState
+        internal sealed class SendState
         {
             /// <summary>True while this device has a write on the wire.</summary>
             public bool InFlight;
             /// <summary>Newest target parked while <see cref="InFlight"/>; only the latest survives.</summary>
             public IReadOnlyList<ActuatorOutput>? Pending;
+            public long Epoch { get; private set; }
+            private bool _automatic;
+            private int _haltsOnWire;
+
+            public void Invalidate()
+            {
+                Epoch++;
+                Pending = null;
+                _automatic = false;
+            }
+
+            // Caller holds the provider lock. An automatic move can still be
+            // travelling after acknowledgement. Interrupt it on script takeover.
+            public bool TryBegin(IReadOnlyList<ActuatorOutput> outputs, Func<Task> interrupt)
+            {
+                var first = outputs[0];
+                var position = first.Type == ActuatorType.Position;
+                if (_automatic && position && first.Pace == 0) _ = interrupt();
+                if (InFlight || _haltsOnWire != 0)
+                {
+                    Park(outputs);
+                    return false;
+                }
+                if (position)
+                {
+                    Invalidate();   // a retry from an older hold cannot stop this move
+                    _automatic = first.Pace > 0;
+                }
+                InFlight = true;
+                Pending = null;
+                return true;
+            }
+
+            // Stop commands bypass a blocked move. A failed stop is retried only
+            // while the same device is still idle under this stop's ownership.
+            public async Task HaltAsync(object gate, Func<bool> current, Func<CancellationToken, Task> stop)
+            {
+                long epoch;
+                lock (gate)
+                {
+                    Invalidate();
+                    epoch = Epoch;
+                }
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    if (attempt != 0) await Task.Delay(150).ConfigureAwait(false);
+                    using var timeout = new CancellationTokenSource(WireTimeout);
+                    bool started = false;
+                    try
+                    {
+                        Task halt;
+                        lock (gate)
+                        {
+                            if (Epoch != epoch || !current()) return;
+                            _haltsOnWire++;
+                            started = true;
+                            halt = stop(timeout.Token);
+                        }
+                        await halt.ConfigureAwait(false);
+                        return;
+                    }
+                    catch (Exception ex) { Log.Debug(ex, "ButtplugProviderV2: position halt failed"); }
+                    finally
+                    {
+                        if (started) lock (gate) _haltsOnWire--;
+                    }
+                }
+            }
+
+            // A timed move is meaningful only on the tick that produced it. Never
+            // drain one later, when the layer, preview or script may have ended.
+            public void Park(IReadOnlyList<ActuatorOutput> newer)
+            {
+                foreach (var output in newer)
+                    if (output.Frame != null) output.Frame.Retry = true;
+                var levels = newer.Where(o => o.Type != ActuatorType.Position).ToArray();
+                if (levels.Length > 0) Pending = MergePending(Pending, levels);
+            }
+
+            public IReadOnlyList<ActuatorOutput>? TakePending(long epoch)
+            {
+                if (epoch != Epoch) return null;
+                var next = Pending;
+                Pending = null;
+                return next;
+            }
         }
 
         private readonly Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
@@ -286,6 +373,11 @@ namespace ConditioningControlPanel.Services.Haptics
             if (_disposed || outputs == null || outputs.Count == 0) return;
 
             var id = deviceId ?? "";
+            if (outputs[0].Hold)
+            {
+                await HaltPositionAsync(id).ConfigureAwait(false);
+                return;
+            }
             SendState state;
             long epoch;
             lock (_sync)
@@ -298,14 +390,8 @@ namespace ConditioningControlPanel.Services.Haptics
                 }
                 state = found;
 
-                if (state.InFlight)
-                {
-                    state.Pending = MergePending(state.Pending, outputs);
-                    return;                     // the in-flight call delivers it
-                }
-                state.InFlight = true;
-                state.Pending = null;           // our batch is newer than anything parked earlier
-                epoch = _stopEpoch;
+                if (!state.TryBegin(outputs, () => HaltPositionAsync(id))) return;
+                epoch = state.Epoch;
             }
 
             try
@@ -321,17 +407,14 @@ namespace ConditioningControlPanel.Services.Haptics
                     lock (_sync) { _entries.TryGetValue(id, out entry); }
                     if (entry == null) return;
 
-                    await SendBatchAsync(entry, batch, ct).ConfigureAwait(false);
+                    await SendBatchAsync(entry, batch, state, epoch, ct).ConfigureAwait(false);
 
                     if (_disposed || ct.IsCancellationRequested) return;
 
                     lock (_sync)
                     {
-                        var next = state.Pending;
-                        state.Pending = null;
-                        // An all-stop happened while we were on the wire: whatever was parked
-                        // before it must never be delivered after it.
-                        if (next == null || _stopEpoch != epoch) return;
+                        var next = state.TakePending(epoch);
+                        if (next == null) return;
                         batch = next;
                     }
                 }
@@ -350,9 +433,7 @@ namespace ConditioningControlPanel.Services.Haptics
         /// <summary>
         /// Fold a newer target batch over a parked one: the newer value wins for every actuator it
         /// mentions, and an actuator only the parked batch mentions is carried over. Straight
-        /// replacement would be wrong because the mixer's level tick and FunScript's position tick
-        /// are SEPARATE calls for the same device that touch disjoint actuators - one would silently
-        /// swallow the other. Both lists are actuator-count sized, so the nested scan is trivial.
+        /// replacement could lose a zero for another actuator. Positions are never parked.
         /// </summary>
         private static IReadOnlyList<ActuatorOutput> MergePending(
             IReadOnlyList<ActuatorOutput>? parked, IReadOnlyList<ActuatorOutput> newer)
@@ -376,7 +457,8 @@ namespace ConditioningControlPanel.Services.Haptics
         }
 
         /// <summary>One pass over a target batch. Caller holds the device's in-flight slot.</summary>
-        private async Task SendBatchAsync(Entry entry, IReadOnlyList<ActuatorOutput> outputs, CancellationToken ct)
+        private async Task SendBatchAsync(Entry entry, IReadOnlyList<ActuatorOutput> outputs,
+                                          SendState state, long epoch, CancellationToken ct)
         {
             foreach (var output in outputs)
             {
@@ -387,27 +469,73 @@ namespace ConditioningControlPanel.Services.Haptics
                 int steps;
                 lock (_sync)
                 {
+                    if (state.Epoch != epoch || ct.IsCancellationRequested) return;
                     if (!entry.Targets.TryGetValue(key, out target)) continue;
                     steps = Quantize(output.Intensity, target);
+                    if (output.Pace > 0 && (target.OutputType != OutputType.HwPositionWithDuration
+                        || !HapticMixer.IsStrokeOnly(entry.Device.Actuators)
+                        || steps > output.Intensity * target.Max + 1e-9)) continue;
                     // A hardware minimum must never turn a capped level into a stronger output.
                     if (output.Type is not ActuatorType.Position and not ActuatorType.Stroke
                         && steps > output.Intensity * target.Max + 1e-9) steps = 0;
                     if (entry.LastSent.TryGetValue(key, out var last) && last == steps) continue;
                 }
 
+                uint moveMs = 0;
+                MovePacer? pacer = null;
+                if (target.OutputType == OutputType.HwPositionWithDuration)
+                {
+                    // One output tick (or the toy's own message gap) as before, and longer when the
+                    // writer named a pace and the toy may stand further from the target than one
+                    // tick covers at that pace (ccp-bugs #1971).
+                    var floorMs = (int)Math.Max(entry.Native.MessageTimingGap, DefaultMoveDurationMs);
+                    lock (_sync)
+                    {
+                        if (!entry.Pacers.TryGetValue(key, out pacer)) entry.Pacers[key] = pacer = new MovePacer();
+                        moveMs = (uint)pacer.DurationFor(steps, target.Max, output.Pace, floorMs, Environment.TickCount64);
+                    }
+                }
+
                 try
                 {
-                    await WriteAsync(entry.Native, target, steps, ct).ConfigureAwait(false);
-                    lock (_sync) { entry.LastSent[key] = steps; }
+                    Task write;
+                    lock (_sync)
+                    {
+                        // Close the gap between taking a pending batch and putting
+                        // its next command on the wire. Never await inside _sync.
+                        if (state.Epoch != epoch || ct.IsCancellationRequested || _disposed)
+                        {
+                            pacer?.Forget();
+                            return;
+                        }
+                        write = WriteAsync(entry.Native, target, steps, moveMs, ct);
+                    }
+                    await write.ConfigureAwait(false);
+                    lock (_sync)
+                    {
+                        if (state.Epoch == epoch) { entry.LastSent[key] = steps; continue; }
+                        pacer?.Forget();
+                    }
+                    // A move already on the wire may have overtaken the halt.
+                    // The in-flight slot still excludes new commands to this device.
+                    if (output.Type == ActuatorType.Position)
+                    {
+                        if (HapticMixer.IsStrokeOnly(entry.Device.Actuators))
+                            await HaltPositionAsync(entry.Device.Id, entry.Native).ConfigureAwait(false);
+                        else await StopNativeAsync(entry.Native).ConfigureAwait(false);
+                    }
+                    return;
                 }
                 catch (OperationCanceledException)
                 {
+                    lock (_sync) { pacer?.Forget(); }   // it may never have left: the place is unknown
                     return;
                 }
                 catch (Exception ex)
                 {
                     // Device loss must never throw out of the mixer loop.
-                    lock (_sync) { entry.LastSent.Remove(key); }
+                    if (output.Frame != null) output.Frame.Retry = true;
+                    lock (_sync) { entry.LastSent.Remove(key); pacer?.Forget(); }
                     Log.Debug(ex, "ButtplugProviderV2: output write failed on {Device} {Type}#{Index}",
                         entry.Device.Name, output.Type, output.Index);
 
@@ -423,6 +551,33 @@ namespace ConditioningControlPanel.Services.Haptics
             }
         }
 
+        private Task HaltPositionAsync(string id, ButtplugClientDevice? expected = null)
+        {
+            lock (_sync)
+            {
+                if (!_entries.TryGetValue(id, out var entry) || !HapticMixer.IsStrokeOnly(entry.Device.Actuators)
+                    || (expected != null && !ReferenceEquals(expected, entry.Native))
+                    || !_sendStates.TryGetValue(id, out var state))
+                    return Task.CompletedTask;
+                entry.LastSent.Clear();
+                foreach (var pacer in entry.Pacers.Values) pacer.Halt(Environment.TickCount64);
+                return state.HaltAsync(_sync,
+                    () => !_disposed && _entries.TryGetValue(id, out var active)
+                        && ReferenceEquals(active.Native, entry.Native) && HapticMixer.IsStrokeOnly(active.Device.Actuators),
+                    ct => entry.Native.StopAsync(ct));
+            }
+        }
+
+        private static async Task StopNativeAsync(ButtplugClientDevice native)
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(WireTimeout);
+                await native.StopAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) { Log.Debug(ex, "ButtplugProviderV2: position halt failed"); }
+        }
+
         /// <summary>
         /// Immediate all-stop. Bypasses unchanged-send suppression (the cache is cleared so the
         /// next SetOutputsAsync re-sends), and is safe to call during shutdown - it never throws
@@ -430,12 +585,14 @@ namespace ConditioningControlPanel.Services.Haptics
         /// </summary>
         public async Task StopAllAsync()
         {
+            long stopAt;
             lock (_sync)
             {
-                foreach (var e in _entries.Values) e.LastSent.Clear();
+                // Every halt below counts from here, when the stop set out, however late its reply comes.
+                stopAt = Environment.TickCount64;
+                ForgetSentLocked(stopAt);
                 // Anything parked by a tick that lost the race must not out-live the stop.
-                _stopEpoch++;
-                foreach (var s in _sendStates.Values) s.Pending = null;
+                foreach (var s in _sendStates.Values) s.Invalidate();
             }
 
             var client = _client;
@@ -445,6 +602,9 @@ namespace ConditioningControlPanel.Services.Haptics
             {
                 using var cts = new CancellationTokenSource(WireTimeout);
                 await client.StopAllDevicesAsync(cts.Token).ConfigureAwait(false);
+                // Again once the stop has landed: a move written while it was on its way was cut
+                // short by it too.
+                lock (_sync) ForgetSentLocked(stopAt);
             }
             catch (Exception ex)
             {
@@ -461,6 +621,19 @@ namespace ConditioningControlPanel.Services.Haptics
                     }
                     catch { /* shutdown-safe */ }
                 }
+                lock (_sync) ForgetSentLocked(stopAt);
+            }
+        }
+
+        /// <summary>Caller holds <c>_sync</c>. A stop set out at <paramref name="stopAt"/>: the next
+        /// write is never suppressed as unchanged, and a position move under way was either cut short
+        /// or ran on, so the rest of it counts as slack for the next move (ccp-bugs #1971).</summary>
+        private void ForgetSentLocked(long stopAt)
+        {
+            foreach (var e in _entries.Values)
+            {
+                e.LastSent.Clear();
+                foreach (var pacer in e.Pacers.Values) pacer.Halt(stopAt);
             }
         }
 
@@ -528,15 +701,14 @@ namespace ConditioningControlPanel.Services.Haptics
             return Math.Clamp(steps, 0, target.Max);
         }
 
-        private static Task WriteAsync(ButtplugClientDevice device, in Target target, int steps, CancellationToken ct)
+        private static Task WriteAsync(ButtplugClientDevice device, in Target target, int steps, uint moveMs, CancellationToken ct)
         {
             DeviceOutputCommand cmd;
             if (target.OutputType == OutputType.HwPositionWithDuration)
             {
-                // Hardware-timed move: the mixer only supplies a target level, so we give the toy
-                // one output-loop tick (or its own message timing gap, whichever is longer) to get there.
-                var duration = Math.Max(device.MessageTimingGap, DefaultMoveDurationMs);
-                cmd = new DeviceOutputCommand(target.OutputType, PercentOrSteps.FromSteps(steps), duration);
+                // Hardware-timed move: the toy takes moveMs to get there. The caller sized it
+                // (MovePacer): one output-loop tick or the toy's own message gap at least.
+                cmd = new DeviceOutputCommand(target.OutputType, PercentOrSteps.FromSteps(steps), moveMs);
             }
             else
             {
@@ -630,6 +802,10 @@ namespace ConditioningControlPanel.Services.Haptics
                     entry.Device.IsConnected = true;
                     entry.Device.Actuators = BuildActuators(native, entry.Targets);
                     if (existing != null) entry.Device.BatteryPercent = existing.Device.BatteryPercent;
+                    // The same connected toy (another device came or went): it still stands where it stood.
+                    if (existing != null && ReferenceEquals(existing.Native, native))
+                        foreach (var kv in existing.Pacers) entry.Pacers[kv.Key] = kv.Value;
+                    else if (_sendStates.TryGetValue(id, out var stale)) stale.Invalidate();
 
                     kept[id] = entry;
                     byIndex[native.Index] = id;
@@ -670,7 +846,9 @@ namespace ConditioningControlPanel.Services.Haptics
             List<string>? dead = null;
             foreach (var kv in _sendStates)
             {
-                if (_entries.ContainsKey(kv.Key) || kv.Value.InFlight) continue;
+                if (_entries.ContainsKey(kv.Key)) continue;
+                kv.Value.Invalidate();
+                if (kv.Value.InFlight) continue;
                 (dead ??= new List<string>()).Add(kv.Key);
             }
             if (dead == null) return;
@@ -760,7 +938,11 @@ namespace ConditioningControlPanel.Services.Haptics
                     ordinals.TryGetValue(actuatorType, out var index);
                     ordinals[actuatorType] = index + 1;
 
-                    actuators.Add(new HapticActuator { Type = actuatorType, Index = index, Steps = max });
+                    actuators.Add(new HapticActuator
+                    {
+                        Type = actuatorType, Index = index, Steps = max,
+                        TimedMoves = outputType == OutputType.HwPositionWithDuration
+                    });
                     targets[(actuatorType, index)] = new Target(feature.FeatureIndex, outputType, min, max);
                 }
             }

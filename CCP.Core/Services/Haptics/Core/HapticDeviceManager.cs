@@ -290,7 +290,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             Nickname = d.Nickname,
             BatteryPercent = d.BatteryPercent,
             IsConnected = d.IsConnected,
-            Actuators = d.Actuators.Select(a => new HapticActuator { Type = a.Type, Index = a.Index, Steps = a.Steps }).ToList()
+            Actuators = d.Actuators.Select(a => new HapticActuator { Type = a.Type, Index = a.Index, Steps = a.Steps, TimedMoves = a.TimedMoves }).ToList()
         };
 
         private static string NormalizeName(string name)

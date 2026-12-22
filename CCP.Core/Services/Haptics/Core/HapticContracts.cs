@@ -36,6 +36,10 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// <summary>Native resolution (20 for Lovense vibe/rotate/thrust, 3 pump/depth, 100 position).
         /// Providers quantize 0..1 intensities to this and suppress unchanged sends.</summary>
         public int Steps { get; set; } = 20;
+        /// <summary>Position only: the toy runs each move over a time the provider gives it
+        /// (Buttplug's position with duration), so the provider can keep a move under a pace.
+        /// The mixer strokes a position-only toy only on such an output (ccp-bugs #1971).</summary>
+        public bool TimedMoves { get; set; }
     }
 
     /// <summary>User-assigned function of a toy; the routing matrix targets roles, not toys.</summary>
@@ -75,13 +79,31 @@ namespace ConditioningControlPanel.Services.Haptics.Core
     /// short-timeSec repeats — provider's choice, documented in the provider).</summary>
     public readonly struct ActuatorOutput
     {
-        public ActuatorOutput(ActuatorType type, int index, double intensity)
+        public ActuatorOutput(ActuatorType type, int index, double intensity, double pace = 0)
         {
-            Type = type; Index = index; Intensity = intensity;
+            Type = type; Index = index; Intensity = intensity; Pace = pace;
         }
+        // A timed move can outlast the event that requested it. An explicit stop holds
+        // the position, whereas a target of zero would move the device.
+        internal static ActuatorOutput HoldPosition(int index)
+            => new(ActuatorType.Position, index, 0) { Hold = true };
+        internal bool Hold { get; private init; }
+        // A busy provider can decline a script frame without queuing a position.
+        // Only a still-playing script may offer its current frame again.
+        internal ScriptFrame? Frame { get; init; }
         public ActuatorType Type { get; }
         public int Index { get; }
         public double Intensity { get; }  // 0..1, already trimmed/capped by the mixer
+        /// <summary>A position on a <see cref="HapticActuator.TimedMoves"/> output: the fastest this
+        /// move may run, in travels per second. The provider sizes the move for it from where the toy
+        /// can be (<see cref="MovePacer"/>). 0 = nobody paced it, and the provider gives it its
+        /// usual single tick (ccp-bugs #1971).</summary>
+        public double Pace { get; }
+    }
+
+    internal sealed class ScriptFrame
+    {
+        public volatile bool Retry;
     }
 
     public enum ToyEventKind
