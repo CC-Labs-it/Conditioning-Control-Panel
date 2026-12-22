@@ -132,13 +132,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 
         private void BuildBanners()
         {
-            _bannerHost.Children.Add(BuildBannerTile(NoneKey, Loc.Get("profile_customize_none"), null));
+            _bannerHost.Children.Add(BuildBannerTile(NoneKey, Loc.Get("profile_customize_none"), SceneBrush("bambi_arcade")));
 
             foreach (var banner in CosmeticsPool.Banners)
             {
-                // A banner whose art will not load is not offered at all - better than a tile that
-                // looks broken and equips to nothing. Thumbnails, not the card-sized decodes.
-                var art = ModArt.Banner(banner.Id, 256);
+                var art = SceneBrush(banner.Id);
                 if (art == null) continue;
                 _bannerHost.Children.Add(BuildBannerTile(banner.Id, banner.Name, art));
             }
@@ -149,7 +147,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         private Border BuildBannerTile(string key, string label, IBrush? art)
         {
             var content = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
-            content.Children.Add(new Border { Background = SceneBrush(key) ?? art });
+            content.Children.Add(new Border { Background = art });
             var caption = new TextBlock
             {
                 Text = label, FontSize = 12, FontWeight = FontWeight.SemiBold,
@@ -749,20 +747,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         }
 
         /// <summary>
-        /// Opens the Wardrobe editor on the SAME draft instance, exactly as WPF does — it edits the
-        /// transform fields in place and snapshots them on open, so its own Cancel is the undo and
-        /// this method has nothing to write back.
-        ///
-        /// Hands it the hero card's avatar and measured size, as WPF does (zero = the editor's
-        /// documented fallback stage).
+        /// Apply one placement edit on success. A title-bar close or Cancel discards every drag.
         /// </summary>
         private async void BtnArrange_Click()
         {
             try
             {
                 var portrait = _draft.AvatarId == null ? _editorAvatar : null;
-                if (await new WardrobeEditorDialog(_draft, portrait, _cardWidth, _cardHeight, _name, _level).ShowDialogSafe<bool>(this))
-                    RecordDraft();
+                var arranged = _draft.Clone();
+                if (!await new WardrobeEditorDialog(arranged, portrait, _cardWidth, _cardHeight, _name, _level).ShowDialogSafe<bool>(this))
+                    return;
+                _draft = arranged;
+                RecordDraft();
             }
             catch (Exception ex)
             {
