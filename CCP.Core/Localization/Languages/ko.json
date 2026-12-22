@@ -5271,6 +5271,7 @@
   "local_ai_space_fmt": "디스크 여유 공간이 {0} 필요해요.",
   "local_ai_basalt_driver_fmt": "Basalt 모델은 쓸 수 없어요: NVIDIA 드라이버 {0} 이상이 필요해요. 드라이버를 업데이트하고 PC를 다시 시작하세요.",
   "local_ai_basalt_system": "Basalt 모델은 쓸 수 없어요: 이 Linux 버전은 너무 오래됐어요. glibc 2.38 이상이 필요해요.",
+  "local_ai_basalt_untested": "RTX 50의 Basalt는 아직 직접 테스트하지 않았어요. 모델이 작동하지 않으면 ExLlamaV3 또는 llama.cpp 모델로 바꾸거나 Discord에 알려 주세요.",
   "local_ai_exl3_card": "ExLlamaV3 모델은 쓸 수 없어요: 이 그래픽카드는 너무 오래됐어요.",
   "local_ai_exl3_driver_fmt": "ExLlamaV3 모델은 쓸 수 없어요: NVIDIA 드라이버 {0} 이상이 필요해요. 드라이버를 업데이트하고 PC를 다시 시작하세요.",
   "local_ai_exl3_amd_untested": "AMD Linux의 ExLlamaV3는 아직 테스트되지 않았어요. 모델이 작동하지 않으면 llama.cpp 모델을 선택하거나 Discord에 알려 주세요.",

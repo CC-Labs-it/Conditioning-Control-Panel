@@ -95,6 +95,10 @@ public static class LocalModelCatalog
     //   Free RAM: experts + 3262 for the engine's two processes (measured with Qwen4) + 512 checkpoints + 2048 for CCP, video and
     //   the system, which the engine itself also refuses to touch.
     // Basalt, both points, from its Qwen4 guide: 17280 MiB of experts + 4608 fixed + 13 KiB per token (11.8 model, 1.2 drafter).
+    // Basalt offload (--expert-cache auto fills free - reserve; 64k KV +567 MiB displaces ~336 experts into RAM, so VRAM stays flat):
+    //   Fixed VRAM ~3973 MiB (3373 Basalt + 400 CUDA ctx + 200 WDDM margin); 10240 experts at 1.6877 MiB VRAM / 1.6914 MiB pinned RAM.
+    //   Free RAM: ramMib + 1206 pinned + 650 spares + 512 host/PLE + pin tracking + 2048 post-plan + 2048 reserve (~6730 to 6950 MiB).
+    //   Windows WDDM caps page-locked expert RAM at 45% of total RAM (14.4 GiB on 32 GB), so coldest experts on 8 GB cards fall back to mmap.
     // llama.cpp (FP16 KV, -fa on, SWA size 1536): calibrated from Castor E4B (3599 / 4413) and Nyx-RP-9B (5703 / 7287).
     //   Unmeasured Gemma 4 GGUFs (tied embeddings put weights on GPU): weights + FP16 KV (4 B/elem, SWA + full) + compute/Vulkan overhead.
     //   Starry Ocean 12B Q4_K_M: 7039 + 736 + 825 = 8600 MiB at 16k, +900 -> 9500 at 64k.
@@ -149,8 +153,10 @@ public static class LocalModelCatalog
         if (b.Files.Count == 0 || b.Files.Any(f => f is null || string.IsNullOrWhiteSpace(f.Path) || f.Bytes <= 0
             || (f.Sha256 != null && !IsHex(f.Sha256, 64)))) return "a file is missing or malformed";
         if (!Rising(b.Vram) || b.Vram.Any(p => p.RamMib != 0 || p.FreeRamMib != 0 || p.CpuExperts != 0)) return "vram needs two or more points, in rising order and without RAM";
-        if (b.Offload != null && b.Engine != LocalEngineKind.ExLlamaV3) return "only exllamav3 can offload";
-        if (b.Offload is { } offload && (offload.Any(o => o is null || o.CardGb <= 0 || !Rising(o.Vram) || o.Vram.Any(p => p.RamMib <= 0 || p.FreeRamMib < p.RamMib || p.CpuExperts <= 0))
+        if (b.Offload != null && b.Engine is not (LocalEngineKind.ExLlamaV3 or LocalEngineKind.Basalt)) return "only exllamav3 and basalt can offload";
+        if (b.Offload is { } offload && (offload.Any(o => o is null || o.CardGb <= 0 || !Rising(o.Vram)
+                || o.Vram.Any(p => p.RamMib <= 0 || p.FreeRamMib < p.RamMib
+                    || (b.Engine == LocalEngineKind.ExLlamaV3 ? p.CpuExperts <= 0 : p.CpuExperts != 0)))
             || offload.DistinctBy(o => o.CardGb).Count() != offload.Count)) return "an offload choice is malformed or its card size is used twice";
         return null;
     }

@@ -5271,6 +5271,7 @@
   "local_ai_space_fmt": "Precisa de {0} de espaço livre em disco.",
   "local_ai_basalt_driver_fmt": "Os modelos Basalt não são oferecidos: eles precisam do driver NVIDIA {0} ou mais recente. Atualize o driver e reinicie o PC.",
   "local_ai_basalt_system": "Os modelos Basalt não são oferecidos: esta versão do Linux é antiga demais para eles. Eles precisam da glibc 2.38 ou mais recente.",
+  "local_ai_basalt_untested": "O Basalt em placas RTX 50 ainda não foi testado por nós. Se um modelo não funcionar, troque para um modelo ExLlamaV3 ou llama.cpp ou avise no Discord.",
   "local_ai_exl3_card": "Os modelos ExLlamaV3 não são oferecidos: esta placa de vídeo é antiga demais para eles.",
   "local_ai_exl3_driver_fmt": "Os modelos ExLlamaV3 não são oferecidos: eles precisam do driver NVIDIA {0} ou mais recente. Atualize o driver e reinicie o PC.",
   "local_ai_exl3_amd_untested": "ExLlamaV3 no AMD Linux ainda não foi testado. Se um modelo não funcionar, escolha um modelo llama.cpp ou avise no Discord.",

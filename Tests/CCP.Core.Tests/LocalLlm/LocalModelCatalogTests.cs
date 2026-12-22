@@ -40,7 +40,7 @@ public sealed class LocalModelCatalogTests : IDisposable
         Assert.All(builds, b => Assert.Matches("^[0-9a-f]{40}$", b.Revision));
         Assert.All(builds.SelectMany(b => b.Files), f => Assert.NotNull(f.Sha256));
         Assert.Equal(5390342176, Shipped("castor-e4b-gguf").DownloadBytes);
-        Assert.Equal(["meromero-26b-exl3", "qwen4-35b-unbound-exl3"], builds.Where(b => b.Offload != null).Select(b => b.Id));
+        Assert.Equal(["meromero-26b-exl3", "qwen4-35b-unbound-exl3", "qwen4-35b-unbound-basalt"], builds.Where(b => b.Offload != null).Select(b => b.Id));
     }
 
     // Free on a real desktop: 7707 on this 8 GB laptop, 14848 on a 16 GB card. The 12 GB one takes as much as the 16 GB one.
@@ -138,6 +138,17 @@ public sealed class LocalModelCatalogTests : IDisposable
         $$"""{"cardGb":{{gb}},"vram":[{"context":100,"mib":1,"measured":false,{{first}}},{"context":200,"mib":1,"measured":true,{{second}}}]}""";
 
     private static string Exl3(string offload) => Build(engine: "\"exllamav3\"", offload: offload);
+    private static string Basalt(string offload) => Build(engine: "\"basalt\"", offload: offload);
+
+    [Fact]
+    public void BasaltOffloadRequiresZeroCpuExpertsWhileExLlamaV3RequiresPositive()
+    {
+        var basaltSplit = Split(first: "\"ramMib\":10,\"freeRamMib\":20", second: "\"ramMib\":30,\"freeRamMib\":40");
+        var parsed = Assert.Single(LocalModelCatalog.Parse(Catalog(Model("m", Basalt($"[{basaltSplit}]")))));
+        Assert.Equal(0, parsed.Builds[0].Offload![0].Vram[0].CpuExperts);
+        Assert.Empty(LocalModelCatalog.Parse(Catalog(Model("m", Basalt($"[{Split()}]")))));
+        Assert.Empty(LocalModelCatalog.Parse(Catalog(Model("m", Exl3($"[{basaltSplit}]")))));
+    }
 
     [Fact]
     public void AnOffloadChoiceHasItsOwnFiguresAtEveryContext()

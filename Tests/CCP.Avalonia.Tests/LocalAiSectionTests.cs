@@ -287,6 +287,35 @@ public sealed class LocalAiSectionTests : IDisposable
         return Task.CompletedTask;
     });
 
+    [Theory]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    public Task Rtx50WithBasaltShowsUntestedNoticeUnlessCudaProblemOrDisallowed(bool blackwell, bool basaltAllowed, bool hasCudaProblem, bool shown) => OnUi(async () =>
+    {
+        var manager = Manager(
+            new FakeEngine { Kind = LocalEngineKind.Basalt, Runs = basaltAllowed, Problem = hasCudaProblem ? new(CudaProblemKind.DriverTooOld, 580) : null },
+            new FakeEngine());
+        await manager.RefreshAsync();
+        var engines = basaltAllowed ? new[] { LocalEngineKind.Basalt, LocalEngineKind.ExLlamaV3, LocalEngineKind.LlamaCpp } : Nvidia;
+        var now = Base(engines: engines, budget: 7000) with
+        {
+            Hardware = new(HostOs.Linux, [Card with { Name = blackwell ? "RTX 5070" : "RTX 4080", IsBlackwell = blackwell }], 64000, 32000),
+        };
+        var section = new LocalAiSection(manager) { Read = _ => now };
+        var window = Show(section);
+        try
+        {
+            var note = Text(section, "CudaNote");
+            if (shown) Assert.Equal(Loc.Get("local_ai_basalt_untested"), note);
+            else if (hasCudaProblem) Assert.Equal(Loc.GetF("local_ai_basalt_driver_fmt", 580), note);
+            else Assert.Equal("", note);
+            Assert.Equal(shown || hasCudaProblem, Get<TextBlock>(section, "CudaNote").IsVisible);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public Task TheTermsShowOnlyWhereADownloadWouldAcceptThem() => OnUi(async () =>
     {
@@ -493,7 +522,7 @@ public sealed class LocalAiSectionTests : IDisposable
             Press(Key.Space, PhysicalKey.Space);
             Assert.True(Get<Expander>(section, "Others").IsExpanded);
             Press(Key.Tab, PhysicalKey.Tab);
-            Assert.Same(Rows(section, "OtherList")[0], window.FocusManager!.GetFocusedElement());
+            Assert.Same(Rows(section, "OtherList").First(r => r.IsEnabled), window.FocusManager!.GetFocusedElement());
         }
         finally { window.Close(); }
         return Task.CompletedTask;

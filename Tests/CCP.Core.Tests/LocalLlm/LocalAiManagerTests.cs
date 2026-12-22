@@ -958,6 +958,25 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         Assert.Equal(expected, manager.Snapshot().Recommended!.Build.Id);
     }
 
+    [Theory]
+    [InlineData(8, 7707, 24000, LocalBuildVerdict.Fits)]
+    [InlineData(8, 7707, 12000, LocalBuildVerdict.NotEnoughRam)]
+    [InlineData(12, 10760, 24000, LocalBuildVerdict.Fits)]
+    [InlineData(16, 14848, 24000, LocalBuildVerdict.Fits)]
+    public async Task Rtx_50_offers_basalt_offload_tiers_when_ram_fits(int cardGb, int freeVram, long freeRam, LocalBuildVerdict expected)
+    {
+        _pc.Card = new(GpuVendor.Nvidia, "RTX 50", cardGb * 1024, freeVram, true, false, 0) { DeviceId = 0x2d58, DriverMajor = 590, DriverVersion = new(590, 0, 0) };
+        _pc.Glibc = new(2, 38);
+        _pc.Ram = freeRam;
+        var http = new HttpClient(_net);
+        var enginesRoot = Path.Combine(_root, "engines");
+        var manager = new LocalAiManager([new BasaltEngine(http, enginesRoot), new ExLlamaV3Engine(http, enginesRoot), new LlamaCppEngine(http, enginesRoot)],
+            LocalModelCatalog.Models, _pc, new EngineSupervisor(_host, http), http, () => _read(), () => _save(), _root, () => true);
+        _all.Add(manager);
+        await manager.RefreshAsync();
+        Assert.Equal(expected, manager.Snapshot().Options.Single(o => o.Id == $"qwen4-35b-unbound-basalt@{cardGb}").Verdict);
+    }
+
     private sealed class FakePc : IHardwareProbe
     {
         public volatile int Reads;

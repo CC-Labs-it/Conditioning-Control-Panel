@@ -166,6 +166,20 @@
             { "context": 16384, "mib": 22096, "measured": false },
             { "context": 65536, "mib": 22720, "measured": false }
           ],
+          "offload": [
+            { "cardGb": 8, "vram": [
+              { "context": 16384, "mib": 6350, "measured": false, "ramMib": 15128, "freeRamMib": 22063 },
+              { "context": 65536, "mib": 6350, "measured": false, "ramMib": 15696, "freeRamMib": 22647 }
+            ] },
+            { "cardGb": 12, "vram": [
+              { "context": 16384, "mib": 9600, "measured": false, "ramMib": 11870, "freeRamMib": 18715 },
+              { "context": 65536, "mib": 9600, "measured": false, "ramMib": 12440, "freeRamMib": 19301 }
+            ] },
+            { "cardGb": 16, "vram": [
+              { "context": 16384, "mib": 13700, "measured": false, "ramMib": 7762, "freeRamMib": 14493 },
+              { "context": 65536, "mib": 13700, "measured": false, "ramMib": 8330, "freeRamMib": 15076 }
+            ] }
+          ],
           "files": [
             { "path": "Qwen4-35B-A3B-Unbound-NVFP4.basalt", "bytes": 34384265959, "sha256": "68ac06616b077ab8672b28d4c258fc2a2562acf55e62c54cfa10f2e6d1c8c2b8" }
           ]

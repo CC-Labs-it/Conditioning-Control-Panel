@@ -167,6 +167,9 @@ public partial class LocalAiSection : UserControl
             if (now.Hardware is { Os: HostOs.Linux } && gpu?.Vendor == GpuVendor.Amd
                 && now.Options.Any(o => o.Build.Engine == LocalEngineKind.ExLlamaV3 && o.Verdict != LocalBuildVerdict.EngineNotAllowed))
                 notes.Add(Loc.Get("local_ai_exl3_amd_untested"));
+            if (notes.All(n => n == null) && gpu is { Vendor: GpuVendor.Nvidia, IsBlackwell: true }
+                && now.Options.Any(o => o.Build.Engine == LocalEngineKind.Basalt && o.Verdict != LocalBuildVerdict.EngineNotAllowed))
+                notes.Add(Loc.Get("local_ai_basalt_untested"));
             CudaNote.Text = string.Join("\n", notes.OfType<string>());
             CudaNote.IsVisible = CudaNote.Text.Length > 0;
             var usable = now.Hardware != null && !NoEngine(now);
