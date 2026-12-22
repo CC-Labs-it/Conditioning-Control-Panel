@@ -33,9 +33,10 @@ public partial class PromoCardWindow
     private void DrawYearOne(YearOnePresent p)
     {
         TagText.Text = Loc.Get("year_one_card_tag");
-        (TagStamp.VerticalAlignment, TagStamp.Margin) = (VerticalAlignment.Top, new Thickness(16, 22, 0, 0));
+        // Keep the stamp and close button above the date range in every language.
+        (TagStamp.VerticalAlignment, TagStamp.Margin) = (VerticalAlignment.Top, new Thickness(16, 13, 0, 0));
         HookText.Inlines?.Clear();
-        (HookText.Text, HookText.FontSize, HookText.LineHeight, HookText.Margin) = (Loc.Get("year_one_card_dates"), 25, 30, new Thickness(8, 4, 8, 0));
+        (HookText.Text, HookText.FontSize, HookText.LineHeight, HookText.Margin) = (Loc.Get("year_one_card_dates"), 25, 30, new Thickness(8, 30, 8, 0));
         MessageText.Text = string.Empty;
         MessageText.Inlines = new InlineCollection { new Run(Loc.Get("year_one_card_line1")), new LineBreak(), new Run(Loc.Get("year_one_card_line2")), new LineBreak(), new Run(Loc.Get("year_one_card_signed")) { FontStyle = FontStyle.Italic } };
         if (_emi != null && _emi.Parent == HeroBox) { HeroBox.Children.Remove(_emi); HeroBox.Children.Add(new LayoutTransformControl { LayoutTransform = new ScaleTransform(0.58, 0.58), Child = _emi }); (HeroBox.Width, HeroBox.Height) = (EmiWidth * 0.58, EmiWidth * 869 / 859 * 0.58); }

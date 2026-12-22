@@ -175,6 +175,11 @@ public sealed class YearOneCardTests
             .Select(i => i.Source).OfType<global::Avalonia.Media.Imaging.WriteableBitmap>(),
             b => b.PixelSize.Height > b.PixelSize.Width);
         Assert.Equal(new Vector(96, 96), deck.Dpi);
+        var dates = card.FindControl<TextBlock>("HookText")!;
+        var stamp = card.FindControl<Border>("TagStamp")!;
+        var start = dates.TranslatePoint(default, card)!.Value.Y;
+        var bottom = stamp.TranslatePoint(new Point(0, stamp.Bounds.Height), card)!.Value.Y;
+        Assert.True(start > bottom, $"Date row starts at {start}, stamp ends at {bottom}");
         if (Environment.GetEnvironmentVariable("CCP_PROOF_SHOTS") is { Length: > 0 } dir)
         {
             // Advance the headless compositor past the entrance and staggered row fades.
