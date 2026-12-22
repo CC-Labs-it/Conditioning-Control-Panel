@@ -3,17 +3,21 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Tours;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 using ConditioningControlPanel.Avalonia.Views.Windows.WelcomeShow;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.EmiDesk;
@@ -42,6 +46,53 @@ public sealed class EmiBookNavigationTests : IDisposable
 
     private static void Click(EmiBookWindow book, string name) =>
         book.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    [Fact]
+    public Task TheCompanionCardAndItsCallbackHelpNameLocalAiInEveryLanguage() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var language = LocalizationManager.Instance.CurrentLanguage;
+        try
+        {
+            var card = EmiBookCards.All.Single(c => c.Id == "companion");
+            foreach (var code in new[] { "en", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "zh-CN" })
+            {
+                LocalizationManager.Instance.SetLanguage(code);
+                var nudges = AvaloniaEmiBookCards.Nudges(card).ToList();
+                Assert.Equal(card.Nudges.SkipLast(1), nudges.SkipLast(1));
+                Assert.Equal(Loc.Get("emi_book_companion_nudge4_local"), nudges[3]);
+                var shared = HelpContentService.GetContent("GetBackToMe").Tips;
+                var tips = MainShellWindow.BuildGetBackToMeHelpContent().Tips;
+                Assert.Equal(shared.Count, tips.Count);
+                Assert.Equal([Loc.Get("help_get_back_to_me_cost")], tips.Except(shared));
+                foreach (var text in new[] { nudges[3], tips[2] })
+                {
+                    Assert.DoesNotContain("Ollama", text);
+                    Assert.DoesNotContain("_", text);   // a missing key shows its name
+                }
+                // The WPF app still uses Ollama and shows these.
+                Assert.Contains("Ollama", card.Nudges[3]);
+                Assert.Contains("Ollama", shared[2]);
+            }
+            var book = new EmiBookWindow();
+            try
+            {
+                Click(book, "Tab" + card.Tab);
+                var rail = book.FindControl<StackPanel>("Rail")!;
+                rail.Children.OfType<Button>().Single(b => Equals(ToolTip.GetTip(b), card.Title)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal("companion", book.Painter!.Id);
+                Assert.DoesNotContain(book.FindControl<StackPanel>("Nudges")!.GetLogicalDescendants().OfType<TextBlock>(),
+                    t => (t.Inlines is { Count: > 0 } runs ? string.Concat(runs.OfType<Run>().Select(r => r.Text)) : t.Text)?.Contains("Ollama") == true);
+            }
+            finally { book.Close(); }
+            var help = new Button { Name = "HelpBtnGetBackToMe" };
+            MainShellWindow.AttachHelpButton(help);
+            Assert.Equal("GetBackToMe", HelpPopover.SectionOf(help));
+            HelpPopover.Clear(help);
+        }
+        finally { LocalizationManager.Instance.SetLanguage(language); }
+        return Task.CompletedTask;
+    });
 
     [Fact]
     public Task RailNamesEveryCardAndDrawsDistinctPixelGlyphsWithEmbeddedFonts() => AvaloniaTestDispatcher.RunAsync(() =>

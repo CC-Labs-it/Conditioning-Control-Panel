@@ -13,7 +13,7 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 public sealed class BasaltEngine(HttpClient http, string root) : PinnedEngine(http, root, "basalt-packages.json")
 {
     private const string Release = "basalt-v0.10.0";
-    private static readonly Version MinGlibc = new(2, 38), FixedDriver615 = new(615, 71, 9);
+    private static readonly Version MinGlibc = new(2, 38), MinLinuxDriver = new(580, 95, 5), FixedDriver615 = new(615, 71, 9);
 
     public override LocalEngineKind Kind => LocalEngineKind.Basalt;
 
@@ -28,6 +28,7 @@ public sealed class BasaltEngine(HttpClient http, string root) : PinnedEngine(ht
     public override CudaProblem? CudaProblem(HardwareReport pc) =>
         pc.Gpus.FirstOrDefault() is not { } gpu || !IsFor(gpu) ? null
         : base.CudaProblem(pc) is { } problem ? problem
+        : pc.Os == HostOs.Linux && gpu.DriverVersion is { } version && version < MinLinuxDriver ? new(CudaProblemKind.DriverTooOld, 580, "580.95.05")
         // Every reply loops without end on these.
         : pc.Os == HostOs.Linux && gpu.DriverVersion is { Major: 615 } driver && driver < FixedDriver615 ? new(CudaProblemKind.DriverTooOld, 615, "615.71.09")
         : pc.Glibc is { } glibc && glibc < MinGlibc ? new(CudaProblemKind.SystemTooOld)

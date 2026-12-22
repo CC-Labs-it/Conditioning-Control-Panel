@@ -757,7 +757,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
                 _nudges.Children.Clear();
                 int n = 0;
-                foreach (var nudge in card.Nudges)
+                foreach (var nudge in AvaloniaEmiBookCards.Nudges(card))
                 {
                     if (n++ >= MaxNudges) break;
                     _nudges.Children.Add(NudgeRow(nudge));

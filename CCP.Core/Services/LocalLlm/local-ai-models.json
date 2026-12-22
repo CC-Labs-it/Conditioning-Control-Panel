@@ -97,16 +97,16 @@
           ],
           "offload": [
             { "cardGb": 8, "vram": [
-              { "context": 16384, "mib": 6454, "measured": true, "ramMib": 10989, "freeRamMib": 16811, "cpuExperts": 207 },
-              { "context": 65536, "mib": 6472, "measured": false, "ramMib": 11945, "freeRamMib": 17767, "cpuExperts": 225 }
+              { "context": 16384, "mib": 6298, "measured": true, "ramMib": 11255, "freeRamMib": 17077, "cpuExperts": 212 },
+              { "context": 65536, "mib": 6318, "measured": true, "ramMib": 11945, "freeRamMib": 17767, "cpuExperts": 225 }
             ] },
             { "cardGb": 12, "vram": [
-              { "context": 16384, "mib": 9688, "measured": false, "ramMib": 7910, "freeRamMib": 13732, "cpuExperts": 149 },
-              { "context": 65536, "mib": 9705, "measured": false, "ramMib": 8707, "freeRamMib": 14529, "cpuExperts": 164 }
+              { "context": 16384, "mib": 9584, "measured": false, "ramMib": 7963, "freeRamMib": 13785, "cpuExperts": 150 },
+              { "context": 65536, "mib": 9710, "measured": false, "ramMib": 8547, "freeRamMib": 14369, "cpuExperts": 161 }
             ] },
             { "cardGb": 16, "vram": [
-              { "context": 16384, "mib": 13716, "measured": false, "ramMib": 3876, "freeRamMib": 9698, "cpuExperts": 73 },
-              { "context": 65536, "mib": 13733, "measured": false, "ramMib": 4672, "freeRamMib": 10494, "cpuExperts": 88 }
+              { "context": 16384, "mib": 13665, "measured": false, "ramMib": 3876, "freeRamMib": 9698, "cpuExperts": 73 },
+              { "context": 65536, "mib": 13791, "measured": false, "ramMib": 4460, "freeRamMib": 10282, "cpuExperts": 84 }
             ] }
           ],
           "files": [

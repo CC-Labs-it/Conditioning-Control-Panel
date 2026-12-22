@@ -91,10 +91,15 @@ public sealed class BasaltEngineTests : IDisposable
     [InlineData(HostOs.Linux, "615.71.05", "615.71.09")]   // every reply loops
     [InlineData(HostOs.Linux, "615.71.09", null)]
     [InlineData(HostOs.Windows, "615.71", null)]
-    public void The_broken_615_drivers_are_refused_on_linux(HostOs os, string driver, string? needs)
+    [InlineData(HostOs.Linux, "580.95.04", "580.95.05")]   // older than its Linux minimum
+    [InlineData(HostOs.Linux, "580.95.05", null)]
+    [InlineData(HostOs.Linux, "579.99.01", "580")]
+    [InlineData(HostOs.Windows, "580.88", null)]
+    public void Drivers_it_does_not_run_on_are_refused_on_linux(HostOs os, string driver, string? needs)
     {
-        var pc = Report(os, driver: 615, glibc: null);
-        pc = pc with { Gpus = [pc.Gpus[0] with { DriverVersion = Version.Parse(driver) }] };
+        var version = Version.Parse(driver);
+        var pc = Report(os, driver: version.Major, glibc: null);
+        pc = pc with { Gpus = [pc.Gpus[0] with { DriverVersion = version }] };
         Assert.Equal(needs, Shipped().CudaProblem(pc)?.DriverDisplay);
         Assert.Equal(needs != null, Shipped().PackagesFor(pc) == null);
     }
