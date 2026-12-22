@@ -200,6 +200,18 @@ public sealed class LocalStressTestTests : IDisposable
     }
 
     [Fact]
+    public async Task ThePageGetsTheResultsAtEveryContextOfTheChoicesThatStillExist()
+    {
+        await Run(Test(), context: 65536);
+        await Run(Test(), context: 16384);
+        await Run(Test(), Option("gone"));
+        var test = Test();
+        Assert.Equal([("b", 16384), ("b", 65536)], test.Results(_pc.Report, [B, Option("other")]).Select(r => (r.Build, r.Context)));
+        Assert.Empty(test.Results(_pc.Report, [Option("b", "newer")]));
+        Assert.Empty(test.Results(_pc.Report with { TotalRamMib = 16000 }, [B]));
+    }
+
+    [Fact]
     public async Task AResultDoesNotCarryOverToAChangedModelOrSplit()
     {
         var tested = Option("b", card: 8);

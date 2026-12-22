@@ -792,6 +792,28 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         Assert.DoesNotContain("secret", File.ReadAllText(Path.Combine(_root, "local-ai-stress.json")));
     }
 
+    [Fact]
+    public async Task ABadResultDoesNotSwitchTheModelOfSomeoneWhoNeverChose()
+    {
+        Install("big");
+        Install("small");
+        var manager = Create();
+        (manager.StressTest.StepTime, manager.StressTest.SampleInterval) = (TimeSpan.Zero, TimeSpan.FromMilliseconds(5));
+        manager.Start();
+        await Ready(manager);
+        Assert.Null(_settings.CompanionPrompt.LocalAiBuild);
+        await manager.StressAsync(new Load { Frames = new(50, 50) }).WaitAsync(Patience);
+        await manager.RefreshAsync();
+        manager.SettingsChanged();
+        await Task.Delay(300);
+        var now = manager.Snapshot();
+        Assert.Equal(("small", "big", "big"), (now.Recommended!.Id, now.Selected!.Id, _settings.CompanionPrompt.LocalAiBuild));
+        Assert.Equal(1, _host.All.Count);   // no restart either
+        Assert.Equal(("big", true), (Assert.Single(now.Stress!.Results!).Build, now.Stress.Results![0].DropsFrames));
+        Assert.Equal(now.Hardware!.AvailableRamMib, now.FreeRamMib);
+        Assert.Equal(12000, now.FreeVramMib);   // the 9000 it holds counts as free
+    }
+
     [Theory, InlineData("panic"), InlineData("cancel"), InlineData("model"), InlineData("exit")]
     public async Task WhateverStopsATestTakesTheLoadDownAndIsNoCrash(string how)
     {
