@@ -5273,6 +5273,7 @@
   "local_ai_basalt_system": "Basalt-Modelle werden nicht angeboten: Diese Linux-Version ist zu alt dafür. Sie brauchen glibc 2.38 oder neuer.",
   "local_ai_exl3_card": "ExLlamaV3-Modelle werden nicht angeboten: Diese Grafikkarte ist zu alt dafür.",
   "local_ai_exl3_driver_fmt": "ExLlamaV3-Modelle werden nicht angeboten: Sie brauchen den NVIDIA-Treiber {0} oder neuer. Aktualisiere den Treiber und starte den PC neu.",
+  "local_ai_exl3_amd_untested": "ExLlamaV3 unter AMD Linux ist ungetestet. Falls ein Modell nicht startet, wähle ein llama.cpp Modell oder melde es auf Discord.",
   "local_ai_llama_card": "llama.cpp-Modelle laufen hier über Vulkan, weil diese Grafikkarte zu alt für CUDA ist.",
   "local_ai_llama_driver_fmt": "llama.cpp-Modelle laufen vorerst über Vulkan. Mit dem NVIDIA-Treiber {0} oder neuer nutzen sie CUDA.",
   "local_ai_terms": "Dieser Download enthält Software von NVIDIA. Mit dem Herunterladen akzeptierst du die Bedingungen von NVIDIA. Dafür musst du volljährig sein.",

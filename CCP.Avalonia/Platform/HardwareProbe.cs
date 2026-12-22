@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -32,7 +33,15 @@ internal sealed class HardwareProbe : IHardwareProbe
                 cards = FromSysfs(
                     () => Directory.EnumerateDirectories("/sys/class/drm").Select(Path.GetFileName).OfType<string>(),
                     (card, file) => ReadText($"/sys/class/drm/{card}/device/{file}"),
-                    ReadText("/usr/share/libdrm/amdgpu.ids"));
+                    ReadText("/usr/share/libdrm/amdgpu.ids"),
+                    () => File.Exists("/dev/kfd"),
+                    () => Directory.Exists("/sys/class/kfd/kfd/topology/nodes")
+                        ? Directory.EnumerateDirectories("/sys/class/kfd/kfd/topology/nodes").Select(Path.GetFileName).OfType<string>()
+                        : Array.Empty<string>(),
+                    node => ReadText($"/sys/class/kfd/kfd/topology/nodes/{node}/properties"),
+                    card => Directory.Exists($"/sys/class/drm/{card}/device/drm")
+                        ? Directory.EnumerateDirectories($"/sys/class/drm/{card}/device/drm").Select(Path.GetFileName).OfType<string>()
+                        : Array.Empty<string>());
         }
         catch (Exception ex) { Log.Warning(ex, "Local AI: graphics card list unavailable"); }
 
@@ -114,18 +123,115 @@ internal sealed class HardwareProbe : IHardwareProbe
             .ToList();
 
     internal static IReadOnlyList<GpuInfo> FromSysfs(
-        Func<IEnumerable<string>> listCards, Func<string, string, string?> read, string? amdNames) =>
-        RenderBudget.ReadLinuxGpus(listCards, read).Where(g => !g.IsVirtual).Select(g =>
+        Func<IEnumerable<string>> listCards, Func<string, string, string?> read, string? amdNames,
+        Func<bool>? hasKfd = null, Func<IEnumerable<string>>? listKfdNodes = null, Func<string, string?>? readKfdNode = null,
+        Func<string, IEnumerable<string>>? listDrmChildren = null)
+    {
+        var kfdNodes = hasKfd?.Invoke() == true && listKfdNodes != null && readKfdNode != null
+            ? ReadKfdNodes(listKfdNodes, readKfdNode) : Array.Empty<KfdNode>();
+        return RenderBudget.ReadLinuxGpus(listCards, read).Where(g => !g.IsVirtual).Select(g =>
         {
             // Only amdgpu publishes these two files; other drivers leave both sizes unknown.
             var total = Bytes(read(g.CardName, "mem_info_vram_total"));
             var used = Bytes(read(g.CardName, "mem_info_vram_used"));
             var name = g.VendorId == 0x1002
                 ? AmdName(amdNames, g.DeviceId, RenderBudget.ParseHexId(read(g.CardName, "revision"))) : null;
-            return Card(g, name, total / Mib, total is { } t && used is { } u ? Math.Max(0, t - u) / Mib : null);
+            var kfd = MatchKfd(g, kfdNodes, read, listDrmChildren);
+            return Card(g, name, total / Mib, total is { } t && used is { } u ? Math.Max(0, t - u) / Mib : null, kfd?.Index, kfd?.GfxTarget);
         }).ToList();
+    }
 
-    private static GpuInfo Card(RenderBudget.LinuxGpuDevice gpu, string? name, long? totalMib, long? freeMib)
+    private sealed record KfdNode(int Index, string? GfxTarget, uint? Domain, uint? LocationId, uint? VendorId, uint? DeviceId, uint? DrmRenderMinor);
+
+    /// <summary>Decodes KFD <c>gfx_target_version</c> decimal integer (e.g. 90010 to gfx90a, 110000 to gfx1100).</summary>
+    internal static string? DecodeGfxTarget(uint gtv)
+    {
+        if (gtv == 0) return null;
+        uint major = gtv / 10000, minor = (gtv / 100) % 100, stepping = gtv % 100;
+        return major == 0 || minor > 15 || stepping > 15 ? null : $"gfx{major}{minor:x}{stepping:x}";
+    }
+
+    private static IReadOnlyList<KfdNode> ReadKfdNodes(Func<IEnumerable<string>> listNodes, Func<string, string?> readNode)
+    {
+        var result = new List<KfdNode>();
+        var kfdIndex = 0;
+        try
+        {
+            // ROCR-Runtime walks topology nodes in numeric order and assigns GPU ordinals to nodes with simd_count > 0.
+            var sorted = listNodes()
+                .Select(name => int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var num) ? (Name: name, Num: num) : ((string Name, int Num)?)null)
+                .OfType<(string Name, int Num)>()
+                .OrderBy(x => x.Num);
+            foreach (var (name, _) in sorted)
+            {
+                var props = ParseKfdProperties(readNode(name));
+                if (!props.TryGetValue("simd_count", out var simd) || simd == 0) continue;
+                uint? Prop(string key) => props.TryGetValue(key, out var val) ? val : null;
+                result.Add(new(kfdIndex++,
+                    Prop("gfx_target_version") is { } gtv ? DecodeGfxTarget(gtv) : null,
+                    Prop("domain"), Prop("location_id"), Prop("vendor_id"), Prop("device_id"), Prop("drm_render_minor")));
+            }
+        }
+        catch (Exception ex) { Log.Debug("Local AI: KFD topology unavailable: {Error}", ex.Message); }
+        return result;
+    }
+
+    private static Dictionary<string, uint> ParseKfdProperties(string? text)
+    {
+        var map = new Dictionary<string, uint>(StringComparer.Ordinal);
+        foreach (var line in (text ?? "").Split('\n'))
+        {
+            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var value))
+                map[parts[0]] = value;
+        }
+        return map;
+    }
+
+    private static (uint Domain, uint LocationId)? ParsePciSlot(string? uevent)
+    {
+        foreach (var raw in (uevent ?? "").Split('\n'))
+        {
+            var line = raw.Trim();
+            if (!line.StartsWith("PCI_SLOT_NAME=", StringComparison.Ordinal)) continue;
+            var slot = line["PCI_SLOT_NAME=".Length..].Trim();
+            var colons = slot.Split(':');
+            if (colons.Length != 3) return null;
+            var dot = colons[2].Split('.');
+            if (dot.Length != 2) return null;
+            if (!uint.TryParse(colons[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var domain)
+                || !uint.TryParse(colons[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var bus)
+                || !uint.TryParse(dot[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var dev)
+                || !uint.TryParse(dot[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var func)
+                || bus > 0xff || dev > 0x1f || func > 0x7) return null;
+            return (domain, (bus << 8) | ((dev & 0x1fu) << 3) | (func & 0x7u));
+        }
+        return null;
+    }
+
+    private static KfdNode? MatchKfd(RenderBudget.LinuxGpuDevice gpu, IReadOnlyList<KfdNode> kfdNodes,
+        Func<string, string, string?> read, Func<string, IEnumerable<string>>? listDrmChildren)
+    {
+        if (gpu.VendorId != 0x1002 || kfdNodes.Count == 0) return null;
+        if (ParsePciSlot(read(gpu.CardName, "uevent")) is { } pci)
+        {
+            if (kfdNodes.FirstOrDefault(n => n.Domain == pci.Domain && n.LocationId == pci.LocationId) is { } byPci) return byPci;
+            if (kfdNodes.Any(n => n.LocationId != null)) return null;
+        }
+        if (listDrmChildren != null)
+        {
+            HashSet<string>? children = null;
+            try { children = listDrmChildren(gpu.CardName).ToHashSet(StringComparer.Ordinal); }
+            catch { }
+            if (children is { Count: > 0 }
+                && kfdNodes.FirstOrDefault(n => n.DrmRenderMinor is > 0 and var minor && children.Contains($"renderD{minor}")) is { } byRender)
+                return byRender;
+        }
+        var byId = kfdNodes.Where(n => n.VendorId == gpu.VendorId && n.DeviceId == gpu.DeviceId).ToList();
+        return byId.Count == 1 ? byId[0] : null;
+    }
+
+    private static GpuInfo Card(RenderBudget.LinuxGpuDevice gpu, string? name, long? totalMib, long? freeMib, int? index = null, string? gfxTarget = null)
     {
         var vendor = gpu.VendorId switch
         {
@@ -140,7 +246,7 @@ internal sealed class HardwareProbe : IHardwareProbe
                 GpuVendor.Amd => !GlassroadHostRules.IsDiscreteGpu(gpu) || IsOtherAmdApu(gpu.DeviceId),
                 GpuVendor.Intel => !GlassroadHostRules.IsDiscreteGpu(gpu) && !IsOtherIntelCard(gpu.DeviceId),
                 _ => !GlassroadHostRules.IsDiscreteGpu(gpu),
-            }) { DeviceId = gpu.DeviceId };
+            }, index) { DeviceId = gpu.DeviceId, GfxTarget = gfxTarget };
     }
 
     // Ids missing from GlassroadHostRules; adding them there would change the game's quality tier.

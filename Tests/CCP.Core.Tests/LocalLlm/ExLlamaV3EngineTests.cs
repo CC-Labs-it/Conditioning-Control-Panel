@@ -27,7 +27,8 @@ public sealed class ExLlamaV3EngineTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, true);
 
-    private static HardwareReport Report(HostOs os, GpuVendor gpu) => new(os, [new GpuInfo(gpu, "card", 8192, 8192, false, false)], null, null);
+    private static HardwareReport Report(HostOs os, GpuVendor gpu, string? gfxTarget = null, int? index = null) =>
+        new(os, [new GpuInfo(gpu, "card", 8192, 8192, false, false, index) { GfxTarget = gfxTarget }], null, null);
 
     private ExLlamaV3Engine Shipped() => new(new HttpClient(_server), _dir);
 
@@ -73,7 +74,7 @@ public sealed class ExLlamaV3EngineTests : IDisposable
             {
                 Assert.Matches("^[0-9a-f]{64}$", p.Sha256);
                 Assert.True(p.Size > 0);
-                Assert.Matches("^https://(files\\.pythonhosted\\.org/packages|download\\.pytorch\\.org/whl|github\\.com/(astral-sh|theroyallab|turboderp-org))/", p.Url);
+                Assert.Matches("^https://(files\\.pythonhosted\\.org/packages|download\\.pytorch\\.org/whl|stable\\.repo\\.amd\\.com/rocm/(pytorch|core)/whl-next|github\\.com/(astral-sh|theroyallab|turboderp-org))/", p.Url);
             });
             Assert.Equal(packages.Count, packages.Select(p => p.Path).Distinct().Count());
             Assert.InRange(packages.Sum(p => p.Size), 2_000_000_000, 3_500_000_000);
@@ -86,11 +87,53 @@ public sealed class ExLlamaV3EngineTests : IDisposable
     }
 
     [Fact]
+    public void Every_amd_linux_rdna_target_is_pinned_lean_and_terms_free()
+    {
+        string[] targets =
+        [
+            "gfx1010", "gfx1011", "gfx1012",
+            "gfx1030", "gfx1031", "gfx1032", "gfx1033", "gfx1034", "gfx1035", "gfx1036",
+            "gfx1100", "gfx1101", "gfx1102", "gfx1103",
+            "gfx1150", "gfx1151", "gfx1152", "gfx1153",
+            "gfx1200", "gfx1201",
+        ];
+        foreach (var gfx in targets)
+        {
+            var pc = Report(HostOs.Linux, GpuVendor.Amd, gfx);
+            var packages = Shipped().PackagesFor(pc)!;
+            Assert.NotNull(packages);
+            Assert.All(packages, p =>
+            {
+                Assert.Matches("^[0-9a-f]{64}$", p.Sha256);
+                Assert.True(p.Size > 0);
+                Assert.Null(p.Terms);
+                Assert.Matches("^https://(files\\.pythonhosted\\.org/packages|stable\\.repo\\.amd\\.com/rocm/(pytorch|core)/whl-next|github\\.com/(astral-sh|theroyallab|turboderp-org))/", p.Url);
+            });
+            Assert.Equal(packages.Count, packages.Select(p => p.Path).Distinct().Count());
+            Assert.InRange(packages.Sum(p => p.Size), 1_500_000_000, 2_150_000_000);
+            Assert.InRange(Shipped().UnpackedBytes(pc), 5_900_000_000, 6_900_000_000);
+            Assert.Contains(packages, p => p.Path == "rocm-10.0.0.tar.gz");
+            Assert.Contains(packages, p => p.Url.Contains(Tabby.Split('-')[1]));
+            Assert.Contains(packages, p => p.Path.Contains(gfx));
+        }
+    }
+
+    [Fact]
     public void Other_cards_get_nothing()
     {
-        Assert.Null(Shipped().PackagesFor(Report(HostOs.Linux, GpuVendor.Amd)));
-        Assert.Null(Shipped().PackagesFor(Report(HostOs.Windows, GpuVendor.Amd)));
-        Assert.Equal(0, Shipped().UnpackedBytes(Report(HostOs.Linux, GpuVendor.Amd)));
+        foreach (var pc in new[]
+        {
+            Report(HostOs.Linux, GpuVendor.Amd),
+            Report(HostOs.Linux, GpuVendor.Amd, "gfx90a"),
+            Report(HostOs.Linux, GpuVendor.Amd, "gfx900"),
+            Report(HostOs.Linux, GpuVendor.Amd, "gfx1250"),
+            Report(HostOs.Windows, GpuVendor.Amd),
+            Report(HostOs.Windows, GpuVendor.Amd, "gfx1100"),
+        })
+        {
+            Assert.Null(Shipped().PackagesFor(pc));
+            Assert.Equal(0, Shipped().UnpackedBytes(pc));
+        }
     }
 
     [Theory]
@@ -120,6 +163,43 @@ public sealed class ExLlamaV3EngineTests : IDisposable
         Assert.True(File.Exists(Path.Combine(packages, "trie.pyd")));
         Assert.True(File.Exists(Path.Combine(packages, "sub/trie.dll")));   // as pip places it: the module loads it from there
         Assert.True(File.Exists(Path.Combine(folder, Tabby, "main.py")));
+    }
+
+    [Fact]
+    public async Task Rocm_sdist_packages_move_into_site_packages()
+    {
+        var pc = Report(HostOs.Linux, GpuVendor.Amd, "gfx1100", index: 1);
+        var engine = new ExLlamaV3Engine(new HttpClient(_server), _dir)
+        {
+            Variants = [new("fake-amd", HostOs.Linux, GpuVendor.Amd, "python/bin/python",
+                ["python/lib/site-packages/_rocm_sdk_core/lib", "python/lib/site-packages/torch/lib"], 1000,
+                [Serve("python.tar.gz", "python/bin/python"), Serve("tabby.tar.gz", Tabby + "/main.py"),
+                    Serve("rocm-10.0.0.tar.gz", "rocm-10.0.0/src/rocm_sdk/__init__.py", "rocm-10.0.0/src/rocm.egg-info/PKG-INFO")],
+                "python/lib/site-packages", Targets: new Dictionary<string, PinnedEngine.Target>
+                {
+                    ["gfx1100"] = new(500, [Serve("device.whl", "device.so")]),
+                })],
+            GetEnv = name => name == "LD_LIBRARY_PATH" ? "/existing/lib" : null,
+        };
+        await engine.InstallAsync(pc);
+        Assert.True(engine.IsInstalled(pc));
+        var folder = Path.Combine(_dir, "fake-amd-gfx1100");
+        var site = Path.Combine(folder, "python/lib/site-packages");
+        Assert.True(File.Exists(Path.Combine(site, "rocm_sdk", "__init__.py")));
+        Assert.True(File.Exists(Path.Combine(site, "rocm.egg-info", "PKG-INFO")));
+        Assert.True(File.Exists(Path.Combine(site, "device.so")));
+
+        var (launch, _) = engine.Describe(pc, Build, Path.Combine(_dir, "models", "nyx"), 16384, 4242, 1024);
+        Assert.Equal("1", launch.Environment["ROCR_VISIBLE_DEVICES"]);
+        Assert.Equal("amd", launch.Environment["TRITON_DEFAULT_BACKEND"]);
+        Assert.Equal("0", launch.Environment["ROCPROFILER_REGISTER_ENABLED"]);
+        Assert.Equal("gfx1100", launch.Environment["ROCM_SDK_TARGET_FAMILY"]);
+        Assert.Equal(Path.Combine(folder, "cache", "miopen"), launch.Environment["MIOPEN_USER_DB_PATH"]);
+        Assert.Equal(Path.Combine(folder, "cache", "miopen"), launch.Environment["MIOPEN_CUSTOM_CACHE_DIR"]);
+        Assert.Equal($"{Path.Combine(site, "_rocm_sdk_core/lib")}:{Path.Combine(site, "torch/lib")}:/existing/lib", launch.Environment["LD_LIBRARY_PATH"]);
+        Assert.True(launch.Environment.ContainsKey("CC"));
+        foreach (var forbidden in new[] { "HIP_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER", "CUDA_CACHE_PATH", "HSA_OVERRIDE_GFX_VERSION" })
+            Assert.DoesNotContain(forbidden, launch.Environment.Keys);
     }
 
     [Fact]

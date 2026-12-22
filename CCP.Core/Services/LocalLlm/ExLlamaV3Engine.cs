@@ -1,13 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 
 namespace ConditioningControlPanel.Services.LocalLlm;
 
-/// <summary>exllamav3 behind tabbyAPI, in a Python of its own. NVIDIA only. <c>exllamav3-packages.json</c> next to this file
-/// pins every part with its licence; tabbyAPI is AGPL-3.0, so it stays a separate program that is downloaded, never bundled.
-/// For a new release, resolve all wheels together (<c>uv pip compile</c>): torch and exllamav3 must match.</summary>
+/// <summary>exllamav3 behind tabbyAPI, in a Python of its own. NVIDIA (CUDA) on Linux and Windows, and AMD (ROCm, RDNA gfx10
+/// to gfx12, untested) on Linux. <c>exllamav3-packages.json</c> next to this file pins every part with its licence; tabbyAPI is
+/// AGPL-3.0, so it stays a separate program that is downloaded, never bundled. For a new release, resolve all wheels together
+/// (<c>uv pip compile</c>): torch and exllamav3 must match. AMD ROCm 10.0.0 wheel hashes were verified on 2026-12-22 from
+/// https://stable.repo.amd.com/rocm/pytorch/whl-next/ and https://stable.repo.amd.com/rocm/core/whl-next/.</summary>
 /// <param name="root">CCP's engines folder. Each release and variant gets its own folder in it.</param>
 public sealed class ExLlamaV3Engine(HttpClient http, string root) : PinnedEngine(http, root, "exllamav3-packages.json")
 {
@@ -38,13 +42,33 @@ public sealed class ExLlamaV3Engine(HttpClient http, string root) : PinnedEngine
         {
             ["TRITON_HOME"] = cache,
             ["TRITON_CACHE_DIR"] = Path.Combine(cache, "triton"),
-            ["CUDA_CACHE_PATH"] = Path.Combine(cache, "cuda"),
             [variant.Os == HostOs.Windows ? "LOCALAPPDATA" : "XDG_CACHE_HOME"] = cache,
         };
-        if (pc.Gpus.Count > 0 && pc.Gpus[0].Index is int gpuIndex)
+        if (variant.LibraryFolders.Count > 0)
         {
-            environment["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID";
-            environment["CUDA_VISIBLE_DEVICES"] = gpuIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var ours = string.Join(':', variant.LibraryFolders.Select(f => Path.Combine(folder, f)));
+            var existing = GetEnv("LD_LIBRARY_PATH");
+            environment["LD_LIBRARY_PATH"] = string.IsNullOrEmpty(existing) ? ours : $"{ours}:{existing}";
+        }
+        if (variant.Gpu == GpuVendor.Amd)
+        {
+            // ROCR_VISIBLE_DEVICES only: setting HIP_VISIBLE_DEVICES alongside it stacks and can hide the chosen card.
+            if (pc.Gpus.Count > 0 && pc.Gpus[0].Index is int kfdGpuIndex)
+                environment["ROCR_VISIBLE_DEVICES"] = kfdGpuIndex.ToString(CultureInfo.InvariantCulture);
+            environment["TRITON_DEFAULT_BACKEND"] = "amd";
+            environment["ROCPROFILER_REGISTER_ENABLED"] = "0";
+            if (pc.Gpus.Count > 0 && !string.IsNullOrEmpty(pc.Gpus[0].GfxTarget))
+                environment["ROCM_SDK_TARGET_FAMILY"] = pc.Gpus[0].GfxTarget;
+            environment["MIOPEN_USER_DB_PATH"] = environment["MIOPEN_CUSTOM_CACHE_DIR"] = Path.Combine(cache, "miopen");
+        }
+        else
+        {
+            environment["CUDA_CACHE_PATH"] = Path.Combine(cache, "cuda");
+            if (pc.Gpus.Count > 0 && pc.Gpus[0].Index is int gpuIndex)
+            {
+                environment["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID";
+                environment["CUDA_VISIBLE_DEVICES"] = gpuIndex.ToString(CultureInfo.InvariantCulture);
+            }
         }
         if (variant.Os == HostOs.Linux)   // the Windows Triton brings its own compiler
         {

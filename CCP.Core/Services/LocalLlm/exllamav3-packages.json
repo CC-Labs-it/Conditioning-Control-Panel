@@ -167,5 +167,236 @@
       {"url": "https://files.pythonhosted.org/packages/25/f2/b66ff68b533b633a93cfe707cd98dfaa761dfb560898dcc770f616e5d668/winloop-0.8.4-cp313-cp313-win_amd64.whl", "path": "winloop-0.8.4-cp313-cp313-win_amd64.whl", "size": 729599, "sha256": "1d83f606225bc7fb5931633a99e24bdea0fc4246dfae9e1ffa0dac58fefd767b", "licence": "MIT"},
       {"url": "https://files.pythonhosted.org/packages/3a/8f/4db01cef62caff0d7a4593ed694fb8a41a27a11158cab80d290221f13e57/yarl-1.25.1-cp313-cp313-win_amd64.whl", "path": "yarl-1.25.1-cp313-cp313-win_amd64.whl", "size": 101945, "sha256": "1f51020b2eb8a003c84925638ec63c21a750a4bddd3a22ec8eac6a742dadf1b9", "licence": "Apache-2.0"}
     ]
+  },
+  {
+    "folder": "exllamav3-1.7.5-29d9c46a-linux-amd",
+    "os": "linux",
+    "gpu": "amd",
+    "server": "python/bin/python3.13",
+    "libraryFolders": ["python/lib/python3.13/site-packages/_rocm_sdk_core/lib", "python/lib/python3.13/site-packages/_rocm_sdk_libraries/lib", "python/lib/python3.13/site-packages/torch/lib"],
+    "wheelFolder": "python/lib/python3.13/site-packages",
+    "unpackedBytes": 5894537216,
+    "packages": [
+      {"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz", "path": "cpython-3.13.18+20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz", "size": 31647691, "sha256": "ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7", "licence": "PSF-2.0"},
+      {"url": "https://github.com/theroyallab/tabbyAPI/archive/29d9c46a5b7d7fdc98ba4947ecbc961a7c14c212.tar.gz", "path": "tabbyAPI.tar.gz", "size": 872485, "sha256": "98c20455bb47cf2b9e7adc02128d28af90014f40d45e01303d90e0e91d8a55fd", "licence": "AGPL-3.0", "source": "https://github.com/theroyallab/tabbyAPI/tree/29d9c46a5b7d7fdc98ba4947ecbc961a7c14c212"},
+      {"url": "https://files.pythonhosted.org/packages/bc/8a/340a1555ae33d7354dbca4faa54948d76d89a27ceef032c8c3bc661d003e/aiofiles-25.1.0-py3-none-any.whl", "path": "aiofiles-25.1.0-py3-none-any.whl", "size": 14668, "sha256": "abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/71/43/1947f06babed6b3f1d7f38b0c767f52df66bfb2bc10b468c4a7de9eceff2/aiohappyeyeballs-2.7.1-py3-none-any.whl", "path": "aiohappyeyeballs-2.7.1-py3-none-any.whl", "size": 15038, "sha256": "9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472", "licence": "PSF-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/32/51/395d225ef36f5a50d8e548dcd3141bfdbcd31fb6eed859022c573d2c4d66/aiohttp-3.14.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "path": "aiohttp-3.14.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "size": 1911038, "sha256": "1ffa3a523a36d8628f98c06492ae16a31a23d14c0b4ec721757b477319f656d6", "licence": "Apache-2.0 AND MIT"},
+      {"url": "https://files.pythonhosted.org/packages/fb/76/641ae371508676492379f16e2fa48f4e2c11741bd63c48be4b12a6b09cba/aiosignal-1.4.0-py3-none-any.whl", "path": "aiosignal-1.4.0-py3-none-any.whl", "size": 7490, "sha256": "053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/5e/b1/9530d6bee606979d54501adcc767d958a38929827f11a524b0d93429d2ad/annotated_doc-0.0.7-py3-none-any.whl", "path": "annotated_doc-0.0.7-py3-none-any.whl", "size": 5286, "sha256": "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl", "path": "annotated_types-0.8.0-py3-none-any.whl", "size": 13427, "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl", "path": "anyio-4.16.0-py3-none-any.whl", "size": 134521, "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/75/13/077186b4ffdd4a2ef414a25b1e1a6cfd1a6ca850b419eb0ea3baae943ecf/async_lru-2.5.0-py3-none-any.whl", "path": "async_lru-2.5.0-py3-none-any.whl", "size": 10188, "sha256": "2d14abccef499234ac89b36c2ef6e330c55ea0b923137c3d8181dd354116a9dc", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl", "path": "attrs-26.1.0-py3-none-any.whl", "size": 67548, "sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl", "path": "click-8.5.1-py3-none-any.whl", "size": 126163, "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37", "licence": "BSD-3-Clause"},
+      {"url": "https://github.com/turboderp-org/exllamav3/releases/download/v1.7.5/exllamav3-1.7.5%2Brocm10.0.torch2.13.0-cp313-cp313-linux_x86_64.whl", "path": "exllamav3-1.7.5+rocm10.0.torch2.13.0-cp313-cp313-linux_x86_64.whl", "size": 99342779, "sha256": "03f0bfd561bb067a64d6ffda99c1bf83e717d3d747ed9618591d0953053c546a", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/39/36/29dcafbb49f78f9aa9b421c2f3594de4490cff8e69edeb464cdf4ce4b2ae/fastapi-0.168.4-py3-none-any.whl", "path": "fastapi-0.168.4-py3-none-any.whl", "size": 165487, "sha256": "93a769d406576581ac037d6f4b6a16f065b6a010f4749175a11a20506cafaf66", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/1a/ae/026020a1c056978af8ea169edac7c96600c5515da06c8a9bc03fd91eb42d/fastapi_slim-0.129.1-py3-none-any.whl", "path": "fastapi_slim-0.129.1-py3-none-any.whl", "size": 3231, "sha256": "8e6d734797dcfeec171714224e9cbbb1c4d34c861ed3fdd07800fe1cf8e8e862", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/98/67/9a25620cfe8714d1cbc824dfa137726f51c3f96907d03481d59dc4b9a826/filelock-4.7.0-py3-none-any.whl", "path": "filelock-4.7.0-py3-none-any.whl", "size": 250968, "sha256": "4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/d5/4e/e4691508f9477ce67da2015d8c00acd751e6287739123113a9fca6f1604e/frozenlist-1.8.0-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", "path": "frozenlist-1.8.0-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", "size": 234391, "sha256": "fb30f9626572a76dfe4293c7194a09fb1fe93ba94c7d4f720dfae3b646b45027", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl", "path": "fsspec-2026.9.0-py3-none-any.whl", "size": 221738, "sha256": "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl", "path": "h11-0.16.0-py3-none-any.whl", "size": 37515, "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/5c/10/512cf2d89ed1c9bd559ad6d7c44ef79f956d0ef44cb3817977244c201332/hf_xet-1.8.2-cp38-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", "path": "hf_xet-1.8.2-cp38-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", "size": 4416444, "sha256": "37ca99065226ae1795d51108603d3b7822e2f95b6e643aa10a10ab59d0704802", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/3a/99/f09b0debe5548a1c72bda118309d664b281d463670d7afc54094e21784ab/httpcore2-2.18.1-py3-none-any.whl", "path": "httpcore2-2.18.1-py3-none-any.whl", "size": 87299, "sha256": "7efa2a2bb6ee1c499859276252e65083b7ac434f9781a96c9a6d7178b9eec252", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/79/f6/0caa51b077492a7306bdbd9dfb907a2246985f0aed1fe2d086255921848b/httptools-0.9.0-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", "path": "httptools-0.9.0-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", "size": 520112, "sha256": "088de1738e1af624466a01c35d652dbe6fb825be887c76d68aa850621d81db88", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/ec/bc/be583006efe6a5bd50d64d3bbbea90d2bd42a5541868eda4d13359e17d18/httpx2-2.18.1-py3-none-any.whl", "path": "httpx2-2.18.1-py3-none-any.whl", "size": 99428, "sha256": "72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/3f/46/7eaf352186f0255785a32016ea418f1f8a835b660a91c2cf14af70474ed5/huggingface_hub-2.8.0-py3-none-any.whl", "path": "huggingface_hub-2.8.0-py3-none-any.whl", "size": 874943, "sha256": "e70940e7dda7b2c49d5bfe521d380501322ba9b96c33745318ffd902793c5ad6", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl", "path": "idna-3.22-py3-none-any.whl", "size": 70668, "sha256": "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl", "path": "jinja2-3.1.6-py3-none-any.whl", "size": 134899, "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67", "licence": "BSD"},
+      {"url": "https://files.pythonhosted.org/packages/b4/3b/ef2420157305cf22a2be44e8fc952f3115ac07cacb3de62679920698679f/llguidance-1.11.0-cp39-abi3-manylinux_2_31_x86_64.whl", "path": "llguidance-1.11.0-cp39-abi3-manylinux_2_31_x86_64.whl", "size": 3153254, "sha256": "5e63ba225f9dc950c066a4916f1eed4282abaee708b542e492b34c10b7a29a00", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/c8/00/9ee7c8da7342b1a5524bca9d036f89e7d1d1e5a6345c9623763eeeac941f/loguru-0.8.0-py3-none-any.whl", "path": "loguru-0.8.0-py3-none-any.whl", "size": 69409, "sha256": "e0fba09d6f76ba2d2f4bd1757122942f5a670c702e988b5efaeab99dacba0069", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/06/e0/98643ad294610979f0b2580a83af7e503c8f0345218ead0b555ddf62925b/marisa_trie-1.4.2-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", "path": "marisa_trie-1.4.2-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", "size": 1591662, "sha256": "d9c82025d06ec16fa2f90f131fb44f8d3e1d22bb272c51249dbbc3730a294578", "licence": "MIT AND (BSD-2-Clause OR LGPL-2.1-or-later)"},
+      {"url": "https://files.pythonhosted.org/packages/18/9e/fe8e0e95757f448e97099819bdfcd0efeea28b85abb4944c13fa9165fe16/markdown_it_py-4.4.0-py3-none-any.whl", "path": "markdown_it_py-4.4.0-py3-none-any.whl", "size": 100181, "sha256": "54aabf22be5c222fb6267aa11bed4c616658c7cee1ba0dc9bd87a1e3258395ad", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/63/e0/cec6865dfe88cb48fedd4b20aed6af5158e41092adcbf3e028bcc6ec2108/markupsafe-3.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "path": "markupsafe-3.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "size": 23017, "sha256": "434139499bb20b502ed3baa1f169e618f924a97e7a777fea1a49446d80106cf6", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", "path": "mdurl-0.1.2-py3-none-any.whl", "size": 9979, "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/43/e3/7d92a15f894aa0c9c4b49b8ee9ac9850d6e63b03c9c32c0367a13ae62209/mpmath-1.3.0-py3-none-any.whl", "path": "mpmath-1.3.0-py3-none-any.whl", "size": 536198, "sha256": "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c", "licence": "BSD"},
+      {"url": "https://files.pythonhosted.org/packages/4e/b5/c7c8f1182b096a2bfef55b22a19e7917f3fddb2d4fec6d21bd11d0b7a367/multidict-7.3.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "path": "multidict-7.3.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "size": 542012, "sha256": "8dd1cdfeab333501abb99657744ef072a8be51dc19f6bd9589f934343d997d03", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/7e/cd/fe58041e9011f307c490e3e17dd48cc516448f7c698a3f2d9d9d65d7e6a8/networkx-3.7-py3-none-any.whl", "path": "networkx-3.7-py3-none-any.whl", "size": 2142205, "sha256": "e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/6e/53/ebfed7b689c338dd8ebeec9c0730c8d56821292f14e2536e5f3ef1a05744/ninja-1.13.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", "path": "ninja-1.13.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", "size": 183365, "sha256": "65a24341b5ac09fcadcc37082660be40a94174e51a937fabf6e2cae26225fa2c", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/40/d6/68dd5a83914bbcaf32b3165993f7955979916708cb0156d1e28231e18803/numpy-2.5.5-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", "path": "numpy-2.5.5-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", "size": 15713899, "sha256": "824025655df929268bfe6b47ed91a00d14209a6f760847cf150be446829e1ce4", "licence": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"},
+      {"url": "https://files.pythonhosted.org/packages/df/7a/5fb1f2575720f2eede57a24fa0b30a44b12e38d3ca1ca1268a4df2b6475b/opentelemetry_api-1.46.2-py3-none-any.whl", "path": "opentelemetry_api-1.46.2-py3-none-any.whl", "size": 66146, "sha256": "fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", "path": "packaging-26.4-py3-none-any.whl", "size": 140049, "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", "licence": "Apache-2.0 OR BSD-2-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/ef/fe/f5cdaa2d1c4086e757430f368c271a58ee29cfe7378e7ae7b9d964015c25/pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", "path": "pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", "size": 7142544, "sha256": "5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582", "licence": "MIT-CMU"},
+      {"url": "https://files.pythonhosted.org/packages/ed/74/08e6c1faf26ee2732023a3828787ba535557122774f4a386b1f715cbd8e0/propcache-0.5.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "path": "propcache-0.5.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "size": 234316, "sha256": "f85915e00dcb1cd9f2f890ead064ed40a27df06f0db65be427b29482ae357572", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/b5/70/5d8df3b09e25bce090399cf48e452d25c935ab72dad19406c77f4e828045/psutil-7.2.2-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl", "path": "psutil-7.2.2-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl", "size": 155560, "sha256": "076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl", "path": "pydantic-2.14.4-py3-none-any.whl", "size": 494865, "sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/13/c2/62015187d0e986dafc530ea4df390fce3d3379c744959148806668d40ab9/pydantic_core-2.50.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", "path": "pydantic_core-2.50.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", "size": 2264332, "sha256": "cbfde3ad127786f1dea1a6cd89a5eb824a16203f24743ad2b4e07506f43bc844", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl", "path": "pygments-2.21.0-py3-none-any.whl", "size": 1250147, "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9", "licence": "BSD-2-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/6d/02/123fb71a562339d0d384f474ebd0020cf4abb4520716ba5e68b52aa69a43/pyyaml-6.0.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "path": "pyyaml-6.0.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "size": 839453, "sha256": "7ff4001d34d9ff63ad938638843db68848258d6c7f5d3590b2fd95ace847002e", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", "path": "rich-15.0.0-py3-none-any.whl", "size": 310654, "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", "licence": "MIT"},
+      {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm/rocm-10.0.0.tar.gz", "path": "rocm-10.0.0.tar.gz", "size": 24780, "sha256": "65b5982249612a310135f5e061b9f28909e8ad718a1ddb3f1abba92298b7216b", "licence": "MIT"},
+      {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-bootstrap/rocm_bootstrap-0.3.0-py3-none-any.whl", "path": "rocm_bootstrap-0.3.0-py3-none-any.whl", "size": 30532, "sha256": "62d0160ecdd86f7132dbab9aec257cb2c96327df2592b0633aa6bb56399cc095", "licence": "MIT"},
+      {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-core/rocm_sdk_core-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_core-10.0.0-py3-none-linux_x86_64.whl", "size": 414668671, "sha256": "3bf4a72d11aa2a4ee1e90572c73630f937d38c1b7af4dda45b483b54655138a7", "licence": "MIT AND Apache-2.0 WITH LLVM-exception"},
+      {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-libraries/rocm_sdk_libraries-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_libraries-10.0.0-py3-none-linux_x86_64.whl", "size": 143349785, "sha256": "bbe83a550cb8ceeb306abf6d57df6617857a1b19384549526db2ec81a4374e57", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/b8/0c/51f6841f1d84f404f92463fc2b1ba0da357ca1e3db6b7fbda26956c3b82a/ruamel_yaml-0.19.1-py3-none-any.whl", "path": "ruamel_yaml-0.19.1-py3-none-any.whl", "size": 118102, "sha256": "27592957fedf6e0b62f281e96effd28043345e0e66001f97683aa9a40c667c93", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/28/50/f203ff3a3ddfe19308efc83c5a3a29ed02bf786732ec35e68bf9162f3365/safetensors-0.8.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", "path": "safetensors-0.8.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", "size": 516040, "sha256": "fd6f3f93c9a0a7cc2788ee63fb763353d4bd2e89b0751bc78fcf7dda00bea774", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/e1/e3/c164c88b2e5ce7b24d667b9bd83589cf4f3520d97cad01534cd3c4f55fdb/setuptools-81.0.0-py3-none-any.whl", "path": "setuptools-81.0.0-py3-none-any.whl", "size": 1062021, "sha256": "fdd925d5c5d9f62e4b74b30d6dd7828ce236fd6ed998a08d81de62ce5a6310d6", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/35/a0/be6debe162562af0b4cfbe5eaf75b153bd506d10bb7027ee5f559718b5aa/sse_starlette-4.0.1-py3-none-any.whl", "path": "sse_starlette-4.0.1-py3-none-any.whl", "size": 23372, "sha256": "6541e721b83e15231fff916d9880249e60a857076ef4366e0006b379584074c5", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/4f/c5/fe416a5a1e7666ad242bfe3fc875a3e0bc41636d0dbe55392ea6cabdda36/starlette-1.11.2-py3-none-any.whl", "path": "starlette-1.11.2-py3-none-any.whl", "size": 81601, "sha256": "90b90d0111f9dee1411d613b4a57efb31e6cd8c3f506efddd5f7b15dd32e1aa1", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl", "path": "sympy-1.14.0-py3-none-any.whl", "size": 6299353, "sha256": "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5", "licence": "BSD"},
+      {"url": "https://files.pythonhosted.org/packages/3a/40/6706b82693715581457c6d5423eaa7faae576bb0526c5738a57085eb4449/tokenizers-0.23.3-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", "path": "tokenizers-0.23.3-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", "size": 3396193, "sha256": "376851d22bcf9d650a5c3090bb83e6cf9e895fbf0595369fa4cd43c1f69b5f87", "licence": "Apache-2.0"},
+      {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/torch/torch-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "torch-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 202635797, "sha256": "28cbb1dda100903127a02b7cca39742972b57c383f79e60b103617a2d0b7a064", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/62/3b/1be88874b4a3ba59026e1eb28bf3a1e9b56641162e86cbfd38baeb3282d9/tqdm-4.70.2-py3-none-any.whl", "path": "tqdm-4.70.2-py3-none-any.whl", "size": 80326, "sha256": "5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e", "licence": "MPL-2.0 AND MIT"},
+      {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/triton/triton-3.8.0%2Bgit4cff872c.rocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "triton-3.8.0+git4cff872c.rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 427358981, "sha256": "874f41046c50f84392c8481f074a2f96cfc1dc44a9b05e162246cb7f9175e588", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/51/e9/3a7820be2bb0fe53b6bc9c3be26d3d1158004e4c3ab953aa6840b955b1e9/truststore-0.10.5-py3-none-any.whl", "path": "truststore-0.10.5-py3-none-any.whl", "size": 19017, "sha256": "9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl", "path": "typing_extensions-4.16.0-py3-none-any.whl", "size": 45571, "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8", "licence": "PSF-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl", "path": "typing_inspection-0.4.5-py3-none-any.whl", "size": 14874, "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/0c/91/6f86d2781c752382f77f9b7f1dbbbaafd5172e9cc7b36a9804f99a0d9007/uvicorn-0.58.0-py3-none-any.whl", "path": "uvicorn-0.58.0-py3-none-any.whl", "size": 89603, "sha256": "438461e63406d4d7688c70cfe5b83ac9bbb3dae0554e653fe4d154c64665603e", "licence": "BSD-3-Clause"},
+      {"url": "https://files.pythonhosted.org/packages/29/7b/24a67730c481018d24d1f741f7a2ee70dd1558ee0fef68ba1fe07011cc29/uvloop-0.24.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "path": "uvloop-0.24.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "size": 4494669, "sha256": "11ae276915df093f3d8981ced45b2f0922bee52803cb67afe1e5e021b8007727", "licence": "MIT"},
+      {"url": "https://files.pythonhosted.org/packages/0e/b7/a82a49bf88340b837ef6972b508a1604ae377b9e6904b46b10cf5f1cf925/yarl-1.25.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "path": "yarl-1.25.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", "size": 117012, "sha256": "be80550d9bfe83d9b62398a37081a90434e6df2d978ec345c3d2820de6beddab", "licence": "Apache-2.0"},
+      {"url": "https://files.pythonhosted.org/packages/59/e3/2a34676370a11c36b7cd04ffb2439c1089c0530cf4b01408c77cf7f8d9c3/ziglang-0.17.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl", "path": "ziglang-0.17.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl", "size": 101083562, "sha256": "ea6cc5d87b033cf0aedfbc8f9549a908cae6c50ac31f1698188fa48a74524b54", "licence": "MIT"}
+    ],
+    "targets": {
+      "gfx1010": {
+        "unpackedBytes": 117057386,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1010/amd_torch_device_gfx1010-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1010-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 44541541, "sha256": "3c4fcf273f47fdbff6540631936e4bea32a33dbe697978399064ff94664d1125", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1010/rocm_sdk_device_gfx1010-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1010-10.0.0-py3-none-linux_x86_64.whl", "size": 64068105, "sha256": "d79dae603d40bd9301c896d848ca022e7ed02c860c23041af69d0b86c92cc029", "licence": "MIT"}
+        ]
+      },
+      "gfx1011": {
+        "unpackedBytes": 116300832,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1011/amd_torch_device_gfx1011-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1011-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 44541737, "sha256": "971614a12074e4e1e348e8b7410a93b9d46ba1a27333009ae95caa67850bd539", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1011/rocm_sdk_device_gfx1011-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1011-10.0.0-py3-none-linux_x86_64.whl", "size": 63719296, "sha256": "923d74f1912938defda23c8ddadd175b0ffc0cabb6082c3121f03bfad1d16ff3", "licence": "MIT"}
+        ]
+      },
+      "gfx1012": {
+        "unpackedBytes": 116301561,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1012/amd_torch_device_gfx1012-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1012-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 44542356, "sha256": "4b91e2dfbdb972b4fe95c6df3daaf1bc2db38ab5aeb75384461ca874f82e31b0", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1012/rocm_sdk_device_gfx1012-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1012-10.0.0-py3-none-linux_x86_64.whl", "size": 63719897, "sha256": "93de1ca0efd82ef3bdf9143596b0d6a0ee3dbc7dd41fac0afc88d2d405b4c924", "licence": "MIT"}
+        ]
+      },
+      "gfx1030": {
+        "unpackedBytes": 916040874,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1030/amd_torch_device_gfx1030-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1030-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 44664319, "sha256": "5bef6b10b6042b72f5943f6dbca167451777f8ec3dbf3af4bdb56c3f9166de6e", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1030/rocm_sdk_device_gfx1030-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1030-10.0.0-py3-none-linux_x86_64.whl", "size": 481324000, "sha256": "493cf38e23d970afab6e21df09a68ce678a5d28a8107d7fd2841c90a557369f6", "licence": "MIT"}
+        ]
+      },
+      "gfx1031": {
+        "unpackedBytes": 131195455,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1031/amd_torch_device_gfx1031-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1031-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 44771898, "sha256": "b5c59ca25de9c7c732a935f986979fd9a6925c7988cecae41819cce0395da521", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1031/rocm_sdk_device_gfx1031-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1031-10.0.0-py3-none-linux_x86_64.whl", "size": 68743195, "sha256": "d6b1ac96507c4e79828cf447b14e25f797a14bb4e3d1b1681789323d9a0b05ea", "licence": "MIT"}
+        ]
+      },
+      "gfx1032": {
+        "unpackedBytes": 131202108,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1032/amd_torch_device_gfx1032-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1032-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 44771777, "sha256": "8580445c7da21d50551c8f4c010525c0152b024f9842ad8255765c977994e173", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1032/rocm_sdk_device_gfx1032-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1032-10.0.0-py3-none-linux_x86_64.whl", "size": 68747989, "sha256": "5606f831643a31426090590c6bab375f391051b55aed21195c2196051aa3eb97", "licence": "MIT"}
+        ]
+      },
+      "gfx1033": {
+        "unpackedBytes": 131199291,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1033/amd_torch_device_gfx1033-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1033-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 44771803, "sha256": "49afccb037703aeec1b8e91a6ac902e6cac77f1da7a338e3c08e0117981a98c5", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1033/rocm_sdk_device_gfx1033-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1033-10.0.0-py3-none-linux_x86_64.whl", "size": 68750897, "sha256": "7fb7d4b80f1de69056deb8f6384d0e2d65257600f53df37cae90f2bbece9faed", "licence": "MIT"}
+        ]
+      },
+      "gfx1034": {
+        "unpackedBytes": 131196952,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1034/amd_torch_device_gfx1034-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1034-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 44771836, "sha256": "ad2ceb896f7394ae77ffe62a1fe701cac92985feb2e3d2cd93f8720ef4775bd1", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1034/rocm_sdk_device_gfx1034-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1034-10.0.0-py3-none-linux_x86_64.whl", "size": 68741053, "sha256": "96d7368e12256f7d2ea2291f7e426a57e2ce2e27da3e6ace838a597173d1355c", "licence": "MIT"}
+        ]
+      },
+      "gfx1035": {
+        "unpackedBytes": 131194630,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1035/amd_torch_device_gfx1035-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1035-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 44771895, "sha256": "a8294f8484f1b7bd0cea28dcd8e287c762da2f72f8a1b8ae2ffdb6f8be7cff0d", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1035/rocm_sdk_device_gfx1035-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1035-10.0.0-py3-none-linux_x86_64.whl", "size": 68741817, "sha256": "516598b1aace5f2b5b551f54efd134313b3cddd126203dd648a87a0bf19d7da3", "licence": "MIT"}
+        ]
+      },
+      "gfx1036": {
+        "unpackedBytes": 131198996,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1036/amd_torch_device_gfx1036-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1036-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 44771664, "sha256": "a92887615dfded9ced2a334b7b3dfa611a7087ef1ce9599257313c68568c41dd", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1036/rocm_sdk_device_gfx1036-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1036-10.0.0-py3-none-linux_x86_64.whl", "size": 68741942, "sha256": "8de22ec33d8dd9564be9555672187cd0748954c42b9f13036050c1c111d232d2", "licence": "MIT"}
+        ]
+      },
+      "gfx1100": {
+        "unpackedBytes": 835868214,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx110x/amd_torch_device_gfx110x-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx110x-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 243089280, "sha256": "79b3b60fd3d98c1d3527b418c132b604f86a2875155947304deb2fffbdc3f957", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1100/amd_torch_device_gfx1100-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1100-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 50745805, "sha256": "b63b45453d22b25cc8919f6745977b3d319d579d0d492ac92bd3ab78a511cc89", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1100/rocm_sdk_device_gfx1100-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1100-10.0.0-py3-none-linux_x86_64.whl", "size": 227892228, "sha256": "d44af24724dd1a104a973a8dbc2eb514c1a0c155ac2cf5bf38cc9ab5846f8f29", "licence": "MIT"}
+        ]
+      },
+      "gfx1101": {
+        "unpackedBytes": 800389935,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx110x/amd_torch_device_gfx110x-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx110x-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 243089280, "sha256": "79b3b60fd3d98c1d3527b418c132b604f86a2875155947304deb2fffbdc3f957", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1101/amd_torch_device_gfx1101-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1101-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 50564116, "sha256": "712d22e097f8f93ffdef2233464303144ec7a367c265103b6448269117e4901f", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1101/rocm_sdk_device_gfx1101-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1101-10.0.0-py3-none-linux_x86_64.whl", "size": 221272364, "sha256": "3e5c648e0b0291863536732bc3e90198903b2a4907e2806d1b41e8fb4f9d4a2d", "licence": "MIT"}
+        ]
+      },
+      "gfx1102": {
+        "unpackedBytes": 806609532,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx110x/amd_torch_device_gfx110x-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx110x-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 243089280, "sha256": "79b3b60fd3d98c1d3527b418c132b604f86a2875155947304deb2fffbdc3f957", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1102/amd_torch_device_gfx1102-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1102-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 50585472, "sha256": "2906d3fd905a65a5f993581a0acedea02b5fe210dc1abbf50c1bc48a4edf4b51", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1102/rocm_sdk_device_gfx1102-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1102-10.0.0-py3-none-linux_x86_64.whl", "size": 220134635, "sha256": "dbfc6d85cd64c625555084714302467d8a46a98c05bba9f62f91b49e178af901", "licence": "MIT"}
+        ]
+      },
+      "gfx1103": {
+        "unpackedBytes": 365871457,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx110x/amd_torch_device_gfx110x-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx110x-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 243089280, "sha256": "79b3b60fd3d98c1d3527b418c132b604f86a2875155947304deb2fffbdc3f957", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1103/amd_torch_device_gfx1103-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1103-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 50558480, "sha256": "f1e0d516232312dc701290ed423f9e32bd7a5a5ef746bdf5017a8720a2d80e7b", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1103/rocm_sdk_device_gfx1103-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1103-10.0.0-py3-none-linux_x86_64.whl", "size": 55632931, "sha256": "45aca48e24b79f4e3a9a17759839658417fefbb15134a7e51c3e7d5acd2e8f28", "licence": "MIT"}
+        ]
+      },
+      "gfx1150": {
+        "unpackedBytes": 668351132,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx115x/amd_torch_device_gfx115x-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx115x-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 187800921, "sha256": "44b27db9d540e589f2b17a78ca227a832f70c95ff7f476927507fbda92b524e5", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1150/amd_torch_device_gfx1150-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1150-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 50052021, "sha256": "baad19f2767730e4cecf41515d663105caee9be72447fd97748082ed9eabc162", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1150/rocm_sdk_device_gfx1150-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1150-10.0.0-py3-none-linux_x86_64.whl", "size": 149232466, "sha256": "64aaa7e396bb89372eba17293e63a66f8fc0a3ff9bf1d86dc6d1eb8b57bd03e9", "licence": "MIT"}
+        ]
+      },
+      "gfx1151": {
+        "unpackedBytes": 693129763,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx115x/amd_torch_device_gfx115x-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx115x-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 187800921, "sha256": "44b27db9d540e589f2b17a78ca227a832f70c95ff7f476927507fbda92b524e5", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1151/amd_torch_device_gfx1151-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1151-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 50078339, "sha256": "33dfb69b1d6d89127aec416d2891b205ed31d7ffb0a106aa45a54da7afd0c01d", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1151/rocm_sdk_device_gfx1151-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1151-10.0.0-py3-none-linux_x86_64.whl", "size": 173730308, "sha256": "ec705df531e523777a5cd47b2dfadb2272935927c46c122effb11fcdcedb73d0", "licence": "MIT"}
+        ]
+      },
+      "gfx1152": {
+        "unpackedBytes": 668021820,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx115x/amd_torch_device_gfx115x-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx115x-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 187800921, "sha256": "44b27db9d540e589f2b17a78ca227a832f70c95ff7f476927507fbda92b524e5", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1152/amd_torch_device_gfx1152-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1152-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 50051998, "sha256": "7203ca3dce18bcd1e92c30735c7a5d842d6e0d7541f7b34c266291ad2ca03ba8", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1152/rocm_sdk_device_gfx1152-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1152-10.0.0-py3-none-linux_x86_64.whl", "size": 149060993, "sha256": "0cd4ac7751be934d01e20bf9077e57282b805b733c37c6b51305d1b0ca3be4e0", "licence": "MIT"}
+        ]
+      },
+      "gfx1153": {
+        "unpackedBytes": 668175358,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx115x/amd_torch_device_gfx115x-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx115x-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 187800921, "sha256": "44b27db9d540e589f2b17a78ca227a832f70c95ff7f476927507fbda92b524e5", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1153/amd_torch_device_gfx1153-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1153-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 50051924, "sha256": "d99bfde5e90578bbc0e29ef6a08d317834df03af60cc80b337d76aac6c54d967", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1153/rocm_sdk_device_gfx1153-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1153-10.0.0-py3-none-linux_x86_64.whl", "size": 149221700, "sha256": "79579d77dba25c0eac769a796ed5665aa2e3093a2b7f304ea4e13bb8415e6579", "licence": "MIT"}
+        ]
+      },
+      "gfx1200": {
+        "unpackedBytes": 896856283,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx12-0/amd_torch_device_gfx12_0-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx12_0-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 157950124, "sha256": "f05a3138a66622a88782a085a8ac5df87e67f5bda5768db7b8dce732adea065a", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1200/amd_torch_device_gfx1200-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1200-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 51506850, "sha256": "aa9e88ca373a08d50df665cbce2fd808ae16cf7f1442d35e6770658e8565bfef", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1200/rocm_sdk_device_gfx1200-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1200-10.0.0-py3-none-linux_x86_64.whl", "size": 403651626, "sha256": "3b638ed38afa08cc700c8853a7f1390e0e37175cc926fc0ecb743c1d772dc26d", "licence": "MIT"}
+        ]
+      },
+      "gfx1201": {
+        "unpackedBytes": 904932949,
+        "packages": [
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx12-0/amd_torch_device_gfx12_0-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx12_0-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 157950124, "sha256": "f05a3138a66622a88782a085a8ac5df87e67f5bda5768db7b8dce732adea065a", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/pytorch/whl-next/amd-torch-device-gfx1201/amd_torch_device_gfx1201-2.13.0%2Brocm10.0.0-cp313-cp313-linux_x86_64.whl", "path": "amd_torch_device_gfx1201-2.13.0+rocm10.0.0-cp313-cp313-linux_x86_64.whl", "size": 51692650, "sha256": "108f9fe77f29c8b657211d93e902da3b5cdf5564f7512fed768f6c15789bb21c", "licence": "BSD-3-Clause"},
+          {"url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-device-gfx1201/rocm_sdk_device_gfx1201-10.0.0-py3-none-linux_x86_64.whl", "path": "rocm_sdk_device_gfx1201-10.0.0-py3-none-linux_x86_64.whl", "size": 343803456, "sha256": "81856692c18e5d6ccce486193d0f4a54b368d2e84ff5a0811b644f6f788ed4b2", "licence": "MIT"}
+        ]
+      }
+    }
   }
 ]

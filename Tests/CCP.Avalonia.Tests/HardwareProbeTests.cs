@@ -123,6 +123,79 @@ public sealed class HardwareProbeTests
         Assert.Null(HardwareProbe.LinuxCores("processor\t: 0\n"));   // some virtual machines say no more
     }
 
+    [Theory]
+    [InlineData(0u, null)]
+    [InlineData(100u, null)]
+    [InlineData(90016u, null)]
+    [InlineData(91600u, null)]
+    [InlineData(90010u, "gfx90a")]
+    [InlineData(100100u, "gfx1010")]
+    [InlineData(100300u, "gfx1030")]
+    [InlineData(110000u, "gfx1100")]
+    [InlineData(110501u, "gfx1151")]
+    [InlineData(120001u, "gfx1201")]
+    public void KfdGfxTargetVersionDecodesWithHexMinorAndStepping(uint raw, string? expected) =>
+        Assert.Equal(expected, HardwareProbe.DecodeGfxTarget(raw));
+
+    [Fact]
+    public void KfdTopologyMatchesAmdCardsByPciSkipsCpuNodesAndKeepsRocrIndex()
+    {
+        var drm = new Dictionary<string, string>
+        {
+            ["card0/vendor"] = "0x1002\n", ["card0/device"] = "0x150e\n", ["card0/revision"] = "0xc1\n",
+            ["card0/uevent"] = "DRIVER=amdgpu\nPCI_SLOT_NAME=0000:0c:00.0\n",
+            ["card0/mem_info_vram_total"] = "536870912\n", ["card0/mem_info_vram_used"] = "0\n",
+            ["card1/vendor"] = "0x1002\n", ["card1/device"] = "0x744c\n", ["card1/revision"] = "0xc8\n",
+            ["card1/uevent"] = "DRIVER=amdgpu\nPCI_SLOT_NAME=0000:03:00.0\n",
+            ["card1/mem_info_vram_total"] = "25753026560\n", ["card1/mem_info_vram_used"] = "1073741824\n",
+        };
+        // Node 0 is CPU (simd_count 0), node 2 is iGPU (0000:0c:00.0 -> location_id 3072), node 10 is dGPU (0000:03:00.0 -> location_id 768).
+        // Out-of-order node list checks numeric sorting (2 before 10), so iGPU gets ROCR index 0 and dGPU gets ROCR index 1.
+        var kfd = new Dictionary<string, string>
+        {
+            ["0"] = "cpu_cores_count 16\nsimd_count 0\ngfx_target_version 0\n",
+            ["10"] = "simd_count 96\ngfx_target_version 110000\ndomain 0\nlocation_id 768\nvendor_id 4098\ndevice_id 29772\ndrm_render_minor 129\n",
+            ["2"] = "simd_count 16\ngfx_target_version 110500\ndomain 0\nlocation_id 3072\nvendor_id 4098\ndevice_id 5390\ndrm_render_minor 128\n",
+        };
+        IReadOnlyList<GpuInfo> Read(bool hasKfd) => HardwareProbe.Merge(HardwareProbe.FromSysfs(
+            () => drm.Keys.Select(k => k.Split('/')[0]).Distinct(),
+            (card, file) => drm.GetValueOrDefault($"{card}/{file}"), AmdNames,
+            () => hasKfd, () => kfd.Keys, node => kfd.GetValueOrDefault(node)), Array.Empty<GpuInfo>());
+
+        var withKfd = Read(hasKfd: true);
+        Assert.Equal(("gfx1100", 1), (withKfd[0].GfxTarget, withKfd[0].Index));
+        Assert.Equal(("gfx1150", 0), (withKfd[1].GfxTarget, withKfd[1].Index));
+
+        var withoutKfd = Read(hasKfd: false);
+        Assert.All(withoutKfd, g => Assert.Equal((null, null), (g.GfxTarget, g.Index)));
+    }
+
+    [Fact]
+    public void KfdFallsBackToRenderMinorAndUniqueDeviceIdWithoutUevent()
+    {
+        var drm = new Dictionary<string, string>
+        {
+            ["card0/vendor"] = "0x1002\n", ["card0/device"] = "0x744c\n",
+            ["card1/vendor"] = "0x1002\n", ["card1/device"] = "0x744c\n",
+            ["card2/vendor"] = "0x1002\n", ["card2/device"] = "0x150e\n",
+        };
+        var kfd = new Dictionary<string, string>
+        {
+            ["1"] = "simd_count 96\ngfx_target_version 110000\nvendor_id 4098\ndevice_id 29772\ndrm_render_minor 128\n",
+            ["2"] = "simd_count 96\ngfx_target_version 110001\nvendor_id 4098\ndevice_id 29772\ndrm_render_minor 129\n",
+            ["3"] = "simd_count 16\ngfx_target_version 110501\nvendor_id 4098\ndevice_id 5390\ndrm_render_minor 130\n",
+        };
+        var gpus = HardwareProbe.FromSysfs(
+            () => drm.Keys.Select(k => k.Split('/')[0]).Distinct(),
+            (card, file) => drm.GetValueOrDefault($"{card}/{file}"), AmdNames,
+            () => true, () => kfd.Keys, node => kfd.GetValueOrDefault(node),
+            card => card == "card0" ? ["renderD128"] : card == "card1" ? ["renderD129"] : []);
+
+        Assert.Equal(("gfx1100", 0), (gpus[0].GfxTarget, gpus[0].Index));
+        Assert.Equal(("gfx1101", 1), (gpus[1].GfxTarget, gpus[1].Index));
+        Assert.Equal(("gfx1151", 2), (gpus[2].GfxTarget, gpus[2].Index));
+    }
+
     [Fact]
     public async Task RealReadNeverThrows()
     {
