@@ -721,28 +721,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <param name="cancellationToken">Cancel a removed cascade faller's pending decode.</param>
         /// <param name="allFramesBudgetBytes">When positive, keep every frame if the scaled frames fit this many bytes.</param>
         /// <param name="averageKeptFramesOnly">When true (with <paramref name="flash"/> false), average only kept frames with positive duration (under 20 ms -> 100 ms) times the stride.</param>
+        /// <param name="timeBudget">When set, stop decoding after this long and keep the frames made so far (at least one).</param>
+        /// <param name="maxWait">When set, wait at most this long for a decode permit, then throw <see cref="TimeoutException"/>.</param>
         internal static (List<Bitmap> Frames, TimeSpan Delay) Decode(string path, int fitLongSide = 0, int maxFrames = 0,
             List<TimeSpan>? frameDurations = null, bool flash = false, long maxMemoryBytes = 0, int maxDecodedFrames = 0,
             long maxSourcePixels = 0, bool averageFrameDelay = false, CancellationToken cancellationToken = default, long allFramesBudgetBytes = 0,
-            bool averageKeptFramesOnly = false) =>
+            bool averageKeptFramesOnly = false, TimeSpan? timeBudget = null, TimeSpan? maxWait = null) =>
             RunGatedDecode(() => DecodeCore(path, fitLongSide, maxFrames, frameDurations, flash, maxMemoryBytes,
-                maxDecodedFrames, maxSourcePixels, averageFrameDelay, cancellationToken, allFramesBudgetBytes, averageKeptFramesOnly), cancellationToken);
+                maxDecodedFrames, maxSourcePixels, averageFrameDelay, cancellationToken, allFramesBudgetBytes, averageKeptFramesOnly, timeBudget), cancellationToken, maxWait);
 
         // WPF AnimatedWebp.cs:62-84: bound native decode memory across concurrent callers.
         private static readonly SemaphoreSlim DecodeGate = new(2, 2);
 
-        internal static T RunGatedDecode<T>(Func<T> decode, CancellationToken cancellationToken = default)
+        internal static T RunGatedDecode<T>(Func<T> decode, CancellationToken cancellationToken = default, TimeSpan? maxWait = null)
         {
-            DecodeGate.Wait(cancellationToken);
+            if (!DecodeGate.Wait(maxWait ?? Timeout.InfiniteTimeSpan, cancellationToken))
+                throw new TimeoutException("Picture decoders are busy");
             try { cancellationToken.ThrowIfCancellationRequested(); return decode(); }
             finally { DecodeGate.Release(); }
         }
 
         private static (List<Bitmap> Frames, TimeSpan Delay) DecodeCore(string path, int fitLongSide, int maxFrames,
             List<TimeSpan>? frameDurations, bool flash, long maxMemoryBytes, int maxDecodedFrames, long maxSourcePixels,
-            bool averageFrameDelay, CancellationToken cancellationToken, long allFramesBudgetBytes, bool averageKeptFramesOnly)
+            bool averageFrameDelay, CancellationToken cancellationToken, long allFramesBudgetBytes, bool averageKeptFramesOnly, TimeSpan? timeBudget)
         {
             var frames = new List<Bitmap>();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 using var codec = SKCodec.Create(path);
@@ -801,6 +805,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     ? i < (long)plan.Frames * plan.Step : frames.Count < plan.Frames); i++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (frames.Count > 0 && clock.Elapsed > timeBudget)
+                    {
+                        Log.Information("Animation decode out of time after {Ms} ms: kept {Kept} of {Planned} frames from {Path}",
+                            clock.ElapsedMilliseconds, frames.Count, plan.Frames, CornerGifPlanner.LogWhere(path));
+                        break;
+                    }
                     // canvas holds frame i-1. Reuse it only when that is the frame i builds on; otherwise
                     // (restore-previous disposal) the codec decodes the required frame itself.
                     var required = i < info.Length ? info[i].RequiredFrame : -1;
