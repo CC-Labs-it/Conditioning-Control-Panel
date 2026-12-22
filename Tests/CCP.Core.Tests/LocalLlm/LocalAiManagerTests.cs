@@ -243,16 +243,19 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         var manager = Create();
         await manager.RefreshAsync();
         Assert.Equal(1500, manager.DownloadBytes(Models[0].Builds[0]));
+        Assert.Equal((500L, 300L), manager.EngineSize(Models[0].Builds[0]));
+        Assert.Null(manager.EngineSize(Models[2].Builds[0]));   // nothing here runs it
         await manager.DownloadAsync("small").WaitAsync(Patience);
         Assert.Equal(new LocalDownloadState("small", new(1500, 1500), false), manager.Snapshot().Download);
         await Ready(manager);
         Assert.Equal("small", manager.Source.Current!.Model);
+        Assert.Equal((0L, 0L), manager.EngineSize(Models[0].Builds[0]));
     }
 
     [Fact]
     public async Task AFullDiskIsToldBeforeTheFirstByte()
     {
-        var manager = Create(free: 1400);
+        var manager = Create(free: 1799);   // 1500 to download and 300 for the unpacked engine
         await manager.DownloadAsync("small").WaitAsync(Patience);
         Assert.Equal(DownloadFailure.DiskFull, Assert.IsType<DownloadException>(manager.Snapshot().Download!.Error).Reason);
         Assert.False(_engine.Installed);
@@ -385,6 +388,7 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         public volatile int LastReserveMib;
         public LocalEngineKind Kind => LocalEngineKind.LlamaCpp;
         public IReadOnlyList<DownloadFile> PackagesFor(HardwareReport pc) => [new("https://engine.invalid/e.zip", "e.zip", 500)];
+        public long UnpackedBytes(HardwareReport pc) => 300;
         public bool IsInstalled(HardwareReport pc) => Installed;
         public Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress, CancellationToken ct)
         {

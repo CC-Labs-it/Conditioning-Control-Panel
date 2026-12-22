@@ -16,6 +16,10 @@ public interface ILocalEngine
     /// <summary>What an install downloads on this PC, or null when this engine does not run here.</summary>
     IReadOnlyList<DownloadFile>? PackagesFor(HardwareReport pc);
 
+    /// <summary>What the installed engine takes on the disk, or 0 when it does not run here. During the install the download
+    /// is there too.</summary>
+    long UnpackedBytes(HardwareReport pc);
+
     bool IsInstalled(HardwareReport pc);
 
     /// <summary>Downloads and unpacks the engine; does nothing when it is installed. After a cancel or a failure, call it

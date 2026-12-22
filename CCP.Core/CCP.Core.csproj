@@ -126,6 +126,8 @@
     <EmbeddedResource Include="Services\LocalLlm\local-ai-models.json" LogicalName="local-ai-models.json" />
     <!-- Pinned llama.cpp packages, read by LlamaCppEngine in this assembly. -->
     <EmbeddedResource Include="Services\LocalLlm\llamacpp-packages.json" LogicalName="llamacpp-packages.json" />
+    <!-- Pinned Python, wheels and tabbyAPI with their licences, read by ExLlamaV3Engine in this assembly. -->
+    <EmbeddedResource Include="Services\LocalLlm\exllamav3-packages.json" LogicalName="exllamav3-packages.json" />
   </ItemGroup>
 
 </Project>
