@@ -191,7 +191,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static async void TriggerOwned(Visual host, int? amount, int? durationMs, int? size, bool ambient, CancellationTokenSource? owner, bool suppressHaptic = false, Delivered? delivery = null, BurstLook? look = null)
         {
             if (owner?.IsCancellationRequested == true) { Log.Debug("Flash burst skipped: owner cancelled"); return; }
-            if (IsBusy) { Log.Debug("Flash burst skipped: previous burst busy"); return; }
+            if (IsBusy) { Log.Information("Flash burst skipped: previous burst busy"); return; }
             if (Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) { Log.Debug("Flash burst skipped: display change"); return; }
             if (!OverlaysAvailable())
             {
@@ -268,7 +268,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     await VoiceAfterLead(s, generation, durationChanged: durationChanged, owner: owner, prepare: Decode);
                 }
                 if (_closed || generation != _generation || owner?.IsCancellationRequested == true) { foreach (var f in flashes) Drop(f.Bitmap); return; }
-                if (flashes.Count == 0) { Log.Debug("Flash burst skipped: no pictures decoded"); return; }
+                if (flashes.Count == 0) { Log.Information("Flash burst skipped: no pictures decoded"); return; }
                 var clickable = s.FlashClickable;
                 var lifetime = timing.Current;
                 var fade = TimeSpan.FromSeconds(s.FadeDuration * FlashPlacement.FadeSecondsPerPercent);
@@ -1330,12 +1330,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (targets.Length == 0 || cancellationToken.IsCancellationRequested) return result;
             // Pre-announce picks decode first; unreadable ones are replaced as in WPF LoadImagesUntilAsync.
             var pending = new Queue<(string Path, RemoteFlashItem? Remote)>(picks ?? new());
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            List<string>? late = null;   // set when the time ran out: the picks that were not decoded
 
             try
             {
                 for (var tries = Math.Max(count * 5, 20); result.Count < count && tries > 0; tries--)
                 {
                     if (cancellationToken.IsCancellationRequested) break;
+                    // Out of time: show what is ready, so slow files cannot hold up the schedule.
+                    var left = DecodeBudget - clock.Elapsed;
+                    if (left <= TimeSpan.Zero) { late = pending.Select(p => p.Path).ToList(); break; }
                     // WPF FlashService.cs:809: never substitute another picture for the face the user saw.
                     var leadTurn = lead != null && result.Count == 0;
                     if (leadTurn && leadTried) break;
@@ -1364,9 +1369,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             : Place(screen.Bounds, screen.Scaling, info.Width, info.Height, s, Rng, occupied, size);
                         if (leadTurn) rect = AtBubble(rect, screen.Bounds, lead!.Value.Request.X, lead!.Value.Request.Y);
                         Bitmap? bmp = frameCount > 1 && FlashFrames.IsSourceWithinGuard(info.Width, info.Height)
-                            ? DecodeAnimated(path, rect, decodeMax, cancellationToken)
+                            ? DecodeAnimated(path, rect, decodeMax, cancellationToken, PictureDecodeBudget, left)
                             : null;
-                        bmp ??= DecodeStill(path, info.Width, info.Height, rect, decodeMax, cancellationToken);
+                        bmp ??= DecodeStill(path, info.Width, info.Height, rect, decodeMax, cancellationToken, left);
                         if (cancellationToken.IsCancellationRequested) { Drop(bmp); break; }
                         result.Add((bmp, rect, remote?.Url ?? leadUrl ?? path, screen));
                         if ((remote?.ClipPath ?? leadClip) is { Length: > 0 } clip)
@@ -1374,8 +1379,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         occupied.Add(rect);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
+                    catch (TimeoutException) { late = pending.Select(p => p.Path).Prepend(path).ToList(); break; }
                     catch (Exception ex) { LogDecodeFailure(path, ex.Message); }
                 }
+                if (late != null)
+                    Log.Information("Flash: decode time ran out with {Ready} of {Count} pictures ready, skipped: {Paths}",
+                        result.Count, count, string.Join(", ", late.Select(CornerGifPlanner.LogWhere)));
                 if (cancellationToken.IsCancellationRequested)
                 {
                     foreach (var f in result) Drop(f.Item1);
@@ -1437,27 +1446,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return displayLongSide > 0 ? Math.Min(displayLongSide, decodeMax) : decodeMax;
         }
 
+        /// <summary>Tests shorten them.</summary>
+        internal static TimeSpan DecodeBudget = FlashFrames.BurstDecodeBudget, PictureDecodeBudget = FlashFrames.PictureDecodeBudget;
+
         /// <summary>An animated GIF/WebP decoded off-thread under the shared 2-permit gate at
         /// min(display size, ComputeDecodeMaxDim) with WPF's 4096x4096 source guard and flash frame
         /// budget (Core <see cref="FlashFrames"/>: at most 60 frames, 30 MB kept but never under 10,
-        /// 600 decoded). Returns the first frame, with the rest recorded in <see cref="GifFrames"/>;
-        /// null when fewer than two frames decoded so the caller falls back to a still.</summary>
-        private static Bitmap? DecodeAnimated(string path, PixelRect rect, int decodeMax, CancellationToken cancellationToken = default)
+        /// 600 decoded). Returns the first frame, with the rest recorded in <see cref="GifFrames"/>
+        /// (a lone frame is shown as a still); null when nothing decoded so the caller falls back to a still.</summary>
+        private static Bitmap? DecodeAnimated(string path, PixelRect rect, int decodeMax, CancellationToken cancellationToken = default, TimeSpan? budget = null, TimeSpan? maxWait = null)
         {
             var (frames, delay) = SpiralOverlay.Decode(path, DecodeTargetLongSide(rect, decodeMax), flash: true,
-                maxSourcePixels: FlashFrames.MaxSourcePixels, cancellationToken: cancellationToken);
-            if (frames.Count < 2)
-            {
-                foreach (var f in frames) f.Dispose();
-                return null;
-            }
+                maxSourcePixels: FlashFrames.MaxSourcePixels, cancellationToken: cancellationToken, timeBudget: budget ?? DecodeBudget, maxWait: maxWait);
+            if (frames.Count < 2) return frames.FirstOrDefault();
             GifFrames.AddOrUpdate(frames[0], new GifAnimation(frames, delay));
             return frames[0];
         }
 
         /// <summary>Single still decode under the same 2-permit gate, capped to min(display size, decodeMax)
         /// along the longest edge without upscaling small sources (WPF FlashService.cs:1284).</summary>
-        private static Bitmap DecodeStill(string path, int srcW, int srcH, PixelRect rect, int decodeMax, CancellationToken cancellationToken = default) =>
+        private static Bitmap DecodeStill(string path, int srcW, int srcH, PixelRect rect, int decodeMax, CancellationToken cancellationToken = default, TimeSpan? maxWait = null) =>
             SpiralOverlay.RunGatedDecode(() =>
             {
                 using var stream = File.OpenRead(path);
@@ -1476,6 +1484,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     cancellationToken.ThrowIfCancellationRequested();
                 }
                 return bmp;
-            }, cancellationToken);
+            }, cancellationToken, maxWait);
     }
 }

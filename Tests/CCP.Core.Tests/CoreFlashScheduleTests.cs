@@ -61,6 +61,40 @@ public sealed class CoreFlashScheduleTests
         }
     }
 
+    private sealed class Sink : Serilog.Core.ILogEventSink
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Messages { get; } = new();
+        public void Emit(Serilog.Events.LogEvent e) => Messages.Enqueue(e.RenderMessage());
+    }
+
+    [Fact]
+    public void A_tick_skipped_because_a_burst_is_busy_leaves_a_log_line()
+    {
+        var s = CoreSettings.Current;
+        var (enabled, busy, ambient, previous) = (s.FlashEnabled, CoreFlash.IsBusyProvider, CoreFlash.AmbientShowProvider, Serilog.Log.Logger);
+        var tick = typeof(CoreFlash).GetMethod("OnTick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var sink = new Sink();
+        using var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        var shown = 0;
+        try
+        {
+            s.FlashEnabled = true;
+            CoreFlash.IsBusyProvider = () => true;
+            CoreFlash.AmbientShowProvider = () => shown++;
+            CoreFlash.Start();
+            Serilog.Log.Logger = logger;
+            tick.Invoke(null, new object?[] { null });
+            Assert.Equal(0, shown);
+            Assert.Contains(sink.Messages, m => m.StartsWith("Flash skipped"));
+        }
+        finally
+        {
+            CoreFlash.Stop();
+            Serilog.Log.Logger = previous;
+            (s.FlashEnabled, CoreFlash.IsBusyProvider, CoreFlash.AmbientShowProvider) = (enabled, busy, ambient);
+        }
+    }
+
     [Fact]
     public void Dnd_app_in_front_skips_the_scheduled_flash()
     {
