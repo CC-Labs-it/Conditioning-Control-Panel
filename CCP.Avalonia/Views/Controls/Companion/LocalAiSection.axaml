@@ -81,6 +81,24 @@
                 </Grid>
             </StackPanel>
 
+            <Border x:Name="StressPanel" Background="{DynamicResource SurfaceBgBrush}" CornerRadius="10" Padding="14" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock Text="{loc:Str local_ai_stress_title}" Theme="{StaticResource Type.CardTitle}"/>
+                    <TextBlock x:Name="StressText" Theme="{StaticResource Type.Body}" Margin="0,2,0,0" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock x:Name="StressFigures" Theme="{StaticResource Type.Body}" Margin="0,4,0,0"/>
+                    <ProgressBar x:Name="StressProgress" Height="6" MinHeight="6" MinWidth="0" Margin="0,10,0,0"
+                                 Foreground="{DynamicResource PinkBrush}" AutomationProperties.Name="{loc:Str local_ai_stress_title}"/>
+                    <WrapPanel Margin="0,10,0,0">
+                        <Button x:Name="LighterButton" Theme="{StaticResource ActionButton}" Padding="16,8" Margin="0,0,10,0" Click="LighterButton_Click"/>
+                        <Button x:Name="StressButton" Theme="{StaticResource SecondaryButton}" Padding="16,8" Margin="0,0,10,0" Click="StressButton_Click"/>
+                        <Button x:Name="DismissButton" Theme="{StaticResource SecondaryButton}" Padding="16,8" Click="DismissButton_Click"
+                                AutomationProperties.Name="{loc:Str btn_close}">
+                            <TextBlock Text="{loc:Str btn_close}"/>
+                        </Button>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
             <TextBlock x:Name="ResetLeft" Theme="{StaticResource Type.Body}" Foreground="{DynamicResource IconWarnBrush}" Margin="0,12,0,0"
                        AutomationProperties.LiveSetting="Polite"/>
             <Button x:Name="ResetButton" Theme="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0" Padding="16,8"

@@ -16,6 +16,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -433,7 +434,7 @@ public sealed class LocalAiSectionTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(rows, Rows(section, "ModelList"));
             Assert.Equal(sizes, Sizes());
-            Assert.Contains("11.7 GB", Cells(qwen[0]));
+            Assert.Contains("≈ 11.7 GB", Cells(qwen[0]));
             Assert.True(Get<StackPanel>(section, "RamPanel").IsVisible);
             Assert.Equal($"{Gb(at32.RamMib)} ({Loc.Get("local_ai_estimated")})", Text(section, "RamText"));
         }
@@ -674,6 +675,37 @@ public sealed class LocalAiSectionTests : IDisposable
         }
     });
 
+    [Fact]
+    public Task PanicDuringStressConsentCancelsTheStressTest() => OnUi(async () =>
+    {
+        var started = false;
+        var now = Base() with { Engine = new(EngineState.Ready), Stress = new(false, null, null, null, null, null) };
+        var section = new LocalAiSection(_manager)
+        {
+            Read = _ => now,
+            Busy = () => false,
+            Prepare = () => Task.FromResult(new LocalStressLoad([], false, null, () => null)),
+            Ask = (_, _) =>
+            {
+                ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
+                return Task.FromResult(true);
+            },
+            Stress = _ => { started = true; return Task.CompletedTask; },
+        };
+        var window = Show(section);
+        try
+        {
+            Get<Button>(section, "StressButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(120);
+            Assert.False(started);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            window.Close();
+        }
+    });
+
     [Theory, InlineData("title", "text", "reset-ask"), InlineData("models_title", "models_text", "reset-ask-models")]
     public Task BothQuestionsAnswerNoOnEnterAndEscape(string title, string text, string picture) => OnUi(() =>
     {
@@ -706,6 +738,249 @@ public sealed class LocalAiSectionTests : IDisposable
             picture.Save(Path.Combine(dir, $"local-ai-{name}{suffix}.png"));
         }
     }
+
+    // ---- Stress test ----
+
+    private static LocalStressRun Tested(LocalStressEnd end = LocalStressEnd.Completed, int dropped = 0, string at = "all") => new("card", 580, 64000, Small.Id, "r", 0, 32768, at,
+        [new("video", new(990, 10), 42.9, 6300, 21000), new("all", new(1000 - dropped, dropped), 31.7, 5324, 18432)], end);
+
+    private static LocalAiSnapshot Stressed(LocalStressEnd? last = null, LocalStressRun? result = null, LocalStressRun? crash = null, LocalStressAdvice? lighter = null, LocalStressProgress? step = null) =>
+        Base() with { Engine = new(EngineState.Ready), Stress = new(step != null, step, last, result, crash, lighter) };
+
+    private static LocalStressLoad Shown(int videos = 3, bool pictures = true, bool reads = true) => new(Enumerable.Repeat("/none.mp4", videos).ToList(), pictures,
+        reads ? _ => Task.FromResult<IReadOnlyList<ScreenOcrService.Word>>([]) : null, () => null);
+
+    private static string? StressLabel(LocalAiSection section) => (Get<Button>(section, "StressButton").Content as TextBlock)?.Text;
+    private static void Press(LocalAiSection section, string name) { Get<Button>(section, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs(); }
+    private static void StressPicture(Window window, string name) { window.Height = 1300; Dispatcher.UIThread.RunJobs(); Picture(window, "stress-" + name); }
+
+    [Theory]
+    [InlineData(false, false, 0)]   // no
+    [InlineData(true, false, 1)]
+    [InlineData(true, true, 0)]     // a session started while the question was open
+    public Task NothingStartsWithoutAYes(bool yes, bool busyByThen, int starts) => OnUi(async () =>
+    {
+        var (busy, started, asked) = (false, 0, new List<string>());
+        var section = new LocalAiSection(_manager)
+        {
+            Read = _ => Stressed(), Prepare = () => Task.FromResult(Shown()), Busy = () => busy,
+            Stress = _ => { started++; return Task.CompletedTask; },
+            Ask = (_, text) => { Assert.Equal(0, started); asked.Add(text); busy = busyByThen; return Task.FromResult(yes); },
+        };
+        var window = Show(section);
+        try
+        {
+            Assert.Equal(Loc.Get("local_ai_stress_btn"), StressLabel(section));
+            Press(section, "StressButton");
+            await Until(() => asked.Count == 1 && (busyByThen || Get<Button>(section, "StressButton").IsEnabled));
+            Assert.Equal(starts, started);
+            Assert.Equal(Loc.GetF("local_ai_stress_ask_fmt", 4, LocalStressLoad.StopKey), asked[0]);
+            Assert.Contains(LocalStressLoad.StopKey, asked[0]);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task TheQuestionSaysWhatIsMissing() => OnUi(async () =>
+    {
+        foreach (var (load, texts) in new[]
+        {
+            (Shown(videos: 0), new[] { Loc.Get("local_ai_stress_no_videos") }),
+            (Shown(videos: 2, pictures: false, reads: false), [Loc.GetF("local_ai_stress_few_videos_fmt", 2, 3), Loc.Get("local_ai_stress_no_pictures"), Loc.Get("local_ai_stress_no_reading")]),
+        })
+        {
+            string? asked = null;
+            var section = new LocalAiSection(_manager) { Read = _ => Stressed(), Prepare = () => Task.FromResult(load), Busy = () => false, Ask = (_, text) => { asked = text; return Task.FromResult(false); } };
+            var window = Show(section);
+            try
+            {
+                Press(section, "StressButton");
+                await Until(() => asked != null);
+                Assert.Equal(texts, asked!.Split("\n\n")[^texts.Length..]);
+            }
+            finally { window.Close(); }
+        }
+        var dialog = ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog.BuildConsent(Loc.Get("local_ai_stress_ask_title"), Loc.GetF("local_ai_stress_ask_fmt", 4, LocalStressLoad.StopKey),
+            ConditioningControlPanel.Avalonia.Views.Dialogs.MessageIcon.Warning);
+        dialog.Show();
+        Dispatcher.UIThread.RunJobs();
+        DialogPicture(dialog, "stress-question");
+        dialog.Close();
+    });
+
+    [Theory, InlineData(true, false), InlineData(false, true), InlineData(false, false)]
+    public Task TheTestIsOnlyOfferedWhenTheModelRunsAndNothingElseDoes(bool busy, bool stopped) => OnUi(() =>
+    {
+        var now = Stressed() with { Engine = new(stopped ? EngineState.Stopped : EngineState.Ready) };
+        var section = new LocalAiSection(_manager) { Read = _ => now, Busy = () => busy };
+        var window = Show(section);
+        try
+        {
+            Assert.Equal(!busy && !stopped, Get<Button>(section, "StressButton").IsVisible);
+            Assert.Equal(Loc.Get("local_ai_stress_text") + (busy ? " " + Loc.Get("local_ai_stress_busy") : stopped ? " " + Loc.Get("local_ai_stress_start_first") : ""), Text(section, "StressText"));
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task ARunningTestShowsItsStepAndCanBeCancelledWhileItsOwnLoadIsUp() => OnUi(() =>
+    {
+        var cancelled = 0;
+        var section = new LocalAiSection(_manager) { Read = _ => Stressed(step: new("videos", 2, 4)), Busy = () => true, CancelStress = () => cancelled++, Ask = (_, _) => throw new InvalidOperationException() };
+        var window = Show(section);
+        try
+        {
+            Assert.Equal(Loc.GetF("local_ai_stress_progress_fmt", 3, 4, Loc.Get("local_ai_stress_step_videos")), Text(section, "StressText"));
+            var bar = Get<ProgressBar>(section, "StressProgress");
+            Assert.Equal((true, 2d, 4d), (bar.IsVisible, bar.Value, bar.Maximum));
+            Assert.Equal(Loc.Get("btn_cancel"), StressLabel(section));
+            Press(section, "StressButton");
+            Assert.Equal(1, cancelled);
+            StressPicture(window, "running");
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(LocalStressEnd.Completed, 10, "local_ai_stress_ok", null)]
+    [InlineData(LocalStressEnd.Completed, 200, "local_ai_stress_drops", null)]
+    [InlineData(LocalStressEnd.LowRam, 0, "local_ai_stress_low_ram_fmt", "all")]
+    [InlineData(LocalStressEnd.EngineFailed, 0, "local_ai_stress_engine_fmt", "all")]
+    [InlineData(LocalStressEnd.Cancelled, 0, "local_ai_stress_cancelled", null)]
+    [InlineData(LocalStressEnd.LoadFailed, 0, "local_ai_stress_load_failed", null)]
+    [InlineData(LocalStressEnd.CouldNotSave, 0, "local_ai_stress_not_saved", null)]
+    public Task EveryEndIsSaidInPlainWords(LocalStressEnd end, int dropped, string key, string? step) => OnUi(() =>
+    {
+        var saved = end is LocalStressEnd.Completed or LocalStressEnd.LowRam or LocalStressEnd.EngineFailed;
+        var section = new LocalAiSection(_manager) { Read = _ => Stressed(end, saved ? Tested(end, dropped) : null), Busy = () => false };
+        var window = Show(section);
+        try
+        {
+            Assert.Equal(step == null ? Loc.Get(key) : Loc.GetF(key, Loc.Get("local_ai_stress_step_" + step)), Text(section, "StressText"));
+            Assert.Equal(end == LocalStressEnd.Completed, Get<TextBlock>(section, "StressFigures").IsVisible);
+            // The slowest reply, the worst step, and the lowest that was free.
+            if (end == LocalStressEnd.Completed) Assert.Equal(Loc.GetF("local_ai_stress_figures_fmt", 31, dropped / 10, "5.2 GB", "18.0 GB"), Text(section, "StressFigures"));
+            StressPicture(window, "result-" + end + dropped);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task AResultSaysWhatWasLeftOut() => OnUi(() =>
+    {
+        foreach (var (parts, texts) in new (LocalStressParts, string[])[]
+        {
+            (new(3, true, true), [Loc.Get("local_ai_stress_ok")]),
+            (new(0, true, false), [Loc.Get("local_ai_stress_ok_part"), Loc.Get("local_ai_stress_no_videos"), Loc.Get("local_ai_stress_no_reading")]),
+            (new(2, false, true), [Loc.Get("local_ai_stress_ok_part"), Loc.GetF("local_ai_stress_few_videos_fmt", 2, 3), Loc.Get("local_ai_stress_no_pictures")]),
+        })
+        {
+            var section = new LocalAiSection(_manager) { Read = _ => Stressed(result: Tested() with { Parts = parts }), Busy = () => false };
+            var window = Show(section);
+            try { Assert.Equal(string.Join(" ", texts), Text(section, "StressText")); }
+            finally { window.Close(); }
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task EscapeEndsTheTestAlsoBeforeItsFirstStep() => OnUi(async () =>
+    {
+        var (running, cancelled) = (new TaskCompletionSource(), 0);
+        var section = new LocalAiSection(_manager)
+        {
+            Read = _ => Stressed(), Prepare = () => Task.FromResult(Shown()), Busy = () => false, Ask = (_, _) => Task.FromResult(true),
+            Stress = _ => running.Task, CancelStress = () => { cancelled++; running.TrySetResult(); },
+        };
+        var window = Show(section);
+        try
+        {
+            Press(section, "StressButton");
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Assert.Equal(1, cancelled);
+        }
+        finally { running.TrySetResult(); window.Close(); }
+    });
+
+    [Theory, InlineData("model"), InlineData("context"), InlineData("reserve"), InlineData("dismiss")]
+    public Task AfterACrashThePageNamesTheStepAndOffersSomethingLighter(string how) => OnUi(() =>
+    {
+        var prompt = _settings.CompanionPrompt;
+        prompt.LocalAiContext = 32768;
+        LocalStressAdvice advice = how switch { "context" => new(Context: 16384), "reserve" => new(ReserveMib: 2048), _ => new(Other.Id) };
+        var section = new LocalAiSection(_manager) { Read = _ => Stressed(crash: Tested(LocalStressEnd.Unfinished, at: "videos"), lighter: advice), Busy = () => false };
+        var window = Show(section);
+        try
+        {
+            Assert.Equal(Loc.GetF("local_ai_stress_crashed_fmt", Loc.Get("local_ai_stress_step_videos")), Text(section, "StressText"));
+            Assert.Equal(how switch
+            {
+                "context" => Loc.GetF("local_ai_stress_lighter_context_fmt", "16k"),
+                "reserve" => Loc.GetF("local_ai_stress_lighter_reserve_fmt", "2.0 GB"),
+                _ => Loc.GetF("local_ai_stress_lighter_model_fmt", NameOf(Stressed().Options.First(o => o.Id == Other.Id))),
+            }, (Get<Button>(section, "LighterButton").Content as TextBlock)?.Text);
+            StressPicture(window, "crash-" + how);
+            var before = (prompt.LocalAiBuild, prompt.LocalAiContext, prompt.LocalAiReserveMib);
+            Press(section, how == "dismiss" ? "DismissButton" : "LighterButton");
+            Assert.Equal(how switch
+            {
+                "model" => before with { LocalAiBuild = Other.Id },
+                "context" => before with { LocalAiContext = 16384 },
+                "reserve" => before with { LocalAiReserveMib = 2048 },
+                _ => before,
+            }, (prompt.LocalAiBuild, prompt.LocalAiContext, prompt.LocalAiReserveMib));
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task WhatATestMeasuredReplacesTheEstimates() => OnUi(() =>
+    {
+        const string id = "qwen4-35b-unbound-exl3@8";
+        var now = Base(engines: Nvidia, id: id);
+        now = now with
+        {
+            Vram = now.Vram! with { NeededEstimated = true, LeftMib = 2048, LeftMeasured = true },
+            Stress = new(false, null, null, null, null, null, new Dictionary<string, LocalBuildMeasurement> { [id] = new(17.8, false) }),
+        };
+        var section = new LocalAiSection(_manager) { Read = _ => now, Busy = () => false };
+        var window = Show(section);
+        try
+        {
+            Assert.Equal($"2.0 GB ({Loc.Get("local_ai_measured")})", Text(section, "LeftText"));
+            var row = AutomationProperties.GetName(Assert.Single(Rows(section, "ModelList"), r => r.IsChecked == true));
+            Assert.Contains(Loc.GetF("local_ai_speed_tested_fmt", 17), row);
+            Assert.DoesNotContain(Loc.Get("local_ai_speed_unknown"), row);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task RamStaysEstimatedWhereOnlyTheGraphicsMemoryWasMeasured() => OnUi(() =>
+    {
+        const string id = "qwen4-35b-unbound-exl3@8";
+        var now = Base(engines: Nvidia, id: id);
+        now = now with { Options = LocalModelPicker.Pick(LocalModelCatalog.Models, Nvidia, 13776, 16384, freeRamMib: 32000).Options };
+        var option = now.Options.Single(o => o.Id == id);
+        Assert.True(option.Vram.Measured);
+        now = now with { Selected = option, Vram = new(option.Vram.Mib, false, 1000, false, option.Vram.RamMib) };
+        var section = new LocalAiSection(_manager) { Read = _ => now, Busy = () => false };
+        var window = Show(section);
+        try
+        {
+            var cells = Cells(Assert.Single(Rows(section, "ModelList"), r => r.IsChecked == true))[^4..];
+            Assert.Equal([false, true, true], cells[..3].Select(c => c!.StartsWith('≈')));
+            Assert.EndsWith($"({Loc.Get("local_ai_measured")})", Text(section, "NeedsText"));
+            Assert.EndsWith($"({Loc.Get("local_ai_estimated")})", Text(section, "RamText"));
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
 
     [Fact]
     public Task APanicShowsAtOnceAndPollingStopsWithThePage() => OnUi(async () =>
