@@ -162,7 +162,7 @@ public sealed class YearOneCardTests
     /// <summary>WPF PromoCardWindow.YearOne.cs:98-107 and OnYearOneWear: an account that got the set sees "Wear them"
     /// beside "Not now"; Wear puts the set on and closes the card. Without a Wear action the card keeps its one close.</summary>
     [Fact]
-    public Task YearOneCardWithTheSetOffersWearThemAndWearClosesTheCard() => AvaloniaTestDispatcher.RunAsync(() => Run(panel =>
+    public Task YearOneCardWithTheSetOffersWearThemAndWearClosesTheCard() => AvaloniaTestDispatcher.RunAsync(() => Run(async panel =>
     {
         var present = new YearOnePresent(1000, null, Set: true, SetBy: new DateTime(2027, 1, 14, 23, 59, 59, DateTimeKind.Utc));
         var worn = 0;
@@ -177,6 +177,14 @@ public sealed class YearOneCardTests
         Assert.Equal(new Vector(96, 96), deck.Dpi);
         if (Environment.GetEnvironmentVariable("CCP_PROOF_SHOTS") is { Length: > 0 } dir)
         {
+            // Advance the headless compositor past the entrance and staggered row fades.
+            for (int tick = 0; tick < 32; tick++)
+            {
+                global::Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(35);
+            }
+            Assert.True(card.Opacity > .99);
             System.IO.Directory.CreateDirectory(dir);
             using var image = new global::Avalonia.Media.Imaging.RenderTargetBitmap(
                 PixelSize.FromSize(card.Bounds.Size, 1));
@@ -197,7 +205,6 @@ public sealed class YearOneCardTests
         Assert.Empty(plain.FindControl<StackPanel>("MenuStack")!.Children.OfType<StackPanel>().Where(c => c.Name == "YearOneButtons"));
         Assert.Single(plain.FindControl<StackPanel>("MenuStack")!.Children.OfType<Button>());
         PromoCardWindow.CloseForPanic(); Dispatcher.UIThread.RunJobs();
-        return Task.CompletedTask;
     }));
 
     /// <summary>WPF YearOneWear: both halves are tried; a refusal asks for the grants once and tries again when they
