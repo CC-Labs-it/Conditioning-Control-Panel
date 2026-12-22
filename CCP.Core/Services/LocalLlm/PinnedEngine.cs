@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Serilog;
 
 namespace ConditioningControlPanel.Services.LocalLlm;
 
@@ -17,18 +19,31 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
 {
     /// <summary>The packages for one system and card. Paths are relative to <paramref name="Folder"/>.</summary>
     /// <param name="WheelFolder">Where Python wheels are unpacked: Python's own site-packages.</param>
+    /// <param name="Vulkan">Needs no CUDA, so an NVIDIA card that cannot run CUDA gets it too.</param>
     internal sealed record Variant(string Folder, HostOs Os, GpuVendor Gpu, string Server, IReadOnlyList<string> LibraryFolders,
-        long UnpackedBytes, IReadOnlyList<DownloadFile> Packages, string WheelFolder = "");
+        long UnpackedBytes, IReadOnlyList<DownloadFile> Packages, string WheelFolder = "", bool Vulkan = false);
 
     private IReadOnlyList<Variant>? _variants;
+    private volatile string? _started;   // the folder of the last start: it may be running
     internal IReadOnlyList<Variant> Variants { get => _variants ??= Load(resource); init => _variants = value; }
-    internal Func<string, long?> Free { get; init; } = FileSetDownloader.FreeBytes;
+    internal Action<string> Flush { get; init; } = FlushFile;
 
     public abstract LocalEngineKind Kind { get; }
 
     public abstract LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib);
 
     public IReadOnlyList<DownloadFile>? PackagesFor(HardwareReport pc) => Find(pc)?.Packages;
+
+    /// <summary>The oldest driver branch that runs this engine's CUDA package on a card, given its PCI device id.</summary>
+    private protected abstract int MinDriver(uint? card);
+
+    // Both pins are CUDA 13 builds with no kernels for a card before Turing (sm_75). Turing starts at PCI id 1E00 and Volta ends
+    // at 1DFF: https://pci-ids.ucw.cz/v2.2/pci.ids. Each engine names the source of its own limits.
+    public CudaProblem? CudaProblem(HardwareReport pc) =>
+        pc.Gpus.FirstOrDefault() is not { Vendor: GpuVendor.Nvidia } gpu ? null
+        : gpu.DeviceId < 0x1e00 ? new(CudaProblemKind.CardTooOld)
+        : gpu.DriverMajor < MinDriver(gpu.DeviceId) ? new(CudaProblemKind.DriverTooOld, MinDriver(gpu.DeviceId))
+        : null;   // an unknown card or driver is not an old one
 
     public long UnpackedBytes(HardwareReport pc) => Find(pc)?.UnpackedBytes ?? 0;
 
@@ -37,16 +52,16 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
     public async Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress = null, CancellationToken ct = default)
     {
         var variant = Require(pc);
-        if (File.Exists(ServerPath(variant))) return;
         var target = FolderOf(variant);
+        if (File.Exists(ServerPath(variant))) { RemoveOthers(target); return; }
         string downloads = target + ".download", unpacking = target + ".unpacking";
         DeleteFolder(unpacking);
 
-        var needed = FileSetDownloader.NeededBytes(variant.Packages, downloads) + variant.UnpackedBytes;
-        if (Free(root) is long free && free < needed)
-            throw new DownloadException(DownloadFailure.DiskFull, $"{needed} bytes needed, {free} free");
-        await new FileSetDownloader(http) { Free = Free }.DownloadAsync(variant.Packages, downloads, progress, ct).ConfigureAwait(false);
+        await new FileSetDownloader(http).DownloadAsync(variant.Packages, downloads, progress, ct).ConfigureAwait(false);
 
+        // The bytes are all here, so the bar would stand still without a word.
+        var size = variant.Packages.Sum(p => p.Size);
+        progress?.Report(new(size, size, Unpacking: true));
         try
         {
             var wheels = Path.Combine(unpacking, variant.WheelFolder);
@@ -56,15 +71,32 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
             PlaceWheelData(wheels);
             if (!File.Exists(Path.Combine(unpacking, variant.Server)))
                 throw new InvalidDataException($"The packages hold no {variant.Server}.");
+            // Before the move: after a power cut an empty file would count as installed. In parallel: 10,000 small
+            // files took 6 to 15 s one by one and 1 s this way, and exllamav3 has more.
+            await Parallel.ForEachAsync(Directory.EnumerateFiles(unpacking, "*", new EnumerationOptions
+                { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }), ct, (file, _) =>
+            {
+                Flush(file);
+                return ValueTask.CompletedTask;
+            }).ConfigureAwait(false);
+            DeleteFolder(target);   // an install that lost its server file
+            Directory.Move(unpacking, target);
         }
-        catch (InvalidDataException)
+        catch (Exception ex)
         {
-            DeleteFolder(downloads);   // damaged on disk after its check: the downloader would keep it for its size
+            TryDelete(unpacking);
+            if (ex is InvalidDataException) TryDelete(downloads);   // damaged on disk after its check: the downloader would keep it for its size
             throw;
         }
-        DeleteFolder(target);   // an install that lost its server file
-        Directory.Move(unpacking, target);
-        DeleteFolder(downloads);
+        TryDelete(downloads);
+        RemoveOthers(target);
+    }
+
+    /// <summary>Removes this engine's other releases and variants, but not the one that may be running: a later install does that.</summary>
+    private void RemoveOthers(string target)
+    {
+        foreach (var folder in Directory.GetDirectories(root, Path.GetFileName(target).Split('-')[0] + "-*"))
+            if (folder != target && folder != _started) TryDelete(folder);
     }
 
     /// <summary>What pip does for a wheel that keeps modules in name.data/purelib or platlib: they belong in site-packages.</summary>
@@ -82,10 +114,21 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
 
     // The strongest card decides.
     private Variant? Find(HardwareReport pc) =>
-        pc.Gpus.Count == 0 ? null : Variants.FirstOrDefault(v => v.Os == pc.Os && v.Gpu == pc.Gpus[0].Vendor);
+        pc.Gpus.Count == 0 ? null : Variants.FirstOrDefault(v => v.Os == pc.Os
+            && (CudaProblem(pc) == null ? v.Gpu == pc.Gpus[0].Vendor : v.Vulkan));
 
-    private protected Variant Require(HardwareReport pc) =>
+    private Variant Require(HardwareReport pc) =>
         Find(pc) ?? throw new InvalidOperationException($"{Kind} has no package for this PC.");
+
+    /// <summary>The variant to start now.</summary>
+    private protected Variant Starting(HardwareReport pc)
+    {
+        var variant = Require(pc);
+        _started = FolderOf(variant);
+        return variant;
+    }
+
+    private protected static string NewKey() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     private protected string FolderOf(Variant variant) => Path.Combine(root, variant.Folder);
 
@@ -107,4 +150,36 @@ public abstract class PinnedEngine(HttpClient http, string root, string resource
     }
 
     internal Func<string, string?> GetEnv { get; init; } = Environment.GetEnvironmentVariable;
+
+    internal static void FlushFile(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            // Linux fsync succeeds on a read-only descriptor and avoids unnecessary write locks.
+            using var ro = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            ro.Flush(flushToDisk: true);
+            return;
+        }
+        // Windows needs write access to flush, which can briefly collide with real-time AV scans on newly unpacked DLLs.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var rw = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                rw.Flush(flushToDisk: true);
+                return;
+            }
+            catch (IOException) when (attempt < 5) { Thread.Sleep(50 * (attempt + 1)); }
+        }
+    }
+
+    /// <summary>For cleaning up: a file that is in use must not turn a good install into a failed one, or hide the real error.</summary>
+    private static void TryDelete(string folder)
+    {
+        try { DeleteFolder(folder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning("Local AI: {Folder} could not be removed: {Error}", folder, ex.Message);
+        }
+    }
 }

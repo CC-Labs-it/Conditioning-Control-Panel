@@ -54,7 +54,6 @@ public sealed class ExLlamaV3EngineTests : IDisposable
     {
         var engine = new ExLlamaV3Engine(new HttpClient(_server), _dir)
         {
-            Free = _ => null,
             Variants = [new("fake", pc.Os, GpuVendor.Nvidia, "python/bin/python", [], 1000,
                 [Serve("python.tar.gz", "python/bin/python"), Serve("tabby.tar.gz", Tabby + "/main.py"),
                     Serve("trie-1.whl", "trie.pyd", "trie-1.data/platlib/sub/trie.dll", "trie-1.data/scripts/trie")], "python/lib/site-packages")],
@@ -89,6 +88,25 @@ public sealed class ExLlamaV3EngineTests : IDisposable
         Assert.Null(Shipped().PackagesFor(Report(HostOs.Linux, GpuVendor.Amd)));
         Assert.Null(Shipped().PackagesFor(Report(HostOs.Windows, GpuVendor.Amd)));
         Assert.Equal(0, Shipped().UnpackedBytes(Report(HostOs.Linux, GpuVendor.Amd)));
+    }
+
+    [Theory]
+    [InlineData(0x1b80u, 580, true, null)]    // GTX 1080: no driver helps
+    [InlineData(0x1db1u, 595, true, null)]    // Volta
+    [InlineData(0x1e04u, 579, false, 580)]    // RTX 2080 Ti
+    [InlineData(0x1e04u, 580, false, null)]
+    [InlineData(0x1e04u, null, false, null)]  // unreadable is not too old
+    [InlineData(null, null, false, null)]
+    [InlineData(0x2d58u, 575, false, 580)]
+    public void An_old_card_or_driver_gets_nothing_and_a_reason(uint? card, int? driver, bool cardTooOld, int? needs)
+    {
+        foreach (var os in new[] { HostOs.Linux, HostOs.Windows })
+        {
+            var pc = new HardwareReport(os, [new GpuInfo(GpuVendor.Nvidia, "card", 8192, 8192, false, false) { DeviceId = card, DriverMajor = driver }], null, null);
+            Assert.Equal(cardTooOld ? new CudaProblem(CudaProblemKind.CardTooOld)
+                : needs == null ? null : new CudaProblem(CudaProblemKind.DriverTooOld, needs), Shipped().CudaProblem(pc));
+            Assert.Equal(cardTooOld || needs != null, Shipped().PackagesFor(pc) == null);
+        }
     }
 
     [Fact]

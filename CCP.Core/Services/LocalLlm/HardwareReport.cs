@@ -16,7 +16,14 @@ public sealed record GpuInfo(
     long? FreeVramMib,
     bool IsBlackwell,
     bool IsIntegrated,
-    int? Index = null);
+    int? Index = null)
+{
+    /// <summary>The PCI device id, which tells the chip. Null when it could not be read.</summary>
+    public uint? DeviceId { get; init; }
+
+    /// <summary>The first number of the NVIDIA driver version, 580 for 580.65.06. Null when it could not be read.</summary>
+    public int? DriverMajor { get; init; }
+}
 
 /// <summary>What local AI needs to know about this PC. <see cref="Gpus"/> holds the strongest discrete card first.</summary>
 public sealed record HardwareReport(

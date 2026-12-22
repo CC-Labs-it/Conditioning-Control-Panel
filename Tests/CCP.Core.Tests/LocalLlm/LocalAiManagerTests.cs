@@ -253,6 +253,22 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ThePageSeesTheUnpackingAndWhyCudaIsOut()
+    {
+        var manager = Create();
+        Assert.Null(manager.CudaProblem(LocalEngineKind.LlamaCpp));   // no reading yet
+        await manager.RefreshAsync();
+        Assert.Equal(new CudaProblem(CudaProblemKind.DriverTooOld, 580), manager.CudaProblem(LocalEngineKind.LlamaCpp));
+        Assert.Null(manager.CudaProblem(LocalEngineKind.Basalt));
+
+        var unpacking = false;
+        manager.Changed += () => unpacking |= manager.Snapshot().Download is { IsEngine: true, Progress: { Received: 500, Total: 1500, Unpacking: true } };
+        await manager.DownloadAsync("small").WaitAsync(Patience);
+        Assert.True(unpacking);
+        Assert.False(manager.Snapshot().Download!.Progress.Unpacking);
+    }
+
+    [Fact]
     public async Task AFullDiskIsToldBeforeTheFirstByte()
     {
         var manager = Create(free: 1799);   // 1500 to download and 300 for the unpacked engine
@@ -388,10 +404,12 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         public volatile int LastReserveMib;
         public LocalEngineKind Kind => LocalEngineKind.LlamaCpp;
         public IReadOnlyList<DownloadFile> PackagesFor(HardwareReport pc) => [new("https://engine.invalid/e.zip", "e.zip", 500)];
+        public CudaProblem? CudaProblem(HardwareReport pc) => new(CudaProblemKind.DriverTooOld, 580);
         public long UnpackedBytes(HardwareReport pc) => 300;
         public bool IsInstalled(HardwareReport pc) => Installed;
         public Task InstallAsync(HardwareReport pc, IProgress<DownloadProgress>? progress, CancellationToken ct)
         {
+            progress?.Report(new(500, 500, Unpacking: true));
             Installed = true;
             return Task.CompletedTask;
         }

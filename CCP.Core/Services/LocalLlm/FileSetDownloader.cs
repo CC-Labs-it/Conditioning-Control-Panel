@@ -15,7 +15,8 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 public sealed record DownloadFile(string Url, string Path, long Size, string? Sha256 = null);
 
 /// <summary>Bytes over the whole set. Received drops when a file has to restart.</summary>
-public readonly record struct DownloadProgress(long Received, long Total);
+/// <param name="Unpacking">The download is complete and its files are being unpacked, which takes a while without news.</param>
+public readonly record struct DownloadProgress(long Received, long Total, bool Unpacking = false);
 
 /// <summary>
 /// Downloads a pinned set of files into a folder. Call it again after a cancel, a failure or an app restart and it

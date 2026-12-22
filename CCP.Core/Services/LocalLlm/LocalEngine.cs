@@ -8,6 +8,12 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 /// <summary>A server to start and how to reach it once it is ready. Both hold the same random key.</summary>
 public sealed record LocalEngineStart(EngineLaunch Launch, LocalEndpoint Endpoint);
 
+public enum CudaProblemKind { CardTooOld, DriverTooOld }
+
+/// <summary>Why an engine's CUDA package cannot run on this PC's NVIDIA card.</summary>
+/// <param name="NeedsDriver">With <see cref="CudaProblemKind.DriverTooOld"/>: the first driver branch that works, such as 580.</param>
+public sealed record CudaProblem(CudaProblemKind Kind, int? NeedsDriver = null);
+
 /// <summary>One kind of engine: what it needs on this PC, its install, and how to start it.</summary>
 public interface ILocalEngine
 {
@@ -15,6 +21,10 @@ public interface ILocalEngine
 
     /// <summary>What an install downloads on this PC, or null when this engine does not run here.</summary>
     IReadOnlyList<DownloadFile>? PackagesFor(HardwareReport pc);
+
+    /// <summary>Null when CUDA runs here, when nobody can tell, or when the strongest card is not NVIDIA's. An engine with a
+    /// package that needs no CUDA still runs here: <see cref="PackagesFor"/> decides that.</summary>
+    CudaProblem? CudaProblem(HardwareReport pc) => null;
 
     /// <summary>What the installed engine takes on the disk, or 0 when it does not run here. During the install the download
     /// is there too.</summary>

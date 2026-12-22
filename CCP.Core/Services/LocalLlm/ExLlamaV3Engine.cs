@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
-using System.Security.Cryptography;
 
 namespace ConditioningControlPanel.Services.LocalLlm;
 
@@ -19,10 +18,16 @@ public sealed class ExLlamaV3Engine(HttpClient http, string root) : PinnedEngine
 
     public override LocalEngineKind Kind => LocalEngineKind.ExLlamaV3;
 
+    // Turing or newer: https://github.com/turboderp-org/exllamav3/blob/v1.7.5/README.md, "Turing (sm_75) and newer".
+    // 580 on Linux and Windows for every CUDA 13.x program: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/, table 3.
+    // Enough for each card, because torch cu130 and exllamav3 cu132 hold finished kernels (not PTX) from sm_75 up: CUDA_ARCH_LIST in
+    // https://github.com/pytorch/pytorch/tree/v2.11.0/.ci and cudaarch in exllamav3's .github/workflows/build.yml.
+    private protected override int MinDriver(uint? card) => 580;
+
     /// <summary>Also writes the key file: tabbyAPI reads its keys from the working folder only.</summary>
     public override LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib)
     {
-        var variant = Require(pc);
+        var variant = Starting(pc);
         var folder = FolderOf(variant);
         string tabby = Path.Combine(folder, TabbyFolder), cache = Path.Combine(folder, "cache");
         var key = NewKey();
@@ -70,8 +75,6 @@ public sealed class ExLlamaV3Engine(HttpClient http, string root) : PinnedEngine
         return new(new EngineLaunch(ServerPath(variant), arguments, environment, tabby, new Uri(address + "/health")),
             new LocalEndpoint(new Uri(address + "/v1"), key, build.Id, context));
     }
-
-    private static string NewKey() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     /// <summary>Readable by this user only. On Windows the user's own data folder sees to that.</summary>
     private static void WritePrivate(string path, string text, UnixFileMode extra = UnixFileMode.None)
