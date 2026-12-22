@@ -179,6 +179,16 @@ public sealed class LocalEngineProcessHostTests : IDisposable
             source[source.IndexOf("private void OnDesktopExit", StringComparison.Ordinal)..]);
     }
 
+    /// <summary>StopOnExit also saves that a running stress test was no crash (LocalAiManagerTests, "exit").</summary>
+    [Fact]
+    public Task AFactoryResetStopsLocalAiBeforeItExits() => WithTheAppsEngineBehindAProxy(async () =>
+    {
+        var atExit = new TaskCompletionSource<EngineState>();
+        ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.DataSettingsSection.ExitAfterReset(
+            exit: _ => atExit.SetResult(LocalAiHead.Supervisor.Status.State), terminate: _ => { });
+        Assert.Equal(EngineState.Stopped, await atExit.Task.WaitAsync(Patience));
+    });
+
     /// <summary>Both routes of a panic: the surface, and the watchdog's fallback for a UI thread that hangs.</summary>
     [Theory, InlineData(false), InlineData(true)]
     public Task APanicStopsTheRealEngineProcess(bool fallback) => AvaloniaTestDispatcher.RunAsync(() => WithTheAppsEngineBehindAProxy(async () =>
