@@ -25,11 +25,12 @@ What your card can run:
 
 | Card | Models | Tested |
 |---|---|---|
-| NVIDIA GTX 16, RTX 20 or newer | All models that fit. ExLlamaV3 models need NVIDIA driver 580 or newer. | Only an RTX 5070 laptop on Linux |
+| NVIDIA RTX 50 | All models that fit. ExLlamaV3 and Basalt models need NVIDIA driver 580 or newer, and Basalt on Linux also needs glibc 2.38 or newer. | Only an RTX 5070 laptop on Linux, without the Basalt model |
+| Other NVIDIA from GTX 16 or RTX 20 | All models that fit, except Basalt models. ExLlamaV3 models need NVIDIA driver 580 or newer. | No |
 | Older NVIDIA | Only the llama.cpp models | No |
 | AMD | Only the llama.cpp models | No |
 
-ExLlamaV3 and llama.cpp are the two engines. You do not choose one: each model has its own, and the app downloads it for you.
+ExLlamaV3, llama.cpp and Basalt are the engines. Each row in the model list belongs to one, and the app downloads it for you. The Basalt model needs a card with 24 GB and has never been run by us.
 
 ## Install it
 
@@ -59,6 +60,7 @@ The recommended model is the safe choice. To try another, select it in the list 
 | [Dark Thoughts V2 31B](https://huggingface.co/s1arsky/Gemma-4-Dark-Thoughts-V2-31B-exl3-4.0bpw) | 69.7 | ExLlamaV3 | apache-2.0 |
 | [MeroMero 26B uncensored](https://huggingface.co/TornButter/G4-MeroMero-26B-A4B-it-uncensored-heretic-exl3-5bpw) | 68.1 | ExLlamaV3 | apache-2.0 |
 | [Qwen4 35B Unbound v2.0](https://huggingface.co/giacomoferretti/Qwen4-35B-A3B-Unbound-v2.0-EXL3-3.65bpw-hq2-h6-ng8) | ≈ 66.9 | ExLlamaV3 | apache-2.0 |
+| [Qwen4 35B Unbound v2.0](https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-Basalt) | ≈ 66.9 | Basalt | apache-2.0 |
 | [Gemma 4 12B StyleTune](https://huggingface.co/isogen/Gemma-4-12B-StyleTune-exl3-4bpw) | 58.1 | ExLlamaV3 | none listed |
 | [Castor E4B v1a](https://huggingface.co/BeaverAI/Castor-E4B-v1a-GGUF) | 48.6 | llama.cpp | none listed |
 | [Nyx-RP-9B V2 Preview](https://huggingface.co/Indexnusrefather/Nyx-RP-9B-V2-Preview) | 41.7 | llama.cpp | apache-2.0 |
@@ -77,6 +79,7 @@ The recommended model is the safe choice. To try another, select it in the list 
 | 24 GB | Dark Thoughts V2 31B | ≈ 19.2 GB | ≈ 21.6 GB | - | - | 17.7 GB |
 | 24 GB | MeroMero 26B uncensored | ≈ 19.9 GB | ≈ 20.5 GB | - | - | 18.4 GB |
 | 24 GB | Qwen4 35B Unbound v2.0 | ≈ 18.2 GB | ≈ 19.0 GB | - | - | 36.2 GB |
+| 24 GB | Qwen4 35B Unbound v2.0 | ≈ 21.6 GB | ≈ 22.2 GB | - | - | 32.0 GB |
 <!-- /models -->
 
 The RAM figures are for 16k. At 64k it is up to 1 GB more.
@@ -111,7 +114,7 @@ Read the message in the **Local AI** section first. It usually has a **Try Again
 | The download did not work | Press **Try Again**, or pick another model. |
 | Local AI cannot save its files | The disk is full, or the app's folder is read-only. Fix that, then press **Try Again**. |
 | Another copy of the app is using local AI | Close the other copy, then press **Try Again**. |
-| ExLlamaV3 models are not offered | If the message names a driver version, update the NVIDIA driver and restart the PC. If it says the card is too old, use a llama.cpp model. |
+| ExLlamaV3 or Basalt models are not offered | If the message names a driver version, update the NVIDIA driver and restart the PC. If it says the card is too old, use a llama.cpp model. If it says your Linux version is too old, use another model. |
 | It stopped answering and is restarting | Wait, this can take a few minutes. |
 | Local AI could not run | Press **Try Again**. If it keeps failing, close other programs or pick a smaller model. If it says it did not stop, restart the PC. |
 | Stopped by panic | The panic key also stops local AI. Press **Start** when you want it back. Your downloads are kept. After a restart of the app it can start by itself: press **Stop** if you do not want that. |

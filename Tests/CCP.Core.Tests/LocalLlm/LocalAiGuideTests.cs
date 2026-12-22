@@ -24,9 +24,9 @@ public sealed class LocalAiGuideTests
 
     private static string Tables()
     {
-        // The page's own rows and order. The app has no Basalt engine yet: drop the filter when it does.
+        // The page's own rows and order.
         var rows = LocalModelPicker.Pick(LocalModelCatalog.Models, [], int.MaxValue, LocalAiManager.MinContext).Options
-            .Where(o => o.Build.Engine != LocalEngineKind.Basalt).OrderBy(o => o.CardGb).ToList();
+            .OrderBy(o => o.CardGb).ToList();
 
         List<string> lines = ["| Model | Roleplay score | Engine | Licence |", "|---|---|---|---|"];
         lines.AddRange(rows.DistinctBy(o => o.Build.Id).OrderByDescending(o => o.Model.RpScore).Select(o =>
