@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Models;
@@ -390,11 +391,15 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>
         /// PHASE F: absolute stroke placement, 0..1, on every connected toy that has a Position
-        /// actuator. Position is deliberately NOT mixed (it is placement, not intensity) — the
-        /// mixer skips Position actuators entirely and FunScript owns this path.
+        /// actuator. An active script takes priority over automatically generated strokes.
         /// </summary>
-        public async Task SetPositionAsync(double position01, CancellationToken ct = default)
+        public Task SetPositionAsync(double position01, CancellationToken ct = default)
+            => SetPositionFrameAsync(position01, null, ct);
+
+        internal async Task SetPositionFrameAsync(double position01, Dictionary<string, ScriptFrame>? frames,
+                                                  CancellationToken ct = default)
         {
+            var panic = Volatile.Read(ref _panicCount);
             List<HapticDevice>? targets = null;
             try
             {
@@ -412,9 +417,27 @@ namespace ConditioningControlPanel.Services
             catch { }
 
             if (targets == null) return;
+            // Dispatch the same frame to all devices now. A slow acknowledgement
+            // on one must never delay an old frame until after the video stopped.
+            var sends = new List<Task>(targets.Count);
             foreach (var d in targets)
             {
-                try { await _mixer.SetPositionAsync(d.DeviceKey, position01, ct).ConfigureAwait(false); }
+                if (ct.IsCancellationRequested || panic != Volatile.Read(ref _panicCount)) break;
+                // Only touch the script's dictionary synchronously under its render
+                // lock. A busy toy must not repeat placements on the other toys.
+                ScriptFrame? frame = null;
+                if (frames != null)
+                {
+                    if (frames.TryGetValue(d.DeviceKey, out var previous) && !previous.Retry) continue;
+                    frames[d.DeviceKey] = frame = new ScriptFrame();
+                }
+                sends.Add(SendFrameAsync(d, frame));
+            }
+            await Task.WhenAll(sends).ConfigureAwait(false);
+
+            async Task SendFrameAsync(HapticDevice d, ScriptFrame? frame)
+            {
+                try { await _mixer.SetPositionFrameAsync(d.DeviceKey, position01, frame, ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
                 catch (Exception ex) { Log.Debug("SetPositionAsync failed for {Key}: {E}", d.DeviceKey, ex.Message); }
             }
@@ -423,6 +446,7 @@ namespace ConditioningControlPanel.Services
         // A suspend flush is temporary. ShutdownStopBlocking would disable the mixer permanently.
         public void FlushForSuspend()
         {
+            FunScript.OnVideoStopped();
             var budget = TimeSpan.FromMilliseconds(1500);
             try { Task.Run(() => _mixer.FlushStopAsync(budget)).Wait(budget); }
             catch (Exception ex) { Log.Debug(ex, "Haptic suspend flush failed"); }
@@ -433,6 +457,7 @@ namespace ConditioningControlPanel.Services
         {
             Interlocked.Increment(ref _panicCount);   // row B91: a Test waiting on its ping reads this
             _mixer.PanicStop();
+            FunScript.OnVideoStopped();
             // A per-toy test drives the provider AROUND the mixer, so the mixer's stop cannot end it:
             // Cancel level output here. A position test must not move again to park.
             try { System.Threading.Interlocked.Exchange(ref _aroundMixerCts, new CancellationTokenSource()).Cancel(); } catch { }
@@ -488,12 +513,15 @@ namespace ConditioningControlPanel.Services
         /// </summary>
         public async Task<bool> TestPatternAsync(double intensity, int durationMs, VibrationMode mode, CancellationToken token = default)
         {
-            if (_disposed) return false;
+            if (_disposed || token.IsCancellationRequested || !double.IsFinite(intensity) || intensity <= 0) return false;
+            var devices = _deviceManager.Devices;
+            if (devices.Count > 0 && !devices.Any(d => d.IsConnected && d.Enabled
+                    && (HasLevelActuator(d) || HapticMixer.IsStrokeOnly(d.Actuators)))) return false;
             durationMs = Math.Clamp(durationMs, 100, 8000);
             _mixer.AllowTestWindow(durationMs + 2000);
             if (!_mixer.IsGateOpen) return false;
 
-            var steps = HapticPatterns.Render(mode, Math.Clamp(intensity, MinPerceptibleIntensity, 1.0),
+            var steps = HapticPatterns.Render(mode, Math.Min(intensity, 1.0),
                                               durationMs, priority: 5);
             var seq = _mixer.Play(steps, isTest: true);
             using var reg = token.Register(seq.Cancel);
@@ -654,10 +682,8 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>
         /// Play a rendered pattern at ONE device (the Phase E toy-card Test button and the
-        /// pattern lab's "play on this toy"). Deliberately not routed through the mixer: the
-        /// mixer mixes for every device by ROLE, and a per-toy test is by definition not a role.
-        /// Master multiplier, master cap and the per-device trim are still applied, and the
-        /// device is explicitly zeroed on the way out — a test must never leave a toy running.
+        /// pattern lab's "play on this toy"). Levels go directly to that device.
+        /// Timed positions share the mixer's stroke drive and yield to video scripts.
         /// </summary>
         public Task<bool> TestDeviceAsync(string deviceKey,
                                           VibrationMode mode = VibrationMode.Constant,
@@ -687,6 +713,9 @@ namespace ConditioningControlPanel.Services
 
             var device = _deviceManager.Find(deviceKey);
             if (device == null || !device.IsConnected || !device.Enabled) return false;
+            if (token.IsCancellationRequested || !double.IsFinite(intensity) || intensity <= 0) return false;
+            var positionOnly = !HasLevelActuator(device);
+            if (positionOnly && !HapticMixer.IsStrokeOnly(device.Actuators)) return false;
 
             using var panicLinked = CancellationTokenSource.CreateLinkedTokenSource(token, _aroundMixerCts.Token);
             token = panicLinked.Token;
@@ -696,12 +725,14 @@ namespace ConditioningControlPanel.Services
             _mixer.AllowTestWindow(durationMs + 2000);
             if (!_mixer.IsGateOpen) return false;
 
-            // A stroker (Handy / Handy 2, Solace Pro) has NO level actuator — only absolute
-            // Position, which SendDeviceLevelAsync deliberately skips because position is
-            // placement, not intensity. The intensity pattern below therefore produced zero
-            // outputs and the Test button did nothing at all, while still reporting success.
-            // Give those toys the only test that means anything for them: a stroke.
-            if (!HasLevelActuator(device)) return await TestStrokeAsync(device, durationMs, token).ConfigureAwait(false);
+            if (positionOnly)
+            {
+                var preview = HapticPatterns.Render(mode, Math.Min(intensity, 1), durationMs, priority: 5);
+                var sent = await _mixer.TestPositionPatternAsync(deviceKey, preview,
+                    Math.Max(durationMs, HapticPatterns.TotalMs(preview)), token).ConfigureAwait(false);
+                if (sent) Announce("Test " + (string.IsNullOrWhiteSpace(device.Nickname) ? device.Name : device.Nickname), intensity);
+                return sent;
+            }
 
             var steps = HapticPatterns.Render(mode, Math.Clamp(intensity, MinPerceptibleIntensity, 1.0),
                                               durationMs, priority: 5);
@@ -738,55 +769,12 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>True when the toy has at least one actuator the intensity path can actually
         /// drive. Position and Stroke are placement/range, not levels — a toy with nothing but
-        /// those is a stroker and gets <see cref="TestStrokeAsync"/> instead.</summary>
+        /// those requires a single timed position axis for preview.</summary>
         private static bool HasLevelActuator(HapticDevice device)
         {
             foreach (var a in device.Actuators)
                 if (a.Type != ActuatorType.Position && a.Type != ActuatorType.Stroke) return true;
             return false;
-        }
-
-        /// <summary>
-        /// Test for a position-only toy: a few full strokes over the test window, ending parked at
-        /// the bottom. Runs through the mixer's targeted position write (the same path FunScript
-        /// uses), so it inherits the gate but not the intensity mix — position is not an intensity.
-        /// Returns false when the toy has no Position actuator either, so the Test button reports
-        /// a failure instead of silently claiming success.
-        /// </summary>
-        private async Task<bool> TestStrokeAsync(HapticDevice device, int durationMs, CancellationToken token)
-        {
-            bool hasPosition = false;
-            foreach (var a in device.Actuators)
-                if (a.Type == ActuatorType.Position) { hasPosition = true; break; }
-            if (!hasPosition) return false;
-
-            // Long enough to actually see the carriage travel: Position coasts ~300ms and takes
-            // 1-2s to spin up (see ActuatorType.Position), so a 700ms vibe-length test would land
-            // as a twitch. Four half-second legs, two full strokes.
-            const int LegMs = 500;
-            var legs = Math.Max(4, (int)Math.Round(Math.Max(durationMs, 2000) / (double)LegMs));
-            try
-            {
-                for (int i = 0; i < legs; i++)
-                {
-                    await _mixer.SetTestPositionAsync(device.DeviceKey, i % 2 == 0 ? 1.0 : 0.0, token).ConfigureAwait(false);
-                    await Task.Delay(LegMs, token).ConfigureAwait(false);
-                }
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception ex) { Log.Debug("TestStrokeAsync failed: {E}", ex.Message); }
-            finally
-            {
-                try
-                {
-                    if (!token.IsCancellationRequested)
-                        await _mixer.SetTestPositionAsync(device.DeviceKey, 0, token).ConfigureAwait(false);
-                }
-                catch { }
-            }
-
-            Announce("Test " + (string.IsNullOrWhiteSpace(device.Nickname) ? device.Name : device.Nickname), 1.0);
-            return true;
         }
 
         private Task SendDeviceLevelAsync(HapticDevice device, double level, CancellationToken token)
@@ -810,6 +798,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>Stop everything currently playing (transients AND continuous layers).</summary>
         public Task StopAsync()
         {
+            FunScript.OnVideoStopped();
             _mixer.ClearAll();
             return Task.CompletedTask;
         }

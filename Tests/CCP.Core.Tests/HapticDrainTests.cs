@@ -390,7 +390,7 @@ public sealed class HapticDrainTests
             new HapticDevice
             {
                 Id = "Toy", ProviderKey = Key, Name = "Toy", IsConnected = true, Actuators = PositionOnly
-                    ? new List<HapticActuator> { new() { Type = ActuatorType.Position, Index = 0, Steps = 100 } }
+                    ? new List<HapticActuator> { new() { Type = ActuatorType.Position, Index = 0, Steps = 100, TimedMoves = true } }
                     : new List<HapticActuator>
                 {
                     new() { Type = ActuatorType.Vibrate, Index = 0, Steps = this.Steps },
@@ -414,7 +414,7 @@ public sealed class HapticDrainTests
             lock (_gate)
             {
                 if (_gone) return Task.CompletedTask;
-                if (outputs.Any(o => o.Type == ActuatorType.Position)) _positions++;
+                if (outputs.Any(o => o.Type == ActuatorType.Position && !o.Hold)) _positions++;
                 var levels = outputs.Where(o => o.Type != ActuatorType.Position).ToList();
                 if (levels.Count == 0) return Task.CompletedTask;
                 if (_inFlight != null) return Task.CompletedTask;   // Lovense drops a command while one is in flight

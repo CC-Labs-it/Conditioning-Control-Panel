@@ -1,6 +1,8 @@
 using Serilog;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Models;
@@ -57,6 +59,7 @@ namespace ConditioningControlPanel.Services.Haptics
         private long _lastReportMs = -1;
         private long _lastReportAt;
         private double _lastPositionSent = -1;
+        private readonly Dictionary<string, ScriptFrame> _frames = new(StringComparer.Ordinal);
         private bool _vibeLayerOwned;
         private bool _disposed;
         /// <summary>Bumped by every start AND every stop. A background load only installs its
@@ -163,6 +166,7 @@ namespace ConditioningControlPanel.Services.Haptics
                         _lastReportMs = -1;
                         _lastReportAt = 0;
                         _lastPositionSent = -1;
+                        _frames.Clear();
                     }
 
                     Log.Information(
@@ -194,6 +198,7 @@ namespace ConditioningControlPanel.Services.Haptics
                 _lastReportMs = -1;
                 _lastReportAt = 0;
                 _lastPositionSent = -1;
+                _frames.Clear();
                 timer = _timer;
                 _timer = null;
             }
@@ -259,53 +264,12 @@ namespace ConditioningControlPanel.Services.Haptics
         {
             try
             {
-                FunScript? script;
-                long reportMs, reportAt;
+                // Serialize frame dispatch with stop and clip replacement. All
+                // targets start this frame synchronously, with no wire wait here.
                 lock (_gate)
                 {
-                    script = _script;
-                    reportMs = _lastReportMs;
-                    reportAt = _lastReportAt;
-                }
-                if (script == null) return;
-
-                var now = Environment.TickCount64;
-                if (reportMs < 0 || now - reportAt > StaleMs)
-                {
-                    // Paused, seeking, or the video is gone: stop driving. Position is left where
-                    // it is (a thruster snapping home on every pause is worse than holding).
-                    ZeroLayer();
-                    return;
-                }
-
-                var estimatedMs = reportMs + (now - reportAt);
-                if (estimatedMs > script.DurationMs + 1000) { ZeroLayer(); return; }
-
-                if (_haptics.HasPositionActuator)
-                {
-                    var pos = script.PositionAt(estimatedMs + PositionLeadMs);
-                    // 1 position step (0-100) is the hardware's own resolution — don't spam below it.
-                    if (_lastPositionSent < 0 || Math.Abs(pos - _lastPositionSent) >= 0.01)
-                    {
-                        _lastPositionSent = pos;
-                        _ = SafeSetPositionAsync(pos);
-                    }
-                }
-
-                if (_settings.FunScriptToVibeConversion)
-                {
-                    _vibeLayerOwned = true;
-                    // Row B90 (review LO4): a tick that read the script before a stop can set the layer after the
-                    // stop zeroed it, and no tick is left to clear it. The set clears itself after 1 s; a playing
-                    // clip sets it again every RenderIntervalMs (50 ms), which pushes the deadline on each tick.
-                    _haptics.SetLayer(HapticLayer.Pattern, script.IntensityAt(estimatedMs), autoZeroMs: LayerAutoZeroMs);
-                }
-                else if (_vibeLayerOwned)
-                {
-                    // Conversion turned off mid-clip: release the layer ONCE instead of writing 0
-                    // at 20 Hz over whatever else (a Deeper envelope) may want it.
-                    _vibeLayerOwned = false;
-                    _haptics.SetLayer(HapticLayer.Pattern, 0);
+                    if (_disposed || _script == null) return;
+                    RenderFrame(_script, _lastReportMs, _lastReportAt);
                 }
             }
             catch (Exception ex)
@@ -314,9 +278,61 @@ namespace ConditioningControlPanel.Services.Haptics
             }
         }
 
+        private void RenderFrame(FunScript script, long reportMs, long reportAt)
+        {
+            var now = Environment.TickCount64;
+            if (!_settings.Enabled || !_settings.FunScriptEnabled || reportMs < 0 || now - reportAt > StaleMs)
+            {
+                // Paused, seeking, or the video is gone: stop driving. Position is left where
+                // it is (a thruster snapping home on every pause is worse than holding).
+                ZeroLayer();
+                return;
+            }
+
+            var estimatedMs = reportMs + (now - reportAt);
+            if (estimatedMs > script.DurationMs + 1000) { ZeroLayer(); return; }
+
+            if (_haptics.HasPositionActuator)
+            {
+                // ccp-bugs #1971: while this script places the toy, the mixer makes no stroke of its
+                // own on a position-only toy (it would fight the script, flat passages included).
+                _haptics.Mixer.YieldStrokes(StrokeDrive.YieldMs);
+                var pos = script.PositionAt(estimatedMs + PositionLeadMs);
+                // 1 position step (0-100) is the hardware's own resolution, so don't spam below it.
+                // Retry from the current playhead only. There is no deferred callback
+                // that could move a toy after pause, stop or clip replacement.
+                var changed = _lastPositionSent < 0 || Math.Abs(pos - _lastPositionSent) >= 0.01;
+                if (changed || _frames.Values.Any(frame => frame.Retry))
+                {
+                    if (changed)
+                    {
+                        _lastPositionSent = pos;
+                        _frames.Clear();
+                    }
+                    _ = SafeSetPositionAsync(pos);
+                }
+            }
+
+            if (_settings.FunScriptToVibeConversion)
+            {
+                _vibeLayerOwned = true;
+                // Row B90 (review LO4): a tick that read the script before a stop can set the layer after the
+                // stop zeroed it, and no tick is left to clear it. The set clears itself after 1 s; a playing
+                // clip sets it again every RenderIntervalMs (50 ms), which pushes the deadline on each tick.
+                _haptics.SetLayer(HapticLayer.Pattern, script.IntensityAt(estimatedMs), autoZeroMs: LayerAutoZeroMs);
+            }
+            else if (_vibeLayerOwned)
+            {
+                // Conversion turned off mid-clip: release the layer ONCE instead of writing 0
+                // at 20 Hz over whatever else (a Deeper envelope) may want it.
+                _vibeLayerOwned = false;
+                _haptics.SetLayer(HapticLayer.Pattern, 0);
+            }
+        }
+
         private async Task SafeSetPositionAsync(double position01)
         {
-            try { await _haptics.SetPositionAsync(position01).ConfigureAwait(false); }
+            try { await _haptics.SetPositionFrameAsync(position01, _frames).ConfigureAwait(false); }
             catch (Exception ex) { Log.Debug("FunScript: position send failed: {E}", ex.Message); }
         }
 

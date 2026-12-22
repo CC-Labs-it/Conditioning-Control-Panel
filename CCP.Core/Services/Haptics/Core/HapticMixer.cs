@@ -63,6 +63,10 @@ namespace ConditioningControlPanel.Services.Haptics.Core
     /// SAFETY   — master cap, soft-ramp on any rise from silence, panic stop, shutdown
     ///            watchdog, and the premium + master-enable gate, all evaluated HERE exactly
     ///            once instead of being re-checked in twenty consumer call sites.
+    /// STROKES  - a toy whose only output is a timed position (The Handy through Intiface) gets the
+    ///            same finished level as strokes (<see cref="StrokeDrive"/>, ccp-bugs #1971), so
+    ///            every rule above reaches it too. A toy that also has a level keeps its position
+    ///            for the video script.
     ///
     /// Thread-safety: every mutator is lock-free from the caller's point of view (they take
     /// <c>_gate</c> briefly); the output loop runs on a background thread and never touches WPF.
@@ -186,6 +190,18 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         private long _resyncGeneration;
         /// <summary>Loop-thread only.</summary>
         private long _resyncSeen;
+
+        // The script, one-device preview and mixed level share a single position output.
+        // A preview never opens the script gate. Only the mixer thread advances the drive.
+        private readonly Dictionary<string, (long At, double Position)> _placedElsewhere = new(StringComparer.Ordinal);
+        private sealed record PositionTest(IReadOnlyList<HapticPulseStep> Steps, long Start, CancellationToken Token)
+        {
+            public bool Sent;
+        }
+        private readonly Dictionary<string, PositionTest> _positionTests = new(StringComparer.Ordinal);
+        private long _outputEpoch;
+        /// <summary>ccp-bugs #1971: a video script is placing the position toys until this tick.</summary>
+        private long _strokesYieldedUntil;
 
         private long _panicMutedUntil;
         private long _testGateUntil;
@@ -317,6 +333,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             var testWindowOnly = !_settings.Enabled;
 
             bool anythingLive;
+            long epoch;
             List<PulseSample>? pulseSamples;
             double[] layerSnapshot;
             double[]?[]? splitSnapshot = null;
@@ -381,7 +398,8 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                     }
                 }
 
-                anythingLive = _active.Count > 0 || _pending.Count > 0;
+                epoch = _outputEpoch;
+                anythingLive = _active.Count > 0 || _pending.Count > 0 || _positionTests.Count > 0;
                 for (int i = 0; i < LayerCount && !anythingLive; i++)
                     if (_layerValues[i] > 0 || AnyToyValueLocked(i)) anythingLive = true;
 
@@ -424,7 +442,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
 
                 if (outputs == null || !changed) continue;
                 sends ??= new List<Task>(devices.Count);
-                sends.Add(SafeSendAsync(device, outputs, pending, ct));
+                sends.Add(SafeSendAsync(device, outputs, pending, epoch, ct));
             }
 
             if (sends != null && sends.Count > 0)
@@ -444,11 +462,35 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// at build time meant a failed send was never retried, and for a zero that is the
         /// difference between "the toy stops" and "the toy buzzes until it is unplugged".</summary>
         private async Task SafeSendAsync(HapticDevice device, IReadOnlyList<ActuatorOutput> outputs,
-                                         int[]? pending, CancellationToken ct)
+                                         int[]? pending, long epoch, CancellationToken ct)
         {
             try
             {
-                await _devices.SendAsync(device, outputs, ct).ConfigureAwait(false);
+                Task send;
+                if (outputs[0].Type == ActuatorType.Position)
+                {
+                    // A tick can have made its snapshot before a panic, script or new
+                    // preview. Order the handoff with those changes, never await the wire
+                    // under this lock. The provider also discards stale in-flight work.
+                    lock (_gate)
+                    {
+                        if (epoch != _outputEpoch || _disposed || _draining || ct.IsCancellationRequested) return;
+                        if (_positionTests.TryGetValue(device.DeviceKey, out var test) && !outputs[0].Hold)
+                        {
+                            if (test.Token.IsCancellationRequested) return;
+                            test.Sent = true;
+                        }
+                        // A pending move already needs a halt, even if the device
+                        // has not acknowledged it when the next tick arrives.
+                        var state = GetDeviceState(device.DeviceKey);
+                        state.StrokeActive = !outputs[0].Hold;
+                        if (pending != null) state.Quantized = pending;
+                        pending = null;
+                        send = _devices.SendAsync(device, outputs, ct);
+                    }
+                }
+                else send = _devices.SendAsync(device, outputs, ct);
+                await send.ConfigureAwait(false);
                 // A late commit (this send was overtaken by a newer tick) can only ever cause a
                 // redundant re-send next tick, never a missed one: we only ever record levels the
                 // provider actually accepted.
@@ -605,14 +647,53 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             // they can never look "changed".
             var next = (int[])previous.Clone();
 
+            // ccp-bugs #1971: a toy with nothing but a position to set gets the level as strokes.
+            var strokeOnly = IsStrokeOnly(actuators);
+            bool stroked = false;
+
             List<ActuatorOutput>? outputs = null;
             bool allZero = true;
             for (int i = 0; i < actuators.Count; i++)
             {
                 var a = actuators[i];
-                // Position is absolute placement, not a level — FunScript drives it through
-                // SetPositionAsync. Stroke is a range pair, likewise not a generic level.
-                if (a.Type == ActuatorType.Position || a.Type == ActuatorType.Stroke) continue;
+                // Stroke is a range pair, not a generic level.
+                if (a.Type == ActuatorType.Stroke) continue;
+                if (a.Type == ActuatorType.Position)
+                {
+                    // Position is absolute placement, not a level: on a toy that also has a level
+                    // only the video script places it, through SetPositionAsync.
+                    // Strokes need a move the provider can pace (TimedMoves): any other position
+                    // output would take each step at the toy's own top speed.
+                    if (!strokeOnly || stroked || !a.TimedMoves) continue;
+                    stroked = true;
+                    // The same level a vibration would get, under the same ceilings. A level too
+                    // faint for an ordinary 20-step vibration to show holds this toy too.
+                    var companionCap = Math.Min(ceiling, companionCeiling * trim);
+                    // The motor's perceptibility floor must never expand a small
+                    // requested position range (including an All toys preview).
+                    var strokeLevel = Math.Max(Math.Min(raw * MasterIntensity * trim, ceiling),
+                                               Math.Min(companion * MasterIntensity * trim, companionCap));
+                    if (QuantizeLevel(value2, 20, ceiling) == 0 && QuantizeLevel(companionLevel, 20, companionCap) == 0)
+                        strokeLevel = 0;
+                    var position = NextStrokePosition(state, device, strokeLevel, now, out var yielded);
+                    if (position == null)
+                    {
+                        if (yielded || !state.StrokeActive) continue;
+                        changed = true;
+                        next[i] = -1;
+                        outputs = new List<ActuatorOutput> { ActuatorOutput.HoldPosition(a.Index) };
+                        continue;
+                    }
+                    var positionSteps = Math.Max(1, a.Steps);
+                    var qp = (int)Math.Floor(position.Value * positionSteps + 1e-9);
+                    allZero = false;   // position 0 is a place, not "off": the zero re-assert is for levels
+                    if (!state.StrokeActive || previous[i] != qp) changed = true;
+                    next[i] = qp;
+                    outputs ??= new List<ActuatorOutput>(actuators.Count);
+                    // The pace: the provider gives the move the time it needs at this speed.
+                    outputs.Add(new ActuatorOutput(a.Type, a.Index, qp / (double)positionSteps, state.Stroke!.Speed));
+                    continue;
+                }
 
                 var level = value2;
                 if (motorRatios != null && a.Type == ActuatorType.Vibrate)
@@ -662,6 +743,64 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// (disabled / disconnected). Never mutated.</summary>
         private static readonly double[] ZeroLayers = new double[LayerCount];
 
+        /// <summary>True for a toy that has no level at all and exactly one position, whose moves the
+        /// provider can pace (ccp-bugs #1971). Other position-only toys stay as they were, placed by
+        /// a video script only: one whose moves cannot be paced, and one with
+        /// several axes, where nothing says which of them is the stroke.</summary>
+        internal static bool IsStrokeOnly(IReadOnlyList<HapticActuator> actuators)
+        {
+            int positions = 0;
+            bool timed = false;
+            foreach (var a in actuators)
+            {
+                if (a.Type == ActuatorType.Position) { positions++; timed = a.TimedMoves; }
+                else if (a.Type != ActuatorType.Stroke) return false;
+            }
+            return positions == 1 && timed;
+        }
+
+        /// <summary>Loop thread: this tick's position for a position-only toy, or null while it holds.
+        /// It holds at a level of zero, and while something else is placing it.</summary>
+        private double? NextStrokePosition(DeviceState state, HapticDevice device, double level, long now, out bool yielding)
+        {
+            var drive = state.Stroke ??= new StrokeDrive();
+            lock (_gate)
+            {
+                yielding = now < _strokesYieldedUntil;
+                if (_placedElsewhere.TryGetValue(device.DeviceKey, out var placed))
+                {
+                    var fresh = now - placed.At < StrokeDrive.YieldMs;
+                    if (fresh || placed.At > state.PlacedSeenAt) drive.PlacedAt(placed.Position);
+                    state.PlacedSeenAt = placed.At;
+                    yielding |= fresh;
+                }
+                if (yielding) { drive.Rest(); state.StrokeActive = false; return null; }
+                if (_positionTests.TryGetValue(device.DeviceKey, out var test))
+                {
+                    // The single-device preview replaces all other layers for this toy
+                    // alone. Do not lift the selected level to a vibration motor's floor.
+                    var raw = HapticPatterns.SampleAt(test.Steps, (int)(now - test.Start));
+                    level = test.Token.IsCancellationRequested || !device.IsConnected || !device.Enabled
+                        ? 0 : Math.Min(raw * MasterIntensity, MasterCap) * Math.Clamp(device.IntensityTrim, 0, 1);
+                }
+                if (now < _panicMutedUntil || _draining || !IsGateOpen) level = 0;
+                var axis = device.Actuators.First(a => a.Type == ActuatorType.Position);
+                return drive.Step(level * axis.Steps >= 1 ? level : 0, DefaultTickMs);
+            }
+        }
+
+        /// <summary>ccp-bugs #1971: a video script is placing the position toys itself, so the mixer
+        /// makes no stroke of its own for the next <paramref name="ms"/>. The script renews this on
+        /// every render tick while it plays. Safe from any thread.</summary>
+        public void YieldStrokes(int ms)
+        {
+            lock (_gate)
+            {
+                _strokesYieldedUntil = Environment.TickCount64 + Math.Clamp(ms, 0, 10_000);
+                _outputEpoch++;
+            }
+        }
+
         /// <summary>Forget what we believe a device is doing, and re-assert its target hard for the
         /// next couple of seconds. Loop thread only.</summary>
         private static void Invalidate(DeviceState state, long now)
@@ -669,6 +808,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             state.Floor = 0;
             state.LastSendAt = 0;
             state.ZeroHoldUntil = now + ZeroReassertMs;
+            state.Stroke?.Rest();   // after a stop the next stroke starts slowly again
             var q = state.Quantized;
             if (q != null)
             {
@@ -728,6 +868,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 if (_draining && value > 0) return;   // row C2: the exit stop may have cleared while this waited
                 var i = (int)layer;
                 _layerEnvelopes[i] = null;                       // an explicit set wins over a running envelope
+                if (value == 0 && (_layerValues[i] > 0 || _layerByToy[i] != null)) _outputEpoch++;
                 _layerValues[i] = value;
                 _layerAutoZeroAt[i] = (value > 0 && autoZeroMs > 0) ? Environment.TickCount64 + autoZeroMs : 0;
                 if (_layerSplits[i] != null) { _layerSplits[i] = null; RecomputeAnySplitLocked(); }
@@ -768,6 +909,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 if (_draining && drives) return;   // row C2
                 var i = (int)layer;
                 _layerEnvelopes[i] = null;
+                if (!drives && (_layerValues[i] > 0 || _layerByToy[i] != null)) _outputEpoch++;
                 _layerValues[i] = shared.Value;
                 if (!ReferenceEquals(_layerSplits[i], shared.PerMotor))
                 {
@@ -860,6 +1002,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 var i = (int)layer;
                 _layerEnvelopes[i] = null;
                 _layerSplits[i] = copy;
+                if (scalar == 0 && (_layerValues[i] > 0 || _layerByToy[i] != null)) _outputEpoch++;
                 _layerValues[i] = scalar;
                 _layerAutoZeroAt[i] = scalar > 0 && autoZeroMs > 0 ? Environment.TickCount64 + autoZeroMs : 0;
                 RecomputeAnySplitLocked();
@@ -898,7 +1041,11 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             if (_disposed) return;
             var ms = (untilUtc.ToUniversalTime() - DateTime.UtcNow).TotalMilliseconds;
             var until = ms <= 0 ? 0 : Environment.TickCount64 + (long)Math.Min(ms, 30 * 60_000);
-            lock (_gate) _layersSuppressedUntil = until;
+            lock (_gate)
+            {
+                _layersSuppressedUntil = until;
+                _outputEpoch++;
+            }
             if (until > 0) Start();
         }
 
@@ -1037,6 +1184,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             if (seq == null) return;
             lock (_gate)
             {
+                _outputEpoch++;
                 _pending.RemoveAll(p => p.SeqId == seq.Id);
                 _active.RemoveAll(p => p.SeqId == seq.Id);
                 _sequences.Remove(seq.Id);
@@ -1209,15 +1357,18 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             }
         }
 
-        /// <summary>Drop every transient and zero every layer WITHOUT touching the providers
-        /// (the loop will send the zeros). Used by the legacy StopAsync shim.</summary>
+        /// <summary>Drop transients and halt outstanding moves for the legacy StopAsync shim.</summary>
         public void ClearAll()
         {
             lock (_gate) ClearAllInternal(completeSequences: true);
+            // The shutdown path already dispatches its bounded flush off-thread.
+            if (!_draining) _ = SafeStopAllAsync();
         }
 
         private void ClearAllInternal(bool completeSequences)
         {
+            _outputEpoch++;
+            _positionTests.Clear();
             _pending.Clear();
             _active.Clear();
             for (int i = 0; i < LayerCount; i++)
@@ -1270,6 +1421,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         {
             try
             {
+                lock (_gate) ClearAllInternal(completeSequences: true);
                 var stop = SafeStopAllAsync();
                 await Task.WhenAny(stop, Task.Delay(cap)).ConfigureAwait(false);
             }
@@ -1317,24 +1469,73 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         /// <summary>Targeted absolute-position write (Solace Pro). Deliberately NOT driven by the
         /// generic mixer — position is placement, not intensity. Phase F (FunScript) owns this.</summary>
         public Task SetPositionAsync(string deviceKey, double position01, CancellationToken ct = default)
-            => SendPositionAsync(deviceKey, position01, ct, isTest: false);
+            => SetPositionFrameAsync(deviceKey, position01, null, ct);
 
-        internal Task SetTestPositionAsync(string deviceKey, double position01, CancellationToken ct)
-            => SendPositionAsync(deviceKey, position01, ct, isTest: true);
-
-        private Task SendPositionAsync(string deviceKey, double position01, CancellationToken ct, bool isTest)
+        internal Task SetPositionFrameAsync(string deviceKey, double position01, ScriptFrame? frame, CancellationToken ct)
         {
-            // A deliberate Test can run with master off. Other position commands
-            // must never borrow its temporary permission.
-            if (ct.IsCancellationRequested || _disposed || _draining || !IsGateOpen || (!isTest && !_settings.Enabled)
-                || Environment.TickCount64 < Interlocked.Read(ref _panicMutedUntil))
-                return Task.CompletedTask;
-            var device = _devices.Find(deviceKey);
-            if (device == null || !device.Enabled) return Task.CompletedTask;
-            var actuator = device.Actuators.FirstOrDefault(a => a.Type == ActuatorType.Position);
-            if (actuator == null) return Task.CompletedTask;
-            var outputs = new[] { new ActuatorOutput(ActuatorType.Position, actuator.Index, Math.Clamp(position01, 0, 1)) };
-            return _devices.SendAsync(device, outputs, ct);
+            // A script cannot borrow a deliberate preview's master-off exception.
+            lock (_gate)
+            {
+                var now = Environment.TickCount64;
+                if (ct.IsCancellationRequested || _disposed || _draining || !IsGateOpen || !_settings.Enabled
+                    || !double.IsFinite(position01) || now < _panicMutedUntil) return Task.CompletedTask;
+                var device = _devices.Find(deviceKey);
+                if (device == null || !device.Enabled || !device.IsConnected) return Task.CompletedTask;
+                var actuator = device.Actuators.FirstOrDefault(a => a.Type == ActuatorType.Position);
+                if (actuator == null) return Task.CompletedTask;
+                var position = Math.Clamp(position01, 0, 1);
+                _positionTests.Remove(deviceKey);
+                _placedElsewhere[deviceKey] = (now, position);
+                _outputEpoch++;
+                var outputs = new[] { new ActuatorOutput(ActuatorType.Position, actuator.Index, position) { Frame = frame } };
+                return _devices.SendAsync(device, outputs, ct);
+            }
+        }
+
+        // Register with the same loop that drives the device. A cancelled preview
+        // cannot enqueue another leg or move back to a parking position.
+        internal async Task<bool> TestPositionPatternAsync(string deviceKey, IReadOnlyList<HapticPulseStep> steps,
+                                                           int durationMs, CancellationToken token)
+        {
+            PositionTest test;
+            lock (_gate)
+            {
+                var now = Environment.TickCount64;
+                if (token.IsCancellationRequested || _disposed || _draining || !IsGateOpen
+                    || now < _panicMutedUntil || now < _strokesYieldedUntil
+                    || (_placedElsewhere.TryGetValue(deviceKey, out var placed) && now - placed.At < StrokeDrive.YieldMs))
+                    return false;
+                _positionTests[deviceKey] = test = new PositionTest(steps, now, token);
+                _outputEpoch++;
+            }
+            Start();
+            try { await Task.Delay(durationMs, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            Task? halt = null;
+            lock (_gate)
+            {
+                if (_positionTests.TryGetValue(deviceKey, out var current) && ReferenceEquals(test, current))
+                {
+                    _positionTests.Remove(deviceKey);
+                    _outputEpoch++;
+                    // The loop can still be waiting for this move's acknowledgement.
+                    // Interrupt it now, unless a newer test or a script took ownership.
+                    var device = _devices.Find(deviceKey);
+                    if (test.Sent && !_disposed && !_draining && device?.IsConnected == true
+                        && IsStrokeOnly(device.Actuators) && Environment.TickCount64 >= _strokesYieldedUntil)
+                    {
+                        var axis = device.Actuators.First(a => a.Type == ActuatorType.Position);
+                        var outputs = new[] { ActuatorOutput.HoldPosition(axis.Index) };
+                        halt = _devices.SendAsync(device, outputs, CancellationToken.None);
+                    }
+                }
+            }
+            if (halt != null)
+            {
+                try { await halt.WaitAsync(TimeSpan.FromMilliseconds(ProviderCallTimeoutMs)).ConfigureAwait(false); }
+                catch (Exception ex) { Log.Debug(ex, "Haptic preview halt failed"); }
+            }
+            return test.Sent && !token.IsCancellationRequested;
         }
 
         internal void RaiseActivity(string message)
@@ -1482,6 +1683,13 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             /// <summary>True while the device is off the air, so that its return invalidates the
             /// cache (whatever it is doing now, we did not put it there).</summary>
             public bool Offline;
+            /// <summary>ccp-bugs #1971: the stroke drive of a position-only toy; null for every other toy.</summary>
+            public StrokeDrive? Stroke;
+            // Survives level-cache invalidation so the next quiet tick can still
+            // halt an outstanding move, even if its acknowledgement is delayed.
+            public bool StrokeActive;
+            /// <summary>Time of the last outside placement this toy's stroke drive took over from.</summary>
+            public long PlacedSeenAt;
         }
 
         private readonly struct PulseSample
