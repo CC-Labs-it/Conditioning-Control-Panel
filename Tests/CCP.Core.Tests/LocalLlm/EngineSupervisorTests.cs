@@ -243,6 +243,22 @@ public class EngineSupervisorTests
     }
 
     [Fact]
+    public async Task ANewStartNeverGetsTheStatusOfTheRunBefore()
+    {
+        var supervisor = new EngineSupervisor(_host, new HttpClient(_health));
+        for (int i = 0; i < 3000; i++)
+        {
+            var name = i.ToString();
+            Task<EngineStatus>? started = null;
+            while (started == null)   // the first moment the run before allows it
+                try { started = supervisor.StartAsync(_ => throw new IOException(name)); }
+                catch (InvalidOperationException) { }
+            if (i % 2 == 0) continue;
+            Assert.Equal(new[] { name }, (await started.WaitAsync(Patience)).Output);
+        }
+    }
+
+    [Fact]
     public async Task AFailingListenerDoesNotLoseTheServer()
     {
         var supervisor = Create();

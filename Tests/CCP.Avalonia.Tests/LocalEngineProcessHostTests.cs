@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,7 +16,8 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>Real processes, Linux only: sh and sleep stand in for the server.</summary>
+/// <summary>Real processes, mostly Linux only: sh and sleep stand in for the server. Alone: the proxy is process-wide.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class LocalEngineProcessHostTests : IDisposable
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
@@ -31,12 +35,14 @@ public sealed class LocalEngineProcessHostTests : IDisposable
         if (!OperatingSystem.IsLinux()) return;
         // Far more than a pipe holds: an undrained one would block the loop for ever.
         var server = new LocalEngineProcessHost(RecordPath).Start(Shell(
-            "i=0; while [ $i -lt 20000 ]; do echo line $i; echo error $i >&2; i=$((i+1)); done; sleep 0.2; echo \"$KEY in $PWD\"; exit 3",
+            "i=0; while [ $i -lt 20000 ]; do echo line $i; echo error $i >&2; i=$((i+1)); done; "
+            + "while [ ! -e seen ]; do echo \"$KEY in $PWD\"; echo end >&2; sleep 0.05; done; exit 3",
             _folder, ("KEY", "secret")));
+        // The markers repeat until both pipes are drained: either one can be thousands of lines behind the other.
+        await Until(() => server.OutputTail.Contains("secret in " + _folder) && server.OutputTail.Contains("end"), TimeSpan.FromSeconds(30));
+        File.WriteAllText(Path.Combine(_folder, "seen"), "");
         Assert.Equal(3, await server.Exited.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.Equal(40, server.OutputTail.Count);
-        Assert.Equal("secret in " + _folder, server.OutputTail[^1]);
-        Assert.Contains("error 19999", server.OutputTail);
     }
 
     [Fact]
@@ -155,11 +161,47 @@ public sealed class LocalEngineProcessHostTests : IDisposable
     }
 
     [Fact]
-    public void AppExitStopsTheEngineInItsOwnTryBlock()
+    public Task HealthChecksNeverGoThroughTheProxy() => WithTheAppsEngineBehindAProxy(() => { });
+
+    [Fact]
+    public async Task AppExitStopsTheEngineInItsOwnTryBlock()
     {
+        await WithTheAppsEngineBehindAProxy(() =>
+        {
+            LocalEngineHead.StopOnExit();
+            Assert.Equal(EngineState.Stopped, LocalEngineHead.Supervisor.Status.State);
+        });
         var source = File.ReadAllText(Path.Combine(SourceRoots.RepoRoot, "CCP.Avalonia", "App.axaml.cs"));
         Assert.Contains("try { Platform.LocalEngineHead.StopOnExit(); }",
             source[source.IndexOf("private void OnDesktopExit", StringComparison.Ordinal)..]);
+    }
+
+    /// <summary>The app's own supervisor with a real process, a real health server and a proxy that answers nothing.</summary>
+    private static async Task WithTheAppsEngineBehindAProxy(Action whenReady)
+    {
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var health = new Uri($"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}/");
+        probe.Stop();
+        using var server = new HttpListener { Prefixes = { health.AbsoluteUri } };
+        server.Start();
+        _ = Task.Run(async () => { try { while (true) (await server.GetContextAsync()).Response.Close(); } catch (Exception) { /* closed */ } });
+
+        var proxy = HttpClient.DefaultProxy;
+        HttpClient.DefaultProxy = new WebProxy("http://127.0.0.1:9");
+        try
+        {
+            var launch = OperatingSystem.IsWindows()
+                ? new EngineLaunch(Path.Combine(Environment.SystemDirectory, "ping.exe"), new[] { "-n", "300", "127.0.0.1" }, new Dictionary<string, string>(), Path.GetTempPath(), health)
+                : new EngineLaunch("/bin/sleep", new[] { "300" }, new Dictionary<string, string>(), Path.GetTempPath(), health);
+            Assert.Equal(EngineState.Ready, (await LocalEngineHead.Supervisor.StartAsync(launch).WaitAsync(Patience)).State);
+            whenReady();
+        }
+        finally
+        {
+            HttpClient.DefaultProxy = proxy;
+            await LocalEngineHead.Supervisor.StopAsync().WaitAsync(Patience);
+        }
     }
 
     private static async Task<int[]> PidsFrom(Func<string?> line)
@@ -171,9 +213,9 @@ public sealed class LocalEngineProcessHostTests : IDisposable
     // A zombie has no exe link any more, so it counts as gone.
     private static Task AllGone(IEnumerable<int> pids) => Until(() => pids.All(pid => LocalEngineProcessHost.Identify(pid) == null));
 
-    private static async Task Until(Func<bool> done)
+    private static async Task Until(Func<bool> done, TimeSpan? patience = null)
     {
-        using var limit = new CancellationTokenSource(Patience);
+        using var limit = new CancellationTokenSource(patience ?? Patience);
         while (!done()) await Task.Delay(20, limit.Token);
     }
 }

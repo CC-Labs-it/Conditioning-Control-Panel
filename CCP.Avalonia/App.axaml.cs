@@ -2606,7 +2606,8 @@ namespace ConditioningControlPanel.Avalonia
             try { Serilog.Log.Information("Exit: {Step}", step); } catch { }
         }
 
-        /// <summary>Covers the bounded waits below (about 10 s worst case) with margin.</summary>
+        /// <summary>Less than the bounded waits below together: about 42 s on Linux and 40 s on Windows if every one runs
+        /// out. An exit that slow is killed too: the first saves are done by then, the later saves and cleanup may not be.</summary>
         internal const int ExitBackstopMs = 15000;
 
         /// <summary>ccp-bugs #1704 (WPF App.xaml.cs:6740-6751 ends OnExit with TerminateProcess): a teardown step

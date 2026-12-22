@@ -82,9 +82,13 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
             try { await stop.CancelAsync().ConfigureAwait(false); }
             catch (Exception ex) { Log.Warning(ex, "Local AI engine: stop cancellation failed"); }
         await run.ConfigureAwait(false);
-        bool clear;
-        lock (_lock) clear = _stop == null && Status is { State: EngineState.Broken, Fault: not EngineFault.CouldNotStop };
-        if (clear) Set(new(EngineState.Stopped));
+        var stopped = new EngineStatus(EngineState.Stopped);
+        lock (_lock)
+        {
+            if (_stop != null || Status is not { State: EngineState.Broken, Fault: not EngineFault.CouldNotStop }) return;
+            Store(stopped);
+        }
+        Announce(stopped);
     }
 
     /// <summary>A caller waited too long for a reply. True when the server was stuck and is being replaced; false when it
@@ -150,9 +154,9 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
             end = stop.IsCancellationRequested ? new(EngineState.Stopped) : failure;
             break;
         }
-        // Before the event, so that a handler can start again at once.
-        lock (_lock) _stop = null;
-        Set(end);
+        // One step, so a new start never gets this status; before the event, so that a handler can start again at once.
+        lock (_lock) { _stop = null; Store(end); }
+        Announce(end);
     }
 
     private async Task<EngineStatus> WatchAsync(IEngineProcess process, Uri health, Action onReady, CancellationToken stop)
@@ -220,11 +224,19 @@ public sealed class EngineSupervisor(IEngineProcessHost host, HttpClient http, E
 
     private void Set(EngineStatus status)
     {
-        lock (_lock)
-        {
-            Status = status;
-            if (status.State is not (EngineState.Starting or EngineState.Restarting)) _settled.TrySetResult(status);
-        }
+        lock (_lock) Store(status);
+        Announce(status);
+    }
+
+    /// <summary>The caller holds the lock.</summary>
+    private void Store(EngineStatus status)
+    {
+        Status = status;
+        if (status.State is not (EngineState.Starting or EngineState.Restarting)) _settled.TrySetResult(status);
+    }
+
+    private void Announce(EngineStatus status)
+    {
         Log.Information("Local AI engine: {State} {Fault} {ExitCode}", status.State, status.Fault, status.ExitCode);
         try { Changed?.Invoke(status); }
         catch (Exception ex) { Log.Warning(ex, "Local AI engine: a status listener failed"); }
