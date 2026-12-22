@@ -958,6 +958,25 @@ public sealed class MandatoryVideoFloatingHostTests
         Assert.False(decoders[1].Paused, "the joined window plays on");
     });
 
+    [Theory]
+    [InlineData(false, 2, 2)]
+    [InlineData(false, 3, 3)]
+    [InlineData(true, 2, -1)]
+    public void A_late_track_disable_obeys_the_latest_mute_and_available_tracks(bool muted, int available, int expected)
+    {
+        var track = 2;
+        var focus = new AudioTrackFocus(() => track, id => { if (id != -1) track = id; return true; }, () => new[] { -1, available });
+        focus.Set(true);
+        focus.Set(false); // The asynchronous deselection has not arrived yet.
+        if (muted) focus.Set(true);
+        track = -1;
+        focus.Selected();
+        Assert.Equal(expected, track);
+        track = -1; // A later independent change must not revive a user-disabled track.
+        focus.Selected();
+        Assert.Equal(-1, track);
+    }
+
     // WPF FloatingInstances.cs:534-535: a veiled player stays silent; LibVLC chooses its audio track only after Play.
     [Fact]
     public void A_silenced_player_drops_an_audio_track_chosen_after_the_mute()

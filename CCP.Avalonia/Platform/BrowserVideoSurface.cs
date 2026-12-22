@@ -270,7 +270,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         const playedRangesMs=()=>{let p=0; if(v.played) for(let i=0;i<v.played.length;i++) p+=v.played.end(i)-v.played.start(i); return Math.round(p*1000);};
         const postTime=()=>{const ms=Math.round((v.currentTime||0)*1000); send({type:'time',ms,playedMs:loopPlayedMs>0?loopPlayedMs+ms:playedRangesMs(),paused:!!(hostPaused||v.paused)});};
         const end=()=>{if(!ended&&!hostPaused){ended=true; postTime(); clearInterval(watchdog); send({type:'ended'});}};
-        const fail=code=>{if(ended) return; if(fillIndex>=0){end(); return;} ended=true; clearInterval(watchdog); stopBg(); try{v.pause();}catch{} send({type:'error',code});};
+        const fail=code=>{if(ended) return; if(fillIndex>=0&&code!==102){end(); return;} ended=true; clearInterval(watchdog); stopBg(); try{v.pause();}catch{} send({type:'error',code});};
         // A host pause cancels a pending play() with AbortError; that is the host's choice, not a failure.
         const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') fail(v.error?.code||0);});};
         window.ccpVideo={
@@ -284,6 +284,17 @@ internal sealed class BrowserVideoSurface : IDisposable
         const meta=()=>{if(fillIndex<0) send({type:'meta',durationMs:Number.isFinite(v.duration)?v.duration*1000:0,width:v.videoWidth,height:v.videoHeight});};
         v.onloadedmetadata=meta; v.ondurationchange=meta;
         v.onplaying=()=>{started=true; lastAdvance=performance.now(); reveal(); send({type:'playing'});};
+        // A muted mirror can pause independently of the primary. Keep host and primary
+        // pauses intact, and retire a broken mirror instead of fighting repeated pauses.
+        const pauseStamps=[];
+        v.onpause=()=>{
+          if(c.primary||stopped||!started||ended||hostPaused||!v.paused||v.ended||v.error) return;
+          if(Number.isFinite(v.duration)&&v.duration>0&&v.currentTime>=v.duration-.5) return;
+          const now=performance.now();
+          while(pauseStamps.length&&pauseStamps[0]<now-5000) pauseStamps.shift();
+          if(pauseStamps.push(now)>6) {fail(102); return;}
+          play();
+        };
         // WPF player.js:445: played ranges exclude seeks and pauses from watch credit; later passes add onto finished passes.
         v.ontimeupdate=postTime;
         v.onended=()=>{

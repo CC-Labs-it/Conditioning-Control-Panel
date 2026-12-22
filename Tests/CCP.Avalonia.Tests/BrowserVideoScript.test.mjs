@@ -60,6 +60,31 @@ function page(play = () => Promise.resolve(), primary = true, paused = false, st
     now = end;
   } };
 }
+test('only an interrupted mirror resumes, and a persistent interruption retires it', () => {
+  let plays = 0;
+  const p = page(async () => { plays++; }, false);
+  const interrupt = () => { p.video.pause(); p.video.onpause(); };
+  p.video.onplaying();
+  interrupt();
+  assert.equal(plays, 2);
+  p.controls.pause(); interrupt();
+  assert.equal(plays, 2);
+  p.controls.resume();
+  p.video.currentTime = 19.8; interrupt();
+  assert.equal(plays, 3);
+  p.video.currentTime = 4;
+  p.advance(5100);
+  for (let i=0; i<6; i++) interrupt();
+  assert.equal(plays, 9);
+  interrupt();
+  assert.equal(p.messages.at(-1).code, 102);
+  assert.equal(plays, 9);
+  p.controls.stop(); interrupt();
+  assert.equal(plays, 9);
+  const primary = page(async () => { plays++; });
+  primary.video.onplaying(); primary.video.pause(); primary.video.onpause();
+  assert.equal(plays, 10);
+});
 test('no first frame reports file error 101 at ten seconds', () => {
   const p = page();
   p.advance(9999);

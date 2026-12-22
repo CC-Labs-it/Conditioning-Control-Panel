@@ -98,7 +98,7 @@ internal sealed class NativeMandatoryPlayback : IMandatoryPlayback
 internal sealed class AudioTrackFocus(Func<int> current, Func<int, bool> select, Func<IEnumerable<int>> ids)
 {
     private int _track = -1;
-    private bool _everOff, _off;
+    private bool _everOff, _off, _disablePending;
 
     public void Set(bool off)
     {
@@ -106,12 +106,28 @@ internal sealed class AudioTrackFocus(Func<int> current, Func<int, bool> select,
         _everOff = true;
         _off = off;
         var now = current();
-        if (off) { if (now != -1) { _track = now; select(-1); } return; }
+        if (off)
+        {
+            if (now != -1)
+            {
+                _track = now;
+                _disablePending |= select(-1);
+            }
+            else _disablePending = false;
+            return;
+        }
         if (now != -1) return;
-        var id = _track != -1 ? _track : ids().FirstOrDefault(i => i != -1, -1);
-        if (id != -1) select(id);
+        var available = ids().Where(i => i != -1).ToArray();
+        var id = available.Contains(_track) ? _track : available.FirstOrDefault(-1);
+        if (id != -1 && select(id)) _disablePending = false;
     }
 
     /// <summary>LibVLC selected an audio track (startup, or later): a silenced player drops it again.</summary>
-    public void Selected() { if (_off) Set(true); }
+    public void Selected()
+    {
+        if (_off) Set(true);
+        // A startup deselection can land after the volume hold was released.
+        // Reconcile only our own pending request, leaving later track choices alone.
+        else if (_disablePending) Set(false);
+    }
 }
