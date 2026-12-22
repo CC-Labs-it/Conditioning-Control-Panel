@@ -13,8 +13,9 @@ public enum LocalEngineKind { LlamaCpp, ExLlamaV3, Basalt }
 
 /// <summary>Peak VRAM at one context size. Not measured means estimated, and counts for every figure here.</summary>
 /// <param name="RamMib">What offload keeps in RAM. 0: no offload.</param>
-/// <param name="FreeRamMib">RAM that must be free before the start: <paramref name="RamMib"/> plus what the engine itself takes.</param>
-public sealed record LocalVramPoint(int Context, int Mib, bool Measured, int RamMib = 0, int FreeRamMib = 0)
+/// <param name="FreeRamMib">RAM that must be free before the start: <paramref name="RamMib"/>, what the engine itself takes, and room for the rest of the PC.</param>
+/// <param name="CpuExperts">Experts per layer that run from RAM. More experts, less VRAM.</param>
+public sealed record LocalVramPoint(int Context, int Mib, bool Measured, int RamMib = 0, int FreeRamMib = 0, int CpuExperts = 0)
 {
     /// <summary>The figures at a context size. Only an exact hit on a measured point counts as measured.</summary>
     public static LocalVramPoint At(IReadOnlyList<LocalVramPoint> points, int context)
@@ -30,7 +31,8 @@ public sealed record LocalVramPoint(int Context, int Mib, bool Measured, int Ram
         if (context == to.Context) return to;
         int Between(int low, int high) => Math.Max(context > to.Context ? high : int.MinValue,
             (int)Math.Ceiling(low + (double)(high - low) / (to.Context - from.Context) * (context - from.Context)));
-        return new(context, Between(from.Mib, to.Mib), false, Between(from.RamMib, to.RamMib), Between(from.FreeRamMib, to.FreeRamMib));
+        return new(context, Between(from.Mib, to.Mib), false, Between(from.RamMib, to.RamMib), Between(from.FreeRamMib, to.FreeRamMib),
+            Between(from.CpuExperts, to.CpuExperts));   // rounded up: that is the side that saves VRAM
     }
 }
 
@@ -85,6 +87,13 @@ public static class LocalModelCatalog
     //   1.23 is measured: Qwen3.5-9B at 8,8 peaked 1004 MiB higher at 64k than at 16k, its cache alone is 816.
     //   Gemma 12B: 49152 x 8 x 1 x 512 x 2.125 x 1.23 = 502 MiB, listed as 500.
     //   Qwen4 also keeps 320 bytes per layer and token for its indexer: 660 x 1.23 = 812 MiB.
+    // Offload: each choice leaves 1024 MiB free beside a desktop that takes 650 MiB on an 8 GB card and 1528 on 12 and 16 GB (both seen).
+    //   One expert per layer is 53.09 MiB for Qwen4 and 116.63 for MeroMero.
+    //   Qwen4 VRAM: 6454 measured with 207 experts at 16k. The rest is 6614 + 53 for each expert fewer, + 812 at 64k: 160 above
+    //   the measured line, because runs with 200 and 205 peaked that much higher.
+    //   MeroMero VRAM: nothing measured, so the full build's figure minus 116 per expert, with 500 overhead.
+    //   Free RAM: experts + 3262 for the engine's two processes (measured with Qwen4) + 512 checkpoints + 2048 for CCP, video and
+    //   the system, which the engine itself also refuses to touch.
     // Basalt, both points, from its Qwen4 guide: 17280 MiB of experts + 4608 fixed + 13 KiB per token (11.8 model, 1.2 drafter).
 
     /// <summary>Reads a catalog. A bad build or model is logged and left out, the rest stays.</summary>
@@ -134,8 +143,9 @@ public static class LocalModelCatalog
         if (!IsHex(b.Revision, 40)) return "revision is not a full commit hash";
         if (b.Files.Count == 0 || b.Files.Any(f => f is null || string.IsNullOrWhiteSpace(f.Path) || f.Bytes <= 0
             || (f.Sha256 != null && !IsHex(f.Sha256, 64)))) return "a file is missing or malformed";
-        if (!Rising(b.Vram) || b.Vram.Any(p => p.RamMib != 0 || p.FreeRamMib != 0)) return "vram needs two or more points, in rising order and without RAM";
-        if (b.Offload is { } offload && (offload.Any(o => o is null || o.CardGb <= 0 || !Rising(o.Vram) || o.Vram.Any(p => p.RamMib <= 0 || p.FreeRamMib < p.RamMib))
+        if (!Rising(b.Vram) || b.Vram.Any(p => p.RamMib != 0 || p.FreeRamMib != 0 || p.CpuExperts != 0)) return "vram needs two or more points, in rising order and without RAM";
+        if (b.Offload != null && b.Engine != LocalEngineKind.ExLlamaV3) return "only exllamav3 can offload";
+        if (b.Offload is { } offload && (offload.Any(o => o is null || o.CardGb <= 0 || !Rising(o.Vram) || o.Vram.Any(p => p.RamMib <= 0 || p.FreeRamMib < p.RamMib || p.CpuExperts <= 0))
             || offload.DistinctBy(o => o.CardGb).Count() != offload.Count)) return "an offload choice is malformed or its card size is used twice";
         return null;
     }
@@ -143,7 +153,8 @@ public static class LocalModelCatalog
     // Two rising points are the least that says what more context costs.
     private static bool Rising(IReadOnlyList<LocalVramPoint> points) => points.Count >= 2 && points.All(p => p is { Context: > 0, Mib: > 0 })
         && points.Zip(points.Skip(1)).All(p => p.Second.Context > p.First.Context && p.Second.Mib >= p.First.Mib
-            && p.Second.RamMib >= p.First.RamMib && p.Second.FreeRamMib >= p.First.FreeRamMib);
+            && p.Second.RamMib >= p.First.RamMib && p.Second.FreeRamMib >= p.First.FreeRamMib
+            && p.Second.CpuExperts >= p.First.CpuExperts);
 
     private static bool IsHex(string s, int length) => s.Length == length && s.All(char.IsAsciiHexDigit);
 }

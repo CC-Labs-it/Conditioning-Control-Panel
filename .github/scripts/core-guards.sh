@@ -59,12 +59,12 @@ trap 'rm -rf "$WORK"' EXIT
 # resolves; Tests/CCP.Core.Tests/AwarenessAngleCardTests.TheEmbeddedDeckIsPresentAndRich fails without it.
 # Linux-only statx checks licence file type; the call is guarded by OperatingSystem.IsLinux().
 # CCP.Core/Services/Race/RaceEngineFetcher.cs:155
-# CCP.Core/Services/LocalLlm/LocalModelCatalog.cs:75 - the embedded model catalog; its <EmbeddedResource> is in CCP.Core.csproj,
+# CCP.Core/Services/LocalLlm/LocalModelCatalog.cs:77 - the embedded model catalog; its <EmbeddedResource> is in CCP.Core.csproj,
 # and LocalModelCatalogTests.ShippedCatalogIsCompleteUniqueAndPinned fails without it.
 # CCP.Core/Services/LocalLlm/PinnedEngine.cs:144 - the pinned engine packages; their <EmbeddedResource> is in CCP.Core.csproj,
 # and LlamaCppEngineTests.Each_card_gets_its_pinned_packages fails without it.
 cat > "$WORK/baseline.txt" <<'EOF'
-CCP.Core/Services/LocalLlm/LocalModelCatalog.cs:75
+CCP.Core/Services/LocalLlm/LocalModelCatalog.cs:77
 CCP.Core/Services/LocalLlm/PinnedEngine.cs:144
 CCP.Core/Models/Quest.cs:336
 CCP.Core/Services/Race/RaceEngineFetcher.cs:155

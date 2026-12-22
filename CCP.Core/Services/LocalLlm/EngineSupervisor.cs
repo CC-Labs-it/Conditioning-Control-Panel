@@ -20,8 +20,8 @@ public sealed record EngineStatus(EngineState State, EngineFault Fault = EngineF
 
 public sealed record EngineTimings
 {
-    /// <summary>Generous: a 20 GB model on a slow disk takes minutes to load.</summary>
-    public TimeSpan StartTimeout { get; init; } = TimeSpan.FromMinutes(5);
+    /// <summary>Generous: a model that runs partly from RAM took 3 minutes on a fast disk.</summary>
+    public TimeSpan StartTimeout { get; init; } = TimeSpan.FromMinutes(10);
     public TimeSpan HealthTimeout { get; init; } = TimeSpan.FromSeconds(5);
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(500);
     public TimeSpan StopGrace { get; init; } = TimeSpan.FromSeconds(2);

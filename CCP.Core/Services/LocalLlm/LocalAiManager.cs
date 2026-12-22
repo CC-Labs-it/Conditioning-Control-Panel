@@ -55,8 +55,8 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     public const int MinContext = 16384, MaxContext = 65536;
 
     private sealed record Wish(bool On, string? Build, int Context, int ReserveMib);
-    private sealed record Running(string Build, int Context, int ReserveMib, int NeededMib);
-    private sealed record Reading(HardwareReport Pc, int HeldMib);
+    private sealed record Running(string Build, int Context, int ReserveMib, LocalVramPoint Needs);
+    private sealed record Reading(HardwareReport Pc, int HeldMib, int HeldRamMib);
 
     private readonly object _lock = new();
     private readonly SemaphoreSlim _gate = new(1, 1);   // one stop-and-start at a time
@@ -110,8 +110,12 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         var evalAt = chosenModel != null ? ContextFor(chosenModel, prompt.LocalAiContext)
             : models.Count > 0 ? Math.Min(ContextFor(null, prompt.LocalAiContext), models.Max(m => m.MaxContext))
             : ContextFor(null, prompt.LocalAiContext);
+        long? freeRam = reading?.Pc.AvailableRamMib is { } avail
+            ? Math.Min(avail + reading.HeldRamMib, reading.Pc.TotalRamMib ?? long.MaxValue) : null;
         var pick = LocalModelPicker.Pick(models, reading == null ? [] : Allowed(reading.Pc),
-            (int)Math.Clamp(budget ?? int.MaxValue, int.MinValue, int.MaxValue), evalAt);
+            (int)Math.Clamp(budget ?? int.MaxValue, int.MinValue, int.MaxValue), evalAt,
+            // shortcut: this counts the room kept beside our own engine as its own, so while it runs other offload rows look up to 2.5 GB better; split the figure if that misleads
+            freeRamMib: freeRam, canOffload: reading?.Pc.HasAvx2AndFma == true, totalRamMib: reading?.Pc.TotalRamMib);
         var recommended = budget == null ? null : pick.Recommended;
         var selected = pick.Options.FirstOrDefault(o => o.Id == chosenId) ?? recommended;
         var context = ContextFor(selected?.Model, prompt.LocalAiContext);
@@ -139,11 +143,17 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     public long? DownloadBytes(LocalModelBuild build) => _reading is not { } reading ? null
         : FileSetDownloader.NeededBytes(ModelFiles(build), ModelFolder(build)) + EngineBytes(build, reading.Pc);
 
-    /// <summary>What a download of this build adds for its engine: bytes to fetch, and bytes on the disk afterwards. Both 0 when the
-    /// engine is installed. Null before the first hardware reading, or when no engine here runs the build.</summary>
-    public (long Download, long Unpacked)? EngineSize(LocalModelBuild build) =>
-        _reading is not { } reading || EngineFor(build, reading.Pc) is not { } engine ? null
-        : engine.IsInstalled(reading.Pc) ? (0, 0) : (EngineBytes(build, reading.Pc), engine.UnpackedBytes(reading.Pc));
+    /// <summary>Free bytes a download of this build needs at its fullest moment. Null before the first hardware reading.</summary>
+    public long? SpaceNeeded(LocalModelBuild build)
+    {
+        if (_reading is not { Pc: var pc }) return null;
+        var model = FileSetDownloader.NeededBytes(ModelFiles(build), ModelFolder(build));
+        if (EngineFor(build, pc) is not { } engine || engine.IsInstalled(pc)) return model;
+        // The unpacked engine lies next to the engine's whole download, and later, with that deleted, next to the model.
+        var left = engine.LeftToDownload(pc);
+        var there = engine.PackagesFor(pc)!.Sum(f => f.Size) - left;
+        return engine.UnpackedBytes(pc) + Math.Max(left, model - there);
+    }
 
     /// <summary>The terms a download of this build accepts for its engine. Empty when that is installed, or before the first hardware reading.</summary>
     public IReadOnlyList<string> EngineTerms(LocalModelBuild build) =>
@@ -264,6 +274,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             _wish = ReadWish();   // a save still on its way must not look like the user turning it on
             _running = null;
             CancelDownload();
+            if (_downloadState is { Error: not null }) _downloadState = null;   // older than the panic, so it must not hide it
         }
         _endpoint = null;
         _ = supervisor.StopAsync();
@@ -345,8 +356,8 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             // Free VRAM only matters to a recommendation; the card itself does not change.
             if (wish.On && (_reading == null || wish.Build == null)) await RefreshAsync().ConfigureAwait(false);
             var now = wish.On ? Snapshot() : null;
-            var next = now is { SelectedInstalled: true, Selected: { Verdict: not LocalBuildVerdict.NotEnoughVram } s, Vram: { } vram }
-                ? new Running(s.Id, now.Context, wish.ReserveMib, vram.NeededMib) : null;
+            var next = now is { SelectedInstalled: true, Selected: { Verdict: not LocalBuildVerdict.NotEnoughVram } s }
+                ? new Running(s.Id, now.Context, wish.ReserveMib, s.VramAt(now.Context)) : null;
             // The supervisor still says Stopped for a moment after a start, so its start must have settled too.
             var ended = _started.IsCompleted && supervisor.Status.State is EngineState.Stopped or EngineState.Broken;
             if (next == _running && (next == null || !ended)) return;
@@ -356,7 +367,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             _running = null;
             if (next == null || !TakeFolder()) return;
 
-            var (pc, build) = (now!.Hardware!, now.Selected!.Build);
+            var (pc, build, offload) = (now!.Hardware!, now.Selected!.Build, now.Selected.Offload);
             var engine = engines.First(e => e.Kind == build.Engine);
             lock (_lock)   // with Panic and CloseAsync: they come before this start, or they stop it
             {
@@ -365,7 +376,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
                 Source.ForgetSpeed();   // it belongs to the model before this one
                 _started = supervisor.StartAsync(port =>
                 {
-                    var start = engine.Describe(pc, build, ModelFolder(build), next.Context, port, next.ReserveMib);
+                    var start = engine.Describe(pc, build, ModelFolder(build), next.Context, port, next.ReserveMib, offload);
                     _endpoint = start.Endpoint;
                     return start.Launch;
                 });
@@ -408,19 +419,19 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     public async Task RefreshAsync()
     {
         RefreshInstalledModels();
-        var held = HeldMib();
+        var held = Held();
         if (held == null && _reading != null) return;
         var pc = await probe.ReadAsync().ConfigureAwait(false);
         // A reading from before a start or a stop does not belong to what the engine holds now.
-        if (_reading == null || (held != null && held == HeldMib())) _reading = new(pc, held ?? 0);
+        if (_reading == null || (held != null && held == Held())) _reading = new(pc, held?.Mib ?? 0, held?.Ram ?? 0);
         Raise();
     }
 
     /// <summary>What our own engine takes, or null while it loads or stops and nobody can tell.</summary>
-    private int? HeldMib() => supervisor.Status.State switch
+    private (int Mib, int Ram)? Held() => supervisor.Status.State switch
     {
-        EngineState.Ready => _endpoint == null ? null : _running?.NeededMib,
-        EngineState.Stopped or EngineState.Broken => 0,
+        EngineState.Ready when _endpoint != null && _running is { Needs: var needs } => (needs.Mib, needs.FreeRamMib),
+        EngineState.Stopped or EngineState.Broken => (0, 0),
         _ => null,
     };
 
@@ -486,7 +497,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
     {
         void Report(DownloadProgress progress, bool active = true, Exception? error = null, bool engine = false)
         {
-            _downloadState = new(buildId, progress, active, error, engine);
+            lock (_lock) _downloadState = new(buildId, progress, active, stop.IsCancellationRequested ? null : error, engine);   // with Panic, which clears an error
             Raise();
         }
 
@@ -499,8 +510,11 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             var build = models.SelectMany(m => m.Builds).First(b => b.Id == buildId.Split('@')[0]);   // every offload choice has the same files
             var engine = EngineFor(build, pc) ?? throw new InvalidOperationException($"No engine for {buildId} on this PC.");
 
+            // A killed app leaves them, and they would count as a full disk.
+            foreach (var folder in engines.SelectMany(e => e.Folders).Where(f => f.EndsWith(ILocalEngine.UnpackingSuffix, StringComparison.Ordinal))) Remove(folder);
+
             // Before the first byte: otherwise the engine downloads and only then the model turns out not to fit.
-            var needed = DownloadBytes(build)!.Value + (EngineSize(build)?.Unpacked ?? 0);
+            var needed = SpaceNeeded(build)!.Value;
             if (Free(root) is long free && free < needed)
                 throw new DownloadException(DownloadFailure.DiskFull, $"{needed} bytes needed, {free} free");
 

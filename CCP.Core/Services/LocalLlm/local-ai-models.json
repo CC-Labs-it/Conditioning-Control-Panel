@@ -48,6 +48,20 @@
             { "context": 16384, "mib": 20335, "measured": false },
             { "context": 65536, "mib": 20960, "measured": false }
           ],
+          "offload": [
+            { "cardGb": 8, "vram": [
+              { "context": 16384, "mib": 6321, "measured": false, "ramMib": 14230, "freeRamMib": 20052, "cpuExperts": 122 },
+              { "context": 65536, "mib": 6366, "measured": false, "ramMib": 14813, "freeRamMib": 20635, "cpuExperts": 127 }
+            ] },
+            { "cardGb": 12, "vram": [
+              { "context": 16384, "mib": 9570, "measured": false, "ramMib": 10964, "freeRamMib": 16786, "cpuExperts": 94 },
+              { "context": 65536, "mib": 9615, "measured": false, "ramMib": 11547, "freeRamMib": 17369, "cpuExperts": 99 }
+            ] },
+            { "cardGb": 16, "vram": [
+              { "context": 16384, "mib": 13630, "measured": false, "ramMib": 6882, "freeRamMib": 12704, "cpuExperts": 59 },
+              { "context": 65536, "mib": 13675, "measured": false, "ramMib": 7465, "freeRamMib": 13287, "cpuExperts": 64 }
+            ] }
+          ],
           "files": [
             { "path": "chat_template.jinja", "bytes": 17708, "sha256": "8325424bdd5107782ac8e42b69d5fc84245001ed30c400e74d2df51f8ccf683c" },
             { "path": "config.json", "bytes": 4750, "sha256": "c599be7cda36cd40dd4f033fa586f8215d3eea45b1234a297661fcd6dd7967d4" },
@@ -80,6 +94,20 @@
           "vram": [
             { "context": 16384, "mib": 18652, "measured": false },
             { "context": 65536, "mib": 19464, "measured": false }
+          ],
+          "offload": [
+            { "cardGb": 8, "vram": [
+              { "context": 16384, "mib": 6454, "measured": true, "ramMib": 10989, "freeRamMib": 16811, "cpuExperts": 207 },
+              { "context": 65536, "mib": 6472, "measured": false, "ramMib": 11945, "freeRamMib": 17767, "cpuExperts": 225 }
+            ] },
+            { "cardGb": 12, "vram": [
+              { "context": 16384, "mib": 9688, "measured": false, "ramMib": 7910, "freeRamMib": 13732, "cpuExperts": 149 },
+              { "context": 65536, "mib": 9705, "measured": false, "ramMib": 8707, "freeRamMib": 14529, "cpuExperts": 164 }
+            ] },
+            { "cardGb": 16, "vram": [
+              { "context": 16384, "mib": 13716, "measured": false, "ramMib": 3876, "freeRamMib": 9698, "cpuExperts": 73 },
+              { "context": 65536, "mib": 13733, "measured": false, "ramMib": 4672, "freeRamMib": 10494, "cpuExperts": 88 }
+            ] }
           ],
           "files": [
             { "path": "LICENSE", "bytes": 11544, "sha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a" },

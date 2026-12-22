@@ -22,7 +22,7 @@ public sealed class LlamaCppEngine(HttpClient http, string root) : PinnedEngine(
     private protected override int MinDriver(uint? card) =>
         card is < 0x2200 or (>= 0x2300 and <= 0x23ff) or (>= 0x2900 and <= 0x2aff) ? 620 : 580;
 
-    public override LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib)
+    public override LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib = 0, LocalOffload? offload = null)
     {
         var variant = Starting(pc);
         var folder = FolderOf(variant);

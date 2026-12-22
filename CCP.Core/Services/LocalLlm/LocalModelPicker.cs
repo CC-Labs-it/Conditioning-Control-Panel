@@ -4,7 +4,7 @@ using System.Linq;
 namespace ConditioningControlPanel.Services.LocalLlm;
 
 /// <summary>Whether a build can be used, and if not, why. The page turns this into text.</summary>
-public enum LocalBuildVerdict { Fits, EngineNotAllowed, ContextTooLong, NotEnoughVram, TooSlow, DropsFrames }
+public enum LocalBuildVerdict { Fits, EngineNotAllowed, ContextTooLong, NotEnoughVram, TooSlow, DropsFrames, NotEnoughRam }
 
 /// <summary>What was measured on this PC. Null means not measured.</summary>
 public sealed record LocalBuildMeasurement(double? TokensPerSecond = null, bool? DropsFrames = null);
@@ -43,8 +43,11 @@ public static class LocalModelPicker
     /// <param name="engines">Engines this PC may use, preferred one first: the order settles ties.</param>
     /// <param name="vramBudgetMib">VRAM the model may take, with the user's reserve already subtracted.</param>
     /// <param name="measured">Measurements by <see cref="LocalBuildOption.Id"/>.</param>
+    /// <param name="freeRamMib">Null: unknown, so it rules nothing out.</param>
+    /// <param name="canOffload">False: this CPU cannot run part of a model.</param>
     public static LocalModelPick Pick(IReadOnlyList<LocalModel> models, IReadOnlyList<LocalEngineKind> engines,
-        int vramBudgetMib, int context, IReadOnlyDictionary<string, LocalBuildMeasurement>? measured = null)
+        int vramBudgetMib, int context, IReadOnlyDictionary<string, LocalBuildMeasurement>? measured = null,
+        long? freeRamMib = null, bool canOffload = true, long? totalRamMib = null)
     {
         LocalBuildMeasurement? Of(LocalBuildOption option) => measured?.GetValueOrDefault(option.Id);
 
@@ -56,9 +59,10 @@ public static class LocalModelPicker
                 var (model, build, offload) = choice;
                 var vram = LocalVramPoint.At(offload?.Vram ?? build.Vram, context);
                 var option = new LocalBuildOption(model, build, LocalBuildVerdict.Fits, vram, offload);
-                var verdict = !engines.Contains(build.Engine) ? LocalBuildVerdict.EngineNotAllowed
+                var verdict = !engines.Contains(build.Engine) || (offload != null && !canOffload) ? LocalBuildVerdict.EngineNotAllowed
                     : context > model.MaxContext ? LocalBuildVerdict.ContextTooLong
                     : vram.Mib > vramBudgetMib ? LocalBuildVerdict.NotEnoughVram
+                    : vram.FreeRamMib > freeRamMib || (freeRamMib == null && vram.FreeRamMib > totalRamMib) ? LocalBuildVerdict.NotEnoughRam
                     : Of(option)?.TokensPerSecond < MinTokensPerSecond ? LocalBuildVerdict.TooSlow
                     : Of(option)?.DropsFrames == true ? LocalBuildVerdict.DropsFrames
                     : LocalBuildVerdict.Fits;
@@ -70,11 +74,13 @@ public static class LocalModelPicker
             .Where(g => g.All(o => Of(o)?.TokensPerSecond != null)).Select(g => g.Key).ToHashSet();
         options = options
             .OrderByDescending(o => o.Verdict == LocalBuildVerdict.Fits)
-            .ThenByDescending(o => o.Model.RpScore ?? 0)
             .ThenBy(o => o.Offload != null)
+            .ThenByDescending(o => o.Model.RpScore ?? 0)
             .ThenByDescending(o => comparable.Contains(o.Model) ? Of(o)?.TokensPerSecond ?? 0 : 0)
             .ThenBy(o => engines.TakeWhile(e => e != o.Build.Engine).Count())
             .ToList();
-        return new(options, options.FirstOrDefault(o => o.Verdict == LocalBuildVerdict.Fits));
+        return new(options, options.FirstOrDefault(o => o.Verdict == LocalBuildVerdict.Fits
+            // Offload can be far too slow, and only a run on this PC tells. TooSlow above already ruled out a slow one.
+            && (o.Offload == null || Of(o)?.TokensPerSecond != null)));
     }
 }

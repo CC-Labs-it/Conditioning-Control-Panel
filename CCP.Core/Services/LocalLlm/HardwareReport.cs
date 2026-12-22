@@ -32,6 +32,11 @@ public sealed record HardwareReport(
     long? TotalRamMib,
     long? AvailableRamMib)
 {
+    /// <summary>An x86 CPU with AVX2 and FMA, which running part of a model from RAM needs.</summary>
+    public bool HasAvx2AndFma { get; init; }
+
+    public int PhysicalCores { get; init; }
+
     /// <summary>Discrete before integrated, then the most VRAM; a card of unknown size follows the known ones.</summary>
     public static IReadOnlyList<GpuInfo> StrongestFirst(IEnumerable<GpuInfo> gpus) =>
         gpus.OrderBy(g => g.IsIntegrated).ThenByDescending(g => g.TotalVramMib ?? -1).ToList();

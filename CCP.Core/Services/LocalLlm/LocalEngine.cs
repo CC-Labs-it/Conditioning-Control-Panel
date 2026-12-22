@@ -18,6 +18,9 @@ public sealed record CudaProblem(CudaProblemKind Kind, int? NeedsDriver = null);
 /// <summary>One kind of engine: what it needs on this PC, its install, and how to start it.</summary>
 public interface ILocalEngine
 {
+    /// <summary>Ends the name of a folder in <see cref="Folders"/> that is being unpacked. No install continues it.</summary>
+    const string UnpackingSuffix = ".unpacking";
+
     LocalEngineKind Kind { get; }
 
     /// <summary>What an install downloads on this PC, or null when this engine does not run here.</summary>
@@ -47,5 +50,6 @@ public interface ILocalEngine
     /// which chooses the port.</summary>
     /// <param name="modelFolder">The folder that holds the build's files.</param>
     /// <param name="reserveMib">VRAM in MiB to keep free for games and other apps (0 means engine default).</param>
-    LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib);
+    /// <param name="offload">One of the build's own choices. Null: all of it on the card.</param>
+    LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib = 0, LocalOffload? offload = null);
 }

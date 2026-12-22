@@ -40,7 +40,7 @@ public partial class LocalAiSection : UserControl
     private IDisposable? _visibility, _watch;
     private DownloadRate? _rate;
     private Action? _do;
-    private string? _preview;   // picked but not downloaded: choosing it for real would stop the model that runs now
+    private string? _preview;   // picked, but its model or engine is not downloaded: choosing it for real would stop the model that runs now
     private bool _painting, _cancelling, _closed;
     private bool? _statusWarn, _leftWarn;
     private int _queued;
@@ -201,7 +201,8 @@ public partial class LocalAiSection : UserControl
         PaintTerms(!now.SelectedInstalled && now.Selected is { } selected && status.Button != null && now.Download is not { Active: true }
             ? _manager.EngineTerms(selected.Build) : []);
 
-        SpeedText.IsVisible = now.Engine.State == EngineState.Ready;
+        var selectedRunning = _preview == null && now.SelectedInstalled && now.Engine.State == EngineState.Ready;
+        SpeedText.IsVisible = selectedRunning;
         SpeedText.Text = now.TokensPerSecond is not { } speed ? Loc.Get("local_ai_speed_wait")
             : Loc.GetF(speed < LocalModelPicker.MinTokensPerSecond ? "local_ai_speed_slow_fmt" : "local_ai_speed_fmt",
                 Math.Floor(speed), LocalModelPicker.MinTokensPerSecond);
@@ -237,13 +238,14 @@ public partial class LocalAiSection : UserControl
                 : new(IconKind.QuestionCircle, Loc.Get("local_ai_pick"), Loc.Get("local_ai_pick_detail"));
 
         var build = selected.Build;
-        long? bytes = null, unpacked = null;
+        long? bytes = null, space = null;
         long DownloadSize() => bytes ??= _manager.DownloadBytes(build) ?? build.DownloadBytes;
-        long UnpackedSize() => unpacked ??= _manager.EngineSize(build)?.Unpacked ?? 0;   // on the disk next to the download, for a while
+        long SpaceNeeded() => space ??= _manager.SpaceNeeded(build) ?? DownloadSize();   // more than the download when an engine is unpacked too
         void Download() => _ = _manager.DownloadAsync(selected.Id);
         var (go, act) = now.SelectedInstalled ? (Loc.Get("btn_start"), (Action)Start) : (Loc.GetF("local_ai_btn_download_fmt", Bytes(DownloadSize())), Download);
 
-        var misfit = selected.Verdict == LocalBuildVerdict.NotEnoughVram;
+        var misfit = selected.Verdict is LocalBuildVerdict.NotEnoughVram or LocalBuildVerdict.NotEnoughRam;
+        var misfitDetail = selected.Verdict == LocalBuildVerdict.NotEnoughRam ? "local_ai_no_ram_detail" : "local_ai_no_fit_detail";
 
         if (now.InUseElsewhere)
             return new(IconKind.Warning, Loc.Get("local_ai_in_use"), Loc.Get("local_ai_in_use_detail"), Loc.Get("btn_try_again"), act, Warn: true);
@@ -251,7 +253,7 @@ public partial class LocalAiSection : UserControl
             return new(IconKind.Warning, Loc.Get("local_ai_blocked"), Loc.Get("local_ai_blocked_detail"), Loc.Get("btn_try_again"), act, Warn: true);
         if (selected.Verdict == LocalBuildVerdict.EngineNotAllowed)
             return new(IconKind.Warning, Loc.Get("local_ai_no_engine"), Loc.Get("local_ai_no_engine_detail"), Warn: true);
-        // Before a panic: this download was started after it, because a panic's own cancel leaves no error.
+        // Before a panic: this download was started after it, because a panic clears an older error.
         if (!now.SelectedInstalled && now.Download is { Error: { } error } && now.Download.BuildId == selected.Id)
         {
             var key = (error as DownloadException)?.Reason switch
@@ -261,15 +263,15 @@ public partial class LocalAiSection : UserControl
                 DownloadFailure.Mismatch => "local_ai_damaged",
                 _ => "local_ai_failed",
             };
-            return new(IconKind.Warning, Loc.Get(key), Loc.GetF(key + "_detail", Bytes(DownloadSize() + UnpackedSize())), Loc.Get("btn_try_again"), Download, Warn: true);
+            return new(IconKind.Warning, Loc.Get(key), Loc.GetF(key + "_detail", Bytes(SpaceNeeded())), Loc.Get("btn_try_again"), Download, Warn: true);
         }
         if (now.Panicked) return new(IconKind.Prohibited, Loc.Get("local_ai_panic"), Loc.Get("local_ai_panic_detail"), go, act, Warn: true);
         if (!now.SelectedInstalled)
         {
             var running = _preview != null && now.Engine.State == EngineState.Ready ? Read(null).Selected?.Model.Name : null;
             return new(IconKind.ArrowDownload, Loc.GetF("local_ai_missing_fmt", selected.Model.Name),
-                (misfit ? Loc.Get("local_ai_no_fit_detail") : running == null ? Loc.Get("local_ai_missing_detail") : Loc.GetF("local_ai_keeps_fmt", running))
-                    + (UnpackedSize() > 0 ? " " + Loc.GetF("local_ai_space_fmt", Bytes(DownloadSize() + UnpackedSize())) : ""),
+                (misfit ? Loc.Get(misfitDetail) : running == null ? Loc.Get("local_ai_missing_detail") : Loc.GetF("local_ai_keeps_fmt", running))
+                    + (SpaceNeeded() > DownloadSize() ? " " + Loc.GetF("local_ai_space_fmt", Bytes(SpaceNeeded())) : ""),
                 go, act, Quiet: misfit, Warn: misfit);
         }
         return now.Engine.State switch
@@ -280,7 +282,7 @@ public partial class LocalAiSection : UserControl
             EngineState.Restarting => new(IconKind.HourglassHalf, Loc.Get("local_ai_restarting"), Loc.Get("local_ai_loading_detail"),
                 Loc.Get("btn_stop"), _manager.Stop, Quiet: true),
             EngineState.Broken => new(IconKind.Warning, Loc.Get("local_ai_broken"), EngineErrorDetail(now.Engine), Loc.Get("btn_try_again"), Start, Warn: true),
-            _ => new(IconKind.Play, Loc.GetF("local_ai_ready_fmt", selected.Model.Name), Loc.Get(misfit ? "local_ai_no_fit_detail" : now.IsProvider ? "local_ai_ready_detail" : "local_ai_ready_switch_detail"),
+            _ => new(IconKind.Play, Loc.GetF("local_ai_ready_fmt", selected.Model.Name), Loc.Get(misfit ? misfitDetail : now.IsProvider ? "local_ai_ready_detail" : "local_ai_ready_switch_detail"),
                 go, act, Quiet: misfit, Warn: misfit),
         };
     }
@@ -377,10 +379,13 @@ public partial class LocalAiSection : UserControl
             for (var i = 0; i < cells.Length; i++) cells[i].Text = Loc.Get(Headings[i]);
 
         bool HasModel(LocalModelBuild b) => now.InstalledBuilds?.Contains(b.Id) ?? _manager.HasModel(b);
+        var selectedRunning = _preview == null && now.SelectedInstalled && now.Engine.State == EngineState.Ready;
         foreach (var option in now.Options)
         {
             if (!_rows.TryGetValue(option.Id, out var row)) continue;
             List<string> notes = [VerdictText(option, now)];
+            if (option.Offload != null && (option.Id != now.Selected?.Id || !selectedRunning || now.TokensPerSecond == null))
+                notes.Add(Loc.Get("local_ai_speed_unknown"));
             if (HasModel(option.Build)) notes.Add(Loc.Get("local_ai_downloaded"));
             row.Detail.Text = string.Join(" · ", notes);
             row.Recommended.IsVisible = option.Id == now.Recommended?.Id;
@@ -470,7 +475,7 @@ public partial class LocalAiSection : UserControl
 
     private void Pick(LocalBuildOption option)
     {
-        _preview = _manager.HasModel(option.Build) ? null : option.Id;
+        _preview = Read(option.Id).SelectedInstalled ? null : option.Id;
         if (_preview == null) _manager.Choose(option.Id);
         Queue();
     }
@@ -489,10 +494,11 @@ public partial class LocalAiSection : UserControl
 
     private static string VerdictText(LocalBuildOption option, LocalAiSnapshot now) => Loc.Get(option.Verdict switch
     {
-        LocalBuildVerdict.Fits => KnowsVram(now) ? "local_ai_fits" : "local_ai_fit_unknown",
+        LocalBuildVerdict.Fits => KnowsVram(now) && (option.Offload == null || now.Hardware?.AvailableRamMib != null) ? "local_ai_fits" : "local_ai_fit_unknown",
         LocalBuildVerdict.EngineNotAllowed => "local_ai_no_engine",
         LocalBuildVerdict.ContextTooLong => "local_ai_context_long",
         LocalBuildVerdict.NotEnoughVram => "local_ai_no_fit",
+        LocalBuildVerdict.NotEnoughRam => "local_ai_no_ram",
         LocalBuildVerdict.TooSlow => "local_ai_slow",
         _ => "local_ai_drops",
     });
@@ -516,7 +522,12 @@ public partial class LocalAiSection : UserControl
         NeedsText.Text = Marked(Gb(vram.NeededMib), vram.NeededEstimated);
         RamPanel.IsVisible = vram.RamMib > 0;
         RamText.Text = Marked(Gb(vram.RamMib), vram.NeededEstimated);
-        ExtraText.Text = Gb(vram.NeededMib - selected.VramAt(LocalAiManager.MinContext).Mib);
+        var atMin = selected.VramAt(LocalAiManager.MinContext);
+        var extraVram = Math.Max(0, vram.NeededMib - atMin.Mib);
+        var extraRam = Math.Max(0, vram.RamMib - atMin.RamMib);
+        ExtraText.Text = extraRam > 0
+            ? extraVram >= 52 ? $"{Gb(extraVram)} + {Gb(extraRam)} ({Loc.Get("local_ai_col_ram")})" : $"{Gb(extraRam)} ({Loc.Get("local_ai_col_ram")})"
+            : Gb(extraVram);
         LeftText.Text = vram.LeftMib switch
         {
             null => Loc.Get("local_ai_unknown"),

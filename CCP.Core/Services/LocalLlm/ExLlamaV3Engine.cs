@@ -25,7 +25,7 @@ public sealed class ExLlamaV3Engine(HttpClient http, string root) : PinnedEngine
     private protected override int MinDriver(uint? card) => 580;
 
     /// <summary>Also writes the key file: tabbyAPI reads its keys from the working folder only.</summary>
-    public override LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib)
+    public override LocalEngineStart Describe(HardwareReport pc, LocalModelBuild build, string modelFolder, int context, int port, int reserveMib = 0, LocalOffload? offload = null)
     {
         var variant = Starting(pc);
         var folder = FolderOf(variant);
@@ -70,11 +70,23 @@ public sealed class ExLlamaV3Engine(HttpClient http, string root) : PinnedEngine
             arguments.Add("--autosplit-reserve");
             arguments.Add(reserveMib.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
+        if (offload != null) arguments.AddRange(OffloadArguments(pc, offload, context));
         var address = $"http://127.0.0.1:{port}";
-        // tabbyAPI listens only once the model is loaded, and /health answers without the key.
+        // tabbyAPI listens only once the model is loaded (with offload: also warmed up), and /health answers without the key.
         return new(new EngineLaunch(ServerPath(variant), arguments, environment, tabby, new Uri(address + "/health")),
             new LocalEndpoint(new Uri(address + "/v1"), key, build.Id, context));
     }
+
+    private static string[] OffloadArguments(HardwareReport pc, LocalOffload offload, int context) =>
+    [
+        "--cpu-moe-split-experts", $"{LocalVramPoint.At(offload.Vram, context).CpuExperts}",
+        // Leave two cores for video and desktop; cap at 8 where memory bandwidth saturates on big CPUs.
+        "--cpu-moe-threads", $"{Math.Clamp(pc.PhysicalCores - 2, 1, 8)}",
+        // The experts load minutes longer than the rest. The warmup needs them, and runs before the server listens.
+        "--warmup", "true",
+        // The catalog's RAM figures assume both: 0.4 GB less for the embedding, and 512 instead of 4096 MB of checkpoints.
+        "--embed-stream-from-disk", "true", "--sysmem-recurrent-cache", "512",
+    ];
 
     /// <summary>Readable by this user only. On Windows the user's own data folder sees to that.</summary>
     private static void WritePrivate(string path, string text, UnixFileMode extra = UnixFileMode.None)
