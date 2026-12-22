@@ -9,6 +9,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 
@@ -31,12 +32,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         private const double StageMaxWidth = 660;
         private const double StageMaxHeight = 250;
 
-        private static readonly IReadOnlyList<(double X, double Y)> DefaultCharmAnchors = WardrobeCatalog.DefaultCharmAnchors;
-
         /// <summary>The live card, scaled down. Every number on the stage comes from this.</summary>
         private readonly WardrobeStageGeometry.Stage _stage;
 
-        private double DecoCanvas => _stage.AvatarSize / WardrobeCatalog.AvatarCircleRatio;
+        private readonly (double Left, double Top, double Diameter) _portrait;
+        private double DecoCanvas => _portrait.Diameter / WardrobeCatalog.AvatarCircleRatio;
 
         private sealed class Sprite
         {
@@ -89,7 +89,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         /// measured yet - the stage falls back to a typical windowed hero in that case.</param>
         /// <param name="cardHeight">The live hero card's height, same rule.</param>
         public WardrobeEditorDialog(ProfileCosmetics draft, IImageBrushSource? avatar,
-                                    double cardWidth = 0, double cardHeight = 0)
+                                    double cardWidth = 0, double cardHeight = 0,
+                                    string? studioName = null, string? level = null)
         {
             AvaloniaXamlLoader.Load(this);
 
@@ -111,7 +112,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             this.FindControl<Button>("BtnCancel")!.Click += (_, _) => BtnCancel_Click();
             this.FindControl<Button>("BtnSave")!.Click += (_, _) => Close(true);
 
-            _stage = WardrobeStageGeometry.ForCard(cardWidth, cardHeight, StageMaxWidth, StageMaxHeight);
+            _stage = studioName == null
+                ? WardrobeStageGeometry.ForCard(cardWidth, cardHeight, StageMaxWidth, StageMaxHeight)
+                : WardrobeStageGeometry.ForCard(1200, 400, StageMaxWidth, StageMaxHeight);
             _stageFrame.Width = _stage.Width;
             _stageFrame.Height = _stage.Height;
 
@@ -120,7 +123,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             _snapshotCharms = _draft.CharmTransforms?.ToDictionary(
                 kv => kv.Key, kv => kv.Value.Clone(), StringComparer.Ordinal);
 
-            BuildStageBackdrop(avatar);
+            if (studioName == null)
+            {
+                _portrait = (_stage.AvatarLeft, _stage.AvatarTop, _stage.AvatarSize);
+                BuildStageBackdrop(avatar);
+            }
+            else
+            {
+                // Render the actual plate underneath the movable decoration and charm images.
+                var underlay = _draft.Clone();
+                underlay.AvatarDeco = null;
+                var plate = new ProfilePlate { Width = _stage.Width, Height = _stage.Height, IsHitTestVisible = false };
+                plate.Compose(underlay, studioName, level ?? "", avatar, compact: false, includeCharms: false);
+                _stageCanvas.Children.Add(plate);
+                var (x, y, d) = ProfilePlate.PortraitBox(_draft);
+                _portrait = (x * _stage.Scale, y * _stage.Scale, d * _stage.Scale);
+            }
             BuildSprites();
 
             if (_sprites.Count == 0)
@@ -235,7 +253,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             _draft.CharmTransforms ??= new Dictionary<string, CosmeticTransform>(StringComparer.Ordinal);
             if (!_draft.CharmTransforms.TryGetValue(sprite.Key, out var t))
             {
-                var anchor = sprite.CharmSlot < DefaultCharmAnchors.Count ? DefaultCharmAnchors[sprite.CharmSlot] : DefaultCharmAnchors[0];
+                var anchor = ProfilePlate.Anchor(_draft.BannerId, sprite.Key, sprite.CharmSlot);
                 t = new CosmeticTransform { X = anchor.X, Y = anchor.Y, Scale = 0.8 };
                 _draft.CharmTransforms[sprite.Key] = t;
             }
@@ -263,7 +281,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 
                 if (sprite.IsDeco)
                 {
-                    var (left, top, canvas) = WardrobeStageGeometry.DecorationRect(_stage.AvatarSize, _stage.AvatarLeft, _stage.AvatarTop);
+                    var (left, top, canvas) = WardrobeStageGeometry.DecorationRect(_portrait.Diameter, _portrait.Left, _portrait.Top);
                     sprite.Image.Width = canvas;
                     sprite.Image.Height = canvas;
                     Canvas.SetLeft(sprite.Image, left);
@@ -285,7 +303,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 }
                 else
                 {
-                    var anchor = sprite.CharmSlot < DefaultCharmAnchors.Count ? DefaultCharmAnchors[sprite.CharmSlot] : DefaultCharmAnchors[0];
+                    var anchor = ProfilePlate.Anchor(_draft.BannerId, sprite.Key, sprite.CharmSlot);
                     var (left, top, size) = WardrobeStageGeometry.CharmRect(stageW, stageH, t?.X ?? anchor.X, t?.Y ?? anchor.Y, t?.Scale ?? 0.8);
 
                     sprite.Image.Width = size;

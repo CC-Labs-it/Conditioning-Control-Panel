@@ -760,8 +760,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         {
             try
             {
-                var portrait = ModArt.AvatarPreset(_draft.AvatarId) ?? _editorAvatar;
-                if (await new WardrobeEditorDialog(_draft, portrait, _cardWidth, _cardHeight).ShowDialogSafe<bool>(this))
+                var portrait = _draft.AvatarId == null ? _editorAvatar : null;
+                if (await new WardrobeEditorDialog(_draft, portrait, _cardWidth, _cardHeight, _name, _level).ShowDialogSafe<bool>(this))
                     RecordDraft();
             }
             catch (Exception ex)
