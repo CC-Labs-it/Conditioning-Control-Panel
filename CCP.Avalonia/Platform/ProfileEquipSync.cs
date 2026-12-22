@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using ConditioningControlPanel.Services.ProfileEquip;
 using static ConditioningControlPanel.Services.ProfileEquip.ProfileEquipRules;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using Serilog;
@@ -32,6 +33,7 @@ public static class ProfileEquipSync
     private static CancellationTokenSource _pending = new();
     internal static Action<Action>? PostForTests;
     internal static Func<string, bool>? ReadyForTests;
+    internal static string? RecoveryRootForTests;
     // The sync answer has filled an empty loadout for this account first (SyncPush.CosmeticsAccount): an adoption
     // before it would make the loadout non-empty and lose the account's banner, accent and pins (WPF order:
     // the sync precedes ProfileLoaded there).
@@ -41,8 +43,40 @@ public static class ProfileEquipSync
     /// No panic hook on purpose: WPF ProfileEquipSync has none (a stop stricter than WPF is a policy call).</summary>
     internal static void ResetForTests()
     {
-        Interlocked.Exchange(ref _pending, new CancellationTokenSource()).Cancel();
-        _pulledFor = null; _deferredStudio = null; PostForTests = null; ReadyForTests = null;
+        EndSession();
+        _deferredStudio = null; PostForTests = null; ReadyForTests = null;
+    }
+
+    private static void EndSession()
+    {
+        _pulledFor = null;
+        try { Interlocked.Exchange(ref _pending, new CancellationTokenSource()).Cancel(); }
+        catch (Exception ex) { Log.Warning(ex, "Profile equip cancellation failed"); }
+    }
+
+    private static string ShelfFor(string account) =>
+        ProfileStudioDraft.FileFor(RecoveryRootForTests ?? CorePaths.UserData, account);
+
+    private static void PreserveEdit(string account, ProfileCosmetics look)
+    {
+        try { ProfileStudioRecovery.Store(ShelfFor(account), look); }
+        catch (Exception ex) { Log.Warning(ex, "Cannot preserve unsent Profile Studio edit"); }
+    }
+
+    /// <summary>Called before a logout or switch resets the local account. Do not retry the old
+    /// write on the next login. The user can explicitly reapply it from their own saved looks.</summary>
+    internal static void LeaveAccount(string? account, bool deleted = false)
+    {
+        EndSession();
+        if (string.IsNullOrEmpty(account)) return;
+        if (deleted)
+        {
+            ProfileStudioRecovery.DeleteAccount(ShelfFor(account));
+            return;
+        }
+        var s = CoreSettings.Current;
+        if (s.ProfileStudioPushOwed && s.ProfileEquipAccount == account)
+            PreserveEdit(account, s.ProfileCosmetics);
     }
 
     /// <summary>Raised on the UI thread when an adoption changed a slot: repaint the card.</summary>
@@ -146,6 +180,11 @@ public static class ProfileEquipSync
             if (s == null || !Ready(account) || BackRoomApi.AppIdentity()?.UnifiedId != account) return;
             if (s.ProfileEquipAccount != null && s.ProfileEquipAccount != account)
             {
+                if (s.ProfileStudioPushOwed)
+                {
+                    PreserveEdit(s.ProfileEquipAccount, s.ProfileCosmetics);
+                    s.ProfileCosmetics = new ProfileCosmetics();
+                }
                 s.ProfileStudioRevision = 0;
                 s.ProfileStudioPushOwed = false;
                 s.ProfileEquipPushOwed = false;
@@ -269,6 +308,7 @@ public static class ProfileEquipSync
                         return;
                     }
                     if (!firstRun && !s.ProfileEquipPushOwed) return;
+                    if (stale && full) PreserveEdit(account, s.ProfileCosmetics);
                     // Settle on the server answer, including its clock.
                     if (studio is { } result)
                         AdoptStudio(s, account, result.Look, result.Revision, stored?.UpdatedMs ?? 0);

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using ConditioningControlPanel.Models;
 using Newtonsoft.Json;
+using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Dialogs;
 
@@ -15,11 +16,13 @@ internal sealed class ProfileStudioDraft
 {
     internal const int Capacity = 6;
     private readonly string? _file;
-    private readonly List<(ProfileCosmetics Card, ProfileCosmetics[] Shelf)> _history = new();
+    private readonly List<(ProfileCosmetics Card, ProfileCosmetics[] Shelf, ProfileCosmetics? Recovery)> _history = new();
     private ProfileCosmetics[] _initial = Array.Empty<ProfileCosmetics>();
+    private Guid? _recoveryVersion;
     private int _index = -1;
 
     internal ProfileCosmetics[] Shelf { get; private set; } = Array.Empty<ProfileCosmetics>();
+    internal ProfileCosmetics? Recovery { get; private set; }
     internal bool CanUndo => _index > 0;
     internal bool CanRedo => _index + 1 < _history.Count;
 
@@ -34,7 +37,19 @@ internal sealed class ProfileStudioDraft
 
     internal void Load(Func<ProfileCosmetics, ProfileCosmetics> validate)
     {
-        if (_file == null || !File.Exists(_file)) return;
+        if (_file == null) return;
+        Recovery = null;
+        _recoveryVersion = null;
+        try
+        {
+            if (ProfileStudioRecovery.Read(_file) is { } saved)
+            {
+                Recovery = validate(saved.Look);
+                _recoveryVersion = saved.Version;
+            }
+        }
+        catch (Exception ex) { Log.Warning(ex, "Could not read the previous Profile Studio edit"); }
+        if (!File.Exists(_file)) return;
         if (new FileInfo(_file).Length > 256 * 1024) throw new InvalidDataException();
         var cards = JsonConvert.DeserializeObject<ProfileCosmetics?[]>(File.ReadAllText(_file));
         _initial = Shelf = (cards ?? Array.Empty<ProfileCosmetics?>()).OfType<ProfileCosmetics>()
@@ -50,15 +65,24 @@ internal sealed class ProfileStudioDraft
     }
 
     internal void Remove(int slot) => Shelf = Shelf.Where((_, i) => i != slot).ToArray();
+    internal void RemoveRecovery() => Recovery = null;
 
     internal void Save()
     {
-        if (_file == null || ReferenceEquals(Shelf, _initial)) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-        var temp = _file + ".tmp";
-        File.WriteAllText(temp, JsonConvert.SerializeObject(Shelf));
-        File.Move(temp, _file, overwrite: true);
-        _initial = Shelf;
+        if (_file == null) return;
+        if (!ReferenceEquals(Shelf, _initial))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
+            var temp = _file + ".tmp";
+            File.WriteAllText(temp, JsonConvert.SerializeObject(Shelf));
+            File.Move(temp, _file, overwrite: true);
+            _initial = Shelf;
+        }
+        if (Recovery == null && _recoveryVersion is { } version)
+        {
+            ProfileStudioRecovery.Remove(_file, version);
+            _recoveryVersion = null;
+        }
     }
 
     private static bool Equal(ProfileCosmetics a, ProfileCosmetics b) =>
@@ -67,10 +91,11 @@ internal sealed class ProfileStudioDraft
     internal bool Record(ProfileCosmetics card)
     {
         if (_index >= 0 && ReferenceEquals(Shelf, _history[_index].Shelf)
+            && ReferenceEquals(Recovery, _history[_index].Recovery)
             && Equal(card, _history[_index].Card)) return false;
         if (CanRedo) _history.RemoveRange(_index + 1, _history.Count - _index - 1);
         if (_history.Count >= 64) _history.RemoveAt(0);
-        _history.Add((card.Clone(), Shelf));
+        _history.Add((card.Clone(), Shelf, Recovery));
         _index = _history.Count - 1;
         return true;
     }
@@ -79,6 +104,7 @@ internal sealed class ProfileStudioDraft
     {
         if (forward ? CanRedo : CanUndo) _index += forward ? 1 : -1;
         Shelf = _history[_index].Shelf;
+        Recovery = _history[_index].Recovery;
         return _history[_index].Card.Clone();
     }
 }

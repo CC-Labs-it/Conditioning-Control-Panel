@@ -637,6 +637,7 @@ internal static class AccountSeed
         // stamped with its owner so a different account's next load wipes it (ClaimLocalQuests).
         if (!accountDeleted) App.Quests?.StampOwner(CoreAccount.UnifiedUserId ?? CoreSettings.Current.UnifiedId);
         LastKnownUnifiedId = CoreAccount.UnifiedUserId ?? CoreSettings.Current.UnifiedId ?? LastKnownUnifiedId;
+        ProfileEquipSync.LeaveAccount(CoreSettings.Current.UnifiedId ?? LastKnownUnifiedId, accountDeleted);
         if (!accountDeleted) ProfileAdopt.RecordProgress(CoreSettings.Current, LastKnownUnifiedId, "sign-out");
         else CoreSettings.Current.ProgressHistory?.RemoveAll(entry => entry?.Account == LastKnownUnifiedId);
         CoreAccount.UnifiedUserId = null;

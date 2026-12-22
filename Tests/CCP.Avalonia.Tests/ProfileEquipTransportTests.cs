@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -37,12 +38,15 @@ public sealed partial class AccountSeedTests
         var s = CoreSettings.Current;
         var old = (s.ProfileCosmetics, s.ProfileEquipAccount, s.ProfileEquipUpdatedMs, s.ProfileEquipPushOwed, s.UnifiedId, s.AuthToken, s.OfflineMode);
         var previousStudio = (s.ProfileStudioRevision, s.ProfileStudioPushOwed);
+        var oldRoot = ProfileEquipSync.RecoveryRootForTests;
+        var root = Directory.CreateTempSubdirectory("ccp-equip-");
         var http = ProfileEquipSync.Http;
         var wire = new EquipWire();
         using var client = new HttpClient(wire);
         try
         {
             ProfileEquipSync.ResetForTests();
+            ProfileEquipSync.RecoveryRootForTests = root.FullName;
             ProfileEquipSync.PostForTests = a => a();
             ProfileEquipSync.Http = client;
             ProfileEquipSync.ReadyForTests = _ => true;
@@ -54,9 +58,11 @@ public sealed partial class AccountSeedTests
         finally
         {
             ProfileEquipSync.ResetForTests();
+            ProfileEquipSync.RecoveryRootForTests = oldRoot;
             ProfileEquipSync.Http = http;
             (s.ProfileStudioRevision, s.ProfileStudioPushOwed) = previousStudio;
             (s.ProfileCosmetics, s.ProfileEquipAccount, s.ProfileEquipUpdatedMs, s.ProfileEquipPushOwed, s.UnifiedId, s.AuthToken, s.OfflineMode) = old;
+            root.Delete(recursive: true);
         }
     }
 
@@ -99,6 +105,8 @@ public sealed partial class AccountSeedTests
         try { await ProfileEquipSync.PullOnceAsync(); }
         finally { ProfileEquipSync.StudioConflict -= Warn; }
         Assert.Equal(conflict ? 1 : 0, warnings);
+        Assert.Equal(conflict ? "bambi_arcade" : null, ReadStudioDraft("acct a").Recovery?.BannerId);
+        Assert.Null(ReadStudioDraft("other").Recovery);
         var put = Assert.Single(wire.Seen).Body!["value"]!;
         Assert.Equal(2, (long)put["studio_revision"]!);
         Assert.Equal("bambi_arcade", (string?)put["banner_id"]);
@@ -173,6 +181,8 @@ public sealed partial class AccountSeedTests
         finally { ProfileEquipSync.StudioConflict -= Warn; }
         Assert.Single(wire.Seen);
         Assert.Equal(0, warnings);
+        Assert.Null(ReadStudioDraft("other").Recovery);
+        Assert.Null(ReadStudioDraft("acct a").Recovery);
         Assert.Equal(switchAccount ? "bambi_arcade" : "lock_vault", s.ProfileCosmetics.BannerId);
         Assert.True(s.ProfileStudioPushOwed);
         Assert.True(s.ProfileEquipPushOwed);
