@@ -23,6 +23,29 @@ public sealed partial class AccountSeedTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StudioRecovery_GuestLookAndResetStayOnTheOfflineShelf(bool reset) =>
+        WithFreshInstall(() => WithEquipWire(async wire =>
+    {
+        var s = CoreSettings.Current;
+        var guest = new ProfileCosmetics { BannerId = "bambi_arcade" };
+        s.UnifiedId = CoreAccount.UnifiedUserId = null;
+        ProfileEquipSync.SavedLook(new ProfileCosmetics(), guest);
+        if (reset) ProfileEquipSync.SavedLook(guest, new ProfileCosmetics());
+        SignIn("acct b", null);
+        wire.Reply = _ => Task.FromResult(Response(StudioAnswer("lock_vault", 0)));
+        await ProfileEquipSync.PullOnceAsync();
+        Assert.Equal(HttpMethod.Get, Assert.Single(wire.Seen).Method);
+        Assert.Equal("lock_vault", s.ProfileCosmetics.BannerId);
+        Assert.False(s.ProfileStudioPushOwed);
+        Assert.Null(ReadStudioDraft("acct b").Recovery);
+        var local = ReadStudioDraft(null).Recovery;
+        Assert.NotNull(local);
+        Assert.Equal(reset ? null : "bambi_arcade", local.BannerId);
+    }));
+
+    [Theory]
     [InlineData("logout")]
     [InlineData("switch")]
     [InlineData("expired")]

@@ -54,10 +54,10 @@ public static class ProfileEquipSync
         catch (Exception ex) { Log.Warning(ex, "Profile equip cancellation failed"); }
     }
 
-    private static string ShelfFor(string account) =>
+    private static string ShelfFor(string? account) =>
         ProfileStudioDraft.FileFor(RecoveryRootForTests ?? CorePaths.UserData, account);
 
-    private static void PreserveEdit(string account, ProfileCosmetics look)
+    private static void PreserveEdit(string? account, ProfileCosmetics look)
     {
         try { ProfileStudioRecovery.Store(ShelfFor(account), look); }
         catch (Exception ex) { Log.Warning(ex, "Cannot preserve unsent Profile Studio edit"); }
@@ -85,9 +85,15 @@ public static class ProfileEquipSync
     {
         var s = CoreSettings.Current;
         var owner = s.ProfileEquipAccount;
-        if (string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(incoming)
-            || owner == incoming) return;
-        LeaveAccount(owner);
+        if (string.IsNullOrEmpty(incoming) || owner == incoming) return;
+        if (string.IsNullOrEmpty(owner))
+        {
+            // A guest Studio look belongs to the offline shelf. Keep the legacy
+            // two-slot first-run import for profiles that have never used Studio.
+            if (!s.ProfileStudioPushOwed) return;
+            PreserveEdit(null, s.ProfileCosmetics);
+        }
+        else LeaveAccount(owner);
         s.ProfileCosmetics = new ProfileCosmetics();
         s.ProfileEquipAccount = null;
         s.ProfileEquipUpdatedMs = 0;
@@ -156,6 +162,8 @@ public static class ProfileEquipSync
         var id = BackRoomApi.AppIdentity();
         if (id == null) return;
         var account = id.Value.UnifiedId;
+        if (CoreSettings.Current?.UnifiedId != account) return;
+        PrepareAccount(account);
         var token = _pending.Token;
         if (!Ready(account) || (_pulledFor == account && CoreSettings.Current?.ProfileStudioPushOwed != true)) return;
         _pulledFor = account;
@@ -275,7 +283,7 @@ public static class ProfileEquipSync
             if (token.IsCancellationRequested || state == null || state.UnifiedId != account || !Ready(account)
                 || state.ProfileEquipUpdatedMs != stamp || (!firstRun && !state.ProfileEquipPushOwed)) return false;
             var full = !firstRun && state.ProfileStudioPushOwed;
-            if (full && _deferredStudio == (account, stamp)) return false;
+            if (full && (state.ProfileEquipAccount != account || _deferredStudio == (account, stamp))) return false;
             var sentRevision = state.ProfileStudioRevision;
             var body = full
                 ? BuildStudioPut(account, MainShellWindow.SanitizeOwnWardrobe(state.ProfileCosmetics), sentRevision)
