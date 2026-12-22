@@ -159,7 +159,9 @@ public partial class MainShellWindow
                     TimeSpan? duration = null;
                     if (root.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number && d.TryGetDouble(out var seconds) && double.IsFinite(seconds) && seconds > 0 && seconds <= 86400)
                         duration = TimeSpan.FromSeconds(seconds);
-                    _ = ProcessAudioSyncVideoAsync(url.GetString()!, duration);
+                    int? mediaId = root.TryGetProperty("mediaId", out var id) && id.ValueKind == JsonValueKind.Number &&
+                        id.TryGetInt32(out var n) && n > 0 ? n : null;
+                    _ = ProcessAudioSyncVideoAsync(url.GetString()!, duration, mediaId);
                     break;
                 case "audioSyncState":
                     if (TryAudioSyncTime(root, out var time))
@@ -177,8 +179,12 @@ public partial class MainShellWindow
                     }
                     break;
                 case "audioSyncEnded":
-                    if (AudioSyncEndedOverride != null) AudioSyncEndedOverride();
-                    else _audioSyncService?.OnVideoEnded();
+                    lock (_audioSyncGate)
+                    {
+                        ++_audioSyncGeneration;
+                        if (AudioSyncEndedOverride != null) AudioSyncEndedOverride();
+                        else _audioSyncService?.StopSync();
+                    }
                     break;
             }
         }
@@ -192,7 +198,7 @@ public partial class MainShellWindow
             value.TryGetDouble(out time) && double.IsFinite(time) && time >= 0 && time <= 86400;
     }
 
-    private async Task ProcessAudioSyncVideoAsync(string url, TimeSpan? duration)
+    private async Task ProcessAudioSyncVideoAsync(string url, TimeSpan? duration, int? mediaId)
     {
         int generation;
         lock (_audioSyncGate) generation = ++_audioSyncGeneration;
@@ -211,7 +217,7 @@ public partial class MainShellWindow
         }
         catch (Exception ex) { Serilog.Log.Debug("Browser audio sync failed: {Error}", ex.Message); }
         if (generation == _audioSyncGeneration && _audioSyncArmed && _audioSyncHost is { } host)
-            await host.InvokeScriptAsync("if (!window.__hapticCancelled) window.__hapticSignalReady?.();");
+            await host.InvokeScriptAsync($"if (!window.__hapticCancelled) window.__hapticSignalReady?.({mediaId});");
     }
 
     private void QueueAudioSyncSeek(double time)

@@ -25,7 +25,7 @@ namespace ConditioningControlPanel.Services.Browser
 
     // Create processing overlay - supports both normal and fullscreen modes
     const createOverlay = () => {
-        if (window.__hapticOverlay) return window.__hapticOverlay;
+        if (window.__hapticOverlay && window.__hapticOverlay.isConnected !== false) return window.__hapticOverlay;
 
         const overlay = document.createElement('div');
         overlay.id = 'hapticSyncOverlay';
@@ -110,11 +110,14 @@ namespace ConditioningControlPanel.Services.Browser
     // Report playback state continuously using requestAnimationFrame
     // rAF is more consistent than setInterval and less prone to browser throttling
     let syncActive = false;
+    let activeVideo = null, activeUrl = null, mediaId = 0, loopId = 0;
+    const current = video => video && video === activeVideo && video === findVideo() && activeUrl === getVideoUrl(video);
     let lastSyncTime = 0;
     const SYNC_INTERVAL_MS = 33; // ~30fps for haptic updates (smooth but not excessive)
 
-    const syncLoop = (timestamp) => {
-        if (!syncActive) return;
+    const syncLoop = (timestamp, id) => {
+        if (!syncActive || id !== loopId) return;
+        if (!current(activeVideo)) { releaseVideo(); return; }
 
         // Throttle to ~30fps to avoid flooding
         if (timestamp - lastSyncTime >= SYNC_INTERVAL_MS) {
@@ -130,7 +133,7 @@ namespace ConditioningControlPanel.Services.Browser
             }
         }
 
-        requestAnimationFrame(syncLoop);
+        requestAnimationFrame(t => syncLoop(t, id));
     };
 
     const startSync = () => {
@@ -138,12 +141,37 @@ namespace ConditioningControlPanel.Services.Browser
         console.log('[HapticSync] Starting sync with requestAnimationFrame');
         syncActive = true;
         lastSyncTime = 0;
-        requestAnimationFrame(syncLoop);
+        const id = ++loopId;
+        requestAnimationFrame(t => syncLoop(t, id));
     };
 
     const stopSync = () => {
         syncActive = false;
         console.log('[HapticSync] Stopping sync');
+    };
+
+    // Fullscreen Next can replace the source in place without navigating the page.
+    const releaseVideo = () => {
+        if (!activeVideo) return;
+        stopSync();
+        activeVideo = activeUrl = null;
+        window.__hapticProcessing = window.__hapticVideoReported = window.__hapticReady = false;
+        hideOverlay();
+        if (!window.__hapticCancelled) send({ type: 'audioSyncEnded' });
+    };
+
+    const prepare = video => {
+        if (window.__hapticCancelled || video !== findVideo()) return false;
+        if (activeVideo && !current(video)) releaseVideo();
+        if (current(video)) return window.__hapticProcessing;
+        const url = getVideoUrl(video);
+        if (!url) return false;
+        activeVideo = video;
+        activeUrl = url;
+        window.__hapticProcessing = window.__hapticVideoReported = true;
+        showOverlay();
+        send({ type: 'audioSyncVideoDetected', url, duration: video.duration || 0, mediaId: ++mediaId });
+        return true;
     };
 
     // Setup video interception
@@ -159,45 +187,28 @@ namespace ConditioningControlPanel.Services.Browser
         video.play = function() {
             console.log('[HapticSync] Play intercepted, ready=' + window.__hapticReady + ', processing=' + window.__hapticProcessing);
 
-            if (window.__hapticCancelled) return originalPlay();
-            if (window.__hapticReady) {
+            if (window.__hapticCancelled || video !== findVideo()) return originalPlay();
+            if (window.__hapticReady && current(video)) {
                 // Haptics ready, allow play
                 console.log('[HapticSync] Haptics ready, allowing play');
                 startSync();
                 return originalPlay();
             }
 
-            if (!window.__hapticProcessing && !window.__hapticVideoReported) {
-                // First play attempt - start processing
-                window.__hapticProcessing = true;
-                window.__hapticVideoReported = true;
-
-                const url = getVideoUrl(video);
-                if (url) {
-                    console.log('[HapticSync] Intercepting play, starting processing for: ' + url);
-                    showOverlay();
-
-                    // Report video URL to C#
-                    send({
-                        type: 'audioSyncVideoDetected',
-                        url: url,
-                        duration: video.duration || 0
-                    });
-                } else {
-                    window.__hapticProcessing = false;
-                    window.__hapticVideoReported = false;
-                    return originalPlay();
-                }
-            }
-
-            // Return a promise that resolves when ready
-            return Promise.resolve();
+            return prepare(video) ? Promise.resolve() : originalPlay();
         };
 
+        // Native controls and autoplay need not call the instance's play override.
+        video.addEventListener('playing', () => {
+            if (!video.paused && !current(video) && prepare(video)) video.pause();
+        });
+        video.addEventListener('emptied', () => {
+            if (activeVideo === video && !current(video)) releaseVideo();
+        });
         // Setup other event listeners
         video.addEventListener('pause', () => {
             console.log('[HapticSync] Video pause event');
-            if (window.__hapticReady && !window.__hapticCancelled) {
+            if (current(video) && window.__hapticReady && !window.__hapticCancelled) {
                 send({
                     type: 'audioSyncState',
                     currentTime: video.currentTime,
@@ -208,7 +219,7 @@ namespace ConditioningControlPanel.Services.Browser
 
         video.addEventListener('seeked', () => {
             console.log('[HapticSync] Video seeked to ' + video.currentTime);
-            if (window.__hapticReady && !window.__hapticCancelled) {
+            if (current(video) && window.__hapticReady && !window.__hapticCancelled) {
                 send({
                     type: 'audioSyncSeek',
                     currentTime: video.currentTime
@@ -218,15 +229,13 @@ namespace ConditioningControlPanel.Services.Browser
 
         video.addEventListener('ended', () => {
             console.log('[HapticSync] Video ended');
-            stopSync();
-            if (!window.__hapticCancelled) send({
-                type: 'audioSyncEnded'
-            });
+            if (current(video)) releaseVideo();
         });
     };
 
     // Function to signal haptics ready and resume video
-    window.__hapticSignalReady = () => {
+    window.__hapticSignalReady = (id = mediaId) => {
+        if (window.__hapticCancelled || id !== mediaId || !current(activeVideo) || !window.__hapticProcessing) return;
         console.log('[HapticSync] Ready signal received');
         window.__hapticReady = true;
         window.__hapticProcessing = false;
@@ -246,6 +255,7 @@ namespace ConditioningControlPanel.Services.Browser
     window.__hapticCancel = () => {
         stopSync();
         window.__hapticCancelled = true;
+        releaseVideo();
         window.__hapticProcessing = false;
         hideOverlay();
     };
@@ -259,23 +269,9 @@ namespace ConditioningControlPanel.Services.Browser
         const v = findVideo();
         if (!v) { console.log('[HapticSync] Re-arm: no video yet'); return; }
         setupVideoInterception(v);
+        releaseVideo();
         window.__hapticCancelled = false;
-        window.__hapticReady = false;
-        window.__hapticProcessing = true;
-        window.__hapticVideoReported = true;
-        const url = getVideoUrl(v);
-        if (url) {
-            console.log('[HapticSync] Re-arm: reporting current video ' + url);
-            showOverlay();
-            send({
-                type: 'audioSyncVideoDetected',
-                url: url,
-                duration: v.duration || 0
-            });
-        } else {
-            window.__hapticProcessing = false;
-            window.__hapticVideoReported = false;
-        }
+        prepare(v);
     };
 
     // Setup on existing video
@@ -287,9 +283,10 @@ namespace ConditioningControlPanel.Services.Browser
     // Watch for dynamically added videos
     const observer = new MutationObserver(() => {
         const v = findVideo();
+        if (activeVideo && !current(v)) releaseVideo();
         if (v) setupVideoInterception(v);
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
 
     console.log('[HapticSync] Script fully initialized with play interception');
 })();

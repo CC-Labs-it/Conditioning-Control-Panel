@@ -90,6 +90,23 @@ public sealed class BrowserAudioSyncTransportTests
     });
 
     [Fact]
+    public Task EndedBeforeReadyCannotResumeTheNextVideo() => WithShell(async (shell, host, scripts) =>
+    {
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        shell.AudioSyncDetectOverride = (_, _) => pending.Task;
+        shell.AudioSyncEndedOverride = () => { };
+        host.OnNavigationCompleted(new Uri("https://hypnotube.com/watch"));
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/a.mp4\",\"mediaId\":10}");
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncEnded\"}");
+        pending.SetResult();
+        await Task.Yield();
+        Assert.DoesNotContain(scripts, s => s.Contains("__hapticSignalReady?."));
+        shell.AudioSyncDetectOverride = (_, _) => Task.CompletedTask;
+        host.OnWebMessage(Keyed(shell) + "\"type\":\"audioSyncVideoDetected\",\"url\":\"https://cdn.test/b.mp4\",\"mediaId\":11}");
+        Assert.Contains(scripts, s => s.Contains("__hapticSignalReady?.(11)"));
+    });
+
+    [Fact]
     public Task SuccessfulOrFailedProcessingReleasesPageAndBadMessagesAreIgnored() => WithShell(async (shell, host, scripts) =>
     {
         shell.AudioSyncDetectOverride = (_, _) => throw new InvalidOperationException("decoder failed");
