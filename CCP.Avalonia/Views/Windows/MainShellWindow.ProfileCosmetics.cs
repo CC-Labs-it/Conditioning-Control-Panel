@@ -168,7 +168,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static void PaintAccent(DiscordTabView page, ProfileCosmetics cosmetics)
         {
             var hasAccent = cosmetics.Accent != null;
-            var accent = Color.Parse(cosmetics.Accent ?? "#FF69B4");
+            var accent = ProfilePlate.AccentFor(cosmetics);
             page.ProfileHeroCard.BorderBrush = new SolidColorBrush(Color.FromArgb(0x99, accent.R, accent.G, accent.B));
             if (page.FindControl<Border>("ProfileAccentGlow") is { } glow)
                 glow.BoxShadow = hasAccent

@@ -46,7 +46,7 @@ public sealed class ProfileCosmeticsPaintTests
             Assert.Null(page.FindControl<Border>("ProfileHeroBanner")!.Background);
             Assert.Equal(Color.Parse("#99FFD700"), ((ISolidColorBrush)page.ProfileHeroCard.BorderBrush!).Color);
             shell.PersistOwnCosmetics(new ProfileCosmetics());
-            Assert.Equal(Color.Parse("#99FF69B4"), ((ISolidColorBrush)page.ProfileHeroCard.BorderBrush!).Color);
+            Assert.Equal(Color.Parse("#99B7C7E4"), ((ISolidColorBrush)page.ProfileHeroCard.BorderBrush!).Color);
             Assert.Equal(Colors.White, ((ISolidColorBrush)page.FindControl<TextBlock>("TxtProfileRecordHeader")!.Foreground!).Color);
             Assert.Equal(0, glow.BoxShadow.Count);
         }
