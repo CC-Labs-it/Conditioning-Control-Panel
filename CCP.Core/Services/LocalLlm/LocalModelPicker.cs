@@ -7,7 +7,8 @@ namespace ConditioningControlPanel.Services.LocalLlm;
 public enum LocalBuildVerdict { Fits, EngineNotAllowed, ContextTooLong, NotEnoughVram, TooSlow, DropsFrames, NotEnoughRam }
 
 /// <summary>What was measured on this PC. Null means not measured.</summary>
-public sealed record LocalBuildMeasurement(double? TokensPerSecond = null, bool? DropsFrames = null);
+/// <param name="Unsafe">A stress test with it took the PC down, ran out of RAM or broke the engine. It can be used, but is not recommended.</param>
+public sealed record LocalBuildMeasurement(double? TokensPerSecond = null, bool? DropsFrames = null, bool Unsafe = false);
 
 /// <param name="Vram">What it needs at the chosen context.</param>
 /// <param name="Offload">Null: all of it on the card.</param>
@@ -79,7 +80,7 @@ public static class LocalModelPicker
             .ThenByDescending(o => comparable.Contains(o.Model) ? Of(o)?.TokensPerSecond ?? 0 : 0)
             .ThenBy(o => engines.TakeWhile(e => e != o.Build.Engine).Count())
             .ToList();
-        return new(options, options.FirstOrDefault(o => o.Verdict == LocalBuildVerdict.Fits
+        return new(options, options.FirstOrDefault(o => o.Verdict == LocalBuildVerdict.Fits && Of(o)?.Unsafe != true
             // Offload can be far too slow, and only a run on this PC tells. TooSlow above already ruled out a slow one.
             && (o.Offload == null || Of(o)?.TokensPerSecond != null)));
     }
