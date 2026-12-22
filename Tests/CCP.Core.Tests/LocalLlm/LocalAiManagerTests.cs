@@ -870,6 +870,7 @@ public sealed class LocalAiManagerTests : IAsyncLifetime
         public volatile int Starts;
         public IReadOnlyList<string> Steps => ["light", "heavy"];
         public LocalStressFrames Frames { get; init; } = new(100, 0);
+        public LocalStressParts Parts => new(3, true, true);
         public Task StartAsync(string step, CancellationToken stop) { Starts++; Up = true; return Task.CompletedTask; }
         public void Stop() => Up = false;
     }

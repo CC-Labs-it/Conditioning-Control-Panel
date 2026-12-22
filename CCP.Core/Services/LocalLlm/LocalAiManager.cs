@@ -116,7 +116,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             : ContextFor(null, prompt.LocalAiContext);
         long? freeRam = reading?.Pc.AvailableRamMib is { } avail
             ? Math.Min(avail + reading.HeldRamMib, reading.Pc.TotalRamMib ?? long.MaxValue) : null;
-        var measured = reading == null ? null : StressTest.Measured(reading.Pc, evalAt);
+        var measured = reading == null ? null : StressTest.Measured(reading.Pc, LocalModelPicker.Choices(models, evalAt), evalAt);
         var pick = LocalModelPicker.Pick(models, reading == null ? [] : Allowed(reading.Pc),
             (int)Math.Clamp(budget ?? int.MaxValue, int.MinValue, int.MaxValue), evalAt, measured,
             // shortcut: this counts the room kept beside our own engine as its own, so while it runs other offload rows look up to 2.5 GB better; split the figure if that misleads
@@ -127,7 +127,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
         var needed = selected?.VramAt(context);
         var installed = _installedModels;
         var vram = needed == null ? null : new LocalVramFigure(needed.Mib, !needed.Measured, budget - needed.Mib, estimated, needed.RamMib);
-        var result = selected == null || reading == null ? null : StressTest.Find(reading.Pc, selected.Id, context);
+        var result = selected == null || reading == null ? null : StressTest.Find(reading.Pc, selected, context);
         // The lower of the two: the test ran beside the videos, but a game may be open now.
         if (result is { End: LocalStressEnd.Completed } && result.LowestFreeVramMib - prompt.LocalAiReserveMib is { } left
             && (vram!.LeftMib == null || vram.LeftEstimated || left <= vram.LeftMib))
@@ -139,7 +139,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             supervisor.Status, _downloadState, Source.TokensPerSecond, Volatile.Read(ref _inUse),
             IsProvider, Volatile.Read(ref _held), Volatile.Read(ref _blocked), _resetState,
             new(!Volatile.Read(ref _test).IsCompleted, StressTest.Progress, StressTest.LastEnd, result, unfinished,
-                unfinished == null || measured == null ? null : LocalStressTest.Lighter(unfinished, pick.Options, measured, prompt.LocalAiReserveMib)))
+                unfinished == null || measured == null ? null : LocalStressTest.Lighter(unfinished, pick.Options, measured, prompt.LocalAiReserveMib), measured))
         { InstalledBuilds = installed };
     }
 
@@ -272,7 +272,8 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             if (_held || _closed || _resetting || !_test.IsCompleted || !_download.IsCompleted
                 || _running is not { } model || Source.Current is not { } endpoint) return _test;
             var stop = (_testing = new CancellationTokenSource()).Token;
-            _test = Task.Run(() => StressTest.RunAsync(load, model.Build, model.Context, ct => LocalStressTest.AskAsync(Source, endpoint, ct), Raise, stop));
+            var option = LocalModelPicker.Choices(models, model.Context).First(o => o.Id == model.Build);
+            _test = Task.Run(() => StressTest.RunAsync(load, option, model.Context, ct => LocalStressTest.AskAsync(Source, endpoint, ct), Raise, stop));
             _ = _test.ContinueWith(_ => Raise(), TaskScheduler.Default);   // after the end, so that a snapshot no longer says Active
             return _test;
         }
@@ -393,7 +394,7 @@ public sealed class LocalAiManager(IReadOnlyList<ILocalEngine> engines, IReadOnl
             // Free VRAM only matters to a recommendation; the card itself does not change.
             if (wish.On && (_reading == null || wish.Build == null)) await RefreshAsync().ConfigureAwait(false);
             var now = wish.On ? Snapshot() : null;
-            var next = now is { SelectedInstalled: true, Selected: { Verdict: not LocalBuildVerdict.NotEnoughVram } s }
+            var next = now is { SelectedInstalled: true, Selected: { } s }
                 ? new Running(s.Id, now.Context, wish.ReserveMib, s.VramAt(now.Context)) : null;
             // The supervisor still says Stopped for a moment after a start, so its start must have settled too.
             var ended = _started.IsCompleted && supervisor.Status.State is EngineState.Stopped or EngineState.Broken;

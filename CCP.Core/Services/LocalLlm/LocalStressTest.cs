@@ -17,11 +17,14 @@ public interface ILocalStressLoad
     /// <summary>A fixed name for each step, from light to heavy. It is saved, so the page can name the step after a crash.</summary>
     IReadOnlyList<string> Steps { get; }
 
+    LocalStressParts Parts { get; }
+
     /// <summary>Completes when the step's whole load is up, and ends early on <paramref name="stop"/>, then without waiting for the UI thread.
     /// <see cref="Stop"/> comes between two steps.</summary>
     Task StartAsync(string step, CancellationToken stop);
 
-    /// <summary>Counted since the last <see cref="StartAsync"/> completed. Read before <see cref="Stop"/>.</summary>
+    /// <summary>Of whatever drops the largest share, so that a smooth screen does not hide a stuttering video. Counted since the last
+    /// <see cref="StartAsync"/> completed. Read before <see cref="Stop"/>.</summary>
     LocalStressFrames Frames { get; }
 
     /// <summary>Takes everything down at once. Called from any thread, also during a start, more than once, or with nothing up.
@@ -29,7 +32,14 @@ public interface ILocalStressLoad
     void Stop();
 }
 
-public sealed record LocalStressFrames(int Drawn, int Dropped);
+public sealed record LocalStressFrames(int Drawn, int Dropped)
+{
+    [JsonIgnore] public double DroppedShare => Dropped / Math.Max(1.0, (double)Drawn + Dropped);
+}
+
+/// <summary>What this PC and library had for the load, so that a result does not claim more than was tested.</summary>
+/// <param name="Videos">The most at once.</param>
+public sealed record LocalStressParts(int Videos, bool Pictures, bool Reading);
 
 /// <summary>How a test ended. Only the first four are saved: the others say nothing about the model.</summary>
 public enum LocalStressEnd
@@ -53,17 +63,18 @@ public enum LocalStressEnd
 public sealed record LocalStressStep(string Name, LocalStressFrames? Frames, double? TokensPerSecond, long? LowestFreeVramMib, long? LowestFreeRamMib);
 
 /// <summary>One test as it is saved: for one PC, one <see cref="LocalBuildOption.Id"/> and one context size.</summary>
+/// <param name="Revision">With <paramref name="CpuExperts"/>: an app update can change the files or the split under the same id, and then this says nothing any more.</param>
 /// <param name="Driver">The first number of an NVIDIA driver version, else null.</param>
 /// <param name="At">The last step that was started.</param>
 /// <param name="Steps">The steps that ended.</param>
 /// <param name="Seen">The user closed the message about this unfinished test.</param>
-public sealed record LocalStressRun(string Card, int? Driver, long? RamMib, string Build, int Context, string At,
-    IReadOnlyList<LocalStressStep> Steps, LocalStressEnd End, bool Seen = false)
+public sealed record LocalStressRun(string Card, int? Driver, long? RamMib, string Build, string Revision, int CpuExperts, int Context, string At,
+    IReadOnlyList<LocalStressStep> Steps, LocalStressEnd End, bool Seen = false, LocalStressParts? Parts = null)
 {
     /// <summary>A few late frames when a video starts are normal.</summary>
     public const double MaxDroppedShare = 0.05;
 
-    [JsonIgnore] public bool DropsFrames => Steps.Any(s => s.Frames is { } f && f.Dropped > (f.Drawn + (double)f.Dropped) * MaxDroppedShare);
+    [JsonIgnore] public bool DropsFrames => Steps.Any(s => s.Frames?.DroppedShare > MaxDroppedShare);
 
     /// <summary>Of the slowest step.</summary>
     [JsonIgnore] public double? TokensPerSecond => Steps.Min(s => s.TokensPerSecond);
@@ -73,15 +84,15 @@ public sealed record LocalStressRun(string Card, int? Driver, long? RamMib, stri
     // The speed of a test that went wrong must not make an offloaded build recommended.
     internal LocalBuildMeasurement Measured => End == LocalStressEnd.Completed ? new(TokensPerSecond, DropsFrames) : new(null, DropsFrames, Unsafe: true);
 
-    internal static LocalStressRun New(HardwareReport pc, string build, int context) => new(
+    internal static LocalStressRun New(HardwareReport pc, LocalBuildOption option, int context) => new(
         pc.Gpus.FirstOrDefault() is { } gpu ? $"{gpu.Name} ({gpu.DeviceId:x4})" : "", pc.Gpus.FirstOrDefault()?.DriverMajor,
-        pc.TotalRamMib, build, context, "", [], LocalStressEnd.Unfinished);
+        pc.TotalRamMib, option.Id, option.Build.Revision, option.VramAt(context).CpuExperts, context, "", [], LocalStressEnd.Unfinished);
 
     // Linux reports a slightly different total after a kernel update.
     internal bool SamePc(LocalStressRun other) => (Card, Driver) == (other.Card, other.Driver)
         && (RamMib == other.RamMib || Math.Abs(RamMib - other.RamMib ?? long.MaxValue) <= 512);
 
-    internal bool Replaces(LocalStressRun other) => SamePc(other) && (Build, Context) == (other.Build, other.Context);
+    internal bool Replaces(LocalStressRun other) => SamePc(other) && (Build, Revision, CpuExperts, Context) == (other.Build, other.Revision, other.CpuExperts, other.Context);
 }
 
 /// <param name="Index">From 0.</param>
@@ -96,8 +107,9 @@ public sealed record LocalStressAdvice(string? BuildId = null, int? Context = nu
 /// <param name="Result">Saved for the selected build at its context on this PC.</param>
 /// <param name="Unfinished">An earlier test that took the PC or the app down. Null once dismissed or tested again.</param>
 /// <param name="Lighter">With <paramref name="Unfinished"/>. Null until the first hardware reading.</param>
+/// <param name="Measured">What the tests on this PC found, by <see cref="LocalBuildOption.Id"/>.</param>
 public sealed record LocalStressState(bool Active, LocalStressProgress? Progress, LocalStressEnd? LastEnd, LocalStressRun? Result,
-    LocalStressRun? Unfinished, LocalStressAdvice? Lighter);
+    LocalStressRun? Unfinished, LocalStressAdvice? Lighter, IReadOnlyDictionary<string, LocalBuildMeasurement>? Measured = null);
 
 /// <summary>Runs the steps and keeps the results. <see cref="LocalAiManager"/> decides when it may run.</summary>
 internal sealed class LocalStressTest(string path, IHardwareProbe probe)
@@ -137,18 +149,15 @@ internal sealed class LocalStressTest(string path, IHardwareProbe probe)
     private IReadOnlyList<LocalStressRun> Runs => _changed ?? _loaded.Value;
     public LocalStressRun? Unfinished => Runs.LastOrDefault(r => r is { End: LocalStressEnd.Unfinished, Seen: false });
 
-    public LocalStressRun? Find(HardwareReport pc, string build, int context)
+    public LocalStressRun? Find(HardwareReport pc, LocalBuildOption option, int context)
     {
-        var wanted = LocalStressRun.New(pc, build, context);
+        var wanted = LocalStressRun.New(pc, option, context);
         return Runs.FirstOrDefault(wanted.Replaces);
     }
 
     /// <summary>For the picker, by <see cref="LocalBuildOption.Id"/>.</summary>
-    public IReadOnlyDictionary<string, LocalBuildMeasurement> Measured(HardwareReport pc, int context)
-    {
-        var here = LocalStressRun.New(pc, "", context);
-        return Runs.Where(r => r.Context == context && r.SamePc(here)).GroupBy(r => r.Build).ToDictionary(g => g.Key, g => g.Last().Measured);
-    }
+    public IReadOnlyDictionary<string, LocalBuildMeasurement> Measured(HardwareReport pc, IEnumerable<LocalBuildOption> options, int context) =>
+        options.Select(o => (o.Id, Run: Find(pc, o, context))).Where(o => o.Run != null).ToDictionary(o => o.Id, o => o.Run!.Measured);
 
     public void Dismiss()
     {
@@ -180,14 +189,14 @@ internal sealed class LocalStressTest(string path, IHardwareProbe probe)
 
     /// <summary>Never throws. The load is down when it completes.</summary>
     /// <param name="ask">One reply of the model: false when it failed, and its speed when known.</param>
-    public async Task RunAsync(ILocalStressLoad load, string build, int context, Func<CancellationToken, Task<(bool Answered, double? Speed)>> ask,
+    public async Task RunAsync(ILocalStressLoad load, LocalBuildOption option, int context, Func<CancellationToken, Task<(bool Answered, double? Speed)>> ask,
         Action changed, CancellationToken stop)
     {
         LocalStressRun? run = null;
         LocalStressEnd end;
         try
         {
-            run = LocalStressRun.New(await probe.ReadAsync().WaitAsync(stop).ConfigureAwait(false), build, context);
+            run = LocalStressRun.New(await probe.ReadAsync().WaitAsync(stop).ConfigureAwait(false), option, context) with { Parts = load.Parts };
             end = LocalStressEnd.Completed;
             for (var i = 0; i < load.Steps.Count && end == LocalStressEnd.Completed; i++)
             {
@@ -202,7 +211,7 @@ internal sealed class LocalStressTest(string path, IHardwareProbe probe)
                 (end, var step) = await StepAsync(load, run.At, ask, stop).ConfigureAwait(false);
                 run = run with { Steps = [.. run.Steps, step] };
                 Log.Information("Local AI stress test: {Step} of {Build} at {Context}: {End}, {Frames}, {Speed} tok/s, lowest free {Vram} MiB VRAM and {Ram} MiB RAM",
-                    step.Name, build, context, end, step.Frames, step.TokensPerSecond, step.LowestFreeVramMib, step.LowestFreeRamMib);
+                    step.Name, option.Id, context, end, step.Frames, step.TokensPerSecond, step.LowestFreeVramMib, step.LowestFreeRamMib);
             }
             stop.ThrowIfCancellationRequested();
         }

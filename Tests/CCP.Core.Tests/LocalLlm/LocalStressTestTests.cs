@@ -23,10 +23,18 @@ public sealed class LocalStressTestTests : IDisposable
     public LocalStressTestTests() => _ask = _ => { _clock.Seconds += 20; return Task.FromResult((true, (double?)20)); };
     public void Dispose() => Directory.Delete(_root, true);
 
+    private static LocalBuildOption Option(string id, string revision = "r", int? card = null, int experts = 90)
+    {
+        LocalOffload? offload = card is { } gb ? new(gb, [new(16384, 1, false, 1, 1, experts), new(65536, 2, false, 2, 2, experts)]) : null;
+        LocalModelBuild build = new(id, LocalEngineKind.LlamaCpp, "me/m", revision, [new(16384, 1, true), new(65536, 2, true)], [], offload == null ? null : [offload]);
+        return new(new(id, id, 65536, [build]), build, LocalBuildVerdict.Fits, build.VramAt(32768), offload);
+    }
+    private static readonly LocalBuildOption B = Option("b");
+
     private string Saved => Path.Combine(_root, "stress.json");
     private LocalStressTest Test() => new(Saved, _pc) { Time = _clock, SampleInterval = TimeSpan.FromMilliseconds(5) };
-    private Task Run(LocalStressTest test, string build = "b", int context = 32768) =>
-        test.RunAsync(_load, build, context, ct => _ask(ct), () => { }, _stop.Token).WaitAsync(Patience);
+    private Task Run(LocalStressTest test, LocalBuildOption? build = null, int context = 32768) =>
+        test.RunAsync(_load, build ?? B, context, ct => _ask(ct), () => { }, _stop.Token).WaitAsync(Patience);
 
     [Fact]
     public async Task EveryStepRunsInOrderAndTheFiguresComeBackAfterARestart()
@@ -42,13 +50,14 @@ public sealed class LocalStressTestTests : IDisposable
         Assert.Equal(["start light", "stop", "start heavy", "stop"], _load.Calls);
 
         var test = Test();
-        var run = test.Find(_pc.Report, "b", 32768)!;
+        var run = test.Find(_pc.Report, B, 32768)!;
         Assert.Equal((LocalStressEnd.Completed, 20d, false), (run.End, run.TokensPerSecond, run.DropsFrames));
         Assert.Equal([25d, 20d], run.Steps.Select(s => s.TokensPerSecond!.Value));
         Assert.Equal(new LocalStressFrames(100, 1), run.Steps[0].Frames);
+        Assert.Equal(_load.Parts, run.Parts);
         Assert.Equal(4000, run.Steps[0].LowestFreeVramMib);
         Assert.Null(test.Unfinished);
-        Assert.Equal(new LocalBuildMeasurement(20, false), test.Measured(_pc.Report, 32768)["b"]);
+        Assert.Equal(new LocalBuildMeasurement(20, false), test.Measured(_pc.Report, [B], 32768)["b"]);
         Assert.DoesNotContain("harbour", File.ReadAllText(Saved));
     }
 
@@ -66,7 +75,7 @@ public sealed class LocalStressTestTests : IDisposable
         };
         var test = Test();
         await Run(test);
-        var run = test.Find(_pc.Report, "b", 32768)!;
+        var run = test.Find(_pc.Report, B, 32768)!;
         Assert.Equal((700L, 5000L), (run.LowestFreeVramMib, run.LowestFreeRamMib));
     }
 
@@ -76,7 +85,7 @@ public sealed class LocalStressTestTests : IDisposable
         _load.Frames = new(100 - dropped, dropped);
         var test = Test();
         await Run(test);
-        Assert.Equal(drops, test.Measured(_pc.Report, 32768)["b"].DropsFrames);
+        Assert.Equal(drops, test.Measured(_pc.Report, [B], 32768)["b"].DropsFrames);
     }
 
     [Fact]
@@ -88,12 +97,12 @@ public sealed class LocalStressTestTests : IDisposable
         await Run(Test());
         Assert.Equal(("heavy", "b", 32768), (next!.Unfinished!.At, next.Unfinished.Build, next.Unfinished.Context));
         Assert.Equal("light", Assert.Single(next.Unfinished.Steps).Name);
-        Assert.True(next.Measured(_pc.Report, 32768)["b"].Unsafe);
+        Assert.True(next.Measured(_pc.Report, [B], 32768)["b"].Unsafe);
 
         next.Dismiss();
         var later = new LocalStressTest(Saved + ".crash", _pc);
         Assert.Null(later.Unfinished);
-        Assert.True(later.Measured(_pc.Report, 32768)["b"].Unsafe);   // read, but still what happened
+        Assert.True(later.Measured(_pc.Report, [B], 32768)["b"].Unsafe);   // read, but still what happened
     }
 
     private LocalStressTest Reopened()
@@ -115,7 +124,7 @@ public sealed class LocalStressTestTests : IDisposable
         Assert.Equal(["start light", "stop"], _load.Calls.Distinct());
         Assert.Equal("stop", _load.Calls[^1]);
         Assert.Null(Test().Unfinished);
-        Assert.Equal(LocalStressEnd.Completed, Test().Find(_pc.Report, "b", 32768)!.End);
+        Assert.Equal(LocalStressEnd.Completed, Test().Find(_pc.Report, B, 32768)!.End);
     }
 
     [Fact]
@@ -138,7 +147,7 @@ public sealed class LocalStressTestTests : IDisposable
         var test = Test();
         await Run(test);
         Assert.Equal((LocalStressEnd.LoadFailed, "stop"), (test.LastEnd, _load.Calls[^1]));
-        Assert.Null(Test().Find(_pc.Report, "b", 32768));
+        Assert.Null(Test().Find(_pc.Report, B, 32768));
     }
 
     [Theory, InlineData(1024L, false), InlineData(1023L, true)]
@@ -149,9 +158,9 @@ public sealed class LocalStressTestTests : IDisposable
         var test = Test();
         await Run(test);
         Assert.Equal(stops ? LocalStressEnd.LowRam : LocalStressEnd.Completed, test.LastEnd);
-        Assert.Equal(stops, test.Measured(_pc.Report, 32768)["b"].Unsafe);
+        Assert.Equal(stops, test.Measured(_pc.Report, [B], 32768)["b"].Unsafe);
         Assert.Equal(stops ? 1 : 2, _load.Calls.Count(c => c.StartsWith("start")));
-        Assert.Equal(ram, Test().Find(_pc.Report, "b", 32768)!.LowestFreeRamMib);
+        Assert.Equal(ram, Test().Find(_pc.Report, B, 32768)!.LowestFreeRamMib);
     }
 
     [Fact]
@@ -162,7 +171,7 @@ public sealed class LocalStressTestTests : IDisposable
         var test = Test();
         await Run(test);
         Assert.Equal(LocalStressEnd.EngineFailed, test.LastEnd);
-        Assert.Equal(new LocalBuildMeasurement(null, false, Unsafe: true), test.Measured(_pc.Report, 32768)["b"]);
+        Assert.Equal(new LocalBuildMeasurement(null, false, Unsafe: true), test.Measured(_pc.Report, [B], 32768)["b"]);
     }
 
     [Fact]
@@ -180,14 +189,28 @@ public sealed class LocalStressTestTests : IDisposable
     {
         await Run(Test());
         var (test, pc, card) = (Test(), _pc.Report, _pc.Report.Gpus[0]);
-        Assert.NotNull(test.Find(pc with { TotalRamMib = 31800 }, "b", 32768));   // a kernel update
-        Assert.Null(test.Find(pc with { TotalRamMib = 16000 }, "b", 32768));
-        Assert.Null(test.Find(pc with { Gpus = [card with { Name = "other" }] }, "b", 32768));
-        Assert.Null(test.Find(pc with { Gpus = [card with { DriverMajor = 581 }] }, "b", 32768));
-        Assert.Null(test.Find(pc, "b@8", 32768));
-        Assert.Null(test.Find(pc, "b", 16384));
-        Assert.Empty(test.Measured(pc, 16384));
-        Assert.Empty(test.Measured(pc with { Gpus = [] }, 32768));
+        Assert.NotNull(test.Find(pc with { TotalRamMib = 31800 }, B, 32768));   // a kernel update
+        Assert.Null(test.Find(pc with { TotalRamMib = 16000 }, B, 32768));
+        Assert.Null(test.Find(pc with { Gpus = [card with { Name = "other" }] }, B, 32768));
+        Assert.Null(test.Find(pc with { Gpus = [card with { DriverMajor = 581 }] }, B, 32768));
+        Assert.Null(test.Find(pc, Option("b", card: 8), 32768));
+        Assert.Null(test.Find(pc, B, 16384));
+        Assert.Empty(test.Measured(pc, [B], 16384));
+        Assert.Empty(test.Measured(pc with { Gpus = [] }, [B], 32768));
+    }
+
+    [Fact]
+    public async Task AResultDoesNotCarryOverToAChangedModelOrSplit()
+    {
+        var tested = Option("b", card: 8);
+        await Run(Test(), tested);
+        var test = Test();
+        Assert.True(test.Measured(_pc.Report, [tested], 32768).ContainsKey("b@8"));
+        foreach (var changed in new[] { Option("b", "newer", 8), Option("b", card: 8, experts: 100) })
+        {
+            Assert.Null(test.Find(_pc.Report, changed, 32768));
+            Assert.Empty(test.Measured(_pc.Report, [changed], 32768));
+        }
     }
 
     [Theory]
@@ -204,9 +227,9 @@ public sealed class LocalStressTestTests : IDisposable
         File.WriteAllText(Saved, content == "newer" ? File.ReadAllText(Saved).Replace("\"Version\":1", "\"Version\":2") : content);
         var test = Test();
         Assert.Null(test.Unfinished);
-        Assert.Empty(test.Measured(_pc.Report, 32768));
+        Assert.Empty(test.Measured(_pc.Report, [B], 32768));
         await Run(test);
-        Assert.NotNull(Test().Find(_pc.Report, "b", 32768));
+        Assert.NotNull(Test().Find(_pc.Report, B, 32768));
     }
 
     [Theory]
@@ -219,7 +242,7 @@ public sealed class LocalStressTestTests : IDisposable
     {
         LocalModel Model(string id, int mib) => new(id, id, 65536, [new(id, LocalEngineKind.LlamaCpp, "r", "", [new(16384, mib, true), new(65536, mib + 1000, true)], [])]);
         var options = LocalModelPicker.Pick([Model("big", 9000), Model("bad", 5000), Model("small", 4000)], [LocalEngineKind.LlamaCpp], 12000, 16384).Options;
-        var crashed = LocalStressRun.New(_pc.Report, build, context);
+        var crashed = LocalStressRun.New(_pc.Report, Option(build), context);
         Assert.Equal(new LocalStressAdvice(smaller, shorter, reserve), LocalStressTest.Lighter(crashed, options,
             new Dictionary<string, LocalBuildMeasurement> { ["bad"] = new(Unsafe: true) }, 1024));
     }
@@ -246,7 +269,7 @@ public sealed class LocalStressTestTests : IDisposable
 
         test.Clear();
         Assert.False(File.Exists(Saved));
-        Assert.Null(test.Find(_pc.Report, "b", 32768));
+        Assert.Null(test.Find(_pc.Report, B, 32768));
         Assert.Null(test.Unfinished);
         Assert.Null(test.LastEnd);
     }
@@ -280,6 +303,7 @@ public sealed class LocalStressTestTests : IDisposable
         public TaskCompletionSource? Hold;
         public IReadOnlyList<string> Steps { get; set; } = ["light", "heavy"];
         public LocalStressFrames Frames { get; set; } = new(100, 1);
+        public LocalStressParts Parts => new(2, true, false);
         public async Task StartAsync(string step, CancellationToken stop)
         {
             lock (Calls) Calls.Add("start " + step);

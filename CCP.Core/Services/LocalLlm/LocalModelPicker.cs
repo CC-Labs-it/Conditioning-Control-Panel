@@ -41,6 +41,12 @@ public static class LocalModelPicker
 {
     public const double MinTokensPerSecond = 15;
 
+    /// <summary>Every build, once for each offload choice too, not judged yet. The sort in <see cref="Pick"/> keeps this order on a tie: the least offload first.</summary>
+    internal static IEnumerable<LocalBuildOption> Choices(IReadOnlyList<LocalModel> models, int context) =>
+        models.SelectMany(model => model.Builds.SelectMany(build =>
+            (build.Offload ?? []).OrderByDescending(o => o.CardGb).Prepend(null).Select(offload =>
+                new LocalBuildOption(model, build, LocalBuildVerdict.Fits, LocalVramPoint.At(offload?.Vram ?? build.Vram, context), offload))));
+
     /// <param name="engines">Engines this PC may use, preferred one first: the order settles ties.</param>
     /// <param name="vramBudgetMib">VRAM the model may take, with the user's reserve already subtracted.</param>
     /// <param name="measured">Measurements by <see cref="LocalBuildOption.Id"/>.</param>
@@ -52,14 +58,10 @@ public static class LocalModelPicker
     {
         LocalBuildMeasurement? Of(LocalBuildOption option) => measured?.GetValueOrDefault(option.Id);
 
-        // The sort below keeps this order on a tie: the least offload first.
-        var options = models.SelectMany(model => model.Builds.SelectMany(build =>
-                (build.Offload ?? []).OrderByDescending(o => o.CardGb).Prepend(null).Select(offload => (model, build, offload))))
-            .Select(choice =>
+        var options = Choices(models, context)
+            .Select(option =>
             {
-                var (model, build, offload) = choice;
-                var vram = LocalVramPoint.At(offload?.Vram ?? build.Vram, context);
-                var option = new LocalBuildOption(model, build, LocalBuildVerdict.Fits, vram, offload);
+                var (model, build, _, vram, offload) = option;
                 var verdict = !engines.Contains(build.Engine) || (offload != null && !canOffload) ? LocalBuildVerdict.EngineNotAllowed
                     : context > model.MaxContext ? LocalBuildVerdict.ContextTooLong
                     : vram.Mib > vramBudgetMib ? LocalBuildVerdict.NotEnoughVram
