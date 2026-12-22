@@ -2749,6 +2749,8 @@ namespace ConditioningControlPanel.Avalonia
             // WPF App.OnExit:6336: only the `ollama serve` this app spawned; a user's own server is untouched.
             try { ConditioningControlPanel.Services.AIService.OllamaSetupService.StopSpawnedServer(); }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Failed to stop spawned Ollama server"); }
+            try { Platform.LocalEngineHead.StopOnExit(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the local AI engine stop failed"); }
             ExitStep("haptics, overlays, games and webcam");
             // WPF App.OnExit:6013/6173: zero the toys first (a Lovense level has no timeout), then dispose.
             try { CoreHaptics.Service?.Dispose(); } catch { }
