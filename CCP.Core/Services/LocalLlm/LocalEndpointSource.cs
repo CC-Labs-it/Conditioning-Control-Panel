@@ -50,6 +50,8 @@ namespace ConditioningControlPanel.Services.LocalLlm
         /// <summary>Speed of the last reply as the engine reported it; null before the first one.</summary>
         public double? TokensPerSecond => Volatile.Read(ref _tokensPerSecond) is > 0 and var speed ? speed : null;
 
+        internal void ForgetSpeed() => Volatile.Write(ref _tokensPerSecond, 0);
+
         internal TimeSpan ReplyTimeout { get; init; } = OwnEndpointTimeout.Local;
 
         /// <summary>What the prompt may use of the engine's context, or null while no engine runs.</summary>
