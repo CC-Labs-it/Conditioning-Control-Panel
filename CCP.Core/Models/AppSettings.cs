@@ -10758,6 +10758,11 @@ namespace ConditioningControlPanel.Models
             set { _profileEquipAccount = value; OnPropertyChanged(); }
         }
 
+        // Studio uses an account-specific, server-issued revision. A separate debt bit
+        // distinguishes deliberate card edits from unsent two-slot picks on upgrade.
+        [JsonProperty] public long ProfileStudioRevision { get; set; }
+        [JsonProperty] public bool ProfileStudioPushOwed { get; set; }
+
         private long _profileEquipUpdatedMs;
         /// <summary>The equip stamp of the frame and avatar on this PC (unix ms). A server copy is adopted only
         /// when its updatedAt is newer.</summary>

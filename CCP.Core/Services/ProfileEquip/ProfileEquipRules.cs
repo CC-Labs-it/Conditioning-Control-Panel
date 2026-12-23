@@ -43,6 +43,34 @@ public static class ProfileEquipRules
         return new JObject { ["unified_id"] = unifiedId, ["family"] = Family, ["value"] = value };
     }
 
+    /// <summary>A Studio save writes the entire chosen look, including explicit clears for optional slots.</summary>
+    public static JObject BuildStudioPut(string unifiedId, ProfileCosmetics chosen, long revision)
+    {
+        var value = JObject.FromObject(chosen);
+        foreach (var key in new[] { "frame_id", "avatar_id", "charm_transforms", "deco_transform" })
+            value[key] ??= JValue.CreateNull();
+        value["studio_revision"] = Math.Max(0, revision);
+        return new JObject { ["unified_id"] = unifiedId, ["family"] = Family, ["value"] = value };
+    }
+
+    /// <summary>Revision zero mirrors the legacy loadout and does not supersede a local pick.</summary>
+    public static (ProfileCosmetics Look, long Revision)? ReadStudio(JObject? reply)
+    {
+        try
+        {
+            if (reply?["equip"]?["studio"] is not JObject studio
+                || studio["studio_revision"]?.Type != JTokenType.Integer
+                || studio.Value<long>("studio_revision") is not > 0
+                || studio["charms"] is not JArray || studio["pinned_achievements"] is not JArray
+                || studio["banner_id"] == null || studio["avatar_id"] == null || studio["frame_id"] == null)
+                return null;
+            var look = studio.ToObject<ProfileCosmetics>();
+            return look == null ? null : (look, studio.Value<long>("studio_revision"));
+        }
+        catch (JsonException) { return null; }
+        catch (OverflowException) { return null; }
+    }
+
     /// <summary>
     /// True for an ok reply that came from the equip route at all. An older server answers with no
     /// <c>equip.profile</c>; that is still an answer, unlike a refusal. Pure, never throws.

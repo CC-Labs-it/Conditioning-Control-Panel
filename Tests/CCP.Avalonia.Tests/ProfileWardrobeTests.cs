@@ -196,11 +196,17 @@ public sealed class ProfileWardrobeTests
             dialog.Show();
             try
             {
+                dialog.SelectSection("banner");
+                dialog.UpdateLayout();
                 Click(dialog, Tile("BannerHost", "Neon Den"));
                 Assert.Equal("bambi_neon_den", dialog.Result.BannerId);
+                dialog.SelectSection("avatar");
+                dialog.UpdateLayout();
                 Click(dialog, Tile("AvatarHost", "Twin Tails"));
                 Assert.Equal("avatar_bambi_2", dialog.Result.AvatarId);
                 // Keyboard reach: a tabbed-to tile answers Enter.
+                dialog.SelectSection("pins");
+                dialog.UpdateLayout();
                 Assert.True(((Border)pins[0]).Focus(NavigationMethod.Tab));
                 dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 Assert.Equal(new[] { "plastic_initiation" }, dialog.Result.PinnedAchievements);

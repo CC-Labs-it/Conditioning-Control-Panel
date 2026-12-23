@@ -14,15 +14,13 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>WPF PersistOwnCosmetics + BuildCosmeticsPayload on this head (audit #1914): every push after the load
-/// carries the sanitized settings loadout, so no cooldown, logout or restart can lose a save; an empty loadout goes
-/// only as the explicit unequip-everything clear (this head does not adopt the cloud loadout, so an empty push from a
-/// fresh install would wipe the account). Same class as the other sync tests (shared statics).</summary>
+/// <summary>Studio edits are local until accepted by equip. Ordinary sync still handles legacy loadouts.</summary>
 public sealed partial class AccountSeedTests
 {
     [Fact]
-    public void CustomizeSave_SavesRepaintsAndEveryPushCarriesTheLoadout_EmptyGoesOnlyAsTheClear() => WithFreshInstall(async () =>
+    public void CustomizeSave_RepaintsButWithholdsPendingStudioEditsAndClears() => WithFreshInstall(() => WithEquipWire(async equip =>
     {
+        ProfileEquipSync.ReadyForTests = _ => false;
         var s = CoreSettings.Current;
         var old = s.ProfileCosmetics;
         var (wire, sync, _) = SignIn("u1", L40Profile("u1"));
@@ -52,35 +50,55 @@ public sealed partial class AccountSeedTests
                     Assert.Equal("bambi_silk_bow", s.ProfileCosmetics.AvatarDeco);              // saved
                     Assert.NotNull(shell.ProfilePage!.ProfileCharmSlot1.Source);                  // repainted
                     var body = await NextSync(2);
-                    Assert.Equal("bambi_silk_bow", (string?)body["cosmetics"]!["avatar_deco"]);
-                    Assert.Equal(new[] { "bambi_plush_bunny" }, body["cosmetics"]!["charms"]!.Values<string>());
+                    Assert.True(s.ProfileStudioPushOwed);
+                    Assert.Null(body["cosmetics"]);
 
-                    // (c) an ordinary push carries the settings loadout too (WPF), sanitized: an unknown charm never goes up.
-                    s.ProfileCosmetics.Charms.Add("not_a_real_charm");
+                    // Pending edits also stay out of ordinary heartbeats.
                     sync.UtcNow = () => T0.AddMinutes(2);
                     Assert.True(await sync.PushAsync("level-up"));
-                    Assert.Equal(new[] { "bambi_plush_bunny" }, wire.Syncs.ElementAt(2)["cosmetics"]!["charms"]!.Values<string>());
+                    Assert.Null(wire.Syncs.ElementAt(2)["cosmetics"]);
 
-                    // (b) unequip everything: the empty loadout goes up once as WPF's explicit clear, then means "no change".
+                    // Clearing every slot must pass the same equip validation.
                     sync.UtcNow = () => T0.AddMinutes(3);
                     shell.PersistOwnCosmetics(new ProfileCosmetics());
-                    Assert.True(JToken.DeepEquals(JObject.Parse(JsonConvert.SerializeObject(new ProfileCosmetics())),
-                        (await NextSync(4))["cosmetics"]));                                      // golden clear body
+                    Assert.Null((await NextSync(4))["cosmetics"]);
                     Assert.False(shell.ProfilePage!.ProfileCharmSlot1.IsVisible);
-                    sync.UtcNow = () => T0.AddMinutes(4);
-                    Assert.True(await sync.PushAsync("level-up"));
                     Assert.False(sync.PendingCosmeticsClear);
-                    Assert.Null(wire.Syncs.ElementAt(4)["cosmetics"]);
-
-                    // (d) a clear skipped by the cooldown is dropped by logout, so the next account never gets it.
-                    Assert.False(await sync.PushCosmeticsAsync(new ProfileCosmetics()));
-                    Assert.True(sync.PendingCosmeticsClear);
-                    sync.Reset();
-                    Assert.False(sync.PendingCosmeticsClear);
+                    Assert.True(s.ProfileStudioPushOwed);
+                    Assert.Empty(equip.Seen);
                 }
                 finally { shell.Close(); Dispatcher.UIThread.RunJobs(); }
             });
         }
         finally { s.ProfileCosmetics = old; }
+    }));
+
+    [Fact]
+    public void LegacyCosmeticsSync_SanitizesAndSendsOnlyAnExplicitClear() => WithFreshInstall(async () =>
+    {
+        var s = CoreSettings.Current;
+        var (wire, sync, _) = SignIn("u1", L40Profile("u1"));
+        Assert.True(await AccountSeed.LoadProfileAsync());
+        s.ProfileCosmetics = new ProfileCosmetics { AvatarDeco = "bambi_silk_bow", Charms = { "bambi_plush_bunny", "not_a_real_charm" } };
+        sync.UtcNow = () => T0.AddMinutes(1);
+        Assert.True(await sync.PushAsync("level-up"));
+        var look = wire.Syncs.Last()["cosmetics"]!;
+        Assert.Equal("bambi_silk_bow", (string?)look["avatar_deco"]);
+        Assert.Equal(new[] { "bambi_plush_bunny" }, look["charms"]!.Values<string>());
+
+        s.ProfileCosmetics = new ProfileCosmetics();
+        sync.UtcNow = () => T0.AddMinutes(2);
+        Assert.True(await sync.PushCosmeticsAsync(s.ProfileCosmetics));
+        Assert.True(JToken.DeepEquals(JObject.Parse(JsonConvert.SerializeObject(new ProfileCosmetics())),
+            wire.Syncs.Last()["cosmetics"]));
+        Assert.False(sync.PendingCosmeticsClear);
+        sync.UtcNow = () => T0.AddMinutes(3);
+        Assert.True(await sync.PushAsync("level-up"));
+        Assert.Null(wire.Syncs.Last()["cosmetics"]);
+
+        Assert.False(await sync.PushCosmeticsAsync(s.ProfileCosmetics));
+        Assert.True(sync.PendingCosmeticsClear);
+        sync.Reset();
+        Assert.False(sync.PendingCosmeticsClear);
     });
 }

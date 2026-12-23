@@ -25,7 +25,7 @@ public sealed class ShopProfileTests
     private static void Activate(Control tile) => tile.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
 
     [Fact]
-    public Task LockedTilesCannotEquip_OwnedTilesEquip_ResetAndCancelKeepOriginal() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task LockedTilesCannotEquip_ResetClearsAllSlotsAndUndoRestoresTheDraft() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Setup();
         var old = PrizeOwnership.IsGranted;
@@ -58,8 +58,13 @@ public sealed class ShopProfileTests
             Assert.NotNull(dialog.Result.AvatarId);
             dialog.Result.Accent = "#FFD700";
             dialog.FindControl<Button>("BtnReset")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal(equippedFrame, dialog.Result.FrameId);
+            Assert.True(dialog.Result.IsEmpty);
+            Assert.Null(dialog.Result.FrameId);
+            Assert.Null(dialog.Result.AvatarId);
             Assert.Null(dialog.Result.Accent);
+            dialog.FindControl<Button>("BtnUndo")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(equippedFrame, dialog.Result.FrameId);
+            Assert.NotNull(dialog.Result.AvatarId);
             Assert.Null(raw.FrameId);
             Assert.Null(raw.AvatarId);
         }
@@ -88,6 +93,7 @@ public sealed class ShopProfileTests
             if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
             {
                 System.IO.Directory.CreateDirectory(evidence);
+                dialog.SelectSection("avatar");
                 dialog.Show();
                 global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
                 dialog.FindControl<WrapPanel>("AvatarHost")!.Children.Last().BringIntoView();

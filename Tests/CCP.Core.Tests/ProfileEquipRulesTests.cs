@@ -23,6 +23,60 @@ public class ProfileEquipRulesTests
         => ProfileEquipSync.Decide(stored, A, owed, local, server, serverMs, localMs);
 
     [Fact]
+    public void StudioWritesExplicitClearsAndRoundTripsTransforms()
+    {
+        var look = new ProfileCosmetics
+        {
+            BannerId = "bambi_arcade", Accent = "#FF69B4", AvatarId = "avatar_bambi_3",
+            Charms = new() { "bambi_plush_bunny" },
+            CharmTransforms = new() { ["bambi_plush_bunny"] = new() { X = .6, Y = .75, Rotation = 20 } },
+        };
+        var value = (JObject)ProfileEquipSync.BuildStudioPut(A, look, 7)["value"]!;
+        Assert.Equal(7, value.Value<long>("studio_revision"));
+        Assert.Equal(JTokenType.Null, value["frame_id"]!.Type);
+        Assert.Equal(JTokenType.Null, value["deco_transform"]!.Type);
+        var answer = new JObject { ["ok"] = true, ["equip"] = new JObject { ["studio"] = value } };
+        var got = ProfileEquipSync.ReadStudio(answer);
+        Assert.Equal("bambi_arcade", got!.Value.Look.BannerId);
+        Assert.Equal(20, got.Value.Look.CharmTransforms!["bambi_plush_bunny"].Rotation);
+        Assert.Equal(7, got.Value.Revision);
+        // Adding a token with an existing parent clones it. Mutate the reply under test.
+        value = (JObject)answer["equip"]!["studio"]!;
+        value["studio_revision"] = 0;
+        Assert.Null(ProfileEquipSync.ReadStudio(answer));
+        value["studio_revision"] = 10;
+        value.Remove("charms");
+        Assert.Null(ProfileEquipSync.ReadStudio(answer));
+    }
+
+    [Fact]
+    public void StudioSyncAdoptsNewerOnlyForSameAccountAndHonorsExplicitClear()
+    {
+        var s = new AppSettings { UnifiedId = A, ProfileEquipAccount = A, ProfileStudioRevision = 1,
+            ProfileCosmetics = new() { BannerId = "bambi_arcade" } };
+        var sync = new ConditioningControlPanel.Services.SyncPush(() => null, () => false,
+            sanitizeCosmetics: c => c ?? new ProfileCosmetics());
+        var other = JObject.Parse("""{"studio_revision":2,"cosmetics":{"banner_id":"lock_vault"}}""");
+        sync.AdoptFromResponse(s, other, B);
+        Assert.Equal("bambi_arcade", s.ProfileCosmetics.BannerId);
+        s.ProfileEquipPushOwed = true;
+        sync.AdoptFromResponse(s, other, A);
+        Assert.Equal("bambi_arcade", s.ProfileCosmetics.BannerId);
+        s.ProfileEquipPushOwed = false;
+        sync.AdoptFromResponse(s, other, A);
+        Assert.Equal("lock_vault", s.ProfileCosmetics.BannerId);
+        sync.AdoptFromResponse(s, JObject.Parse("""{"studio_revision":3,"cosmetics":null}"""), A);
+        Assert.True(s.ProfileCosmetics.IsEmpty);
+        sync.AdoptFromResponse(s, other, A);
+        Assert.True(s.ProfileCosmetics.IsEmpty);
+        Assert.Equal(3, s.ProfileStudioRevision);
+        Assert.True(ConditioningControlPanel.Services.CloudSettingsBackup.IsExcludedFromBackup(nameof(s.ProfileStudioRevision)));
+        Assert.True(ConditioningControlPanel.Services.CloudSettingsBackup.IsExcludedFromBackup(nameof(s.ProfileStudioPushOwed)));
+        ConditioningControlPanel.Services.ProgressionClear.Apply(s, clearMigration: true);
+        Assert.Equal(0, s.ProfileStudioRevision);
+    }
+
+    [Fact]
     public void ThePutCarriesBothSlots_ANullClears()
     {
         var body = ProfileEquipSync.BuildPut("u1", Lace);

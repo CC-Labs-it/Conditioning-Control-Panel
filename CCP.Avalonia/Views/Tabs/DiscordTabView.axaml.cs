@@ -510,10 +510,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void BtnProfileCustomize_Click(object? sender, RoutedEventArgs e) =>
             Host?.OpenProfileCustomizeDialog();
 
-        /// <summary>The hero's Share Profile CTA. Same door as the header account menu's
-        /// "Public profile" row — MainWindow owns the URL and the launcher.</summary>
-        private void BtnProfileShare_Click(object? sender, RoutedEventArgs e) =>
-            (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenPublicProfilePage();
+        private async void BtnProfileShare_Click(object? sender, RoutedEventArgs e)
+        {
+            if (Host is not { } shell || !CoreAccount.IsLoggedIn) return;
+            try
+            {
+                var account = CoreSettings.Current;
+                var stage = App.Descent?.Current;
+                var export = new Dialogs.ProfileCardExport(Windows.MainShellWindow.SanitizeOwnWardrobe(account.ProfileCosmetics),
+                    CoreAccount.DisplayName ?? account.UserDisplayName ?? "", account.PlayerLevel.ToString(),
+                    stage?.Stage?.BankedDays ?? stage?.DevotionDays ?? -1);
+                if (await export.ShowDialogSafe<bool>(shell)) shell.OpenPublicProfilePage();
+            }
+            catch (Exception ex) { Log.Warning(ex, "Unable to open profile card export"); }
+        }
 
         private void TxtProfileSearch_KeyDown(object? sender, KeyEventArgs e)
         {

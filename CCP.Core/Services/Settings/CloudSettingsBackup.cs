@@ -130,8 +130,10 @@ namespace ConditioningControlPanel.Services
             nameof(AppSettings.StudioSectionsOpen),
             // Names a baked Rain clip pack folder on this PC; another PC has no such folder.
             nameof(AppSettings.RainPackHash),
-            // Frame and avatar equip state: what THIS PC owes the server and last saw of it.
+            // Profile equip state records what this PC owes the server and last saw of it.
             nameof(AppSettings.ProfileEquipAccount),
+            nameof(AppSettings.ProfileStudioRevision),
+            nameof(AppSettings.ProfileStudioPushOwed),
             nameof(AppSettings.ProfileEquipUpdatedMs),
             nameof(AppSettings.ProfileEquipPushOwed),
             // Rain look sync state: what THIS PC owes the server and last agreed with it (WPF ProfileSyncService).
@@ -219,8 +221,14 @@ namespace ConditioningControlPanel.Services
             restored.ScrolllerOfficialNoteSeen = current.ScrolllerOfficialNoteSeen;
             restored.RainPackHash = current.RainPackHash;
             restored.ProfileEquipAccount = current.ProfileEquipAccount;
+            restored.ProfileStudioRevision = current.ProfileStudioRevision;
+            restored.ProfileStudioPushOwed = current.ProfileStudioPushOwed;
             restored.ProfileEquipUpdatedMs = current.ProfileEquipUpdatedMs;
             restored.ProfileEquipPushOwed = current.ProfileEquipPushOwed;
+            // Retrying a pending save reads this exact look, and a revision belongs to its look.
+            // A backup may still seed a legacy profile that has neither.
+            if (current.ProfileStudioRevision > 0 || current.ProfileStudioPushOwed || current.ProfileEquipPushOwed)
+                restored.ProfileCosmetics = current.ProfileCosmetics.Clone();
             restored.RainLookPushOwed = current.RainLookPushOwed;
             restored.RainLookAgreedUtc = current.RainLookAgreedUtc;
             restored.Avatar3dLookPushOwed = current.Avatar3dLookPushOwed;

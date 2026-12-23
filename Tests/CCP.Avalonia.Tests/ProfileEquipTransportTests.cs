@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -36,26 +37,157 @@ public sealed partial class AccountSeedTests
     {
         var s = CoreSettings.Current;
         var old = (s.ProfileCosmetics, s.ProfileEquipAccount, s.ProfileEquipUpdatedMs, s.ProfileEquipPushOwed, s.UnifiedId, s.AuthToken, s.OfflineMode);
+        var previousStudio = (s.ProfileStudioRevision, s.ProfileStudioPushOwed);
+        var oldRoot = ProfileEquipSync.RecoveryRootForTests;
+        var root = Directory.CreateTempSubdirectory("ccp-equip-");
         var http = ProfileEquipSync.Http;
         var wire = new EquipWire();
         using var client = new HttpClient(wire);
         try
         {
             ProfileEquipSync.ResetForTests();
+            ProfileEquipSync.RecoveryRootForTests = root.FullName;
             ProfileEquipSync.PostForTests = a => a();
             ProfileEquipSync.Http = client;
             ProfileEquipSync.ReadyForTests = _ => true;
             (s.ProfileCosmetics, s.ProfileEquipAccount, s.ProfileEquipUpdatedMs, s.ProfileEquipPushOwed) = (new ProfileCosmetics(), null, 0, false);
+            (s.ProfileStudioRevision, s.ProfileStudioPushOwed) = (0, false);
             (s.UnifiedId, s.AuthToken, s.OfflineMode) = ("acct a", "test-token", false);
             await body(wire);
         }
         finally
         {
             ProfileEquipSync.ResetForTests();
+            ProfileEquipSync.RecoveryRootForTests = oldRoot;
             ProfileEquipSync.Http = http;
+            (s.ProfileStudioRevision, s.ProfileStudioPushOwed) = previousStudio;
             (s.ProfileCosmetics, s.ProfileEquipAccount, s.ProfileEquipUpdatedMs, s.ProfileEquipPushOwed, s.UnifiedId, s.AuthToken, s.OfflineMode) = old;
+            root.Delete(recursive: true);
         }
     }
+
+    private static string StudioAnswer(string banner, long revision, bool conflict = false) => new JObject
+        {
+            ["ok"] = !conflict,
+            ["reason"] = conflict ? "studio_stale" : null,
+            ["equip"] = new JObject
+            {
+                ["profile"] = new JObject { ["frame_id"] = null, ["avatar_id"] = null },
+                ["studio"] = new JObject { ["studio_revision"] = revision, ["banner_id"] = banner, ["frame_id"] = null,
+                    ["avatar_id"] = null, ["charms"] = new JArray(), ["pinned_achievements"] = new JArray() },
+            }
+        }.ToString();
+
+    private static void SaveStudioOffline(string banner)
+    {
+        var s = CoreSettings.Current;
+        s.OfflineMode = true;
+        ProfileEquipSync.SavedLook(s.ProfileCosmetics, new ProfileCosmetics { BannerId = banner });
+        s.OfflineMode = false;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StudioBannerOnlySave_RetriesOfflineAndSettlesOnCommittedLook(bool conflict) => WithFreshInstall(() => WithEquipWire(async wire =>
+    {
+        var s = CoreSettings.Current;
+        s.ProfileEquipAccount = s.UnifiedId;
+        s.ProfileStudioRevision = 2;
+        SaveStudioOffline("bambi_arcade");
+        Assert.True(s.ProfileStudioPushOwed);
+        Assert.True(s.ProfileEquipPushOwed);
+        var banner = conflict ? "lock_vault" : "bambi_arcade";
+        wire.Reply = _ => Task.FromResult(Response(StudioAnswer(banner, 3, conflict)));
+        var warnings = 0;
+        void Warn() => warnings++;
+        ProfileEquipSync.StudioConflict += Warn;
+        try { await ProfileEquipSync.PullOnceAsync(); }
+        finally { ProfileEquipSync.StudioConflict -= Warn; }
+        Assert.Equal(conflict ? 1 : 0, warnings);
+        Assert.Equal(conflict ? "bambi_arcade" : null, ReadStudioDraft("acct a").Recovery?.BannerId);
+        Assert.Null(ReadStudioDraft("other").Recovery);
+        var put = Assert.Single(wire.Seen).Body!["value"]!;
+        Assert.Equal(2, (long)put["studio_revision"]!);
+        Assert.Equal("bambi_arcade", (string?)put["banner_id"]);
+        Assert.Equal(banner, s.ProfileCosmetics.BannerId);
+        Assert.Equal(3, s.ProfileStudioRevision);
+        Assert.False(s.ProfileStudioPushOwed);
+        Assert.False(s.ProfileEquipPushOwed);
+    }));
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(2, true)]
+    public void StudioIncompleteAck_KeepsPendingLookUntilNextLaunchOrNewEdit(int returnedRevision, bool newEdit) =>
+        WithFreshInstall(() => WithEquipWire(async wire =>
+    {
+        var s = CoreSettings.Current;
+        s.ProfileEquipAccount = s.UnifiedId;
+        s.ProfileStudioRevision = 2;
+        SaveStudioOffline("bambi_arcade");
+        var stamp = s.ProfileEquipUpdatedMs;
+        var answer = returnedRevision < 0 ? AvatarReply : StudioAnswer("lock_vault", returnedRevision);
+        wire.Reply = _ => Task.FromResult(Response(answer));
+        for (var i = 0; i < 3; i++) await ProfileEquipSync.PullOnceAsync();
+
+        Assert.Single(wire.Seen);
+        Assert.True(s.ProfileStudioPushOwed);
+        Assert.True(s.ProfileEquipPushOwed);
+        Assert.Equal(stamp, s.ProfileEquipUpdatedMs);
+        Assert.Equal(2, s.ProfileStudioRevision);
+        Assert.Equal("bambi_arcade", s.ProfileCosmetics.BannerId);
+        Assert.Null(s.ProfileCosmetics.AvatarId);
+
+        var expected = newEdit ? "lock_vault" : "bambi_arcade";
+        if (newEdit) SaveStudioOffline(expected);
+        else
+        {
+            ProfileEquipSync.ResetForTests();
+            ProfileEquipSync.PostForTests = a => a();
+            ProfileEquipSync.ReadyForTests = _ => true;
+        }
+        wire.Reply = _ => Task.FromResult(Response(StudioAnswer(expected, 3)));
+        await ProfileEquipSync.PullOnceAsync();
+        Assert.Equal(2, wire.Seen.Count);
+        Assert.Equal(expected, (string?)wire.Seen.Last().Body!["value"]!["banner_id"]);
+        Assert.Equal(3, s.ProfileStudioRevision);
+        Assert.False(s.ProfileStudioPushOwed);
+        Assert.False(s.ProfileEquipPushOwed);
+    }));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StudioConflict_IgnoresLateAnswerAfterAccountSwitchOrAnotherEdit(bool switchAccount) =>
+        WithFreshInstall(() => WithEquipWire(async wire =>
+    {
+        var s = CoreSettings.Current;
+        SaveStudioOffline("bambi_arcade");
+        var hold = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        wire.Reply = _ => hold.Task;
+        var warnings = 0;
+        void Warn() => warnings++;
+        ProfileEquipSync.StudioConflict += Warn;
+        try
+        {
+            var pending = ProfileEquipSync.PullOnceAsync();
+            if (switchAccount) s.UnifiedId = "other";
+            else SaveStudioOffline("lock_vault");
+            hold.SetResult(Response(StudioAnswer("other_banner", 1, conflict: true)));
+            await pending;
+        }
+        finally { ProfileEquipSync.StudioConflict -= Warn; }
+        Assert.Single(wire.Seen);
+        Assert.Equal(0, warnings);
+        Assert.Null(ReadStudioDraft("other").Recovery);
+        Assert.Null(ReadStudioDraft("acct a").Recovery);
+        Assert.Equal(switchAccount ? "bambi_arcade" : "lock_vault", s.ProfileCosmetics.BannerId);
+        Assert.True(s.ProfileStudioPushOwed);
+        Assert.True(s.ProfileEquipPushOwed);
+        Assert.Equal(0, s.ProfileStudioRevision);
+    }));
 
     [Fact]
     public void EquipPendingClear_PutsBothSlotsAndSettlesOnServerAnswer() => WithFreshInstall(() => WithEquipWire(async wire =>
