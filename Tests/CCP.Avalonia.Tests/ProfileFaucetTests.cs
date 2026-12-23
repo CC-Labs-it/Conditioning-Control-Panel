@@ -11,6 +11,7 @@ using ConditioningControlPanel.Services.Haptics.Core;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -120,7 +121,19 @@ public sealed class ProfileFaucetTests
                 typeof(MainShellWindow).GetField("_faucetPours", flags)!.SetValue(shell, 3);
             }
             tap.Focus();
-            if (action == "pointer") shell.MouseDown(tap.TranslatePoint(new Point(15, 18), shell)!.Value, MouseButton.Left);
+            if (action == "pointer")
+            {
+                // The profile plate can put the vat below the fold on a short panel.
+                shell.UpdateLayout();
+                tap.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                shell.UpdateLayout();
+                var target = tap.TranslatePoint(new Point(15, 18), shell)!.Value;
+                var hit = shell.InputHitTest(target) as Visual;
+                Assert.True(hit == tap || (hit != null && tap.IsVisualAncestorOf(hit)),
+                    $"Faucet at {target} in {shell.Bounds} hit {hit} {(hit as Control)?.Name}");
+                shell.MouseDown(target, MouseButton.Left);
+            }
             else tap.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = action == "enter" ? Key.Enter : Key.Space });
             Assert.True(ring.IsVisible);
             Assert.True((typeof(MainShellWindow).GetField("_faucetChargeBeat", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(shell) as BeatLoop)!.OnFrameBeat);

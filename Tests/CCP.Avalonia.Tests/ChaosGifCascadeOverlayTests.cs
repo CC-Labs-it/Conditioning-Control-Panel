@@ -1001,7 +1001,8 @@ public sealed class ChaosGifCascadeOverlayTests
     [Theory]
     [InlineData(4, 40, 400, 60)]       // 120 frames, 96-frame ceiling samples every second frame
     [InlineData(400, 40, 400, 30)]   // 24 MiB at 400x400 samples every fourth frame
-    [InlineData(4, 340, 400, 55)]    // 1020 frames, but decode stops after the first 600
+    [InlineData(4, 200, 400, 86)]    // 600 frames, stride 7 under the 96-frame budget
+    [InlineData(4, 340, 400, 86)]    // The 420 undecoded frames cannot thin out the first 600.
     [InlineData(1290, 40, 100, 60)]  // budget uses display size, not the larger source
     public async Task AnimatedCascadeDecodeRespectsWpfFrameAndMemoryBudgets(int size, int repeats, int pixels, int expected)
     {
