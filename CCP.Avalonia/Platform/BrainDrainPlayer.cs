@@ -34,6 +34,10 @@ internal sealed class BrainDrainPlayer
     // Null = follow BrainDrainIntensity live (the Studio slider, presets).
     private double? _rampIntensity;
     private long _generation, _runGeneration;
+    // ccp-bugs #1863: what this run did, for the log. The wait between clips is random, so a silent stretch reads the
+    // same as a broken player unless the log says how often it checked and when a clip started.
+    private int _checks, _started;
+    private long _startedAt;
     private AppSettings? _settings;
     private SettingsService? _service;
     internal BrainDrainPlayer(Func<string, Action, LibVlcAudio.IPreparedVoice?> prepare,
@@ -50,6 +54,7 @@ internal sealed class BrainDrainPlayer
             if (_running || !CoreSettings.Current.BrainDrainEnabled) return;
             _running = true;
             _rampIntensity = null;
+            _checks = _started = 0; _startedAt = _time.GetTimestamp();
             _settings = CoreSettings.Current;
             _settings.PropertyChanged += Changed;
             _service = CoreSettings.Service;
@@ -97,6 +102,7 @@ internal sealed class BrainDrainPlayer
         long generation, runGeneration;
         lock (_gate)
         {
+            if (_running) _checks++;
             if (!_running || _busy || _roll() >= BrainDrainAudioPolicy.Probability(_rampIntensity ?? CoreSettings.Current.BrainDrainIntensity, interval)) return;
             _busy = true; generation = ++_generation; runGeneration = _runGeneration;
         }
@@ -144,10 +150,11 @@ internal sealed class BrainDrainPlayer
                     voice.Started = length => RearmSafety(generation, length);
                     if (!voice.Play()) Log.Warning("BrainDrain: clip {File} did not start", System.IO.Path.GetFileName(path));
                     else if (_running && generation == _generation)
-                    { _voice = voice; voice = null; started = true; ArmSafety(generation, System.IO.Path.GetFileName(path)); }
+                    { _voice = voice; voice = null; started = true; _started++; ArmSafety(generation, System.IO.Path.GetFileName(path)); }
                 }
                 if (generation == _generation) _busy = _voice != null;
             }
+            if (started) Log.Information("BrainDrain: clip started at intensity {Intensity:F0}%", RampIntensity ?? CoreSettings.Current.BrainDrainIntensity);
             // WPF BrainDrainService.cs:405-411: only a clip that actually started enters Media Log.
             if (started) App.MediaHistory?.RecordAudio(path);
             // WPF BrainDrainService.cs:408 EngineOffAudioLog.Note("braindrain"): the bug report's recent sounds.
@@ -192,10 +199,11 @@ internal sealed class BrainDrainPlayer
     }
     internal void Stop()
     {
-        MindWipePlayer.IVoice? voice; bool wasRunning;
+        MindWipePlayer.IVoice? voice; bool wasRunning; int checks, started; TimeSpan ran;
         lock (_gate)
         {
             wasRunning = _running;
+            checks = _checks; started = _started; ran = _time.GetElapsedTime(_startedAt);
             _running = _busy = false; ++_generation; ++_runGeneration;
             _timer?.Dispose(); _timer = null;
             DisarmSafety();
@@ -204,6 +212,7 @@ internal sealed class BrainDrainPlayer
             _settings = null; _service = null; voice = _voice; _voice = null;
         }
         voice?.Dispose();
+        if (wasRunning) Log.Information("BrainDrain audio stopped after {Minutes:F1} min: {Checks} checks, {Started} clips started", ran.TotalMinutes, checks, started);
         if (wasRunning) App.DiscordRpc?.SetIdleActivity();   // WPF LockCard/BrainDrainService.cs:270, as MindWipePlayer.cs:105
     }
 }
