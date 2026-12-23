@@ -192,6 +192,89 @@ public class WebAssetServerTests
         }
     }
 
+    /// <summary>ccp-bugs#1703, 7.5.1: a player's link may lead to a hidden folder (~/.media/gifs) or to the default library
+    /// in the profile. For You, Candy Rose and the Back Room walls got a 404 for every file in it while flashes, which read
+    /// the file directly, showed them. Nothing hidden past the link, and nothing else in the profile, is served.</summary>
+    [Fact]
+    public void AssetsServeALinkIntoAHiddenFolderOrTheDefaultLibrary_ButNothingHiddenPastIt()
+    {
+        Symlinks.RequireOrSkip();
+        var dir = Directory.CreateTempSubdirectory("ccp-hidden-link-").FullName;
+        var library = Path.Combine(CorePaths.UserData, "assets");
+        var old = Path.Combine(library, "images", "ccp-link-" + Guid.NewGuid().ToString("N"));
+        var temp = Path.Combine(library, ".temp", "ccp-link-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string Folder(params string[] parts) => Directory.CreateDirectory(Path.Combine(new[] { dir }.Concat(parts).ToArray())).FullName;
+            string web = Folder("web"), images = Folder("assets", "images"), hidden = Folder(".media", "gifs"), other = Folder(".other");
+            File.WriteAllText(Path.Combine(hidden, "a.gif"), "a");
+            File.WriteAllText(Path.Combine(Folder(".media", "gifs", ".private"), "b.gif"), "b");
+            File.WriteAllText(Path.Combine(other, "c.gif"), "c");
+            Directory.CreateDirectory(old);
+            Directory.CreateDirectory(temp);
+            File.WriteAllText(Path.Combine(old, "d.gif"), "d");
+            File.WriteAllText(Path.Combine(temp, "e.gif"), "e");
+            Directory.CreateSymbolicLink(Path.Combine(images, "GIFS"), hidden);
+            File.CreateSymbolicLink(Path.Combine(images, "one.gif"), Path.Combine(hidden, "a.gif"));
+            File.CreateSymbolicLink(Path.Combine(hidden, "private.gif"), Path.Combine(hidden, ".private", "b.gif"));
+            File.CreateSymbolicLink(Path.Combine(hidden, "other.gif"), Path.Combine(other, "c.gif"));
+            Directory.CreateSymbolicLink(Path.Combine(images, "old"), old);
+            Directory.CreateSymbolicLink(Path.Combine(images, "temp"), temp);
+
+            using var server = new WebAssetServer(web) { AssetsRoot = () => Path.Combine(dir, "assets"), DisabledAssets = () => null };
+            string? Serve(string rel) => server.ResolveFile("/" + WebAssetServer.AssetsPrefix + rel);
+            Assert.NotNull(Serve("images/GIFS/a.gif"));
+            Assert.NotNull(Serve("images/one.gif"));
+            Assert.NotNull(Serve("images/old/d.gif"));
+            Assert.Null(Serve("images/GIFS/.private/b.gif"));    // the request itself names a dot-folder
+            Assert.Null(Serve("images/GIFS/private.gif"));       // a second link into one
+            Assert.Null(Serve("images/GIFS/other.gif"));
+            Assert.Null(Serve("images/temp/e.gif"));             // the app's own temporary files
+            Assert.Null(Serve("images/GIFS/../../../.other/c.gif"));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+            if (Directory.Exists(old)) Directory.Delete(old, true);
+            if (Directory.Exists(temp)) Directory.Delete(temp, true);
+        }
+    }
+
+    /// <summary>T&amp;C lists the files behind a link in the picked folder (EnumerateTcFolderSources), so it must serve them.</summary>
+    [Fact]
+    public void ThePickedTcFolderServesLinkedMedia_ButNotOtherFilesOrTheProfile()
+    {
+        Symlinks.RequireOrSkip();
+        var dir = Directory.CreateTempSubdirectory("ccp-tc-link-").FullName;
+        var profileImage = Path.Combine(CorePaths.UserData, "tc-link-leak.png");
+        try
+        {
+            string web = Directory.CreateDirectory(Path.Combine(dir, "web")).FullName, picked = Directory.CreateDirectory(Path.Combine(dir, "picked")).FullName;
+            var outside = Directory.CreateDirectory(Path.Combine(dir, "outside")).FullName;
+            File.WriteAllText(Path.Combine(outside, "a.png"), "a");
+            File.WriteAllText(Path.Combine(outside, "notes.txt"), "secret");
+            Directory.CreateDirectory(CorePaths.UserData);
+            File.WriteAllText(profileImage, "secret");
+            Directory.CreateSymbolicLink(Path.Combine(picked, "linked"), outside);
+            File.CreateSymbolicLink(Path.Combine(picked, "notes.png"), Path.Combine(outside, "notes.txt"));
+            File.CreateSymbolicLink(Path.Combine(picked, "profile.png"), profileImage);
+
+            using var server = new WebAssetServer(web) { AssetsRoot = () => null, DisabledAssets = () => null };
+            server.SetTcFolder(picked);
+            string? Serve(string rel) => server.ResolveFile(new Uri(server.TcFolderUrl(rel)).AbsolutePath);
+            Assert.NotNull(Serve("linked/a.png"));
+            Assert.Null(Serve("linked/notes.txt"));
+            Assert.Null(Serve("notes.png"));
+            Assert.Null(Serve("profile.png"));
+            Assert.Null(Serve("../outside/a.png"));
+        }
+        finally
+        {
+            File.Delete(profileImage);
+            Directory.Delete(dir, true);
+        }
+    }
+
     /// <summary>A link target with <c>..</c> after a folder link: the OS follows the folder link first, so
     /// <c>s/../secret.txt</c> leaves the root even though the text collapses to a path inside it.</summary>
     [Fact]

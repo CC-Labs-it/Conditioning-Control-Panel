@@ -873,7 +873,7 @@ public sealed class WebAssetServer : IDisposable
 
         string root;
         string fileRel;
-        bool isAssets = false;
+        bool isAssets = false, isTcFolder = false;
         if (sub.StartsWith("assets/", StringComparison.Ordinal))
         {
             if (AssetsRoot?.Invoke() is not { Length: > 0 } assets) return null;
@@ -896,6 +896,7 @@ public sealed class WebAssetServer : IDisposable
         {
             if (TcFolder is not { Length: > 0 } tcPicked) return null;
             root = Path.GetFullPath(tcPicked).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            isTcFolder = true;
             var rest = sub["tc-folder/".Length..];
             int genSlash = rest.IndexOf('/');
             if (genSlash <= 0 || !int.TryParse(rest[..genSlash], out int gen) || gen != Volatile.Read(ref _tcFolderGen))
@@ -924,7 +925,7 @@ public sealed class WebAssetServer : IDisposable
         if (!Inside(full, root) || !File.Exists(full)) return null;
 
         bool inside = LinksStayInside(full, root);
-        if (!inside && !(isAssets && LinkedMediaAllowed(full))) return null;
+        if (!inside && !((isAssets || isTcFolder) && LinkedMediaAllowed(full, root))) return null;
 
         try { realPath = RealPath(full); }
         catch { return null; }
@@ -939,10 +940,6 @@ public sealed class WebAssetServer : IDisposable
             catch { return null; }
             var relReal = Path.GetRelativePath(realRoot, realPath);
             if (relReal.Split('/', '\\').Any(seg => seg.StartsWith('.')) && !(isAssets && IsRemoteCopy(relReal))) return null;
-        }
-        else if (realPath.Split('/', '\\').Any(seg => seg.StartsWith('.')))
-        {
-            return null;
         }
 
         if (DtrhRemoteMedia.IsCopyFile(realPath) || ScrolllerCreditRules.IsScrolllerMedia(realPath))
@@ -1577,7 +1574,7 @@ public sealed class WebAssetServer : IDisposable
             full = Path.GetFullPath(Path.Combine(root, rel));
             if (!Inside(full, root) || !File.Exists(full)) return null;
         }
-        if (!LinksStayInside(full, root) && !(asset && LinkedMediaAllowed(full))) return null;
+        if (!LinksStayInside(full, root) && !((asset || tcFolder) && LinkedMediaAllowed(full, root))) return null;
         // Brain-drain whisper clips pass this too; GameWindow.PbpWhispers leaves unchecked ones out of the offer.
         // An Arcademy preset sample (?ccp_preset=) is held to that preset's selection; WPF's ccp.assets serves the whole folder.
         var preset = string.IsNullOrEmpty(presetId) ? null : CoreSettings.Current.AssetPresets?.FirstOrDefault(p => p != null && p.Id == presetId);
@@ -1622,23 +1619,42 @@ public sealed class WebAssetServer : IDisposable
 
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _linkRefusals = new();
 
-    /// <summary>ccp-bugs#1703: a library file reached through a link that leaves the assets folder, as WPF's WebView2
-    /// mapping follows (FypHostService.cs:96). Served only if its real file is media and not in the profile or a dot-folder.</summary>
-    bool LinkedMediaAllowed(string full)
+    /// <summary>ccp-bugs#1703: a library file reached through a link that leaves the player's media folder, as WPF's WebView2
+    /// mapping follows (FypHostService.cs:96). Served only if its real file is media and not in the profile (its default
+    /// library excepted). The place the player's own link names may be hidden (~/.media/gifs), but nothing past it may
+    /// enter a dot-folder.</summary>
+    bool LinkedMediaAllowed(string full, string root)
     {
         string? why;
-        string real = full;
+        string real = full, chosen = full;
         var data = Path.GetFullPath(CorePaths.UserData).TrimEnd(Path.DirectorySeparatorChar);
-        try { real = RealPath(full); data = RealPath(data); why = null; }
+        try { real = RealPath(full); chosen = FirstTargetOutside(full, root); data = RealPath(data); why = null; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { why = "unresolvable link"; }
         data += Path.DirectorySeparatorChar;
+        static bool Hidden(string path) => path.Split('/', '\\').Any(seg => seg.StartsWith('.'));
+        var library = data + "assets" + Path.DirectorySeparatorChar;
+        var past = real == chosen ? "" : Inside(real, chosen + Path.DirectorySeparatorChar) ? real[(chosen.Length + 1)..] : real;
         why ??= !File.Exists(real) ? "not a file"
             : !MediaTypeSniffer.MediaExtensions.Contains(Path.GetExtension(real)) ? "not media"
-            : Inside(real, data) ? "profile folder"
-            : real.Split('/', '\\').Any(seg => seg.StartsWith('.')) ? "dot-folder" : null;
+            : Inside(real, data) && !(Inside(real, library) && !Hidden(real[library.Length..])) ? "profile folder"
+            : Hidden(past) ? "dot-folder" : null;
         if (why != null && _linkRefusals.TryAdd(why, 0))
             Log.Warning("WebAssetServer: refusing linked asset {Path}: {Why}", full, why);
         return why == null;
+    }
+
+    /// <summary>Where the first link on the way to <paramref name="full"/> that leaves <paramref name="root"/> really leads.
+    /// That link sits in the player's own folder, so its target is the player's choice.</summary>
+    static string FirstTargetOutside(string full, string root)
+    {
+        var realRoot = RealPath(root.TrimEnd(Path.DirectorySeparatorChar));
+        var cur = realRoot;
+        foreach (var seg in full[root.Length..].Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            cur = RealPath(Path.Combine(cur, seg));
+            if (!Inside(cur, realRoot + Path.DirectorySeparatorChar)) return cur;
+        }
+        return cur;
     }
 
     /// <summary>The path with every link resolved as the OS does (no realpath in .NET): a link target is read raw and
