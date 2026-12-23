@@ -349,8 +349,10 @@ public sealed class AccountSettingsSectionTests
         }
     });
 
-    [Fact]
-    public Task CloudRestoreKeepsTheLocalStatePresentWhenTheDownloadFinishes() => RunAsync(async (_, section, s, _) =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CloudRestoreKeepsTheLocalStatePresentWhenTheDownloadFinishes(bool replacedSession) => RunAsync(async (_, section, s, _) =>
     {
         s.UnifiedId = "u-test";
         s.AuthToken = "TOK";
@@ -359,18 +361,26 @@ public sealed class AccountSettingsSectionTests
         var oldTell = AccountSettingsSection.Tell;
         AccountSettingsSection.Confirm = (_, _, _) => Task.FromResult(true);
         AccountSettingsSection.Tell = (_, _, _, _) => Task.CompletedTask;
-        var latest = new AppSettings { PlayerLevel = 8, PanicKeyEnabled = true, StrictLockEnabled = false };
+        s.FlashEnabled = true;
         AccountSettingsSection.NewBackup = () => new CloudSettingsBackup(new CannedBackup(
             new Newtonsoft.Json.Linq.JObject { ["backup"] = new Newtonsoft.Json.Linq.JObject
                 { ["settings_data"] = Packed(new AppSettings { FlashEnabled = false }) } }.ToString(),
-            () => CoreSettings.Service!.RestoreFrom(latest)));
+            () =>
+            {
+                if (replacedSession)
+                    CoreSettings.Service!.RestoreFrom(new AppSettings { PlayerLevel = 8, PanicKeyEnabled = true,
+                        StrictLockEnabled = false, FlashEnabled = true });
+                else
+                    (s.PlayerLevel, s.PanicKeyEnabled, s.StrictLockEnabled) = (8, true, false);
+            }));
         try
         {
             await section.RestoreAsync();
             Assert.Equal(8, CoreSettings.Current.PlayerLevel);
             Assert.True(CoreSettings.Current.PanicKeyEnabled);
             Assert.False(CoreSettings.Current.StrictLockEnabled);
-            Assert.False(CoreSettings.Current.FlashEnabled);
+            // Only apply the downloaded preferences while the original account session is active.
+            Assert.Equal(replacedSession, CoreSettings.Current.FlashEnabled);
         }
         finally
         {

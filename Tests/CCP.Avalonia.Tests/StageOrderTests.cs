@@ -343,6 +343,7 @@ public sealed class StageOrderTests
     {
         var s = CoreSettings.Current;
         var saved = (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainKeepPicturesClear, s.BrainDrainMeltEnabled);
+        var platform = (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage);
         var seams = (BrainDrainOverlay.Prepare, BrainDrainOverlay.PrepareInput, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
             BrainDrainOverlay.CreatePump, BrainDrainOverlay.Raise, BrainDrainOverlay.Below, BrainDrainOverlay.UnderVideo,
             BrainDrainOverlay.ReadBand, BrainDrainOverlay.OwnWindows, BrainDrainOverlay.Handle, BrainDrainOverlay.InvalidateFrame);
@@ -351,6 +352,8 @@ public sealed class StageOrderTests
         {
             (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainKeepPicturesClear, s.BrainDrainMeltEnabled) = (true, 60, false, false);
             BrainDrainOverlay.CloseAll();
+            BrainDrainOverlay.FramesAvailable = () => true;
+            BrainDrainOverlay.Unmanage = (_, _) => true; // Headless windows have no native X11 handle.
             BrainDrainOverlay.Prepare = _ => true;
             BrainDrainOverlay.PrepareInput = _ => true;
             BrainDrainOverlay.Capture = (_, _) => true;
@@ -368,6 +371,7 @@ public sealed class StageOrderTests
         finally
         {
             BrainDrainOverlay.CloseAll();
+            (BrainDrainOverlay.FramesAvailable, BrainDrainOverlay.Unmanage) = platform;
             (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainKeepPicturesClear, s.BrainDrainMeltEnabled) = saved;
             (BrainDrainOverlay.Prepare, BrainDrainOverlay.PrepareInput, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
                 BrainDrainOverlay.CreatePump, BrainDrainOverlay.Raise, BrainDrainOverlay.Below, BrainDrainOverlay.UnderVideo,
