@@ -261,7 +261,7 @@ public sealed class GameWindowFypTests
         var sent = new List<JObject>();
         w.Posted += json => sent.Add(JObject.Parse(json));
         w.FypConsent = () => Task.FromResult(false);   // the saved eye setting re-arms on ready; refuse it here
-        w.HandleMessage("{\"type\":\"ready\"}");
+        Ready(w);
         Wait(w.FypEyeTask!);
         var init = sent[0];
         Assert.Equal("init", (string?)init["type"]);
@@ -308,7 +308,7 @@ public sealed class GameWindowFypTests
         {
             File.Delete(meta);
             var w = GameWindow.Launch(GameWindow.FypId)!;
-            w.HandleMessage("{\"type\":\"ready\"}");
+            Ready(w);
             w.HandleMessage("{\"type\":\"media-error\",\"id\":\"videos/bad.mp4\",\"code\":4}");
             w.HandleMessage("{\"type\":\"media-error\",\"id\":\"videos/refused.mp4\",\"code\":4}");
             var store = new ConditioningControlPanel.Services.Fyp.FypMetaStore();
@@ -345,7 +345,7 @@ public sealed class GameWindowFypTests
                 var w = GameWindow.Launch(GameWindow.FypId)!;
                 var sent = new List<JObject>();
                 w.Posted += json => sent.Add(JObject.Parse(json));
-                w.HandleMessage("{\"type\":\"ready\"}");
+                Ready(w);
                 GameWindow.CloseAllForPanic();
                 return sent.First(o => (string?)o["type"] == "init")["assets"]!.Select(a => (string?)a["id"]).ToList();
             }
@@ -714,7 +714,7 @@ public sealed class GameWindowFypTests
         Configure(current);
         var sent = new List<JObject>();
         current.Posted += json => sent.Add(JObject.Parse(json));
-        current.HandleMessage("{\"type\":\"ready\"}"); // saved eye setting re-arms the new visit
+        Ready(current); // saved eye setting re-arms the new visit
         try
         {
             Dispatcher.UIThread.RunJobs();
@@ -931,10 +931,10 @@ public sealed class GameWindowFypTests
         CoreSettings.Current.FypEyeControl = true;
         var sent = new List<JObject>();
         w.Posted += json => sent.Add(JObject.Parse(json));
-        w.HandleMessage("{\"type\":\"ready\"}");
+        Ready(w);
         Wait(w.FypEyeTask!);
         Assert.True((bool)sent.First()["settings"]!["eyeControl"]!);
-        w.HandleMessage("{\"type\":\"ready\"}");
+        Ready(w);
         Wait(w.FypEyeTask!);
         sent.Clear();
         WebcamTracker.Instance.RaiseBlinkForTest();
@@ -942,6 +942,58 @@ public sealed class GameWindowFypTests
         Assert.Equal("blink", (string?)sent.Single()["type"]);
         CoreSettings.Current.FypEyeControl = false;
     });
+
+    /// <summary>A big or slow library is read in the background: the app stays usable, a page that reloads meanwhile gets
+    /// one init, and a feed closed meanwhile gets none.</summary>
+    [Fact]
+    public void SlowLibrary_NeverHoldsTheApp() => Run((_, lib) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        Directory.CreateDirectory(Path.Combine(lib, "videos"));
+        File.WriteAllBytes(Path.Combine(lib, "videos", "slow.mp4"), new byte[] { 1 });
+        using var gate = new ManualResetEventSlim();
+        var old = ConditioningControlPanel.Services.Fyp.FypAssetManifest.DurationProvider;
+        ConditioningControlPanel.Services.Fyp.FypAssetManifest.DurationProvider = _ => { gate.Wait(TimeSpan.FromSeconds(5)); return null; };
+        try
+        {
+            var w = GameWindow.Launch(GameWindow.FypId)!;
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var first = w.FypInitTask!;
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var second = w.FypInitTask!;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(4), $"the app was held for {clock.Elapsed}");
+            Assert.Empty(sent);
+            gate.Set();
+            Wait(first);
+            Wait(second);
+            Assert.Equal("videos/slow.mp4", (string?)Assert.Single(sent, o => (string?)o["type"] == "init")["assets"]!.Single()["id"]);
+
+            gate.Reset();
+            sent.Clear();
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var closed = w.FypInitTask!;
+            w.Close();
+            gate.Set();
+            Wait(closed);
+            Assert.Empty(sent);
+        }
+        finally
+        {
+            gate.Set();
+            ConditioningControlPanel.Services.Fyp.FypAssetManifest.DurationProvider = old;
+        }
+    });
+
+    /// <summary>The page says ready and gets its library.</summary>
+    private static void Ready(GameWindow w)
+    {
+        w.HandleMessage("{\"type\":\"ready\"}");
+        Wait(w.FypInitTask!);
+    }
 
     private static void Wait(Task t)
     {

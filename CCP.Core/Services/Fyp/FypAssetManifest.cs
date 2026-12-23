@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace ConditioningControlPanel.Services.Fyp;
 
@@ -69,16 +70,29 @@ internal static class FypAssetManifest
     /// <summary>Build the asset list for the current EffectiveAssetsPath. Never throws.</summary>
     public static List<Entry> Build(FypMetaStore meta) => Build(meta, out _);
 
-    internal static List<Entry> Build(FypMetaStore meta, out LimitHits hits)
+    internal static List<Entry> Build(FypMetaStore meta, out LimitHits hits) => Build(meta, null, out hits);
+
+    /// <summary>The same list, scanned in the background: a big or slow library must not hold the window that asks. The
+    /// settings are read before this returns, so call it where they are changed (the UI thread).</summary>
+    internal static async Task<(List<Entry> Entries, LimitHits Hits)> BuildAsync(FypMetaStore meta)
+    {
+        (string, HashSet<string>)? choice = null;
+        try { choice = Choice(); }
+        catch (Exception ex) { Serilog.Log.Warning("FypAssetManifest settings read failed: {E}", ex.Message); }
+        return await Task.Run(() => (Build(meta, choice, out var hits), hits));
+    }
+
+    private static (string Root, HashSet<string> Disabled) Choice() => (CorePaths.EffectiveAssets, new HashSet<string>(
+        (CoreSettings.Current.DisabledAssetPaths ?? new()).Select(p => p.Replace('\\', '/')),
+        StringComparer.OrdinalIgnoreCase));
+
+    private static List<Entry> Build(FypMetaStore meta, (string Root, HashSet<string> Disabled)? choice, out LimitHits hits)
     {
         var entries = new List<Entry>();
         hits = new LimitHits();
         try
         {
-            var root = CorePaths.EffectiveAssets;
-            var disabled = new HashSet<string>(
-                (CoreSettings.Current.DisabledAssetPaths ?? new()).Select(p => p.Replace('\\', '/')),
-                StringComparer.OrdinalIgnoreCase);
+            var (root, disabled) = choice ?? Choice();
 
             Collect(Path.Combine(root, "videos"), root, isVideo: true, entries, disabled, hits);
             Collect(Path.Combine(root, "images"), root, isVideo: false, entries, disabled, hits);

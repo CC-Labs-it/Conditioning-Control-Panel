@@ -117,7 +117,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         try { FypOnlineCoordinator.SaveAll(); } catch (Exception ex) { Log.Debug("[Game] fyp channels save: {E}", ex.Message); }
                     };
                 }
-                var assets = FypAssets(out var hits);
+                FypInitTask = SendFypInitAsync(_fypMeta, ++_fypInitAsk);
+            }
+            catch (Exception ex) { Log.Warning("[Game] fyp: init failed: {E}", ex.Message); }
+        }
+
+        private int _fypInitAsk;   // a page that reloads during the scan gets one init, the newest
+
+        /// <summary>The library scan and the init it feeds (tests await it).</summary>
+        internal Task? FypInitTask { get; private set; }
+
+        private async Task SendFypInitAsync(FypMetaStore meta, int ask)
+        {
+            try
+            {
+                var (found, hits) = await FypAssetManifest.BuildAsync(meta);   // off this thread: a big library froze the whole app
+                if (_closing || ask != _fypInitAsk) return;
+                var assets = FypAssets(found);
                 Post(FypRules.BuildInit(CoreSettings.Current, assets, eyeControl: true, FypStatsPath,
                     hits.Any ? Loc.Get("fyp_library_limits") : null));
                 if (CoreSettings.Current.FypEyeControl) FypEyeTask = EnableFypEyes();
@@ -127,9 +143,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>The library manifest with each url on this window's asset gate (WPF's https://ccp.assets/).</summary>
-        private List<FypAssetManifest.Entry> FypAssets(out FypAssetManifest.LimitHits hits)
+        private List<FypAssetManifest.Entry> FypAssets(List<FypAssetManifest.Entry> list)
         {
-            var list = FypAssetManifest.Build(_fypMeta ??= new FypMetaStore(), out hits);
             var server = _server;
             if (server == null) return list;
             return list.Select(e => new FypAssetManifest.Entry
