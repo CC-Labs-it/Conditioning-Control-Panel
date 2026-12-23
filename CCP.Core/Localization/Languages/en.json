@@ -4330,6 +4330,7 @@
   "voice_test_companion_off_title": "Companion is off",
   "voice_test_companion_off_body": "The companion is switched off, and the voice test needs it on screen. Turn it on now?",
   "modmgr_avatar_single_hint": "This mod has one look.",
+  "modmgr_avatar_3d_hint": "Looks are for the Classic avatar. Click Classic under the tube to use them.",
   "modmgr_more": "More",
   "fold_more_options": "More options",
   "fold_fewer_options": "Fewer options",

@@ -3126,6 +3126,7 @@
   "voice_test_companion_off_title": "コンパニオンはオフです",
   "voice_test_companion_off_body": "コンパニオンがオフになっています。音声テストには画面上のコンパニオンが必要です。今すぐオンにしますか？",
   "modmgr_avatar_single_hint": "このModの見た目は1つです。",
+  "modmgr_avatar_3d_hint": "見た目はクラシックアバター用です。使うには、チューブの下の「クラシック」をクリックしてください。",
   "modmgr_more": "もっと見る",
   "fold_more_options": "その他のオプション",
   "fold_fewer_options": "オプションを閉じる",

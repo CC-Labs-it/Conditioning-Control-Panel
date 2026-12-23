@@ -3126,6 +3126,7 @@
   "voice_test_companion_off_title": "Компаньон выключен",
   "voice_test_companion_off_body": "Компаньон выключен, а для голосового теста он нужен на экране. Включить сейчас?",
   "modmgr_avatar_single_hint": "У этого мода один облик.",
+  "modmgr_avatar_3d_hint": "Облики есть только у классического аватара. Чтобы выбрать облик, нажмите «Классика» под трубкой.",
   "modmgr_more": "Ещё",
   "fold_more_options": "Больше настроек",
   "fold_fewer_options": "Меньше настроек",

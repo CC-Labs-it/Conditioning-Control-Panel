@@ -378,6 +378,52 @@ public class AvatarTubeEmoteLineTests
         finally { tube.Close(); }
     });
 
+    /// <summary>ccp-bugs #1973: the looks belong to the classic avatar, so the Look list rests with a hint while 3D plays,
+    /// and an open card follows the tube's Classic | 3D switch both ways.</summary>
+    [Fact]
+    public Task TheLookListRestsWhileThreeDPlaysAndFollowsTheSwitch() => WithEnv((service, root) =>
+    {
+        CoreMods.ActiveModIdProvider = () => BuiltInMods.InfectionControlId;
+        using var pack = Avatar3dTestPack.Build(WriteSet(root));
+        var savedLive = AvatarTubeWindow.TestLive;
+        var tube = new AvatarTubeWindow(null);
+        var card = new ConditioningControlPanel.Avalonia.Views.Controls.Companion.CompanionPickerCard();
+        var host = new Window { Width = 900, Height = 500, Content = card };
+        try
+        {
+            tube.Show();
+            AvatarTubeWindow.TestLive = tube;
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var looks = card.FindControl<ComboBox>("CmbAvatar")!;
+            var hint = card.FindControl<TextBlock>("TxtAvatarHint")!;
+            var picked = tube.CurrentAvatarSet;
+            Assert.False(tube.Plays3dAvatar);
+            Assert.True(looks.ItemCount > 1 && looks.IsEnabled);
+            Assert.False(hint.IsVisible);
+
+            PickGeneration(tube, true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tube.Plays3dAvatar);
+            Assert.False(looks.IsEnabled);
+            Assert.True(hint.IsVisible);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("modmgr_avatar_3d_hint"), hint.Text);
+            Assert.Equal(picked, (looks.SelectedItem as ComboBoxItem)?.Tag);   // the classic look is kept, only resting
+
+            PickGeneration(tube, false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(looks.IsEnabled);
+            Assert.False(hint.IsVisible);
+        }
+        finally
+        {
+            AvatarTubeWindow.TestLive = savedLive;
+            host.Close();
+            tube.Close();
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task PortraitModCanReturnToItsOriginalSkinAfterThreeD() => WithEnv(async (service, root) =>
     {
