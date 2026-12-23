@@ -30,7 +30,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         private bool _syncing;
         private bool _previewing;
         private bool _hooked;
-        private AppSettings? _watched;
+        private global::ConditioningControlPanel.Models.AppSettings? _watched;
 
         public CompanionPickerCard()
         {
@@ -336,7 +336,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         // Classic | 3D is picked on the tube's own switch or the Customise tick. Follow either one.
         private void OnSettingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName is nameof(AppSettings.AvatarGeneration) or nameof(AppSettings.Mod3dCompanion))
+            if (e.PropertyName is nameof(global::ConditioningControlPanel.Models.AppSettings.AvatarGeneration)
+                or nameof(global::ConditioningControlPanel.Models.AppSettings.Mod3dCompanion))
                 Dispatcher.UIThread.Post(() => { if (_hooked && !_previewing) Refresh(); });
         }
 
