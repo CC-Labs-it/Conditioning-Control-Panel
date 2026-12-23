@@ -155,6 +155,8 @@ public sealed class RequiredNameTests
             AccountSeed.NewV2 = () => new V2AuthService(() => s, wire);
             s.UnifiedId = "u1";
             s.UserDisplayName = missingName;
+            shell.ShowTab("discord");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             var card = shell.ProfilePage!;
             s.UnifiedId = null;
             card.DisplayOwnProfile();
@@ -178,6 +180,7 @@ public sealed class RequiredNameTests
             await ask.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal("Own Name", s.UserDisplayName);
             Assert.Equal("Own Name", card.FindControl<TextBlock>("TxtProfileViewerName")!.Text);
+            shell.UpdateLayout();
             Assert.Contains(card.FindControl<Control>("MemberPlate")!.GetVisualDescendants().OfType<TextBlock>(),
                 text => text.Text == "Own Name");
             Assert.Equal(0, wire.Checks);

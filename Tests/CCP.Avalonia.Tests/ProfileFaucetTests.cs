@@ -128,6 +128,7 @@ public sealed class ProfileFaucetTests
                 tap.BringIntoView();
                 Dispatcher.UIThread.RunJobs();
                 shell.UpdateLayout();
+                using var rendered = shell.CaptureRenderedFrame();
                 var target = tap.TranslatePoint(new Point(15, 18), shell)!.Value;
                 var hit = shell.InputHitTest(target) as Visual;
                 Assert.True(hit == tap || (hit != null && tap.IsVisualAncestorOf(hit)),
