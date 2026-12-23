@@ -97,6 +97,65 @@ public sealed class BugReportWorkflowTests
         });
     }
 
+    /// <summary>ccp-bugs #1918: with the log ticked, every key read, dumped and scrubbed all the logs again on the
+    /// UI thread. The words follow the typing; the logs are collected once.</summary>
+    [Fact]
+    public async Task TypingWithTheLogTickedCollectsTheLogsOnce_AndTheTypedWordsAreSent()
+    {
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            EnsureAvalonia();
+            int dumps = 0, tails = 0;
+            var oldDump = BugReportService.FlightRecorderDump;
+            var oldTail = BugReportService.DiagnosticTailProvider;
+            BugReportService.FlightRecorderDump = _ => dumps++;
+            BugReportService.DiagnosticTailProvider = _ => "diagnostic-snapshot-" + ++tails;
+            var handler = new RecordingHandler(_ => Task.FromResult(Response(HttpStatusCode.OK,
+                "{\"token\":\"BUG-TYPING0001\"}")));
+            var (owner, dialog, closed) = OpenDialog(new BugReportService(handler), ReportKind.Bug);
+            try
+            {
+                dialog.FindControl<CheckBox>("ChkIncludeAppLog")!.IsChecked = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(1, dumps);
+
+                var description = dialog.FindControl<TextBox>("TxtDescription")!;
+                foreach (var text in new[] { "i", "it", "it f", "it froze" })
+                {
+                    description.Text = text;
+                    Dispatcher.UIThread.RunJobs();
+                }
+                dialog.FindControl<TextBox>("TxtSteps")!.Text = "opened the settings";
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(1, dumps);
+                Assert.Equal(1, tails);
+
+                var preview = dialog.FindControl<TextBox>("TxtPreview")!;
+                await WaitUntilAsync(() => preview.Text!.Contains("it froze") && preview.Text!.Contains("opened the settings"));
+                await WaitUntilAsync(() => dialog.FindControl<Button>("BtnSend")!.IsEnabled);
+                // Sent before the preview caught up with the last key: it catches up first.
+                description.Text = "it froze again";
+                Dispatcher.UIThread.RunJobs();
+                Click(dialog, dialog.FindControl<Button>("BtnSend")!);
+                await WaitUntilAsync(() => handler.Count == 1);
+                await WaitUntilAsync(() => dialog.FindControl<Border>("SuccessPanel")!.IsVisible);
+
+                Assert.Contains("it froze again", handler.LastBody);
+                Assert.Contains("diagnostic-snapshot-1", handler.LastBody);
+                Assert.True(JsonNode.DeepEquals(JsonNode.Parse(preview.Text!), JsonNode.Parse(handler.LastBody)),
+                    "the exact preview payload must be the payload submitted");
+                Assert.Equal(1, dumps);
+            }
+            finally
+            {
+                BugReportService.FlightRecorderDump = oldDump;
+                BugReportService.DiagnosticTailProvider = oldTail;
+                Close(owner, dialog);
+                await closed;
+            }
+        });
+    }
+
     /// <summary>Audit #1289, WPF BugReportWindow.xaml.cs:87-101: a recent hang_*.txt ticks
     /// "include log" and names the freeze; a suggestion is left alone.</summary>
     [Fact]
