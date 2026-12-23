@@ -15,7 +15,8 @@ namespace ConditioningControlPanel.Services
     /// </summary>
     public static class WebcamCalibrationFit
     {
-        public const int MinSamplesPerPoint = 12;          // surviving iris samples to accept a dot (#382/#385)
+        public const int MinSamplesPerPoint = 12;          // iris samples to accept a dot (#382/#385)
+        private const int FewestKept = 8;                  // a filter that would leave fewer of a dot's samples than this gives up
         public const int GridSize = 4;                     // 4×4 = 16 points (corners + interior)
         public const double EdgeMargin = 40;               // screen edge to corner dots (DIPs)
         public const double MaxFitResidualFraction = 0.20; // fit-quality gate (#335): rms above this share of the screen
@@ -42,8 +43,40 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>Result of <see cref="Fit"/>. <see cref="Data"/> is null when no homography could be
-        /// fitted (the caller shows its error); <see cref="TooInaccurate"/> drives the redo prompt.</summary>
-        public sealed record Result(WebcamCalibrationData? Data, double RmsX, double RmsY, bool TooInaccurate);
+        /// fitted (the caller shows its error); <see cref="TooInaccurate"/> drives the redo prompt;
+        /// <see cref="Dropped"/> are the dots that did not fit the others, so the eyes were probably elsewhere.</summary>
+        public sealed record Result(WebcamCalibrationData? Data, double RmsX, double RmsY, bool TooInaccurate, IReadOnlyList<int> Dropped);
+
+        /// <summary>Where in one dot's samples the eyes came to rest: the ones before were still on their way to it
+        /// (or on the dot before). 0 when they rested all along. Four samples at a time are compared with the last four.
+        /// Jitter is measured within the fours, where one jump cannot hide, so restless eyes do not count as moving.</summary>
+        /// <param name="before">Where the eyes rested on the dot before (<see cref="RestOf"/>). While they are still there, nothing is at rest on this one.</param>
+        internal static int RestFrom(IReadOnlyList<(double X, double Y, double Yaw, double Pitch, bool HasPose)> s, (double X, double Y)? before = null)
+        {
+            const int Four = 4;
+            const double Least = .025, Jitters = 3.6;   // iris units: steady eyes jitter by about .008, neighbouring dots are .08 apart
+            if (s.Count < 2 * Four) return 0;
+            // The middle of the samples before this one, and how far they lie from it.
+            (double X, double Y, double Jitter) Fours(int end)
+            {
+                var four = s.Skip(Math.Max(0, end - Four)).Take(Math.Min(Four, end)).ToList();
+                double x = Middle(four.Select(p => p.X)), y = Middle(four.Select(p => p.Y));
+                return (x, y, Middle(four.Select(p => Apart(p.X - x, p.Y - y))));
+            }
+            var last = Fours(s.Count);
+            double far = Math.Max(Least, Jitters * Middle(Enumerable.Range(Four, s.Count - Four + 1).Select(end => Fours(end).Jitter)));
+            if (before is { } b && Apart(b.X - last.X, b.Y - last.Y) < far) return s.Count;
+            for (int end = s.Count - 1; end > 0; end--)
+                if (Fours(end) is var four && Apart(four.X - last.X, four.Y - last.Y) > far) return end;
+            return 0;
+        }
+
+        /// <summary>Where the eyes rested on a finished dot.</summary>
+        internal static (double X, double Y) RestOf(IReadOnlyList<(double X, double Y, double Yaw, double Pitch, bool HasPose)> s) =>
+            (Middle(s.Select(p => p.X)), Middle(s.Select(p => p.Y)));
+
+        private static double Middle(IEnumerable<double> v) { var o = v.OrderBy(q => q).ToArray(); return (o[(o.Length - 1) / 2] + o[o.Length / 2]) / 2; }
+        private static double Apart(double x, double y) => Math.Sqrt(x * x + y * y);
 
         /// <summary>FinalizeCalibrationAsync's maths: per-dot samples (iris + head pose at that frame) and
         /// the session's pose samples to a "SixteenPoint" calibration in DIPs of a w×h window.</summary>
@@ -76,7 +109,7 @@ namespace ConditioningControlPanel.Services
                 if (havePoseRef)
                 {
                     var f = s.Where(p => !p.HasPose || (Math.Abs(p.Yaw - meanYaw) <= tolYaw && Math.Abs(p.Pitch - meanPitch) <= tolPitch)).ToList();
-                    if (f.Count >= MinSamplesPerPoint) s = f;
+                    if (f.Count >= FewestKept) s = f;
                 }
                 var (mx, my, spread, _) = RobustPerDotMean(s);
                 srcMeans[i] = new Point2d(mx, my);
@@ -101,9 +134,10 @@ namespace ConditioningControlPanel.Services
                     homography = Enumerable.Range(0, 3).Select(r => Enumerable.Range(0, 3).Select(c => hMat.At<double>(r, c)).ToArray()).ToArray();
             }
             catch (Exception ex) { Log.Warning(ex, "WebcamCalibrationWindow: FindHomography threw"); }
-            if (homography == null) return new Result(null, double.PositiveInfinity, double.PositiveInfinity, false);
+            if (homography == null) return new Result(null, double.PositiveInfinity, double.PositiveInfinity, false, Array.Empty<int>());
 
-            var polynomial = FitCerrolazaPolynomial(srcMeans, dstPoints, dotWeights, outlierFloorDip, out double rmsX, out double rmsY);
+            var dropped = new List<int>();
+            var polynomial = FitCerrolazaPolynomial(srcMeans, dstPoints, dotWeights, outlierFloorDip, out double rmsX, out double rmsY, dropped);
             bool tooInaccurate = polynomial != null
                 && (rmsX > w * MaxFitResidualFraction || rmsY > h * MaxFitResidualFraction);
 
@@ -135,9 +169,9 @@ namespace ConditioningControlPanel.Services
                     MinX = srcMeans.Min(m => m.X), MaxX = srcMeans.Max(m => m.X),
                     MinY = srcMeans.Min(m => m.Y), MaxY = srcMeans.Max(m => m.Y),
                 },
-                AxisCorrection = BuildAxisCorrection(polynomial, srcMeans, dstPoints),
+                AxisCorrection = BuildAxisCorrection(polynomial, srcMeans, dstPoints, dropped),
             };
-            return new Result(data, rmsX, rmsY, tooInaccurate);
+            return new Result(data, rmsX, rmsY, tooInaccurate, dropped);
         }
 
         // Saccade-settle drop (first ~210ms, Salvucci & Goldberg I-DT 2000) then median ± 3·MAD/0.6745
@@ -167,7 +201,7 @@ namespace ConditioningControlPanel.Services
                 double thrX = MadCutoff * madX * MadToSigmaScale + 1e-9;
                 double thrY = MadCutoff * madY * MadToSigmaScale + 1e-9;
                 kept = trimmed.Where(p => Math.Abs(p.X - medX) <= thrX && Math.Abs(p.Y - medY) <= thrY).ToList();
-                if (kept.Count < MinSamplesPerPoint) kept = trimmed;   // never starve the fit
+                if (kept.Count < FewestKept) kept = trimmed;   // never starve the fit
             }
 
             double meanX = kept.Average(p => p.X), meanY = kept.Average(p => p.Y);
@@ -231,7 +265,7 @@ namespace ConditioningControlPanel.Services
         // the fit-quality gate fails closed.
         internal static PolynomialFitData? FitCerrolazaPolynomial(
             Point2d[] srcMeans, Point2d[] dstPoints, double[] dotWeights, double outlierFloorDip,
-            out double rmsX, out double rmsY)
+            out double rmsX, out double rmsY, List<int>? outliers = null)
         {
             rmsX = double.PositiveInfinity;
             rmsY = double.PositiveInfinity;
@@ -280,7 +314,7 @@ namespace ConditioningControlPanel.Services
                     double thr = med + 3.0 * devs[devs.Count / 2] / 0.6745;
                     var cand = mags.Where(m => m.R > thr && m.R > outlierFloorDip).OrderByDescending(m => m.R).Take(2).ToList();
                     if (cand.Count == 0) break;
-                    foreach (var c in cand) { w[c.Idx] = 0; dropped.Add(c.Idx); }
+                    foreach (var c in cand) { w[c.Idx] = 0; dropped.Add(c.Idx); outliers?.Add(c.Idx); }
                 }
 
                 double ssX = 0, ssY = 0, maxX = 0, maxY = 0;
@@ -327,8 +361,9 @@ namespace ConditioningControlPanel.Services
 
         // Piecewise-linear post-polynomial warp from the grid's own rows/columns: where the polynomial
         // put each row (column) on average vs where it is. Null when the polynomial is missing or both
-        // axes fold/crush space; a single bad axis keeps identity anchors.
-        internal static AxisCorrectionData? BuildAxisCorrection(PolynomialFitData? poly, Point2d[] srcMeans, Point2d[] dstPoints)
+        // axes fold/crush space; a single bad axis keeps identity anchors. The dots the polynomial left out (the eyes
+        // were elsewhere) say nothing here either: one of them would bend its whole row and column.
+        internal static AxisCorrectionData? BuildAxisCorrection(PolynomialFitData? poly, Point2d[] srcMeans, Point2d[] dstPoints, IReadOnlyCollection<int> dropped)
         {
             if (poly == null || poly.X.Length != 7 || poly.Y.Length != 7) return null;
             const double MinGain = 0.4, MaxGain = 3.0;
@@ -340,17 +375,12 @@ namespace ConditioningControlPanel.Services
                 var srcX = new double[n]; var dstX = new double[n];
                 for (int a = 0; a < n; a++)
                 {
-                    double projY = 0, trueY = 0, projX = 0, trueX = 0;
-                    for (int b = 0; b < n; b++)
-                    {
-                        int row = a * n + b, col = b * n + a;
-                        projY += GazeEngine.Project(bare, srcMeans[row].X, srcMeans[row].Y)!.Value.Y;
-                        trueY += dstPoints[row].Y;
-                        projX += GazeEngine.Project(bare, srcMeans[col].X, srcMeans[col].Y)!.Value.X;
-                        trueX += dstPoints[col].X;
-                    }
-                    srcY[a] = projY / n; dstY[a] = trueY / n;
-                    srcX[a] = projX / n; dstX[a] = trueX / n;
+                    var row = Enumerable.Range(0, n).Select(b => a * n + b).Except(dropped).ToList();
+                    var col = Enumerable.Range(0, n).Select(b => b * n + a).Except(dropped).ToList();
+                    srcY[a] = row.Average(i => GazeEngine.Project(bare, srcMeans[i].X, srcMeans[i].Y)!.Value.Y);
+                    dstY[a] = row.Average(i => dstPoints[i].Y);
+                    srcX[a] = col.Average(i => GazeEngine.Project(bare, srcMeans[i].X, srcMeans[i].Y)!.Value.X);
+                    dstX[a] = col.Average(i => dstPoints[i].X);
                 }
 
                 static bool Usable(double[] src, double[] dst)

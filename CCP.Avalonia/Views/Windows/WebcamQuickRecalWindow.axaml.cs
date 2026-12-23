@@ -16,8 +16,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// user stares at it, computes the mean drift from screen center and persists it as the
     /// webcam calibration's runtime offset. At runtime the offset is added after the polynomial
     /// projection so the cursor lands where the user is actually looking - no full 16-point
-    /// recalibration needed. While the remembering gaze dot is the one shown (WebcamTracker.Remembered), it
-    /// learns this look instead and the offset stays as it was.
+    /// recalibration needed. The remembering gaze dot (WebcamTracker.Remembered) always learns this look and comes to
+    /// it; while it is the one shown, the offset stays as it was.
     ///
     /// PORTED from ConditioningControlPanel/Windows/WebcamQuickRecalWindow.xaml.cs over
     /// Platform/WebcamTracker (OnGazeMove / Calibration / SetRuntimeOffset); the median maths is
@@ -82,7 +82,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             if (Tracker.Calibration == null)
             {
-                ShowError("No calibration loaded. Run the full Calibrate (16-point) flow first — quick recal only nudges an existing calibration.");
+                ShowError(NoCalibration);
                 return;
             }
             // Sample the raw projection: park the old offset, restore it unless we finish.
@@ -123,6 +123,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_collecting) _samples.Add((p.X, p.Y));
         }
 
+        private const string NoCalibration = "No calibration loaded. Run the full Calibrate (16-point) flow first — quick recal only nudges an existing calibration.";
+        private string NotEnough() => $"Didn't capture enough gaze samples ({_samples.Count}). Make sure your face is visible and try again.";
+
         private async Task RunSequenceAsync()
         {
             _dot.IsVisible = true;
@@ -140,15 +143,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             if (_samples.Count < 15)
             {
-                ShowError($"Didn't capture enough gaze samples ({_samples.Count}). Make sure your face is visible and try again.");
+                ShowError(NotEnough());
                 return;
             }
             string done;
             double now = WebcamTracker.Seconds;
-            if (Tracker.Remembered.Trusted)
+            bool its = Tracker.Remembered.Trusted, here = Tracker.Calibration?.MonitorBounds is { } on
+                && Screens.ScreenFromWindow(this)?.Bounds.Position == new global::Avalonia.PixelPoint(on.X, on.Y);   // else this dot is on another monitor than the calibration
+            bool learned = here && Tracker.PutRight(now - RestS, now, (Bounds.Width / 2, Bounds.Height / 2));
+            if (its)
             {
-                // The dot comes from the remembered eyes: they learn this look, and the calibrated way keeps the offset it had.
+                // The dot comes from the remembered eyes, which learned this look; the calibrated way keeps the offset it had.
                 Tracker.SetRuntimeOffset(_savedOffset, persist: false);
+                if (!learned)
+                {
+                    ShowError(here ? NotEnough() : NoCalibration);
+                    return;
+                }
                 done = "Done.";
             }
             else
@@ -158,8 +169,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Information("WebcamQuickRecalWindow: offset captured dx={Dx:F1} dy={Dy:F1} from {N} samples", dx, dy, _samples.Count);
                 done = $"Done. Cursor nudged by ({dx:F0}, {dy:F0}) px.";
             }
-            if (Tracker.Calibration?.MonitorBounds is { } on && Screens.ScreenFromWindow(this)?.Bounds.Position == new global::Avalonia.PixelPoint(on.X, on.Y))   // else this dot was on another monitor
-                Tracker.RememberLook(now - RestS, now, _ => (Bounds.Width / 2, Bounds.Height / 2), asked: true);
 
             _completedOk = true;
             Play("chime3.mp3", 0.55f);   // CalibrationSoundService.QuickRecalComplete

@@ -99,6 +99,13 @@ public sealed class FactoryResetSweepTests
         var move = body.IndexOf("File.Move(settingsPath, backupPath", StringComparison.Ordinal);
         var lastSweep = body.LastIndexOf("FactoryResetSweep.Delete(dir", StringComparison.Ordinal);
         Assert.True(seal >= 0 && move > seal && lastSweep > move, "seal, move aside, then sweep");
+        if (file.StartsWith("CCP.Avalonia/", StringComparison.Ordinal))
+        {
+            // The camera may be on: what the gaze dot learns after this must not land in the folder the sweep just cleaned.
+            var off = body.IndexOf("WebcamTracker.Instance.StopAsync()", StringComparison.Ordinal);
+            var forget = body.IndexOf("WebcamTracker.Instance.Remembered.Forget()", StringComparison.Ordinal);
+            Assert.True(off > move && forget > off && forget < body.IndexOf("FactoryResetSweep.Delete(dir", move, StringComparison.Ordinal), "camera off, forget, then sweep");
+        }
         // baf86f0ac: disable the window, then leave off the UI thread; never Environment.Exit on it.
         var disable = body.IndexOf("host.IsEnabled = false", StringComparison.Ordinal);
         // Row B212: the new head leaves through ExitAfterReset (UiThreadExit.Begin with the toys' last stop on both threads).

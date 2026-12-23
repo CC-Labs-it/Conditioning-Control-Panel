@@ -727,9 +727,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             Views.Overlays.GazeDebugCursor.CloseActive();
             // Detach synchronously so IsRunning flips false at once, and join the capture thread off the UI thread.
             _ = Instance.StopAsync();
-            WebcamCalibrationData.DeleteIfExists();   // WPF ClearCalibration (WebcamTrackingService.cs:1112)
-            Instance.Calibration = null;
-            Instance.Remembered.Forget();
+            // The record first: from here on nothing may be stored, whatever happens to the files.
             var s = CoreSettings.Current;
             s.WebcamConsentGiven = false;
             s.WebcamConsentVersion = "";
@@ -739,6 +737,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             s.WebcamTriggersEnabled = false;
             s.FocusGameEnabled = false;
             CoreSettings.Save();
+            WebcamCalibrationData.DeleteIfExists();   // WPF ClearCalibration (WebcamTrackingService.cs:1112)
+            Instance.Calibration = null;
+            Instance.Remembered.Forget();
         }
 
         public void Stop() => StopCore(false);
@@ -954,10 +955,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _events.Enqueue(() => OnGazeSide?.Invoke(side), nameof(OnGazeSide));
             }
             var remembered = open is { } o ? SeeRemembered(run, bgr, lm, o, at, mapped) : null;
-            if (Calibration == null) return;
-            if (remembered is { } p) EmitRememberedGaze(p.X, p.Y, DateTime.UtcNow);
-            // Known eyes that say nothing in this frame (a blink): the dot rests, it does not jump to the other way.
-            else if (mapped is { } m && (run.RememberedFailed || !Remembered.Trusted)) EmitProjectedGaze(m.X, m.Y, DateTime.UtcNow);
+            if (Calibration != null) EmitGaze(remembered: remembered, calibrated: mapped, run.RememberedFailed, DateTime.UtcNow);
+        }
+
+        /// <summary>One frame's gaze dot: the remembering way's while it is trusted, else the calibrated way's. Known
+        /// eyes that say nothing in this frame (a blink): the dot rests, it does not jump to the other way.</summary>
+        internal void EmitGaze((double X, double Y)? remembered, (double X, double Y)? calibrated, bool rememberedFailed, DateTime now)
+        {
+            if (remembered is { } r) EmitRememberedGaze(r.X, r.Y, now);
+            else if (calibrated is { } c && (rememberedFailed || !Remembered.Trusted)) EmitProjectedGaze(c.X, c.Y, now);
         }
 
         /// <summary>WPF EmitGazeEvents' final stages. Also feeds synthetic projected points in tests.</summary>
