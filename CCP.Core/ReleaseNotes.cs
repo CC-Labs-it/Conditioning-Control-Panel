@@ -4,6 +4,15 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
+            "v7.5.2 - Profile Studio\n" +
+            "\n" +
+            "- Try scenes, arrange your card and save looks in Profile Studio. When signed in, choose Share Profile on your profile to save a picture with or without your name.\n" +
+            "- The Tonight Board and Year One card fit on screens with larger Windows scaling, and photos follow their camera orientation.\n" +
+            "- Flash Images handles long GIFs and busy bursts more smoothly, and picture frames fade with the image.\n" +
+            "- Device tests respect travel limits, and switching browser videos stops the previous haptic track.\n" +
+            "- Account changes and interrupted syncs have better protection against late replies.\n" +
+            "- Linux keeps your chosen media folder and handles Brain Drain screen sharing and display placement more reliably.\n" +
+            "\n" +
             "v7.5.1 - Linux hotfix\n" +
             "\n" +
             "- Piece by Piece and the Back Room can lower their 3D resolution when frames keep taking too long. the controls stay sharp.\n" +
