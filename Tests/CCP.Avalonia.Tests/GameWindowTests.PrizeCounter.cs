@@ -676,8 +676,8 @@ public sealed partial class GameWindowTests
         shell.AvatarPulseDelay = TimeSpan.FromMilliseconds(20);
         shell.ShowTab("home");
         Dispatcher.UIThread.RunJobs();
-        var avatar = shell.ProfilePage!.ProfileHeroAvatar;
-        Assert.Equal(0, avatar.PulseStartCount);
+        var profile = shell.ProfilePage!;
+        Assert.Equal(0, profile.ProfileHeroAvatar.PulseStartCount);
 
         var w = GameWindow.LaunchPrizeCounter("wallet", "profile", _ => { })!;
         w.Posted += json => sent.Add(JObject.Parse(json));
@@ -689,13 +689,19 @@ public sealed partial class GameWindowTests
         Assert.False(w.IsVisible);
         Assert.True(shell.ProfilePage.IsVisible);
 
-        for (var until = DateTime.UtcNow.AddSeconds(2); DateTime.UtcNow < until && avatar.PulseStartCount == 0; await Task.Delay(15)) { }
+        for (var until = DateTime.UtcNow.AddSeconds(2); DateTime.UtcNow < until && shell.AvatarPulsePending; await Task.Delay(15)) { }
+        var avatar = profile.MemberPlate.Portrait;
+        Assert.NotNull(avatar);
+        Assert.True(avatar.IsEffectivelyVisible);
+        Assert.Equal(0, profile.ProfileHeroAvatar.PulseStartCount);
         Assert.Equal(1, avatar.PulseStartCount);
         Assert.True(avatar.IsPulsing);
 
         // Only pulses once (never repeats).
         await Task.Delay(60);
         Assert.Equal(1, avatar.PulseStartCount);
+        shell.StopOwnAvatarPulse();
+        Assert.False(avatar.IsPulsing);
     });
 
     /// <summary>PulseOwnAvatarSoon respects MotionLevel.Off, mid-flight Panic, hidden shell, and Window.Close().</summary>

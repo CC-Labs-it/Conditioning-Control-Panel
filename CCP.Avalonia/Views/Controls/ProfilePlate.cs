@@ -22,6 +22,7 @@ public sealed class ProfilePlate : UserControl
     internal const string AnonymousMark = "ccp.";
     private static readonly Dictionary<string, Bitmap?> Art = new(StringComparer.Ordinal);
     private readonly Canvas _surface = new() { Width = W, Height = H, ClipToBounds = true };
+    internal AdornedAvatar? Portrait { get; private set; }
     public event Action<string>? PartClicked;
 
     public ProfilePlate()
@@ -127,6 +128,8 @@ public sealed class ProfilePlate : UserControl
     internal void Compose(ProfileCosmetics c, string name, string level, IImageBrushSource? photo,
         bool compact, bool includeCharms, string? milestone = null, PixelSize? export = null)
     {
+        Portrait?.StopPulse();
+        Portrait = null;
         _surface.Children.Clear();
         var vertical = export is { } px && px.Height >= px.Width;
         var width = vertical ? 680 : W;
@@ -206,6 +209,7 @@ public sealed class ProfilePlate : UserControl
             AvatarSize = diameter, AvatarImage = picture, RingBrush = accent, RingThickness = 4,
             FrameId = c.FrameId, DecorationId = c.AvatarDeco, DecorationTransform = c.DecoTransform
         };
+        Portrait = portrait;
         portrait.PresenceDot.IsVisible = false;
         Place(portrait, left, top, diameter, diameter, "avatar");
         if (picture == null && !string.IsNullOrWhiteSpace(name))

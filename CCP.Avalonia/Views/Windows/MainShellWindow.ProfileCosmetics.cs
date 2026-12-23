@@ -261,7 +261,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     if (PlatformImpl == null || ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore || !IsVisible) return;
                     if (_profileViewingSelf && ProfilePageIfCreated is { IsVisible: true } profile)
-                        profile.ProfileHeroAvatar?.Pulse(p);
+                    {
+                        var avatar = profile.MemberPlate.Portrait ?? profile.ProfileHeroAvatar;
+                        avatar.BringIntoView();
+                        avatar.Pulse(p);
+                    }
                 }
                 catch (Exception ex) { Log.Debug("PulseOwnAvatarSoon: {E}", ex.Message); }
             };
@@ -273,6 +277,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             _avatarPulseTimer?.Stop();
             _avatarPulseTimer = null;
+            ProfilePageIfCreated?.MemberPlate.Portrait?.StopPulse();
             ProfilePageIfCreated?.ProfileHeroAvatar?.StopPulse();
         }
 
