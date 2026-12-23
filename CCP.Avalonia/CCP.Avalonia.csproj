@@ -414,6 +414,7 @@
     <Content Include="..\Assets\Pink filter.webp;..\Assets\prime subject.webp" Link="Resources\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <AvaloniaResource Include="..\Assets\logo2.png" Link="Resources\logo2.png" />
+    <AvaloniaResource Include="..\Assets\web\fuzz\assets\img\emi\sticker-smug.png" Link="Resources\emi\guide.png" />
     <Content Include="..\Assets\*.png"
              Exclude="..\Assets\logo2.png"
              Link="Resources\%(Filename)%(Extension)"

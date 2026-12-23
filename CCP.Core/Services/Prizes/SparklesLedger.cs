@@ -26,6 +26,7 @@ public enum SparkleSource
     SkillTree,
     /// <summary>Signed out: the local copy goes back to zero. Never celebrated.</summary>
     Reset,
+    Discovery,
 }
 
 /// <summary>One change to the balance: signed amount, the balance before and after, and why.</summary>

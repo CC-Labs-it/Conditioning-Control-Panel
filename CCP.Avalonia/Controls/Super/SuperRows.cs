@@ -79,6 +79,7 @@ public sealed class SuperOptionRows : StackPanel
 
     /// <summary>Runs after the rows re-read (a page dims a dependent row here).</summary>
     public event Action? Refreshed;
+    internal event Action? SliderEdited;
 
     public SuperOptionRows(SuperEffect effect, string name)
     {
@@ -207,11 +208,13 @@ public sealed class SuperOptionRows : StackPanel
         slider.ValueChanged += (_, e) =>
         {
             if (_loading) return;
+            var before = SliderEdited == null ? (double?)null : get(CoreSettings.Current);
             set(CoreSettings.Current, e.NewValue);
             CoreSettings.Save();
             dragging = smooth;
             try { Refresh(); }
             finally { dragging = false; }
+            if (before.HasValue && get(CoreSettings.Current) != before.Value) SliderEdited?.Invoke();
         };
         _refresh.Add(() =>
         {

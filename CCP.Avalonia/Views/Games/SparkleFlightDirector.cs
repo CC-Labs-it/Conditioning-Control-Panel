@@ -44,7 +44,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     {
         /// <summary>Pure: may this change fly at all?</summary>
         internal static bool ShouldFly(SparkleChange c)
-            => c.Amount != 0 && c.Source != SparkleSource.Reset && !(c.IsGain && c.Before == 0);
+            => c.Amount != 0 && c.Source != SparkleSource.Reset &&
+               (c.Source == SparkleSource.Discovery || !c.IsGain || c.Before != 0);
 
         /// <summary>A beat after the window comes to the front before owed stars leave (its own show settles).</summary>
         internal const int ReturnDelayMs = 650;

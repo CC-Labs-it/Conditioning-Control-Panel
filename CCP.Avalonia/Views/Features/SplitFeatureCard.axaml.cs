@@ -118,7 +118,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         public bool DashboardDepth
         {
             get => _dashboardDepth;
-            set { _dashboardDepth = value; if (_rootBorder != null) { ApplyHalfRestOpacity(); RefreshDepth(); } }
+            set { _dashboardDepth = value; if (_rootBorder != null) { RefreshSigns(); ApplyHalfRestOpacity(); RefreshDepth(); } }
         }
         public bool IsActiveA { get => GetValue(IsActiveAProperty); set => SetValue(IsActiveAProperty, value); }
         public bool IsActiveB { get => GetValue(IsActiveBProperty); set => SetValue(IsActiveBProperty, value); }
@@ -131,6 +131,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private readonly Border _rootBorder, _halfHostA, _halfHostB, _titlePillA, _titlePillB, _rimLight;
         private readonly Grid _contentRoot;
+        private NeonTile? _neonA, _neonB;
         private readonly Path _hoverWashA, _hoverWashB, _peekScrimA, _peekScrimB, _seamLine, _activeRingA, _activeRingB;
         private readonly TextBlock _txtTitleA, _txtTitleB;
         private readonly Border _activeGlow;   // the GlowLayer sibling (CardGlow)
@@ -204,6 +205,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _contentRoot.SizeChanged += (_, _) =>
             {
                 UpdateRoundedClip(); RebuildGeometry();
+                PositionHelp();
                 CapGrownTitle(_txtTitleA, _halfHover == true);   // WPF OnContentSizeChanged (SplitFeatureCard.xaml.cs:320-323)
                 CapGrownTitle(_txtTitleB, _halfHover == false);
             };
@@ -229,6 +231,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             };
             Loaded += (_, _) =>
             {
+                RefreshSigns();
                 // Improvement over WPF: the breath parks while a hidden tab holds the tile.
                 _visibilityWatch = EffectiveVisibility.Watch(this, ApplyActiveState);
                 HookWindow(TopLevel.GetTopLevel(this) as Window);
@@ -270,7 +273,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private void OnHostWindowProperty(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property == Window.WindowStateProperty) ApplyActiveState();
+            // Activated fires before IsActive becomes true, including when a guide dialog closes.
+            if (e.Property == Window.WindowStateProperty || e.Property == WindowBase.IsActiveProperty) ApplyActiveState();
         }
 
         private void RefreshHelp()
@@ -305,6 +309,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         /// <summary>An OFF half rests dim unless the pointer has committed a non-dashboard card to it.</summary>
         private void ApplyHalfRestOpacity(bool snapMute = false)
         {
+            _neonA?.Light(IsActiveA);
+            _neonB?.Light(IsActiveB);
+            _neonA?.Hover(_halfHover == true && AmbientAllowed);
+            _neonB?.Hover(_halfHover == false && AmbientAllowed);
+            if (_neonA != null) _neonA.Opacity = IsActiveA ? 1 : .79;
+            if (_neonB != null) _neonB.Opacity = IsActiveB ? 1 : .79;
             _halfHostA.Opacity = IsActiveA || (!DashboardDepth && _halfHover == true) ? 1.0 : InactiveHalfOpacity;
             _halfHostB.Opacity = IsActiveB || (!DashboardDepth && _halfHover == false) ? 1.0 : InactiveHalfOpacity;
             ApplyHalfMute(snapMute);
@@ -352,15 +362,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             base.OnPropertyChanged(change);
             if (_rootBorder is null) return; // fired before the XAML loaded
-            if (change.Property == TitleAProperty) _txtTitleA.Text = TitleA ?? "";
+            if (change.Property == TitleAProperty)
+            {
+                _txtTitleA.Text = TitleA ?? "";
+                CapGrownTitle(_txtTitleA, _halfHover == true);
+            }
             else if (change.Property == TitleBProperty) _txtTitleB.Text = TitleB ?? "";
-            else if (change.Property == IconAProperty) ApplyIcon(_halfHostA, _mute[0], IconA);
-            else if (change.Property == IconBProperty) ApplyIcon(_halfHostB, _mute[1], IconB);
+            else if (change.Property == IconAProperty) { ApplyIcon(_halfHostA, _mute[0], IconA); RefreshSigns(); }
+            else if (change.Property == IconBProperty) { ApplyIcon(_halfHostB, _mute[1], IconB); RefreshSigns(); }
             else if (change.Property == IsActiveAProperty || change.Property == IsActiveBProperty) ApplyActiveState();
             else if (change.Property == HelpSectionIdAProperty || change.Property == HelpSectionIdBProperty) RefreshHelp();
             else if (change.Property == SplitProgressProperty) RebuildGeometry();
             else if (change.Property == IsVisibleProperty && !IsVisible)
             { _pressedHalf = null; ResetSplit(); RefreshDepth(); }
+        }
+
+        private void RefreshSigns()
+        {
+            NeonTile.Apply(ref _neonA, _halfHostA, DashboardDepth && IconA != null ? Name : null, 1);
+            NeonTile.Apply(ref _neonB, _halfHostB, DashboardDepth && IconB != null ? Name : null, -1);
+            PositionHelp();
+            if (IsLoaded)
+            {
+                ApplyHalfRestOpacity();
+                RebuildGeometry();
+            }
+        }
+
+        // Keep help at the outside edge, clear of the glass on the resting diagonal.
+        private void PositionHelp()
+        {
+            double offset = Math.Max(32, _contentRoot.Bounds.Height * .555);
+            _btnHelpA.Margin = new Thickness(8, _neonA == null ? 32 : offset, 0, 0);
+            _btnHelpB.Margin = new Thickness(0, 0, 8, _neonB == null ? 32 : offset);
         }
 
         private static void ApplyIcon(Border host, Border mute, IImageBrushSource? src)
@@ -401,6 +435,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             double w = _contentRoot.Bounds.Width, h = _contentRoot.Bounds.Height;
             if (w <= 0 || h <= 0) return;
             double k = SplitProgress;
+            double opening = (k - SplitRest) / (SplitFillA - SplitRest);
+            _neonA?.Sweep(opening);
+            _neonB?.Sweep(opening);
 
             var regionA = RegionGeometry(true, k, w, h, 0);
             var regionB = RegionGeometry(false, k, w, h, 0);
@@ -658,6 +695,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // ellipsis where the seam would cut it.
             double w = _contentRoot.Bounds.Width;
             bool halfA = ReferenceEquals(text, _txtTitleA);
+            if (halfA && Name is ("ComboVideoBubble" or "ComboSpiralPink") && w > 0 && _contentRoot.Bounds.Height > 0)
+            {
+                // Fit the two words between the star and the diagonal, including longer translations.
+                double inset = _cornerA == null ? 8 : 26;
+                _titlePillA.Margin = new Thickness(inset, 5, 0, 0);
+                _titlePillA.Padding = new Thickness(2, 0);
+                text.TextWrapping = TextWrapping.Wrap;
+                text.TextAlignment = TextAlignment.Center;
+                text.MaxLines = 2;
+                text.LineHeight = 11.5;
+                text.MaxWidth = Math.Max(40, grown
+                    ? (w - inset - 6) / TitleExpandedScale - 4
+                    : w * (1 - 28 / _contentRoot.Bounds.Height) - inset - 8);
+                var face = new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch);
+                double longest = 1;
+                foreach (string word in (text.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    longest = Math.Max(longest, new FormattedText(word, System.Globalization.CultureInfo.CurrentUICulture,
+                        text.FlowDirection, face, 11, Brushes.White).Width);
+                text.FontSize = Math.Clamp(11 * (text.MaxWidth - 1) / longest, 9, 11);
+                return;
+            }
             double corner = (halfA ? _cornerA : _cornerB) != null ? CornerInset - 8 : 0;
             text.MaxWidth = grown && w > 0
                 ? Math.Max(40, (w - TitlePillChrome - corner) / TitleExpandedScale)
@@ -730,6 +788,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _breath = new BeatLoop(this, t =>
             {
                 double k = BeatLoop.Breath(t, ActiveBreathSeconds);
+                if (a) _neonA?.IlluminateAt(t);
+                if (b) _neonB?.IlluminateAt(t);
                 double ring = ActiveRingMinOpacity + (ActiveRingMaxOpacity - ActiveRingMinOpacity) * k;
                 _activeGlow.Opacity = glow ? ActiveGlowMinOpacity + (ActiveGlowMaxOpacity - ActiveGlowMinOpacity) * k : 0;
                 if (a) _activeRingA.Opacity = ring;
