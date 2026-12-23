@@ -23,7 +23,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>Webcam slice 5: the 16-point calibration over Core WebcamCalibrationFit, fed synthetic iris
 /// vectors on a tracker whose frame source is blank (never a camera).</summary>
-public sealed class WebcamCalibrationTests
+public sealed partial class WebcamCalibrationTests
 {
     /// <summary>A plausible eye: iris vector roughly linear in screen position with a mild bend.</summary>
     private static (double X, double Y) Iris(double x, double y, int k = 0)
