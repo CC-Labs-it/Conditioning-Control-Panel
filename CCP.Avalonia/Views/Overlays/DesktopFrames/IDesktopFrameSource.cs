@@ -2,6 +2,9 @@ using Avalonia;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
+/// <summary>What the first-frame watchdog knows about one requested display.</summary>
+internal enum FrameStart { Waiting, Granted, Unshared, Failed }
+
 /// <summary>
 /// Where Brain Drain's desktop frames come from on a head without the Windows GDI shrink: one small, opaque,
 /// UNBLURRED BGRA picture of a monitor with this app's own overlays left out (WPF <c>BrainDrainCapturePump</c>'s
@@ -24,6 +27,15 @@ internal interface IDesktopFrameSource
     /// <summary>True while frames are on their way but not here yet (the portal's share dialog is open): the drain's
     /// first-frame watchdog waits instead of telling the player capture failed.</summary>
     bool Pending => false;
+
+    /// <summary>A frame from another display cannot satisfy this monitor's startup check.</summary>
+    FrameStart Startup(PixelRect monitor) => Pending ? FrameStart.Waiting : FrameStart.Granted;
+
+    /// <summary>An explicit retry after a failed capture may need a different set of shared screens.</summary>
+    void RetryCapture(bool chooseScreens) { }
+
+    /// <summary>Withdraw a pending request and stop sharing when the effect is no longer wanted.</summary>
+    void StopCapture() { }
 
     /// <summary>The blurred frame the drain host now shows on <paramref name="monitor"/> (the pump's output). A source
     /// whose frames include our own host (the Wayland stream) takes it back out; X11 never sees the host.</summary>

@@ -13,6 +13,7 @@ using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Services.Super;
 using ConditioningControlPanel.Services.UI;
 using Xunit;
 using Deeper = ConditioningControlPanel.Models.Deeper;
@@ -32,7 +33,7 @@ public sealed class BrainDrainMeltWiringTests
     private sealed record State(bool Enabled, int Strength, bool Melt, bool Dual, int Global, bool Perf, bool AutoPerf, bool Gentle, bool High,
         Func<bool> Engine, Func<bool> Blur, Func<bool> UserUp, Func<MotionLevel> Motion, Func<Window?> HostProvider);
 
-    private static Task Run(Func<Window, List<BrainDrainCapturePump>, Task> test) => AvaloniaTestDispatcher.RunAsync(async () =>
+    private static Task Run(Func<Window, List<BrainDrainCapturePump>, Task> test, bool useSource = false) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
@@ -63,14 +64,15 @@ public sealed class BrainDrainMeltWiringTests
             BrainDrainOverlay.Prepare = _ => true; BrainDrainOverlay.Capture = (_, _) => true;
             BrainDrainOverlay.Alpha = (w, a) => w.Opacity = a;
             BrainDrainOverlay.Screens = _ => new[] { (new PixelRect(0, 0, 800, 600), 1.0, true), (new PixelRect(800, 0, 800, 600), 1.0, false) };
-            BrainDrainOverlay.CreatePump = (b, interval, look) => { var p = new BrainDrainCapturePump(() => null, interval, look.Downscale, look.Melt); pumps.Add(p); return p; };
+            if (!useSource)
+                BrainDrainOverlay.CreatePump = (b, interval, look) => { var p = new BrainDrainCapturePump(() => null, interval, look.Downscale, look.Melt); pumps.Add(p); return p; };
             BrainDrainOverlay.OwnWindows = () => new[] { owner };
             BrainDrainOverlay.Raise = _ => { }; BrainDrainOverlay.Below = (_, _) => { };
             BrainDrainOverlay.InvalidateFrame = _ => { };
             // The stub pumps are a desktop that gives frames (Windows, or Linux with a frame source). Unstubbed, a Linux
             // runner (no X11 composer, no portal) reads FramesAvailable false and every Reconcile tore the hosts down as
             // after a cancelled share dialog (BrainDrainOverlay.cs:367), so each run bounced on the Linux shard only.
-            BrainDrainOverlay.FramesAvailable = () => true;
+            if (!useSource) BrainDrainOverlay.FramesAvailable = () => true;
             BrainDrainOverlay.PrepareInput = _ => true;
             BrainDrainOverlay.Unmanage = (_, _) => true;   // no X server to take override-redirect on a runner
             BubblePayloadHost.HostProvider = () => owner;
@@ -101,6 +103,167 @@ public sealed class BrainDrainMeltWiringTests
         while (!done() && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); await Task.Delay(15); }
         Dispatcher.UIThread.RunJobs();
     }
+
+    private sealed class PartialShare : IDesktopFrameSource
+    {
+        public string Name => "portal";
+        public bool Usable { get; set; } = true;
+        public FrameStart Left = FrameStart.Waiting;
+        public readonly List<bool> Retries = new();
+        public int Stops;
+        public void StopCapture() => Stops++;
+        public FrameStart Startup(PixelRect monitor) => monitor.X == 0 ? Left : FrameStart.Granted;
+        public void RetryCapture(bool chooseScreens) => Retries.Add(chooseScreens);
+        public BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale) =>
+            monitor.X == 1920 ? new BrainDrainCapturePump.Frame(32, 18, new byte[32 * 18 * 4]) : null;
+    }
+
+    [Theory]
+    [InlineData(true, true, true, true, false)]
+    [InlineData(true, true, true, false, false)]
+    [InlineData(false, true, true, false, false)]
+    [InlineData(false, false, true, true, false)]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(true, true, true, false, true)]
+    public Task Wayland_first_frame_is_checked_per_display_and_retries_only_on_a_switch(
+        bool melt, bool mismatch, bool nativeBlur, bool primaryOnly, bool rejectNative) => Run(async (owner, _) =>
+    {
+        var savedDesktop = (DesktopFrames.OnWindows, DesktopFrames.GetEnv, DesktopFrames.Factory);
+        var savedHooks = (BrainDrainOverlay.KwinBlurAvailable, BrainDrainOverlay.UndertowNeedsFrames);
+        try
+        {
+            DesktopFrames.Reset();
+            DesktopFrames.OnWindows = () => false;
+            DesktopFrames.GetEnv = name => name == "XDG_SESSION_TYPE" ? "wayland" : null;
+            var source = new PartialShare();
+            DesktopFrames.Factory = _ => source;
+            BrainDrainOverlay.KwinBlurAvailable = () => nativeBlur;
+            BrainDrainOverlay.UndertowNeedsFrames = () => SuperAccess.IsSwitchedOn(SuperEffect.Undertow);
+            BrainDrainOverlay.Screens = _ => new[] {
+                (new PixelRect(0, 0, 1920, 1080), 1.0, true),
+                (new PixelRect(1920, 0, 1920, 1080), 1.0, false) };
+            var settings = CoreSettings.Current;
+            settings.UnifiedOverlayHost = true;
+            settings.BrainDrainMeltEnabled = melt;
+            if (primaryOnly) settings.GlobalTargetMonitor = 0;
+            int targets = primaryOnly ? 1 : 2;
+            SuperAccess.Set(SuperEffect.Undertow, !melt);
+            BrainDrainOverlay.Start(owner);
+            var left = Assert.IsType<UndertowCanvas>(BrainDrainOverlay.Active[0].Content);
+            if (!primaryOnly)
+            {
+                var right = Assert.IsType<UndertowCanvas>(BrainDrainOverlay.Active[1].Content);
+                await Until(() => { BrainDrainOverlay.PresentFrames(); return right.FirstFrameByte() != null; });
+                Assert.NotNull(right.FirstFrameByte());
+            }
+            Assert.Null(left.FirstFrameByte());
+            BrainDrainOverlay.CheckFirstFrames();
+            Assert.Equal(DateTime.MinValue, BrainDrainOverlay.LastNoticeUtc);
+            Assert.Equal(targets, BrainDrainOverlay.Canvases.Count());
+
+            source.Left = mismatch ? FrameStart.Unshared : FrameStart.Failed;
+            if (rejectNative) BrainDrainOverlay.Prepare = w => BrainDrainOverlay.TargetBounds(w).X != 0;
+            BrainDrainOverlay.CheckFirstFrames();
+            Assert.True(BrainDrainOverlay.LastNoticeUtc > DateTime.MinValue);
+            if (rejectNative)
+            {
+                Assert.Empty(BrainDrainOverlay.Active);
+                BrainDrainOverlay.Reconcile();
+                BrainDrainOverlay.Prepare = _ => true;
+            }
+            Assert.Equal(nativeBlur && !rejectNative ? targets : targets - 1, BrainDrainOverlay.Active.Count);
+            if (nativeBlur && !rejectNative) Assert.Null(BrainDrainOverlay.Active[0].Content);
+            if (!primaryOnly)
+            {
+                var survivor = Assert.Single(BrainDrainOverlay.Canvases);
+                Assert.Same(survivor, BrainDrainOverlay.Active[^1].Content);
+                Assert.Equal(1920, BrainDrainOverlay.TargetBounds(BrainDrainOverlay.Active[^1]).X);
+                await Until(() => { BrainDrainOverlay.PresentFrames(); return survivor.FirstFrameByte() != null; });
+                Assert.NotNull(survivor.FirstFrameByte());
+            }
+            BrainDrainOverlay.CheckFirstFrames();
+            BrainDrainOverlay.Reconcile();
+            settings.BrainDrainMeltEnabled = melt;
+            SuperAccess.Set(SuperEffect.Creep, false);
+            Assert.Empty(source.Retries);
+            Assert.Equal(targets - 1, BrainDrainOverlay.Canvases.Count());
+
+            if (melt)
+            {
+                settings.BrainDrainMeltEnabled = false;
+                settings.BrainDrainMeltEnabled = true;
+            }
+            else
+            {
+                SuperAccess.Set(SuperEffect.Undertow, false);
+                SuperAccess.Set(SuperEffect.Undertow, true);
+            }
+            BrainDrainOverlay.Reconcile();
+            Assert.Equal(mismatch, Assert.Single(source.Retries));
+            Assert.Equal(targets, BrainDrainOverlay.Canvases.Count());
+
+            if (nativeBlur)
+            {
+                source.Usable = false;
+                BrainDrainOverlay.LastNoticeUtc = DateTime.MinValue;
+                BrainDrainOverlay.CheckFirstFrames();
+                settings.BrainDrainMeltEnabled = false;
+                settings.BrainDrainMeltEnabled = true;
+                SuperAccess.Set(SuperEffect.Undertow, false);
+                SuperAccess.Set(SuperEffect.Undertow, true);
+                Assert.Single(source.Retries);
+                Assert.Equal(DateTime.MinValue, BrainDrainOverlay.LastNoticeUtc);
+                Assert.Empty(BrainDrainOverlay.Canvases);
+                Assert.Equal(targets, BrainDrainOverlay.Active.Count);
+            }
+        }
+        finally
+        {
+            BrainDrainOverlay.CloseAll();
+            DesktopFrames.Reset();
+            (DesktopFrames.OnWindows, DesktopFrames.GetEnv, DesktopFrames.Factory) = savedDesktop;
+            (BrainDrainOverlay.KwinBlurAvailable, BrainDrainOverlay.UndertowNeedsFrames) = savedHooks;
+        }
+    }, useSource: true);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Pending_share_survives_host_rebuild_but_stops_on_panic_or_blur_opt_out(bool panic)
+        => Run((owner, _) =>
+    {
+        var savedDesktop = (DesktopFrames.OnWindows, DesktopFrames.GetEnv, DesktopFrames.Factory);
+        var kwin = BrainDrainOverlay.KwinBlurAvailable;
+        try
+        {
+            DesktopFrames.Reset();
+            DesktopFrames.OnWindows = () => false;
+            DesktopFrames.GetEnv = name => name == "XDG_SESSION_TYPE" ? "wayland" : null;
+            var source = new PartialShare();
+            DesktopFrames.Factory = _ => source;
+            BrainDrainOverlay.KwinBlurAvailable = () => true;
+            CoreSettings.Current.UnifiedOverlayHost = true;
+            CoreSettings.Current.GlobalTargetMonitor = 0;
+            BrainDrainOverlay.Start(owner);
+            BrainDrainOverlay.RecreateHosts();
+            BrainDrainOverlay.CheckFirstFrames();
+            Assert.Single(BrainDrainOverlay.Canvases);
+            Assert.Equal(0, source.Stops);
+            if (panic) BrainDrainOverlay.CloseAll();
+            else CoreSettings.Current.BrainDrainDisableVisualBlur = true;
+            BrainDrainOverlay.Reconcile();
+            Assert.Equal(1, source.Stops);
+            Assert.Empty(BrainDrainOverlay.Active);
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            BrainDrainOverlay.CloseAll();
+            DesktopFrames.Reset();
+            (DesktopFrames.OnWindows, DesktopFrames.GetEnv, DesktopFrames.Factory) = savedDesktop;
+            BrainDrainOverlay.KwinBlurAvailable = kwin;
+        }
+    }, useSource: true);
 
     [Fact]
     public Task MeltingSwitchSetsThePumpsAndALiveFlipBouncesTheDrain() => Run((owner, pumps) =>

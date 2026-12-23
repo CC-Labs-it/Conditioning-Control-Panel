@@ -37,10 +37,13 @@ internal static class BrainDrainOverlay
     private static long _lastUndertowStep;
     private static BeatLoop? FrameBeat;
     private static readonly DispatcherTimer FirstFrameWatchdog = new() { Interval = TimeSpan.FromSeconds(3) };
-    private static bool _receivedFrame;
+    private static readonly HashSet<PixelRect> ReceivedFrames = new();
+    private static readonly Dictionary<PixelRect, FrameStart> PortalFallbacks = new();
+    private static IDesktopFrameSource? _portalSource;
+    private static bool _meltEnabled, _undertowEnabled;
     internal static DateTime LastNoticeUtc = DateTime.MinValue;
     private static long _frameStart;
-    private static void NotifyNoFrames(string cause, bool shareDependent = false)
+    private static void NotifyNoFrames(string cause, bool shareDependent = false, bool shareMismatch = false)
     {
         Serilog.Log.Information("Brain Drain: no frames after {Seconds:F2}s ({Cause})",
             System.Diagnostics.Stopwatch.GetElapsedTime(_frameStart).TotalSeconds, cause);
@@ -49,7 +52,8 @@ internal static class BrainDrainOverlay
         var now = DateTime.UtcNow;
         if (now - LastNoticeUtc < TimeSpan.FromMinutes(5)) return;
         LastNoticeUtc = now;
-        App.Notifications.Show(Loc.Get("brain_drain_capture_failed"), NotificationType.Warning, TimeSpan.FromSeconds(12));
+        App.Notifications.Show(Loc.Get(shareMismatch ? "brain_drain_share_mismatch" : "brain_drain_capture_failed"),
+            NotificationType.Warning, TimeSpan.FromSeconds(12));
     }
     /// <summary>The run's fixed look handed to a pump: the tier's downscale and the melt flag.</summary>
     /// <param name="NoiseShort">The melt's noise cell basis: the run's first monitor's capture short edge (WPF slots[0]).</param>
@@ -87,7 +91,7 @@ internal static class BrainDrainOverlay
     internal static bool PreferKwinBlur(FrameSession session, bool melt, Func<bool> nativeAvailable, Func<bool> undertowNeedsFrames)
         => session == FrameSession.Wayland && !melt && nativeAvailable() && !undertowNeedsFrames();
     private static bool? _runUseFrames;
-    private static bool ActiveUseFrames => _runUseFrames ?? FramesAvailable();
+    private static bool ActiveUseFrames(Window w) => (_runUseFrames ?? FramesAvailable()) && !PortalFallbacks.ContainsKey(TargetBounds(w));
     private static Window? _owner;
     private static AppSettings? _settings;
     private static SettingsService? _service;
@@ -95,7 +99,7 @@ internal static class BrainDrainOverlay
     private static bool _blurUnavailableLogged;
     private static DateTime _retryAfterUtc = DateTime.MinValue; private static int _retrySeconds = 5;
     private static readonly DispatcherTimer Timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private static readonly Func<Window, bool> DefaultPrepare = w => ActiveUseFrames
+    private static readonly Func<Window, bool> DefaultPrepare = w => ActiveUseFrames(w)
         ? X11Overlay.SetClickThrough(w, true)
             && (DesktopFrames.OnWindows() || w.ActualTransparencyLevel != WindowTransparencyLevel.None)
             && DesktopFrames.Adopt(w)
@@ -140,7 +144,7 @@ internal static class BrainDrainOverlay
     /// and WPF's drain sits over the whole host. The X11 composer leaves every ccp-overlay window out of the frames.
     /// The KWin blur fallback keeps its managed window, which KWin's blur-behind decorates.</summary>
     internal static Func<Window, PixelRect, bool> Unmanage = (w, bounds) =>
-        DesktopFrames.OnWindows() || !ActiveUseFrames || X11Overlay.SetOverrideRedirect(w, bounds);
+        DesktopFrames.OnWindows() || !ActiveUseFrames(w) || X11Overlay.SetOverrideRedirect(w, bounds);
     internal static Action<Window> Raise = w => X11Overlay.Raise(w);
     internal static Action<Window, Window> Below = (w, a) => X11Overlay.InsertBelow(w, a);
     /// <summary>WPF ReassertOne PinBelowVideo: directly under the video on the drain's own monitor.</summary>
@@ -216,13 +220,57 @@ internal static class BrainDrainOverlay
     static BrainDrainOverlay()
     {
         Timer.Tick += (_, _) => Reconcile();
-        FirstFrameWatchdog.Tick += (_, _) => {
-            FirstFrameWatchdog.Stop();
-            if (Frames.Count > 0 && !_receivedFrame && DesktopFrames.Pending()) { FirstFrameWatchdog.Start(); return; }   // the share dialog is open
-            if (Frames.Count > 0 && !_receivedFrame) NotifyNoFrames("first frame timeout", shareDependent: true);
-        };
-
+        FirstFrameWatchdog.Tick += (_, _) => CheckFirstFrames();
     }
+
+    internal static void CheckFirstFrames()
+    {
+        FirstFrameWatchdog.Stop();
+        if (Frames.Count == 0 || _fadingOut) return;
+        if (DesktopFrames.Session != FrameSession.Wayland || DesktopFrames.Source is not { } source)
+        {
+            if (ReceivedFrames.Count == 0) NotifyNoFrames("first frame timeout", shareDependent: true);
+            return;
+        }
+        if (!source.Usable) { Reconcile(); return; }
+        // A busy UI thread can delay the presentation beat past the watchdog tick.
+        PresentFrames();
+        bool fallback = false, mismatch = false, waiting = false;
+        foreach (var state in Frames.Values)
+        {
+            if (ReceivedFrames.Contains(state.Bounds)) continue;
+            var status = source.Startup(state.Bounds);
+            if (status == FrameStart.Waiting) { waiting = true; continue; }
+            Serilog.Log.Information("Brain Drain: first frame missing on target {Bounds}, portal status {Status}", state.Bounds, status);
+            PortalFallbacks[state.Bounds] = status;
+            mismatch |= status == FrameStart.Unshared;
+            fallback = true;
+        }
+        if (fallback)
+        {
+            NotifyNoFrames(mismatch ? "requested monitor not shared" : "first frame timeout", shareDependent: true, shareMismatch: mismatch);
+            RecreateHosts();
+        }
+        else if (waiting) FirstFrameWatchdog.Start();
+    }
+
+    private static void RetryPortal()
+    {
+        DesktopFrames.RetryMissingPortal();
+        if (PortalFallbacks.Count == 0 || DesktopFrames.Source is not { Usable: true } source) return;
+        // Retire any surviving pumps as well. A new selection can revoke a previously shared display.
+        TearDownHosts();
+        source.RetryCapture(PortalFallbacks.ContainsValue(FrameStart.Unshared));
+        PortalFallbacks.Clear();
+        _retryAfterUtc = DateTime.MinValue;
+    }
+
+    private static void StopPortal()
+    {
+        _portalSource?.StopCapture();
+        _portalSource = null;
+    }
+
     internal static void Start(Window owner)
     {
         if (!CoreSession.IsEngineRunning && App.Sessions?.IsRunning != true || App.Sessions?.IsPaused == true)
@@ -243,8 +291,18 @@ internal static class BrainDrainOverlay
             if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(AppSettings.AllowOverlayCapture)) { _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5; }
             if (CoreSettings.Current.BrainDrainDisableVisualBlur && BubblePayloadHost.MeltActive)
                 BubblePayloadHost.StopMelt();
-            if (e.PropertyName == nameof(AppSettings.BrainDrainMeltEnabled) && CoreSettings.Current.BrainDrainMeltEnabled)
-                DesktopFrames.RetryMissingPortal();
+            if (e.PropertyName == nameof(AppSettings.BrainDrainMeltEnabled))
+            {
+                bool enabled = CoreSettings.Current.BrainDrainMeltEnabled;
+                if (enabled && !_meltEnabled) RetryPortal();
+                _meltEnabled = enabled;
+            }
+            if (e.PropertyName == nameof(AppSettings.SuperModes))
+            {
+                bool enabled = SuperAccess.IsSwitchedOn(SuperEffect.Undertow);
+                if (enabled && !_undertowEnabled) RetryPortal();
+                _undertowEnabled = enabled;
+            }
             Reconcile();
         }
         if (Dispatcher.UIThread.CheckAccess()) Apply(); else Dispatcher.UIThread.Post(Apply);
@@ -404,9 +462,12 @@ internal static class BrainDrainOverlay
         {
             if (_settings != null) _settings.PropertyChanged -= Changed;
             _settings = s; s.PropertyChanged += Changed;
+            _meltEnabled = s.BrainDrainMeltEnabled;
+            _undertowEnabled = SuperAccess.IsSwitchedOn(SuperEffect.Undertow);
         }
         if (s.BrainDrainDisableVisualBlur)
         {
+            StopPortal();
             if (Hosts.Count > 0 || _fadingOut) EndRun();
             if (BubblePayloadHost.MeltActive) BubblePayloadHost.StopMelt();
             _blurUnavailableLogged = false; _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5;
@@ -419,7 +480,7 @@ internal static class BrainDrainOverlay
         // replacement, a failed host awaiting retry or a change made during a timed hold.
         if (!LentActive && _runMelt is { } previous && previous != s.BrainDrainMeltEnabled)
         {
-            EndRun();
+            EndRun(keepShare: true);   // The next look may still need the same pending grant.
             _retryAfterUtc = DateTime.MinValue;
             _retrySeconds = 5;
         }
@@ -436,7 +497,7 @@ internal static class BrainDrainOverlay
             {
                 _blurUnavailableLogged = true;
                 Serilog.Log.Information("Brain Drain: compositor blur unavailable on this desktop; skipped");
-                NotifyNoFrames("compositor blur unavailable");   // the old failure path's rate-limited toast, so the switch is not silently dead
+                NotifyNoFrames("compositor blur unavailable", shareDependent: true);
             }
             return;
         }
@@ -461,21 +522,33 @@ internal static class BrainDrainOverlay
         bool preferKwin = !_nativeBlurFailed && ReferenceEquals(FramesAvailable, DefaultFramesAvailable)
             && PreferKwinBlur(DesktopFrames.Session, look.Melt, NativeAvailable, UndertowNeedsFrames);
         bool useFrames = !preferKwin && FramesAvailable();
+        var source = useFrames && DesktopFrames.Session == FrameSession.Wayland ? DesktopFrames.Source : null;
+        if (!ReferenceEquals(_portalSource, source)) { StopPortal(); _portalSource = source; }
+        var portal = source as PortalFrameSource;
+        bool topologyChanged = portal?.SetMonitors(screens.Select(sc => sc.Bounds)) == true;
+        if (useFrames && PortalFallbacks.Count != 0 && (_nativeBlurFailed || !NativeAvailable()))
+        {
+            // No compositor blur on this desktop. Keep the granted monitors and close the empty hosts.
+            targets = targets.Where(t => !PortalFallbacks.ContainsKey(t.Bounds)).ToArray();
+            if (targets.Length == 0) { if (Hosts.Count > 0) TearDownHosts(); return; }
+        }
         // WPF OverlayService.cs:2985-3023: retain full physical bounds and scaling.
-        if (Hosts.Count != targets.Length || _runUseFrames != useFrames || Hosts.Where((w, i) => i < targets.Length && (!Equals(w.Tag, targets[i]) || w.Position != targets[i].Bounds.Position)).Any())
+        if (topologyChanged || Hosts.Count != targets.Length || _runUseFrames != useFrames || Hosts.Where((w, i) => i < targets.Length && (!Equals(w.Tag, targets[i]) || w.Position != targets[i].Bounds.Position)).Any())
         {
             TearDownHosts(); _retryAfterUtc = utcNow.AddSeconds(_retrySeconds); _retrySeconds = Math.Min(_retrySeconds * 2, 60); // WPF :3803-3810,3858-3872.
             _runUseFrames = useFrames;
-            if (useFrames && !DesktopFrames.OnWindows() && DesktopFrames.Source is PortalFrameSource portal)
-                portal.SetMonitors(screens.Select(sc => sc.Bounds));
+            if (portal != null)
+                Serilog.Log.Information("Brain Drain: ScreenCast targets [{Targets}], displays [{Displays}]",
+                    string.Join(", ", targets.Select(t => t.Bounds)), string.Join(", ", screens.Select(sc => sc.Bounds)));
             foreach (var screen in targets)
             {
                 var b = screen.Bounds; var scale = screen.Scaling > 0 ? screen.Scaling : 1;
+                bool captureFrames = useFrames && !PortalFallbacks.ContainsKey(b);
                 // WPF OverlayService.cs:2786-2830: passive per-screen, transparent, click-through.
                 var w = new Window { SystemDecorations = WindowDecorations.None, ShowInTaskbar = false,
                     ShowActivated = false, Focusable = false, IsHitTestVisible = false, CanResize = false,
                     Topmost = true, Background = Brushes.Transparent,
-                    TransparencyLevelHint = useFrames ? new[] { WindowTransparencyLevel.Transparent }
+                    TransparencyLevelHint = captureFrames ? new[] { WindowTransparencyLevel.Transparent }
                         : new[] { WindowTransparencyLevel.Blur, WindowTransparencyLevel.Transparent },
                     Tag = screen, Position = b.Position, Width = b.Width / scale, Height = b.Height / scale };
                 try
@@ -485,11 +558,16 @@ internal static class BrainDrainOverlay
                         w.Show();
                         bool protectedWindow = Capture(w, affinity);
                         bool prepared = protectedWindow && Prepare(w);
-                        if (protectedWindow && !prepared && preferKwin) _nativeBlurFailed = true;
+                        if (protectedWindow && !prepared && !captureFrames)
+                        {
+                            _nativeBlurFailed = true;
+                            // Rebuild only the working captures before the portal idles out.
+                            if (useFrames) _retryAfterUtc = DateTime.MinValue;
+                        }
                         if (prepared)
                         {
                             Hosts.Add(w);
-                            var pump = useFrames ? CreatePump(b, interval, look) : null;
+                            var pump = captureFrames ? CreatePump(b, interval, look) : null;
                             if (pump != null)
                             {
                                 var canvas = new UndertowCanvas(b, scale);
@@ -504,7 +582,7 @@ internal static class BrainDrainOverlay
                 }
                 catch { w.Close(); TearDownHosts(); return; }
             }
-            if (look.Melt && Frames.Count < targets.Length)
+            if (look.Melt && Frames.Count < targets.Length && PortalFallbacks.Count == 0)
                 NotifyNoFrames("Melting needs desktop frames, falling back to plain blur", shareDependent: true);
             AnnounceShowing();
             if (fresh && Hosts.Count > 0)
@@ -593,6 +671,7 @@ internal static class BrainDrainOverlay
     /// goes at once. Panic and every hard stop use <see cref="CloseAll"/>, which never fades.</summary>
     private static void BeginFadeOut()
     {
+        StopPortal();
         if (Hosts.Count == 0 || !Services.Safety.GentleVisuals.On) { EndRun(); return; }
         if (_fadingOut) return;
         _fadingOut = true;
@@ -671,7 +750,6 @@ internal static class BrainDrainOverlay
         {
             var state = Frames[w]; var frame = state.Pump.Take();
             if (frame == null) continue;
-            _receivedFrame = true;
             try
             {
                 // The pump's buffer goes back to its pool, so the canvas gets its own copy (premultiplied BGRA, as the pump
@@ -682,6 +760,7 @@ internal static class BrainDrainOverlay
                 // What this host now draws (blurred and melted): the Wayland stream sees it and takes it back out.
                 if (!DesktopFrames.OnWindows()) DesktopFrames.Source?.Shown(state.Bounds, frame);
                 state.Canvas.SetFrame(image);
+                ReceivedFrames.Add(state.Bounds);
                 fresh.Add(state.Canvas);
             }
             finally { frame.Dispose(); }
@@ -750,8 +829,9 @@ internal static class BrainDrainOverlay
         return UndertowOverlay.Step(dt, width);
     }
     /// <summary>The run is over: hosts close and the next drain picks its own variant.</summary>
-    private static void EndRun()
+    private static void EndRun(bool keepShare = false)
     {
+        if (!keepShare) StopPortal();
         if (Hosts.Count > 0 || !BubblePayloadHost.MeltActive) NoteEmiOff();
         TearDownHosts();
         _runMelt = null; _runOnStage = null; _runUseFrames = null; _nativeBlurFailed = false; _rampIntensity = null; _sustained = false;
@@ -761,7 +841,7 @@ internal static class BrainDrainOverlay
     /// <summary>Close the hosts only (a monitor change rebuilds them inside the same run).</summary>
     private static void TearDownHosts()
     {
-        FirstFrameWatchdog.Stop(); _receivedFrame = false;
+        FirstFrameWatchdog.Stop(); ReceivedFrames.Clear();
         FrameBeat?.Stop(); FrameBeat = null;
         StopLensClock();
         StopFadeBeat();   // its owner is one of the hosts closing here
@@ -799,6 +879,7 @@ internal static class BrainDrainOverlay
         if (_service != null) _service.CurrentReplaced -= SettingsReplaced;
         if (_owner != null) _owner.Closed -= OwnerClosed;
         _settings = null; _service = null; _owner = null;
+        PortalFallbacks.Clear();
         EndRun();
     }
 }

@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using Tmds.DBus.Protocol;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -229,6 +232,92 @@ public sealed class DesktopFramesTests
     }
 
     // ---- the Wayland ScreenCast source ----
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, "replacement")]
+    [InlineData(true, "replacement")]
+    public void Fresh_selection_supersedes_the_stale_grant_even_if_storage_fails(bool denyWrite, string? next)
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "previous");
+            bool deny = false;
+            var grant = new PortalFrameSource.RestoreGrant(() => deny ? throw new IOException("test") : path);
+            Assert.Equal("previous", grant.Read(false));
+            Assert.Null(grant.Read(true));
+            Assert.Throws<OperationCanceledException>(() => grant.Accept("late", new CancellationToken(true)));
+            Assert.Equal("previous", File.ReadAllText(path));
+            deny = denyWrite;
+            grant.Accept(next, CancellationToken.None);
+            deny = false;
+            Assert.Equal(next, grant.Read(false));
+            Assert.Equal(denyWrite ? "previous" : next, File.Exists(path) ? File.ReadAllText(path) : null);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void A_partial_grant_never_fills_an_unshared_or_stale_target()
+    {
+        var left = (0, 0, 1920, 1080);
+        var right = (1920, 0, 1920, 1080);
+        var all = new[] { left, right };
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(new[] { right }, left, all));
+        Assert.Equal(0, DesktopFrameRules.MatchStream(new[] { right }, right, all));
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(new[] { right }, right, new[] { left }));
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(new[] { right }, left, new[] { left }));
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(all, left, new[] { left }));
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(new[] { left, left }, right, all));
+
+        var third = (3840, 0, 1920, 1080);
+        // The first two 1920-wide displays at 2x put the third at logical x=1920.
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(new[] { right }, right, new[] { left, right, third }));
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(new[] { right }, third, new[] { left, right, third }));
+        var ambiguous = new[] { (1400, 0, 1920, 1080) };
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(ambiguous, right, new[] { left, right, third }));
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(ambiguous, third, new[] { left, right, third }));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Full_rows_and_columns_follow_display_order_across_scale_changes(int alignment)
+    {
+        int offset = 180 * alignment;
+        var physical = new[] { (0, offset, 1920, 1080), (1920, offset, 1920, 1080), (3840, 0, 2560, 1440), (6400, 0, 2560, 1440) };
+        var logical = new[] { (5120, offset, 1280, 720), (3840, offset, 1280, 720), (1920, 0, 1920, 1080), (0, 0, 1920, 1080) };
+        for (int axis = 0; axis < 2; axis++)
+        {
+            for (int i = 0; i < physical.Length; i++)
+                Assert.Equal(3 - i, DesktopFrameRules.MatchStream(logical, physical[i], physical));
+            physical = physical.Select(m => (m.Item2, m.Item1, m.Item4, m.Item3)).ToArray();
+            logical = logical.Select(m => (m.Item2, m.Item1, m.Item4, m.Item3)).ToArray();
+        }
+    }
+
+    [Fact]
+    public void A_portal_stream_without_a_position_does_not_claim_the_origin_monitor()
+    {
+        var results = new Dictionary<string, VariantValue>
+        {
+            ["streams"] = new Array<Struct<uint, Dict<string, VariantValue>>>(new[]
+            {
+                Struct.Create(7u, new Dict<string, VariantValue>
+                {
+                    ["size"] = VariantValue.Variant(VariantValue.Struct(1920, 1080)),
+                }),
+            }).AsVariantValue(),
+        };
+        var stream = Assert.Single(PortalFrameSource.Streams(results));
+        Assert.Equal(1920, stream.Rect.W);
+        var left = (0, 0, 1920, 1080);
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(new[] { stream.Rect }, left, new[] { left, (1920, 0, 1920, 1080) }));
+        Assert.Equal(0, DesktopFrameRules.MatchStream(new[] { stream.Rect }, left, new[] { left }));
+    }
 
     [Fact]
     public void Unblend_leaves_the_undertow_lens_alone()
