@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
@@ -191,41 +192,68 @@ internal static class DesktopFrameRules
 
     /// <summary>
     /// Which ScreenCast stream shows <paramref name="monitor"/>: the portal reports stream positions in its own
-    /// (logical) pixels, Avalonia the monitors in device pixels. When all monitors are shared, each is placed
-    /// 1-to-1 by its normalised centre inside the union of its own set. When only a subset of monitors was
+    /// (logical) pixels, Avalonia the monitors in device pixels. Complete rows and columns are matched in order,
+    /// other full layouts by mutually nearest normalised centres. When only a subset of monitors was
     /// shared, streams are matched 1-to-1 only to monitors whose geometry corresponds; unshared monitors
     /// return -1 so one monitor's stream is never painted onto another monitor.
     /// </summary>
     internal static int MatchStream(IReadOnlyList<(int X, int Y, int W, int H)> streams, (int X, int Y, int W, int H) monitor,
         IReadOnlyList<(int X, int Y, int W, int H)> monitors)
     {
-        if (streams.Count == 0) return -1;
-        var set = new List<(int X, int Y, int W, int H)>(monitors.Count + 1);
+        if (streams.Count == 0 || streams.Count > monitors.Count) return -1;
         int monitorIdx = -1;
         for (int i = 0; i < monitors.Count; i++)
-        {
             if (monitors[i] == monitor) monitorIdx = i;
-            set.Add(monitors[i]);
+        if (monitorIdx < 0) return -1;
+        if (monitors.Count == 1)
+        {
+            var only = streams[0];
+            return only.X == int.MinValue || (only.X == monitor.X && only.Y == monitor.Y) ? 0 : -1;
         }
-        if (monitorIdx < 0) { monitorIdx = set.Count; set.Add(monitor); }
-        if (set.Count == 1) return streams.Count == 1 ? 0 : NearestByCentre(streams, monitor, set);
+        // Position is optional in the portal result. Never interpret an omitted origin as (0,0).
+        foreach (var s in streams)
+            if (s.X == int.MinValue || s.Y == int.MinValue || s.W <= 0 || s.H <= 0) return -1;
 
-        if (streams.Count < set.Count)
-            return MatchPartialStreams(streams, set, monitorIdx);
+        if (streams.Count < monitors.Count)
+            return MatchPartialStreams(streams, monitors, monitorIdx);
 
-        // All monitors (or more streams than monitors) are present: assign 1-to-1 by normalised centre.
-        var pairs = new List<(double Cost, int Stream, int Monitor)>(streams.Count * set.Count);
+        // A row or column preserves order even if per-display scaling moves centres past a neighbour.
+        bool row = InLine(monitors, true) && InLine(streams, true);
+        if (row || InLine(monitors, false) && InLine(streams, false))
+        {
+            int Axis((int X, int Y, int W, int H) r) => row ? r.X : r.Y;
+            int rank = monitors.Count(m => Axis(m) < Axis(monitor));
+            return Enumerable.Range(0, streams.Count).OrderBy(i => Axis(streams[i])).ElementAt(rank);
+        }
+        // All monitors are present. Only use an unambiguous match in both directions.
+        var pairs = new List<(double Cost, int Stream, int Monitor)>(streams.Count * monitors.Count);
         for (int s = 0; s < streams.Count; s++)
         {
             var (sx, sy) = NormalisedCentre(streams[s], streams);
-            for (int m = 0; m < set.Count; m++)
+            for (int m = 0; m < monitors.Count; m++)
             {
-                var (mx, my) = NormalisedCentre(set[m], set);
+                var (mx, my) = NormalisedCentre(monitors[m], monitors);
                 double d = (sx - mx) * (sx - mx) + (sy - my) * (sy - my);
                 pairs.Add((d, s, m));
             }
         }
-        return AssignOneToOne(pairs, streams.Count, set.Count, monitorIdx);
+        return UniqueMatch(pairs, monitorIdx);
+    }
+
+    private static bool InLine(IReadOnlyList<(int X, int Y, int W, int H)> displays, bool horizontal)
+    {
+        // Bottom, centre and top alignment all preserve order. Require a common cross-section
+        // perpendicular to the ordered axis, and disjoint intervals along that axis.
+        long end = long.MinValue, startAcross = long.MinValue, endAcross = long.MaxValue;
+        foreach (var d in displays.OrderBy(d => horizontal ? d.X : d.Y))
+        {
+            long start = horizontal ? d.X : d.Y;
+            if (start < end) return false;
+            end = start + (horizontal ? d.W : d.H);
+            startAcross = Math.Max(startAcross, horizontal ? d.Y : d.X);
+            endAcross = Math.Min(endAcross, horizontal ? (long)d.Y + d.H : (long)d.X + d.W);
+        }
+        return startAcross < endAcross;
     }
 
     private static (double X, double Y) NormalisedCentre((int X, int Y, int W, int H) r, IReadOnlyList<(int X, int Y, int W, int H)> set)
@@ -236,28 +264,9 @@ internal static class DesktopFrameRules
         return ((r.X + r.W / 2.0 - l) / w, (r.Y + r.H / 2.0 - t) / h);
     }
 
-    private static int NearestByCentre(IReadOnlyList<(int X, int Y, int W, int H)> streams, (int X, int Y, int W, int H) monitor,
-        IReadOnlyList<(int X, int Y, int W, int H)> set)
-    {
-        var (mx, my) = NormalisedCentre(monitor, set);
-        int best = 0;
-        double bestD = double.MaxValue;
-        for (int i = 0; i < streams.Count; i++)
-        {
-            var (sx, sy) = NormalisedCentre(streams[i], streams);
-            double d = (sx - mx) * (sx - mx) + (sy - my) * (sy - my);
-            if (d < bestD) { bestD = d; best = i; }
-        }
-        return best;
-    }
-
     private static int MatchPartialStreams(IReadOnlyList<(int X, int Y, int W, int H)> streams,
         IReadOnlyList<(int X, int Y, int W, int H)> set, int monitorIdx)
     {
-        int l = int.MaxValue, t = int.MaxValue, rr = int.MinValue, b = int.MinValue;
-        foreach (var m in set) { l = Math.Min(l, m.X); t = Math.Min(t, m.Y); rr = Math.Max(rr, m.X + m.W); b = Math.Max(b, m.Y + m.H); }
-        double unionW = Math.Max(1, rr - l), unionH = Math.Max(1, b - t);
-
         var pairs = new List<(double Cost, int Stream, int Monitor)>();
         for (int si = 0; si < streams.Count; si++)
         {
@@ -271,37 +280,29 @@ internal static class DesktopFrameRules
                 if (sx < 0.25 || sx > 4.5 || sy < 0.25 || sy > 4.5) continue;
                 if (Math.Abs(sx - sy) / Math.Max(sx, sy) > 0.12) continue;
 
-                double cost;
-                if (s == m) cost = 0;
-                else if (s.X == m.X && s.Y == m.Y) cost = 0.001 + 0.01 * (Math.Abs(sx - 1) + Math.Abs(sy - 1));
-                else
-                {
-                    bool sameSideX = (s.X == 0 && m.X == 0) || (s.X > 0 && m.X > 0) || (s.X < 0 && m.X < 0);
-                    bool sameSideY = (s.Y == 0 && m.Y == 0) || (s.Y > 0 && m.Y > 0) || (s.Y < 0 && m.Y < 0);
-                    if (!sameSideX || !sameSideY) continue;
-                    double dx = (s.X - m.X) / unionW, dy = (s.Y - m.Y) / unionH;
-                    cost = Math.Sqrt(dx * dx + dy * dy) + 0.25 * (Math.Abs(sx - 1) + Math.Abs(sy - 1));
-                    if (cost >= 2.0) continue;
-                }
-                pairs.Add((cost, si, mi));
+                if (Math.Sign(s.X) != Math.Sign(m.X) || Math.Sign(s.Y) != Math.Sign(m.Y)) continue;
+                // Scaling the preceding displays can put a third display at the second display's
+                // physical origin. Treat every plausible origin as an equal candidate. A logical
+                // offset beyond the physical extent cannot be explained by downscaling.
+                if (Math.Abs((long)s.X) > Math.Abs((long)m.X) + 1 ||
+                    Math.Abs((long)s.Y) > Math.Abs((long)m.Y) + 1) continue;
+                pairs.Add((0, si, mi));
             }
         }
-        return AssignOneToOne(pairs, streams.Count, set.Count, monitorIdx);
+        return UniqueMatch(pairs, monitorIdx);
     }
 
-    private static int AssignOneToOne(List<(double Cost, int Stream, int Monitor)> pairs, int streamCount, int monitorCount, int targetMonitor)
+    private static int UniqueMatch(List<(double Cost, int Stream, int Monitor)> pairs, int targetMonitor)
     {
-        pairs.Sort((a, b) => a.Cost.CompareTo(b.Cost));
-        var usedStream = new bool[streamCount];
-        var usedMonitor = new bool[monitorCount];
-        foreach (var (_, s, m) in pairs)
-        {
-            if (usedStream[s] || usedMonitor[m]) continue;
-            usedStream[s] = true;
-            usedMonitor[m] = true;
-            if (m == targetMonitor) return s;
-        }
-        return -1;
+        int best = -1;
+        for (int i = 0; i < pairs.Count; i++)
+            if (pairs[i].Monitor == targetMonitor && (best < 0 || pairs[i].Cost < pairs[best].Cost)) best = i;
+        if (best < 0) return -1;
+        var match = pairs[best];
+        for (int i = 0; i < pairs.Count; i++)
+            if (i != best && pairs[i].Cost <= match.Cost &&
+                (pairs[i].Monitor == match.Monitor || pairs[i].Stream == match.Stream)) return -1;
+        return match.Stream;
     }
 
     /// <summary>A box shrink of a full-size BGRx frame to 1/ds (the GDI HALFTONE average), for the portal stream.</summary>
