@@ -73,7 +73,7 @@ namespace ConditioningControlPanel.Services.Vr
                 }
                 await EvaluateBridgeAsync(repost: true).ConfigureAwait(false);
             }
-            catch (Exception ex) { Log.Debug("[VR bridge] beat failed: {E}", ex.Message); }
+            catch (Exception ex) { Log.Information("[VR bridge] beat failed: {Kind}", ex.GetType().Name); }
             finally { Interlocked.Exchange(ref _bridgeTicking, 0); }
         }
 
@@ -100,7 +100,7 @@ namespace ConditioningControlPanel.Services.Vr
                 if (repost) await PostBridgeAsync(link).ConfigureAwait(false);
                 else await PostBridgeIfNewAsync(link).ConfigureAwait(false);
             }
-            catch (Exception ex) { Log.Debug("[VR bridge] evaluate failed: {E}", ex.Message); }
+            catch (Exception ex) { Log.Information("[VR bridge] evaluate failed: {Kind}", ex.GetType().Name); }
         }
 
         /// <summary>Closes the bridge and tells the website so, while the account is still known (the credential is
@@ -121,7 +121,7 @@ namespace ConditioningControlPanel.Services.Vr
             if (post == null) return;
             var left = wait - (DateTime.UtcNow - started);
             try { post.Wait(left > TimeSpan.FromMilliseconds(300) ? left : TimeSpan.FromMilliseconds(300)); }
-            catch (Exception ex) { Log.Debug("[VR bridge] exit post: {E}", ex.Message); }
+            catch (Exception ex) { Log.Information("[VR bridge] exit post failed: {Kind}", ex.GetType().Name); }
         }
 
         private Task PostBridgeIfNewAsync(VrBridgeLink link) =>

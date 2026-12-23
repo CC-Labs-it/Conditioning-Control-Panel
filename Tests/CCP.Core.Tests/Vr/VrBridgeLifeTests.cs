@@ -259,4 +259,28 @@ public class VrBridgeLifeTests
         Assert.DoesNotContain(rig.Site.BridgePosts(), p => p?.Type == JTokenType.Null);
     }
 
+    private sealed class Sink : Serilog.Core.ILogEventSink
+    {
+        public readonly List<string> Lines = new();
+        public void Emit(Serilog.Events.LogEvent e) { lock (Lines) Lines.Add(e.RenderMessage()); }
+    }
+
+    /// <summary>A member's log keeps Information and up. A failed beat shows there as the kind of failure only: the
+    /// message can carry the PC's address or the bridge's token.</summary>
+    [Fact]
+    public async Task A_failed_beat_reaches_a_members_log_without_an_address_or_a_token()
+    {
+        var rig = new Rig();
+        rig.Vr.PrimeProbe = () => throw new InvalidOperationException("https://192.168.1.20:47820/ tok1-secret");
+        var sink = new Sink();
+        var old = Serilog.Log.Logger;
+        Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Information().WriteTo.Sink(sink).CreateLogger();
+        try { await rig.Vr.TickBridgeAsync(); }
+        finally { Serilog.Log.Logger = old; }
+        string[] lines;
+        lock (sink.Lines) lines = sink.Lines.ToArray();
+        var line = Assert.Single(lines, l => l.Contains("[VR bridge] beat failed", StringComparison.Ordinal));
+        Assert.Contains(nameof(InvalidOperationException), line);
+        Assert.DoesNotContain(lines, l => l.Contains("192.168", StringComparison.Ordinal) || l.Contains("tok1", StringComparison.Ordinal));
+    }
 }
