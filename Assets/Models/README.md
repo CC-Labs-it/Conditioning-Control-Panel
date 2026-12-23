@@ -32,6 +32,12 @@ anchor-centers math is a port of `_ssd_generate_anchors` from
 strides [8, 16, 16, 16], interpolated_scale_aspect_ratio = 1.0). The
 generator script is `tools/generate-blazeface-anchors.py`.
 
+The gaze dot also lays a standard face over the 468 landmarks to find out where the
+head is. Its points (`CCP.Core/Services/Webcam/StandardFace.cs`) are MediaPipe's
+canonical face model, `canonical_face_model.obj` from
+[`google-ai-edge/mediapipe`](https://github.com/google-ai-edge/mediapipe), rounded to
+whole numbers (Copyright The MediaPipe Authors, Apache License 2.0).
+
 ## Pipeline contract
 
 | Stage | Input | Output |
