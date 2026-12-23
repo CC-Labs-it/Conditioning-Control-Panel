@@ -17,6 +17,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.JustDrop;
 using ConditioningControlPanel.Services.Launcher;
 using ConditioningControlPanel.Services.Prizes;
 using Serilog;
@@ -152,6 +153,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _statusTimer.Tick += (_, _) => { RefreshStatus(); RefreshStats(); RefreshSpReadout(); };
             CoreMods.ModChanged += OnModChanged;
             PrizeGrants.GrantsChanged += OnGrantsChanged;
+            JustDropService.AvailabilityChanged += OnJustDropAvailabilityChanged;
             Closed += (_, _) =>
             {
                 if (ReferenceEquals(_window, this)) _window = null;
@@ -162,6 +164,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _lobby?.Dispose();
                 CoreMods.ModChanged -= OnModChanged;
                 PrizeGrants.GrantsChanged -= OnGrantsChanged;
+                JustDropService.AvailabilityChanged -= OnJustDropAvailabilityChanged;
                 UnhookEngine();
                 UnhookPanel();
             };
@@ -699,6 +702,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF RefreshTiles: redraw when Core's LauncherTileRefresh says the event changed a tile.</summary>
         private void OnGrantsChanged() => Dispatcher.UIThread.Post(() => RefreshTiles(LauncherTileTrigger.GrantsChanged));
+
+        /// <summary>ccp-bugs #2005: the server says about nine seconds after launch whether Just Drop is open, so a
+        /// launcher already on screen kept counting four tools. Its card lives on the Tools door only.</summary>
+        private void OnJustDropAvailabilityChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+        {
+            // Hidden, or a page swap under way: the next show and the swap's own end rebuild the column.
+            if (!IsVisible || _doorSwapping || _door == LauncherDoor.Games) return;
+            try
+            {
+                BuildTiles();
+                StartEntrance();
+            }
+            catch (Exception ex) { Log.Warning(ex, "[Launcher] tool refresh failed"); }
+        });
 
         internal void RefreshTiles(LauncherTileTrigger trigger)
         {
