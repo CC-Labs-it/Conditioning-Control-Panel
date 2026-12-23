@@ -8,6 +8,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using LibVLCSharp.Shared;
+using SkiaSharp;
 
 namespace ConditioningControlPanel.Avalonia.Platform
 {
@@ -25,15 +26,23 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private readonly Action<WriteableBitmap> _bitmapChanged;
         private readonly Action _frame;
         private readonly int _decodeWidth;
+        private readonly PixelSize _largest;
         private IntPtr _buffer;
         private int _width, _height, _blitQueued, _frames;
+        private int _shownWidth, _shownHeight;   // the bitmap's size: the buffer's, unless Display corrected it
         private bool _freed, _detached;
+        // Decoder thread only: the size VLC offered while the track's own size was not known yet.
+        private (uint Width, uint Height)? _unshaped;
         private readonly Action _blit;
 
         /// <param name="bitmapChanged">UI thread: a new bitmap (first frame or a size change) to show.</param>
         /// <param name="frame">UI thread: the bitmap holds a new frame (invalidate what shows it).</param>
-        public VlcFrameSink(MediaPlayer player, Func<Media?> media, Action<WriteableBitmap> bitmapChanged, Action frame, int decodeWidth = 0)
+        /// <param name="largest">The most screen pixels the whole picture can ever take, or default for no limit
+        /// (<see cref="Within"/>).</param>
+        public VlcFrameSink(MediaPlayer player, Func<Media?> media, Action<WriteableBitmap> bitmapChanged, Action frame, int decodeWidth = 0,
+            PixelSize largest = default)
         {
+            _largest = largest;
             _media = media;
             _bitmapChanged = bitmapChanged;
             _frame = frame;
@@ -57,21 +66,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
             Marshal.Copy(new[] { (byte)'R', (byte)'V', (byte)'3', (byte)'2' }, 0, chroma, 4);
             // VLC offers padded decoder dimensions (320x240 arrives as 320x258) and scales into
             // whatever we answer, so answer the track's display size to keep the aspect ratio.
-            foreach (var t in _media()?.Tracks ?? Array.Empty<MediaTrack>())
-            {
-                if (t.TrackType != TrackType.Video || t.Data.Video.Width == 0 || t.Data.Video.Height == 0) continue;
-                var v = t.Data.Video;
-                width = v.SarNum > 0 && v.SarDen > 0 ? v.Width * v.SarNum / v.SarDen : v.Width;
-                height = v.Height;
-                break;
-            }
+            // Streams without a size header (.ts, .mpg, .ogv) report it only after this call returns: Display corrects those.
+            var display = DisplaySize(width, height);
+            _unshaped = display == null ? (width, height) : null;
+            if (display is { } d) (width, height) = d;
             // WPF MainWindow.Assets.cs:921 requests 100 px thumbnails off-thread. Ask VLC's
             // scaler for that size before allocating/copying a frame; normal playback is unchanged.
-            if (_decodeWidth > 0)
-            {
-                height = Math.Max(1, (uint)((ulong)height * (uint)_decodeWidth / Math.Max(1u, width)));
-                width = (uint)_decodeWidth;
-            }
+            (width, height) = Shrink(width, height);
             pitches = width * 4;
             lines = height;
             lock (_lock)
@@ -81,8 +82,43 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _buffer = Marshal.AllocHGlobal((int)(pitches * lines));
                 _width = (int)width;
                 _height = (int)height;
+                (_shownWidth, _shownHeight) = (_width, _height);
             }
             return 1;
+        }
+
+        private (uint Width, uint Height) Shrink(uint width, uint height) => _decodeWidth <= 0 ? Within(_largest, width, height)
+            : ((uint)_decodeWidth, Math.Max(1, (uint)((ulong)height * (uint)_decodeWidth / Math.Max(1u, width))));
+
+        /// <summary>The frame size for a picture that is only ever shown inside <paramref name="largest"/>. Every frame is
+        /// copied whole on the UI thread and uploaded whole, so four floating 1080p clips moved about 1 GB a second there
+        /// for windows that show a ninth of it (ccp-bugs #1979). VLC's scaler does it on its own thread instead, and the
+        /// screen gets the same number of pixels. A small gain is not worth leaving VLC's faster unscaled path.</summary>
+        internal static (uint Width, uint Height) Within(PixelSize largest, uint width, uint height)
+        {
+            if (largest.Width <= 0 || largest.Height <= 0 || width == 0 || height == 0) return (width, height);
+            var factor = Math.Min((double)largest.Width / width, (double)largest.Height / height);
+            return factor >= 0.9 ? (width, height) : (Even(width * factor), Even(height * factor));
+
+            static uint Even(double v) => Math.Max(2u, (uint)Math.Round(v / 2) * 2u);
+        }
+
+        /// <summary>The video track's display size (pixel shape and rotation applied), or null while the track has
+        /// no size or still describes the picture from before a resolution change.</summary>
+        private (uint Width, uint Height)? DisplaySize(uint offeredWidth, uint offeredHeight)
+        {
+            foreach (var t in _media()?.Tracks ?? Array.Empty<MediaTrack>())
+            {
+                if (t.TrackType != TrackType.Video || t.Data.Video.Width == 0 || t.Data.Video.Height == 0) continue;
+                var v = t.Data.Video;
+                var turned = v.Orientation >= VideoOrientation.LeftTop;   // the 90 and 270 degree half of the enum
+                var (codedWidth, codedHeight) = turned ? (v.Height, v.Width) : (v.Width, v.Height);
+                // Decoder padding only ever adds, and less than 128 px.
+                if (offeredWidth - codedWidth >= 128 || offeredHeight - codedHeight >= 128) continue;
+                var shaped = v.SarNum > 0 && v.SarDen > 0 ? (uint)Math.Max(1, (ulong)v.Width * v.SarNum / v.SarDen) : v.Width;
+                return turned ? (v.Height, shaped) : (shaped, v.Height);
+            }
+            return null;
         }
 
         private IntPtr LockPicture(IntPtr opaque, IntPtr planes)
@@ -93,6 +129,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private void Display(IntPtr opaque, IntPtr picture)
         {
+            // VLC keeps writing the size Format answered; Blit scales it to the right shape.
+            if (_unshaped is { } offered && DisplaySize(offered.Width, offered.Height) is { } d)
+            {
+                _unshaped = null;
+                var (w, h) = Shrink(d.Width, d.Height);
+                lock (_lock) (_shownWidth, _shownHeight) = ((int)w, (int)h);
+            }
             // One pending blit at a time: a slow UI thread drops frames rather than queueing them.
             if (Interlocked.Exchange(ref _blitQueued, 1) == 0)
                 Dispatcher.UIThread.Post(_blit, DispatcherPriority.Render);
@@ -105,17 +148,23 @@ namespace ConditioningControlPanel.Avalonia.Platform
             lock (_lock)
             {
                 if (_buffer == IntPtr.Zero) return;
-                if (Bitmap == null || Bitmap.PixelSize.Width != _width || Bitmap.PixelSize.Height != _height)
+                if (Bitmap == null || Bitmap.PixelSize.Width != _shownWidth || Bitmap.PixelSize.Height != _shownHeight)
                 {
                     Bitmap?.Dispose();
-                    Bitmap = new WriteableBitmap(new PixelSize(_width, _height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+                    Bitmap = new WriteableBitmap(new PixelSize(_shownWidth, _shownHeight), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
                     _bitmapChanged(Bitmap);
                 }
                 using var fb = Bitmap.Lock();
                 var rowBytes = _width * 4;
+                if (_shownWidth != _width || _shownHeight != _height)
+                {
+                    using var from = new SKPixmap(new SKImageInfo(_width, _height, SKColorType.Bgra8888, SKAlphaType.Opaque), _buffer, rowBytes);
+                    using var to = new SKPixmap(new SKImageInfo(_shownWidth, _shownHeight, SKColorType.Bgra8888, SKAlphaType.Opaque), fb.Address, fb.RowBytes);
+                    from.ScalePixels(to, new SKSamplingOptions(SKFilterMode.Linear));
+                }
                 // One native-to-native copy per row (no managed staging row). Refs from raw
                 // addresses so no unsafe context is needed.
-                for (var y = 0; y < _height; y++)
+                else for (var y = 0; y < _height; y++)
                     Unsafe.CopyBlockUnaligned(ref At(fb.Address + y * fb.RowBytes), ref At(_buffer + y * rowBytes), (uint)rowBytes);
             }
             if (Interlocked.Increment(ref _frames) >= 2) _secondFrame.TrySetResult();

@@ -6,7 +6,7 @@ const script = source.slice(source.indexOf('"""') + 3, source.lastIndexOf('"""')
 function page(play = () => Promise.resolve(), primary = true, paused = false, strict = false, mediaSession = undefined, blurBackground = false, onDraw = null, rate = 1, fadeMs = 0, extra = {}) {
   let now = 0, nextId = 0, rateAtSrc;
   const timers = new Map(), messages = [], listeners = new Map(), mediaHandlers = new Map(), draws = [], fills = [];
-  const video = { paused: false, ended: false, currentTime: 0, duration: 20, readyState: 0, videoWidth: 0, videoHeight: 0, _src: '', loads: 0, play, pause() { this.paused = true; }, removeAttribute(name) { this[name] = ''; }, load() { this.loads++; },
+  const video = { paused: false, ended: false, currentTime: 0, duration: 20, readyState: 0, videoWidth: 640, videoHeight: 360, _src: '', loads: 0, play, pause() { this.paused = true; }, removeAttribute(name) { this[name] = ''; }, load() { this.loads++; },
     set src(u) { this._src = u; rateAtSrc = { defaultPlaybackRate: this.defaultPlaybackRate, playbackRate: this.playbackRate }; },
     get src() { return this._src; } };
   const frames = new Map();

@@ -19,7 +19,9 @@ public class UiThreadStackCaptureTests
     public void LinuxNamesWhyThereIsNoStack()
     {
         if (OperatingSystem.IsWindows()) Assert.Skip("Linux line; Windows captures the stack");
-        Assert.Equal(UiThreadStacks.LinuxUnavailable, UiThreadStacks.CaptureWithBudget(1, 90_000));
+        var text = UiThreadStacks.CaptureWithBudget(1, 90_000);
+        Assert.StartsWith(UiThreadStacks.LinuxUnavailable, text);
+        Assert.Contains(" threads in all", text);   // the kernel's account of the threads stands in for the stack
     }
 
     [Fact]

@@ -71,7 +71,7 @@ internal sealed class GazeDebugCursor : Window
             Tracker.StateChanged -= StateChanged;
             FaceLost();
             _stackingClock.Stop();
-            if (Active == this) Active = null;
+            if (Active == this) { Active = null; HangContext.Leave("gazeDebugCursor"); }
         };
     }
 
@@ -126,6 +126,7 @@ internal sealed class GazeDebugCursor : Window
         Tracker.OnGazeMove += w.Move;
         Tracker.OnFaceLost += w.FaceLost;
         Tracker.StateChanged += w.StateChanged;
+        HangContext.Enter("gazeDebugCursor");
     }
 
     /// <summary>WPF SystemParameters.VirtualScreen*: the bounding box of every monitor, in desktop pixels.</summary>

@@ -20,6 +20,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     {
         private readonly BugReportService _service;
         private readonly DispatcherTimer _enableTimer;
+        /// <summary>Shows the typed words in the preview once the typing pauses: laying out a report with its
+        /// logs (up to 190,000 characters) for every key held the app up.</summary>
+        private readonly DispatcherTimer _previewTimer;
         private readonly ReportKind _kind;
 
         private readonly TextBox _txtDescription, _txtSteps, _txtPreview, _txtSuccessToken;
@@ -72,8 +75,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             _enableTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             _enableTimer.Tick += EnableTimer_Tick;
-            _txtDescription.TextChanged += OnFieldChanged;
-            _txtSteps.TextChanged += OnFieldChanged;
+            _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            _previewTimer.Tick += (_, _) => ShowTypedText();
+            _txtDescription.TextChanged += OnTextTyped;
+            _txtSteps.TextChanged += OnTextTyped;
             _chkIncludeAppLog.IsCheckedChanged += OnFieldChanged;
             _btnSend.Click += BtnSend_Click;
             _btnCancel.Click += BtnCancel_Click;
@@ -147,9 +152,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void OnFieldChanged(object? sender, EventArgs e) => RefreshPreview();
 
+        // Only the words changed: the logs collected when the window opened, or when their box was ticked, stay.
+        // Collecting again reads up to 8 MB of session log twice, writes a flight-recorder dump and runs every
+        // scrub pattern over the lot, on this thread (#1918: typing here with the log ticked froze the app).
+        private void OnTextTyped(object? sender, EventArgs e)
+        {
+            if (_closed) return;
+            if (_draft is not { } collected) { RefreshPreview(); return; }
+            _draft = _service.WithText(collected, _txtDescription.Text, _txtSteps.Text);
+            _previewTimer.Stop();
+            _previewTimer.Start();
+        }
+
+        private void ShowTypedText()
+        {
+            _previewTimer.Stop();
+            if (_closed || _draft is not { } draft) return;
+            try { _txtPreview.Text = _service.RenderPreview(draft); }
+            catch (Exception ex) { Log.Warning(ex, "[BugReport] preview render failed"); }
+        }
+
         private void RefreshPreview()
         {
             if (_closed) return;
+            _previewTimer.Stop();
             _draft = null;
             try
             {
@@ -189,6 +215,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_closed || _submitting || _submitted || !_btnSend.IsEnabled) return;
 
+            if (_previewTimer.IsEnabled) ShowTypedText();   // what is sent is what the preview shows
             _submitting = true;
             _btnSend.IsEnabled = false;
             _btnCancel.IsEnabled = false;
@@ -318,6 +345,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             _closed = true;
             _enableTimer.Stop();
+            _previewTimer.Stop();
             _draft = null;
             base.OnClosed(e);
         }

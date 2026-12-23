@@ -77,12 +77,14 @@ internal static class FypRules
     internal static void ResetClipXpForTests() { lock (_clipXpTimes) _clipXpTimes.Clear(); }
 
     /// <summary>The init payload on page-ready. <paramref name="eyeControl"/> false (a head with no camera
-    /// path) keeps the page from painting a toggle "on" that nothing honours.</summary>
-    public static JObject BuildInit(AppSettings? s, IEnumerable<FypAssetManifest.Entry> assets, bool eyeControl, string statsPath) =>
+    /// path) keeps the page from painting a toggle "on" that nothing honours. <paramref name="libraryNote"/> is one line the
+    /// page shows when the feed starts.</summary>
+    public static JObject BuildInit(AppSettings? s, IEnumerable<FypAssetManifest.Entry> assets, bool eyeControl, string statsPath, string? libraryNote = null) =>
         JObject.FromObject(new
         {
             type = "init",
             assets = assets.ToList(),
+            libraryNote,
             settings = new
             {
                 layout = s?.FypLayout ?? "duo",

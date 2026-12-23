@@ -14,7 +14,7 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 // the feature state (HangContext) and the stall facts; a durable hang_*.txt report (header, last UI mark, the
 // HangContext block with the renderer, Auto performance and feature-state lines) and a ui_hang.pending sentinel
 // are written, the flight recorder is dumped, and then the UI thread's managed stack is appended (UiThreadStacks;
-// Windows only, Linux names why). Recovery disarms the sentinel; the next launch re-logs one a task-killed
+// Windows only, Linux names why and adds what each thread was doing, LinuxThreadFacts). Recovery disarms the sentinel; the next launch re-logs one a task-killed
 // session left behind.
 // Not on this head, and not report lines: the minidump file (WPF writes hang_*.dmp through dbghelp, a Windows
 // debugging API with no counterpart on Linux, and no bug report ever carried one), the [RES] resource sampler
@@ -40,6 +40,7 @@ internal sealed class UiHangWatchdog
     private int _reportsWritten;
     private int _uiManagedThreadId = -1;
     private GcMark _lastGoodGc = GcMark.Now();
+    private DrawingWatch? _drawing;
 
     /// <summary>The stack capture, a seam so a test need not snapshot its own process for every report.</summary>
     internal Func<int, string> CaptureStacks = id => UiThreadStacks.CaptureWithBudget(id, StackCaptureBudgetMs);
@@ -66,6 +67,7 @@ internal sealed class UiHangWatchdog
     {
         if (Current != null) return;
         var dog = Current = new UiHangWatchdog(DefaultLogsDir);
+        if (OperatingSystem.IsLinux()) dog._drawing = new DrawingWatch();   // #1918: drawing stops, the UI thread does not
         // AboveNormal as in WPF (7.4.2): it sleeps almost always and must not starve in a process-wide stall.
         new Thread(dog.Loop) { IsBackground = true, Name = "UiHangWatchdog", Priority = ThreadPriority.AboveNormal }.Start();
     }
@@ -119,6 +121,9 @@ internal sealed class UiHangWatchdog
         // (WPF SafeUiManagedThreadId reads dispatcher.Thread, which Avalonia's dispatcher does not expose).
         Volatile.Write(ref _uiManagedThreadId, Environment.CurrentManagedThreadId);
         if (Volatile.Read(ref _startupDone) == 1) Volatile.Write(ref _firstBeatSeen, 1);
+        LinuxThreadFacts.RememberUiThread();
+        try { _drawing?.Beat(); }
+        catch (Exception ex) { Serilog.Log.Debug("[WATCHDOG] drawing check: {E}", ex.Message); }
     }
 
     /// <summary>WPF App.xaml.cs:4069-4074 (OnStartup returns): from the next beat on, the running budget applies.</summary>

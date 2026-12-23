@@ -77,6 +77,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             /// <summary>Floating only: the grace card's own screen-centred window while paused (WPF GracePauseOverlayWindow).</summary>
             internal Window? GraceHost { get; set; }
+            /// <summary>Floating only: the size budget the picture is fitted in, and the size it got (FitFloatingFrame).</summary>
+            internal (Size Box, Size Fit)? Fitted { get; set; }
             internal global::Avalonia.Platform.Screen? Screen { get; init; }
             internal EventHandler<KeyEventArgs>? PanicTunnel { get; init; }
             internal Action<KeyEventArgs>? OnKey { get; init; }
@@ -537,7 +539,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 foreach (var x in _surfaces)
                 {
-                    if (Floating) FitFloatingFrame(x.Window, bmp.PixelSize);
+                    if (Floating) FitFloatingFrame(x, bmp.PixelSize);
                     x.Video.Source = bmp;
                 }
                 if (!blur) return;
@@ -580,7 +582,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     x.Video.InvalidateVisual();
                     if (fill) x.Fill.InvalidateVisual();
                 }
-            }));
+            }), largest: LargestShown(_surfaces.FirstOrDefault(), Floating));
             var live = _player;
             _player.Playing += (_, _) => volume?.Reapply(() => Dispatcher.UIThread.Post(() => { if (_player == live) ReleaseVolumeHold(); }));
             // Teardown runs on the UI thread, so checking _player there never touches a disposed player.
@@ -1362,17 +1364,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return new Size(Math.Max(1, video.Width * scale), Math.Max(1, video.Height * scale));
         }
 
-        private static void FitFloatingFrame(Window window, PixelSize video)
+        /// <summary>The most screen pixels the clip in <paramref name="surface"/> can take (VlcFrameSink.Within), the picture
+        /// being fitted whole in its window: the largest monitor, or the floating window's own fixed size at the highest
+        /// scale it can be dragged to. Default (no limit) when a size is not known.</summary>
+        internal static PixelSize LargestShown(Surface? surface, bool floating)
         {
-            var box = new Size(window.Width, window.Height);
+            try
+            {
+                if (surface is not { Window: { } w }) return default;
+                double width = 0, height = 0, scale = w.RenderScaling;
+                foreach (var screen in w.Screens.All)
+                {
+                    width = Math.Max(width, screen.Bounds.Width);
+                    height = Math.Max(height, screen.Bounds.Height);
+                    scale = Math.Max(scale, screen.Scaling);
+                }
+                if (floating) (width, height) = (w.Width * scale, w.Height * scale);
+                return width > 0 && height > 0 && width < 32768 && height < 32768
+                    ? new PixelSize((int)Math.Ceiling(width), (int)Math.Ceiling(height)) : default;
+            }
+            catch (Exception ex) { Log.Debug("VideoService: shown size not known - {Error}", ex.Message); return default; }
+        }
+
+        /// <summary>VLC can correct the picture's shape after the first fit, so each fit starts from the first box, around
+        /// the window's current centre (it may have been dragged). A size this did not set becomes the new box.</summary>
+        internal static void FitFloatingFrame(Surface surface, PixelSize video)
+        {
+            static bool Same(Size a, Size b) => Math.Abs(a.Width - b.Width) < 1 && Math.Abs(a.Height - b.Height) < 1;
+            var window = surface.Window;
+            var now = new Size(window.Width, window.Height);
+            var box = surface.Fitted is { } last && Same(now, last.Fit) ? last.Box : now;
             var fit = FloatingFrameSize(box, video);
-            if (Math.Abs(box.Width - fit.Width) < 1 && Math.Abs(box.Height - fit.Height) < 1) return;
+            surface.Fitted = (box, fit);
+            if (Same(now, fit)) return;
             var pos = window.Position;
             var scale = window.RenderScaling;
             window.Width = fit.Width;
             window.Height = fit.Height;
-            window.Position = new PixelPoint(pos.X + (int)Math.Round((box.Width - fit.Width) * scale / 2),
-                pos.Y + (int)Math.Round((box.Height - fit.Height) * scale / 2));
+            window.Position = new PixelPoint(pos.X + (int)Math.Round((now.Width - fit.Width) * scale / 2),
+                pos.Y + (int)Math.Round((now.Height - fit.Height) * scale / 2));
         }
 
         internal const int FillWidth = 64;

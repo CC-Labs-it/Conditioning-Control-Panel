@@ -306,6 +306,27 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
+        /// The same collected report with new words. The logs, the counts and the metadata stay as they were
+        /// collected: a keystroke must not read, dump and scrub every log again (ccp-bugs #1918).
+        /// </summary>
+        public BugReportDraft WithText(BugReportDraft collected, string? description, string? steps)
+        {
+            ArgumentNullException.ThrowIfNull(collected);
+            bool isSuggestion = collected.Kind == ReportKind.Suggestion;
+            return new BugReportDraft
+            {
+                Metadata = collected.Metadata,
+                Description = Truncate((isSuggestion ? SuggestionMarker : string.Empty) + description, MaxDescriptionChars),
+                Steps = isSuggestion ? string.Empty : Truncate(steps ?? string.Empty, MaxStepsChars),
+                ScrubbedCrashLog = collected.ScrubbedCrashLog,
+                ScrubbedAppLog = collected.ScrubbedAppLog,
+                IncludeAppLog = collected.IncludeAppLog,
+                Counts = collected.Counts,
+                Kind = collected.Kind,
+            };
+        }
+
+        /// <summary>
         /// Render the draft as the exact JSON that would be sent to the server.
         /// Shown in the preview so the user sees every field — no hidden data.
         /// </summary>

@@ -281,7 +281,7 @@ internal static class VideoDiag
                         if (inputStall >= t && inputLastReported < t)
                         {
                             inputLastReported = t;
-                            Log("UI", $"dispatcher STARVED at INPUT priority for {inputStall}ms while Normal still runs (ui+{stall}ms) - something above Input is re-posting itself; the window will repaint but ignore clicks - last UI mark: {UiMarkDescription}{StallFacts.Now(lastGoodGc)}");
+                            Log("UI", $"dispatcher STARVED at INPUT priority for {inputStall}ms while Normal still runs (ui+{stall}ms) - something above Input is re-posting itself; the window will repaint but ignore clicks - last UI mark: {UiMarkDescription}{StallFacts.Now(lastGoodGc)} last={HangContext.LastBreadcrumb()}");
                             break;
                         }
                     }
@@ -313,7 +313,7 @@ internal static class VideoDiag
                     if (stall >= t && lastReported < t)
                     {
                         lastReported = t;
-                        Log("UI", $"dispatcher UNRESPONSIVE for {stall}ms (input+{inputStall}ms, no posted callback has run) - last UI mark: {UiMarkDescription}{StallFacts.Now(lastGoodGc)}");
+                        Log("UI", $"dispatcher UNRESPONSIVE for {stall}ms (input+{inputStall}ms, no posted callback has run) - last UI mark: {UiMarkDescription}{StallFacts.Now(lastGoodGc)} last={HangContext.LastBreadcrumb()}");
                         break;
                     }
                 }

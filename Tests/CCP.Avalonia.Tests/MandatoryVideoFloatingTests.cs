@@ -158,6 +158,59 @@ public sealed class MandatoryVideoFloatingTests
         });
     }
 
+    // VLC first reports a 720x576 .ts or .mpg as 5:4, then as its real 16:9 (VlcFrameSink.Display).
+    [Fact]
+    public Task A_corrected_picture_shape_uses_the_first_box_again_wherever_the_window_is_now() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var w = new Window { Width = 640, Height = 360, Position = new PixelPoint(100, 100) };
+        var surface = new MandatoryVideoOverlay.Surface(w, null!, null!, null!, null!, null!, null!, null!, null!);
+        void Fit(int width, int height) => MandatoryVideoOverlay.FitFloatingFrame(surface, new PixelSize(width, height));
+        try
+        {
+            Fit(720, 576);
+            Assert.Equal((450.0, 360.0, new PixelPoint(195, 100)), (w.Width, w.Height, w.Position));
+            Fit(1024, 576);
+            Assert.Equal((640.0, 360.0, new PixelPoint(100, 100)), (w.Width, w.Height, w.Position));
+
+            Fit(720, 576);
+            w.Position = new PixelPoint(495, 300);   // dragged between the two: it grows around its new centre
+            Fit(1024, 576);
+            Assert.Equal((640.0, 360.0, new PixelPoint(400, 300)), (w.Width, w.Height, w.Position));
+
+            (w.Width, w.Height) = (320, 180);   // resized from outside: that is the box from now on
+            Fit(720, 576);
+            Fit(1024, 576);
+            Assert.Equal((320.0, 180.0), (w.Width, w.Height));
+        }
+        finally { w.Close(); }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>ccp-bugs #1979: the frames of a floating clip are kept at its own window's size, those of a full screen
+    /// clip at the largest monitor's.</summary>
+    [Fact]
+    public Task The_frame_limit_is_the_floating_window_or_the_largest_monitor() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var w = new Window { Width = 640, Height = 360 };
+        var surface = new MandatoryVideoOverlay.Surface(w, null!, null!, null!, null!, null!, null!, null!, null!);
+        try
+        {
+            var screens = w.Screens.All;
+            var scale = Math.Max(w.RenderScaling, screens.Max(s => s.Scaling));
+            Assert.Equal(new PixelSize((int)Math.Ceiling(640 * scale), (int)Math.Ceiling(360 * scale)),
+                MandatoryVideoOverlay.LargestShown(surface, floating: true));
+            Assert.Equal(new PixelSize(screens.Max(s => s.Bounds.Width), screens.Max(s => s.Bounds.Height)),
+                MandatoryVideoOverlay.LargestShown(surface, floating: false));
+            Assert.Equal(default(PixelSize), MandatoryVideoOverlay.LargestShown(null, floating: false));
+            w.Width = double.NaN;   // sized by its content: nothing to go by
+            Assert.Equal(default(PixelSize), MandatoryVideoOverlay.LargestShown(surface, floating: true));
+        }
+        finally { w.Close(); }
+        return Task.CompletedTask;
+    });
+
     /// <summary>WPF VideoFeatureControl.xaml:300-319 and .xaml.cs:70-78: while Floating is the pick the
     /// Mini Game reads as off, its rows grey out and a note shows; the saved setting is never written.</summary>
     [Fact]

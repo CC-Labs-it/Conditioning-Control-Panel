@@ -50,7 +50,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// </summary>
     public partial class MiniPlayerWindow : Window
     {
-        private static readonly string[] VideoExtensions = { ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm", ".m4v", ".flv", ".mpeg", ".mpg", ".3gp" };
+        private static readonly string[] VideoExtensions = { ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm", ".m4v", ".flv", ".mpeg", ".mpg", ".3gp", ".ts", ".ogv" };
         private static readonly string[] GifExtensions = { ".gif" };
 
         private readonly TextBlock _txtFileName, _txtTime;
@@ -66,6 +66,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private DispatcherTimer? _positionTimer;
         private bool _isDraggingSlider;
         private bool _isPlaying;
+        private bool _triedFfmpegDemuxer;
         private string? _currentFilePath;
 
         // LibVLC's decode target, copied into a WriteableBitmap on the UI thread.
@@ -209,6 +210,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         if (_mediaPlayer != null && _media != null)
                         {
                             _mediaPlayer.Stop();
+                            // VLC's own mp4 demuxer can end a one-frame clip before showing it; FFmpeg's does not.
+                            if (_frames?.FrameCount == 0 && !_triedFfmpegDemuxer)
+                            {
+                                _triedFfmpegDemuxer = true;
+                                _media.AddOption(":demux=avformat");
+                            }
                             _mediaPlayer.Play(_media);
                         }
                     });

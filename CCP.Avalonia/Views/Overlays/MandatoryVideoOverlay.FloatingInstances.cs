@@ -208,14 +208,14 @@ internal sealed partial class MandatoryVideoOverlay
                 f.Sink = new VlcFrameSink(player, () => sinkMedia, bmp =>
                 {
                     if (f.Closed) return;
-                    FitFloatingFrame(f.Surface.Window, bmp.PixelSize);
+                    FitFloatingFrame(f.Surface, bmp.PixelSize);
                     f.Surface.Video.Source = bmp;
                 }, () =>
                 {
                     f.FrameSeen = true;
                     if (f.Sink?.Bitmap is { } frame) UpdateFloatingFill(f, frame, s.VideoBlurredBackgroundEnabled);
                     f.Surface.Video.InvalidateVisual();
-                });
+                }, largest: LargestShown(f.Surface, floating: true));
                 player.Playing += (_, _) => Dispatcher.UIThread.Post(() =>
                 {
                     if (f.Closed) return;
