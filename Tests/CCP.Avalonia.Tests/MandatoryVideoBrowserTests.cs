@@ -811,6 +811,32 @@ public sealed class MandatoryVideoBrowserTests
         else Assert.True(o.GracePaused && o.Windows.Count == 2);
     });
 
+    /// <summary>#1980: with the panic key switched off by the user a strict clip ignores Esc and the panic key, as WPF.
+    /// A listener that is broken or never registered still leaves both as the way out (#875), and a normal clip
+    /// still answers Esc.</summary>
+    [Theory]
+    [InlineData("Escape", true, true, true)]
+    [InlineData("F12", true, true, true)]
+    [InlineData("Escape", true, false, false)]
+    [InlineData("F12", true, false, false)]
+    [InlineData("Escape", false, true, false)]
+    public Task PanicSwitchedOffHoldsAStrictClipUnlessTheListenerIsBroken(string key, bool strict, bool listener, bool holds) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.Settings.Current.PanicKeyEnabled = false;
+        MandatoryVideoOverlay.PanicListenerLive = () => listener;
+        var o = MandatoryVideoOverlay.Instance;
+        await rig.Open(strict);
+        var page = o.Browser!.Views[0];
+        page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
+        await Task.Delay(10);
+        Send(page, new { type = "playing" });
+        Send(page, new { type = "key", key });
+        Dispatcher.UIThread.RunJobs();
+        if (holds) Assert.True(rig.Video.IsPlaying && o.Windows.Count == 1 && !o.GracePaused);
+        else Assert.True(o.GracePaused || o.Windows.Count == 0);
+    });
+
     /// <summary>WPF VideoService.cs:5409-5446: under Lockdown a strict clip swallows Esc (no grace, no stop) and
     /// fires the Escape tripwire once. Headless twin of the ffmpeg-gated overlay case, so CI covers the call site.</summary>
     [Fact]
