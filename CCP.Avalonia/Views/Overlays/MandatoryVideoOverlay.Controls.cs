@@ -72,12 +72,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly VlcVolumePump _sessionVolume = new();
         private VlcVolumePump.Player? _volumePlayer;
 
-        private void ApplyVolume(LibVLCSharp.Shared.MediaPlayer p)
+        /// <param name="written">Runs on the volume worker after every write to this player, a failed one included.</param>
+        private void ApplyVolume(LibVLCSharp.Shared.MediaPlayer p, Action? written = null)
         {
             PlayerVolume = EffectivePlayerVolume;
             // PlayerVolume stays the linear 0-100 level; LibVLC's own scale is cubic, so it gets the same mapping as
             // every other sound on this head (preview bug 3: the raw product played about 12 to 24 dB too quiet).
-            if (_volumePlayer == null) _volumePlayer = _sessionVolume.Add(value => p.Volume = LibVlcAudio.VlcVolumeFromPercent(value), PlayerVolume);
+            if (_volumePlayer == null)
+            {
+                Action<int> write = value => p.Volume = LibVlcAudio.VlcVolumeFromPercent(value);
+                _volumePlayer = _sessionVolume.Add(value => { try { write(value); } finally { written?.Invoke(); } }, PlayerVolume);
+            }
             else _sessionVolume.Push(PlayerVolume);
         }
 

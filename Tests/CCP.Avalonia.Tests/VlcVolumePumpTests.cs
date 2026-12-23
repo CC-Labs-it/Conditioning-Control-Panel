@@ -45,6 +45,37 @@ public class VlcVolumePumpTests
         }
     }
 
+    /// <summary>ccp-bugs #1964: a full-screen clip stays muted until its volume is written after Playing, then is
+    /// freed once and for all by the volume worker, so a busy window thread cannot cut sound that has started.</summary>
+    [Fact]
+    public async Task AFullScreenClipIsFreedOnceByTheFirstVolumeAfterPlaying()
+    {
+        var calls = new ConcurrentQueue<string>();
+        var silence = new StartupSilence(on => calls.Enqueue(on ? "mute" : "free"));
+        using var written = new SemaphoreSlim(0);
+        silence.Hold();
+        var pump = new VlcVolumePump();
+        var player = pump.Add(value =>
+        {
+            calls.Enqueue(value.ToString());
+            silence.VolumeWritten();
+            written.Release();
+        }, 40);
+        try
+        {
+            Assert.True(await written.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(new[] { "mute", "40" }, calls.ToArray());   // before Playing the volume alone frees nothing
+
+            silence.Playing();
+            player.Reapply();
+            Assert.True(await written.WaitAsync(TimeSpan.FromSeconds(5)));
+            pump.Push(55);
+            Assert.True(await written.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(new[] { "mute", "40", "40", "free", "55" }, calls.ToArray());
+        }
+        finally { await player.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
+    }
+
     [Fact]
     public async Task UpdatesRunOffCallerAndCollapseToLatest()
     {
