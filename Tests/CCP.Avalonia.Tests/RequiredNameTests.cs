@@ -12,6 +12,7 @@ using Avalonia.Automation;
 using IconGlyph = ConditioningControlPanel.Avalonia.Controls.IconGlyph;
 using IconKind = FluentIcons.Common.Symbol;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -177,6 +178,8 @@ public sealed class RequiredNameTests
             await ask.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal("Own Name", s.UserDisplayName);
             Assert.Equal("Own Name", card.FindControl<TextBlock>("TxtProfileViewerName")!.Text);
+            Assert.Contains(card.FindControl<Control>("MemberPlate")!.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Own Name");
             Assert.Equal(0, wire.Checks);
             CoreAccount.ChangeDisplayNameProvider = _ => Task.FromResult((false, (string?)"refused", (string?)null));
             Assert.Equal(Loc.GetF("login_name_already_taken", "Other"), await shell.SaveRequiredDisplayNameAsync("Other"));
