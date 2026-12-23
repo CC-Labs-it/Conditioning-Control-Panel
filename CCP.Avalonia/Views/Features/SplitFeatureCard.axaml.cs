@@ -699,12 +699,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 // Fit the two words between the star and the diagonal, including longer translations.
                 double inset = _cornerA == null ? 8 : 26;
-                _titlePillA.Margin = new Thickness(inset, 5, 0, 0);
+                _titlePillA.Margin = new Thickness(inset, 3, 0, 0);
                 _titlePillA.Padding = new Thickness(2, 0);
                 text.TextWrapping = TextWrapping.Wrap;
                 text.TextAlignment = TextAlignment.Center;
                 text.MaxLines = 2;
                 text.LineHeight = 11.5;
+                text.Padding = new Thickness(0, 0, 0, 3);   // the tight line leaves no room for a y or a p: a TextBlock cuts them off
                 text.MaxWidth = Math.Max(40, grown
                     ? (w - inset - 6) / TitleExpandedScale - 4
                     : w * (1 - 28 / _contentRoot.Bounds.Height) - inset - 8);
