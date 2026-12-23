@@ -57,6 +57,8 @@ public static class ProfileEquipSync
     private static string ShelfFor(string? account) =>
         ProfileStudioDraft.FileFor(RecoveryRootForTests ?? CorePaths.UserData, account);
 
+    internal static void DeleteShelf(string account) => ProfileStudioRecovery.DeleteAccount(ShelfFor(account));
+
     private static void PreserveEdit(string? account, ProfileCosmetics look)
     {
         try { ProfileStudioRecovery.Store(ShelfFor(account), look); }
@@ -71,7 +73,7 @@ public static class ProfileEquipSync
         if (string.IsNullOrEmpty(account)) return;
         if (deleted)
         {
-            ProfileStudioRecovery.DeleteAccount(ShelfFor(account));
+            DeleteShelf(account);
             return;
         }
         var s = CoreSettings.Current;
@@ -94,6 +96,33 @@ public static class ProfileEquipSync
             PreserveEdit(null, s.ProfileCosmetics);
         }
         else LeaveAccount(owner);
+        DetachLook(s);
+    }
+
+    // A cached id alone can survive a rejected or missing token. An authenticated
+    // offline session still owns its changes until it reconnects.
+    internal static string? StudioAccount
+    {
+        get
+        {
+            var s = CoreSettings.Current;
+            if (string.IsNullOrEmpty(s.UnifiedId)) return null;
+            if (!string.IsNullOrWhiteSpace(s.AuthToken)) return s.UnifiedId;
+            return s.UnifiedId == CoreAccount.UnifiedUserId && (AccountSeed.Patreon?.IsAuthenticated == true
+                || AccountSeed.Discord?.IsAuthenticated == true || AccountSeed.SubscribeStar?.IsAuthenticated == true)
+                ? s.UnifiedId : null;
+        }
+    }
+
+    internal static void ExpireAccount(string account)
+    {
+        LeaveAccount(account);
+        var s = CoreSettings.Current;
+        if (s.ProfileEquipAccount == account) DetachLook(s);
+    }
+
+    private static void DetachLook(AppSettings s)
+    {
         s.ProfileCosmetics = new ProfileCosmetics();
         s.ProfileEquipAccount = null;
         s.ProfileEquipUpdatedMs = 0;
@@ -127,6 +156,8 @@ public static class ProfileEquipSync
             CoreSettings.Save();
             return;
         }
+        if (StudioAccount == null && s.ProfileEquipAccount is { Length: > 0 } previous)
+            ExpireAccount(previous);
         if (!string.IsNullOrEmpty(s.UnifiedId) && s.ProfileEquipAccount != s.UnifiedId)
             s.ProfileStudioRevision = 0;
         s.ProfileStudioPushOwed = true;
@@ -147,7 +178,7 @@ public static class ProfileEquipSync
             var now = ProfileSlots.Of(chosen);
             var s = CoreSettings.Current;
             if (s == null) return;
-            if (!string.IsNullOrEmpty(s.UnifiedId)) s.ProfileEquipAccount = s.UnifiedId;
+            s.ProfileEquipAccount = StudioAccount;
             var stamp = MarkOwed(s);
             CoreSettings.Save();
             if (s.ProfileEquipAccount is { } account && Ready(account)) _ = PutAsync(now, stamp);

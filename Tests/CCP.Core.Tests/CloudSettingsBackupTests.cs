@@ -425,6 +425,23 @@ public sealed class CloudSettingsBackupTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    public void BackupContainsOnlySettledLooksOfTheCurrentAccount(bool studio, bool equip, bool switched, bool included)
+    {
+        var here = Signed();
+        here.ProfileEquipAccount = switched ? "previous-account" : here.UnifiedId;
+        here.ProfileStudioPushOwed = studio;
+        here.ProfileEquipPushOwed = equip;
+        here.ProfileCosmetics = new ProfileCosmetics { BannerId = "bambi_arcade" };
+        var upload = CloudSettingsBackup.StripForUpload(here);
+        Assert.Equal(included, upload.ContainsKey(nameof(AppSettings.ProfileCosmetics)));
+        Assert.Equal("bambi_arcade", here.ProfileCosmetics.BannerId);
+    }
+
+    [Theory]
     [InlineData(3, true, true, true)]
     [InlineData(3, false, false, true)]
     [InlineData(0, true, true, true)]

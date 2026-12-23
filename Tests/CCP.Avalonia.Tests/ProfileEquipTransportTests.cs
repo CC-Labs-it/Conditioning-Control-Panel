@@ -280,7 +280,7 @@ public sealed partial class AccountSeedTests
 
     // WPF ProfileSyncService.cs:1949 + :2703: fill the full loadout before equip.
     [Theory]
-    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(5)]
+    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(5)] [InlineData(6)]
     public void FreshLogin_SyncAnswerFillsLoadout_EquipAndNextSyncKeepIt(int scenario) => WithFreshInstall(() => WithEquipWire(async equip =>
     {
         var s = CoreSettings.Current;
@@ -288,6 +288,12 @@ public sealed partial class AccountSeedTests
         var (wire, sync, _) = SignIn("acct a", L40Profile("acct a"));
         var answer = new JObject { ["success"] = true, ["cosmetics"] = new JObject
             { ["banner_id"] = banner, ["accent"] = "#FF69B4", ["avatar_deco"] = "bambi_silk_bow", ["pinned_achievements"] = new JArray(pin) } }.ToString();
+        if (scenario == 6)
+        {
+            var zero = JObject.Parse(answer);
+            zero["studio_revision"] = 0;
+            answer = zero.ToString();
+        }
         wire.SyncReply = scenario == 2 ? "{\"success\":true}" : scenario == 3 ? "{\"success\":true,\"cosmetics\":5}" : scenario == 4 ? answer.Replace("true", "false") : answer;
         wire.SyncStatus = scenario == 1 ? HttpStatusCode.ServiceUnavailable : scenario == 5 ? (HttpStatusCode)429 : HttpStatusCode.OK;
         ProfileEquipSync.ReadyForTests = null;
@@ -296,7 +302,7 @@ public sealed partial class AccountSeedTests
         sync.CosmeticsReady += () => pulled = ProfileEquipSync.PullOnceAsync();
         Assert.True(await AccountSeed.LoadProfileAsync());
         Assert.Null(Assert.Single(wire.Syncs)["cosmetics"]);
-        if (scenario != 0)
+        if (scenario is not (0 or 6))
         {
             await ProfileEquipSync.PullOnceAsync();
             Assert.Empty(equip.Seen);

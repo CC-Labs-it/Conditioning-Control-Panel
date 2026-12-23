@@ -54,7 +54,8 @@ public sealed class WelcomeBackRestoreTests
     [InlineData(false, false, true)]
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]
-    public Task BackupIsPeekedButOnlyAChosenDownloadedBodyIsApplied(bool choose, bool bodyFails, bool sameVersion)
+    [InlineData(true, false, true, true)]
+    public Task BackupIsPeekedButOnlyAChosenDownloadedBodyIsApplied(bool choose, bool bodyFails, bool sameVersion, bool switchAccount = false)
         => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var saved = (CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider, CoreSettings.ServiceProvider,
@@ -99,6 +100,7 @@ public sealed class WelcomeBackRestoreTests
                 offered = content;
                 Assert.Same(current, CoreSettings.Current);
                 Assert.True(current.FlashEnabled); // peek has no effects
+                if (switchAccount) current.UnifiedId = CoreAccount.UnifiedUserId = "second-account";
                 return Task.FromResult((choose, false));
             };
             WelcomeBackOffer.Arm(true, dir);
@@ -110,7 +112,7 @@ public sealed class WelcomeBackRestoreTests
             Assert.Equal(!bodyFails && sameVersion ? "" : "Current notes", offered.PatchNotes);
             Assert.Equal(!bodyFails, offered.SeasonLine != null); // backup history wins over this device
             Assert.Equal(!bodyFails, offered.BackupTakenAt != null);
-            var applied = choose && !bodyFails;
+            var applied = choose && !bodyFails && !switchAccount;
             Assert.Equal(!applied, CoreSettings.Current.FlashEnabled);
             if (applied)
             {

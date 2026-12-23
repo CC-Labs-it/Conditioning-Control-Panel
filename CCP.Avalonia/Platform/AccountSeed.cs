@@ -164,6 +164,7 @@ internal static class AccountSeed
         if (!CoreSettings.Current.MergedSignInPending && string.IsNullOrEmpty(CoreSettings.Current.AuthToken)
             && Patreon?.IsAuthenticated != true && Discord?.IsAuthenticated != true && SubscribeStar?.IsAuthenticated != true)
         {
+            ProfileEquipSync.ExpireAccount(id);
             Log.Information("Stored UnifiedUserId not restored: no auth token and no signed-in provider");
             return;
         }
@@ -195,7 +196,17 @@ internal static class AccountSeed
             var outcome = await v2.ValidateRestoredSessionAsync(id, SameSession);
             if (!SameSession()) return;
             if (outcome == V2AuthService.RestoreOutcome.Cleared && settings.UnifiedId == null)
-            { CoreAccount.UnifiedUserId = null; settings.MergedSignInPending = false; CoreSettings.Save(); }
+            {
+                ProfileEquipSync.ExpireAccount(id);
+                CoreAccount.UnifiedUserId = null;
+                settings.MergedSignInPending = false;
+                CoreSettings.Save();
+            }
+            if (outcome == V2AuthService.RestoreOutcome.TokenCleared && ProfileEquipSync.StudioAccount == null)
+            {
+                ProfileEquipSync.ExpireAccount(id);
+                CoreSettings.Save(suppressCloudBackup: true);
+            }
             if (outcome != V2AuthService.RestoreOutcome.Validated) return;
             if (settings.UnifiedId != id) return;
             if (unproven && !string.IsNullOrEmpty(CoreSettings.Current.AuthToken)) { CoreSettings.Current.MergedSignInPending = false; CoreSettings.Save(); }
@@ -352,6 +363,19 @@ internal static class AccountSeed
 
     /// <summary>The push, seeded by the app at startup only: unseeded (every test that does not set it) nothing is pushed.</summary>
     internal static SyncPush? Sync;
+
+    // Capture before the first dialog or network request. The settings instance
+    // can survive a logout, and the same account can sign back in during a wait.
+    internal static Func<bool> CaptureSession()
+    {
+        var settings = CoreSettings.Current;
+        var id = settings.UnifiedId;
+        var active = CoreAccount.UnifiedUserId;
+        var sync = Sync;
+        var version = sync?.SessionVersion;
+        return () => ReferenceEquals(settings, CoreSettings.Current) && settings.UnifiedId == id
+            && CoreAccount.UnifiedUserId == active && ReferenceEquals(sync, Sync) && sync?.SessionVersion == version;
+    }
 
     /// <summary>WPF ProfileSyncService.ProfileLoaded: a profile load succeeded (the welcome-back sheet's second look).</summary>
     internal static event Action? ProfileLoaded;

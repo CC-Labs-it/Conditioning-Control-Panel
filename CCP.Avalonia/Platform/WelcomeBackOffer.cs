@@ -76,9 +76,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 if (Volatile.Read(ref _claimed) != 0 || string.IsNullOrEmpty(CoreAccount.UnifiedUserId)) return;
                 var s = CoreSettings.Current;
+                var stillCurrent = AccountSeed.CaptureSession();
                 var client = NewBackup();
                 var info = await client.GetInfoAsync(s);
+                if (!stillCurrent()) return;
                 var backup = info != null ? await client.DownloadAsync(s) : null;
+                if (!stillCurrent()) return;
                 var entry = ModPickerCatalog.ForMod(backup?.ActiveModId);
                 var pack = entry?.PackId;
                 var installed = string.IsNullOrEmpty(pack) || App.ReleaseContent == null
@@ -121,7 +124,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         // One startup modal at a time (WPF EnqueueModal :4968): the ladder waits out the wizard.
                         try
                         {
+                            if (!stillCurrent()) return;
                             var choice = await Choose(content);
+                            if (!stillCurrent()) return;
                             if (choice.Restore && plan.ShowRestoreRow) ApplyRestore(backup);
                             if (choice.Flavour && plan.ShowFlavourRow) _ = BringFlavourAsync(backup?.ActiveModId, pack);
                         }

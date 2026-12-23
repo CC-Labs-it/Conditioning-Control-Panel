@@ -66,14 +66,18 @@ internal static class MergedAccountRecoveryHead
     // inside the gate, providers in order Patreon, Discord, SubscribeStar.
     internal static async Task<bool> ReauthenticateAsync()
     {
+        var stillCurrent = AccountSeed.CaptureSession();
         await AuthGate.WaitAsync();
         try
         {
+            if (!stillCurrent()) return false;
             if (!string.IsNullOrEmpty(CoreAccount.UnifiedUserId) && !string.IsNullOrEmpty(CoreSettings.Current.AuthToken)) return true;
             if (AccountSeed.Patreon?.IsAuthenticated == true && await ExchangeAsync(AccountSeed.Patreon.GetAccessToken, (v, t) => v.AuthenticateWithPatreonAsync(t))) return true;
+            if (!stillCurrent()) return false;
             if (AccountSeed.Discord?.IsAuthenticated == true && await ExchangeAsync(AccountSeed.Discord.GetAccessToken, (v, t) => v.AuthenticateWithDiscordAsync(t))) return true;
+            if (!stillCurrent()) return false;
             if (AccountSeed.SubscribeStar?.IsAuthenticated == true && await ExchangeAsync(AccountSeed.SubscribeStar.GetAccessToken, (v, t) => v.AuthenticateWithSubstarAsync(t))) return true;
-            CoreSettings.Current.MergedSignInPending = true;
+            if (stillCurrent()) CoreSettings.Current.MergedSignInPending = true;
             return false;
         }
         finally { AuthGate.Release(); }
@@ -86,12 +90,13 @@ internal static class MergedAccountRecoveryHead
     internal static async Task EnsureAuthTokenAsync()
     {
         if (CoreSettings.Current.OfflineMode || !NeedsAuthTokenUpgrade()) return;
+        var stillCurrent = AccountSeed.CaptureSession();
         await AuthGate.WaitAsync();
         try
         {
-            if (NeedsAuthTokenUpgrade() && AccountSeed.Patreon?.IsAuthenticated == true)
+            if (stillCurrent() && !CoreSettings.Current.OfflineMode && NeedsAuthTokenUpgrade() && AccountSeed.Patreon?.IsAuthenticated == true)
                 await ExchangeAsync(AccountSeed.Patreon.GetAccessToken, (v, t) => v.AuthenticateWithPatreonAsync(t));
-            if (NeedsAuthTokenUpgrade() && AccountSeed.Discord?.IsAuthenticated == true)
+            if (stillCurrent() && !CoreSettings.Current.OfflineMode && NeedsAuthTokenUpgrade() && AccountSeed.Discord?.IsAuthenticated == true)
                 await ExchangeAsync(AccountSeed.Discord.GetAccessToken, (v, t) => v.AuthenticateWithDiscordAsync(t));
         }
         finally { AuthGate.Release(); }
@@ -106,11 +111,12 @@ internal static class MergedAccountRecoveryHead
     {
         try
         {
+            var stillCurrent = AccountSeed.CaptureSession();
             var token = getToken();
             if (string.IsNullOrEmpty(token)) return false;
             var result = await authenticate(AccountSeed.NewV2(), token);
             // WPF App.xaml.cs:3873-3877 adopts the user even without a token; only a token ends the loop.
-            if (!result.Success || result.User == null) return false;
+            if (!stillCurrent() || !result.Success || result.User == null) return false;
             var now = DateTime.UtcNow;
             AccountSeed.ApplyLoginUserData(CoreSettings.Current, result.User, result.AuthToken, now);   // keeps a pending Descent migration's ledger, as LoginDialog
             InviteRules.ApplyGrant(CoreSettings.Current, InviteRules.ParseUtc(result.User.InviteGrantUntilRaw), now);

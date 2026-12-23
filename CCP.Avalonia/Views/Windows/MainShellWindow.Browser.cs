@@ -574,6 +574,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var page = ProfilePageIfCreated;
                 if (page == null) return;
                 page.InvalidateProfileRequests();
+                LoadProfilePicture(null);
 
                 var wrapper = page.FindControl<Grid>("ProfileCardWrapper");
                 if (wrapper != null) wrapper.IsVisible = false;
@@ -604,21 +605,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 var s = CoreSettings.Current;
+                var stillCurrent = Platform.AccountSeed.CaptureSession();
                 var currentName = s.UserDisplayName ?? "";
                 var dialog = new Dialogs.DisplayNameDialog(isChangeName: true, currentName: currentName);
                 if (await dialog.ShowDialogSafe<bool?>(this) != true) return;   // a hidden panel still gets the ask (OwnedDialog)
 
+                if (!stillCurrent()) return;
                 var newName = dialog.DisplayName;
                 if (string.Equals(newName, currentName, StringComparison.Ordinal)) return;
 
                 if (button != null) button.IsEnabled = false;
                 var (success, error, resultName) = await CoreAccount.ChangeDisplayNameAsync(newName);
+                if (!stillCurrent()) return;
                 if (success && resultName != null)
                 {
                     s.UserDisplayName = resultName;
                     CoreSettings.Save();
                     var name = ProfilePageIfCreated?.FindControl<TextBlock>("TxtProfileViewerName");
-                    if (name != null) name.Text = resultName;
+                    if (_profileViewingSelf)
+                    {
+                        if (name != null) name.Text = resultName;
+                        ApplyOwnProfileWardrobe();
+                    }
                     UpdateQuickLoginUI();
                 }
                 else
@@ -644,10 +652,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 // ShowDialogSafe: a hidden or lost owner still gets the ask, and a close without DELETE is No.
-                if (await new Dialogs.DisplayNameDialog("delete").ShowDialogSafe<bool?>(this) != true) return;
+                var stillCurrent = Platform.AccountSeed.CaptureSession();
+                var account = CoreAccount.UnifiedUserId ?? CoreSettings.Current.UnifiedId;
+                if (await new Dialogs.DisplayNameDialog("delete").ShowDialogSafe<bool?>(this) != true || !stillCurrent()) return;
 
                 foreach (var d in doors) if (d != null) d.IsEnabled = false;
                 var (success, error) = await CoreAccount.DeleteAccountAsync();
+                if (!stillCurrent())
+                {
+                    if (success && !string.IsNullOrEmpty(account)) Platform.ProfileEquipSync.DeleteShelf(account);
+                    return;
+                }
                 if (success)
                 {
                     await Platform.AccountSeed.Logout(accountDeleted: true);

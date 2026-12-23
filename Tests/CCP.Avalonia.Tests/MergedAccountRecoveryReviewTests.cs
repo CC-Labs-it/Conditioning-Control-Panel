@@ -45,6 +45,7 @@ public class MergedAccountRecoveryReviewTests
 
     private sealed class Wire(string? successfulProvider) : HttpMessageHandler
     {
+        internal Action? BeforeReply;
         internal readonly List<string> Paths = new();
         internal string? ProfileQuery, ProfileToken;
         internal HttpStatusCode Restore = HttpStatusCode.OK;
@@ -53,6 +54,7 @@ public class MergedAccountRecoveryReviewTests
         {
             var path = request.RequestUri!.AbsolutePath;
             Paths.Add(path);
+            BeforeReply?.Invoke();
             var profile = path == "/v2/user/profile";
             if (profile)
             {
@@ -161,7 +163,9 @@ public class MergedAccountRecoveryReviewTests
     [InlineData("discord", false)]
     [InlineData(null, false)]
     [InlineData("patreon", true)]
-    public Task StartupMintsTheV2IdentityForASignedInProviderWithoutOne(string? provider, bool offline) => AvaloniaTestDispatcher.RunAsync(async () =>
+    [InlineData("patreon", false, true)]
+    [InlineData(null, false, true)]
+    public Task StartupMintsTheV2IdentityForASignedInProviderWithoutOne(string? provider, bool offline, bool switched = false) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var saved = new MergedRecoveryState();
         Setup();
@@ -181,6 +185,16 @@ public class MergedAccountRecoveryReviewTests
         AccountSeed.RestoreSession();
         Assert.True(AccountSeed.Patreon!.IsAuthenticated && AccountSeed.Discord!.IsAuthenticated);
 
+        if (switched)
+        {
+            wire.BeforeReply = () => settings.UnifiedId = CoreAccount.UnifiedUserId = "second-account";
+            await MergedAccountRecoveryHead.EnsureAuthTokenAsync();
+            Assert.Equal("second-account", CoreAccount.UnifiedUserId);
+            Assert.Equal("second-account", settings.UnifiedId);
+            Assert.Null(settings.AuthToken);
+            Assert.Single(wire.Paths);
+            return;
+        }
         await MergedAccountRecoveryHead.EnsureAuthTokenAsync();
 
         var minted = provider != null && !offline;

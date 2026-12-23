@@ -582,7 +582,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         {
             if (_backupBusy) return;
             if (Shell?.RefuseActionIfSessionLocked("cloud-restore-settings") ?? CoreSession.IsSessionRunning) return;
-            if (!await Confirm(Owner, Loc.Get("title_restore_settings_from_cloud"), Loc.Get("msg_restore_settings_confirm"))) return;
+            var stillCurrent = AccountSeed.CaptureSession();
+            if (!await Confirm(Owner, Loc.Get("title_restore_settings_from_cloud"), Loc.Get("msg_restore_settings_confirm")) || !stillCurrent()) return;
             if (_backupBusy) return;
             _backupBusy = true;
             var button = Find<Button>("BtnRestoreSettings");
@@ -592,6 +593,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             try
             {
                 var restored = await NewBackup().DownloadAsync(CoreSettings.Current);
+                if (!stillCurrent()) return;
                 if (restored == null || CoreSettings.Service is not { } service)
                 {
                     await Tell(Owner, Loc.Get("title_restore_failed"), Loc.Get("msg_no_cloud_backup_found_or_restore_failed"), MessageIcon.Warning);

@@ -197,10 +197,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     ? page?.ProfileHeroAvatar.AvatarBrush.Source : null;
                 var card = page?.ProfileHeroCard.Bounds;
 
-                var account = CoreSettings.Current.UnifiedId;
-                var revision = CoreSettings.Current.ProfileStudioRevision;
-                bool StillCurrent() => account == CoreSettings.Current.UnifiedId
-                    && revision == CoreSettings.Current.ProfileStudioRevision;
+                var session = Platform.AccountSeed.CaptureSession();
+                var account = Platform.ProfileEquipSync.StudioAccount;
+                // A reply can advance the revision while leaving the look unchanged,
+                // or replace the legacy look without advancing it. Compare the card itself.
+                var opening = Newtonsoft.Json.Linq.JObject.FromObject(current);
+                bool StillCurrent() => session() && account == Platform.ProfileEquipSync.StudioAccount
+                    && Newtonsoft.Json.Linq.JToken.DeepEquals(opening,
+                        Newtonsoft.Json.Linq.JObject.FromObject(SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics)));
                 var dialog = new ProfileCustomizeDialog(current, unlocked, avatar, card?.Width ?? 0, card?.Height ?? 0,
                     CoreAccount.DisplayName ?? CoreSettings.Current.UserDisplayName, CoreSettings.Current.PlayerLevel.ToString(),
                     ProfileStudioDraft.FileFor(CorePaths.UserData, account)) { StillCurrent = StillCurrent };

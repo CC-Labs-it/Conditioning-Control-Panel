@@ -848,6 +848,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var previousId = CoreSettings.Current.UnifiedId ?? CoreAccount.UnifiedUserId ?? AccountSeed.LastKnownUnifiedId;
             if (!string.IsNullOrEmpty(previousId) && !string.IsNullOrEmpty(newId) && previousId != newId)
             {
+                // LastKnownUnifiedId can refer to an earlier logout. Save any newer
+                // guest edit on the offline shelf before clearing progression.
+                if (string.IsNullOrEmpty(CoreSettings.Current.ProfileEquipAccount))
+                    ProfileEquipSync.PrepareAccount(newId);
                 ProfileEquipSync.LeaveAccount(previousId);
                 ProfileAdopt.RecordProgress(CoreSettings.Current, previousId, "another account");
                 ProgressionClear.Apply(CoreSettings.Current, clearMigration: true);

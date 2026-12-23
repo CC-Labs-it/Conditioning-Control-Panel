@@ -287,6 +287,11 @@ namespace ConditioningControlPanel.Services
                         || AbsolutePathFields.Contains(name, StringComparer.OrdinalIgnoreCase))))
                     obj.Remove(key);
             }
+            // The profile endpoint owns pending edits. Restoring one as an unversioned
+            // preference could publish it under a different account.
+            if (settings.ProfileStudioPushOwed || settings.ProfileEquipPushOwed
+                || (!string.IsNullOrEmpty(settings.ProfileEquipAccount) && settings.ProfileEquipAccount != settings.UnifiedId))
+                Drop(obj, nameof(AppSettings.ProfileCosmetics));
             if (windows) return obj;
             foreach (var item in Items(obj, nameof(AppSettings.AudioLayers)))
             {
@@ -603,8 +608,9 @@ namespace ConditioningControlPanel.Services
             if (string.IsNullOrEmpty(current.UnifiedId)) return null;
             try
             {
+                var account = current.UnifiedId;
                 var data = (string?)(await FetchAsync(current))?["settings_data"];
-                if (data == null) return null;
+                if (data == null || current.UnifiedId != account) return null;
                 var obj = JObject.Parse(Unpack(data));
                 foreach (var key in obj.Properties().Select(p => p.Name).ToList())
                     if (IsExcludedFromBackup(PropertyNameOfJsonKey(key))) obj.Remove(key);

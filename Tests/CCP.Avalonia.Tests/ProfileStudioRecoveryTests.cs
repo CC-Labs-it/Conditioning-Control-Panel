@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using ConditioningControlPanel.Services;
 using System.Threading.Tasks;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -46,6 +48,64 @@ public sealed partial class AccountSeedTests
         var local = ReadStudioDraft(null).Recovery;
         Assert.NotNull(local);
         Assert.Equal(reset ? null : "bambi_arcade", local.BannerId);
+    }));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StudioRecovery_OfflineEditAfterLogoutSurvivesSignInToDifferentAccount(bool reset) =>
+        WithFreshInstall(() => WithEquipWire(async wire =>
+    {
+        SignIn("acct a", null);
+        await AccountSeed.Logout();
+        Assert.Equal("acct a", AccountSeed.LastKnownUnifiedId);
+        var guest = new ProfileCosmetics { BannerId = "bambi_arcade" };
+        ProfileEquipSync.SavedLook(new ProfileCosmetics(), guest);
+        if (reset) ProfileEquipSync.SavedLook(guest, new ProfileCosmetics());
+
+        LoginDialog.ClearIfOtherAccount("acct b");
+        SignIn("acct b", null);
+        var local = ReadStudioDraft(null).Recovery;
+        Assert.NotNull(local);
+        Assert.Equal(reset ? null : "bambi_arcade", local.BannerId);
+        Assert.Null(ReadStudioDraft("acct a").Recovery);
+        Assert.Null(ReadStudioDraft("acct b").Recovery);
+        Assert.False(CoreSettings.Current.ProfileStudioPushOwed);
+        Assert.True(CoreSettings.Current.ProfileCosmetics.IsEmpty);
+        Assert.Empty(wire.Seen);
+    }));
+
+    [Theory]
+    [InlineData(404)]
+    [InlineData(401)]
+    [InlineData(0)]
+    public void StudioRecovery_ExpiredSessionDetachesTheAccountBeforeAGuestEdit(int status) =>
+        WithFreshInstall(() => WithEquipWire(async wire =>
+    {
+        var s = CoreSettings.Current;
+        SignIn("acct a", null);
+        s.ProfileEquipAccount = "acct a";
+        s.ProfileStudioRevision = 18;
+        s.ProfileStudioPushOwed = true;
+        s.ProfileCosmetics = new ProfileCosmetics { BannerId = "lock_vault" };
+        if (status == 0)
+        {
+            s.AuthToken = null;
+            CoreAccount.UnifiedUserId = null;
+            AccountSeed.RestoreSession();
+        }
+        else await AccountSeed.ValidateRestoredSessionAsync(new V2AuthService(() => s, new Answer((HttpStatusCode)status)));
+        Assert.Null(ProfileEquipSync.StudioAccount);
+        Assert.Null(s.ProfileEquipAccount);
+        Assert.True(s.ProfileCosmetics.IsEmpty);
+        Assert.Equal(0, s.ProfileStudioRevision);
+        Assert.Equal("lock_vault", ReadStudioDraft("acct a").Recovery?.BannerId);
+
+        ProfileEquipSync.SavedLook(s.ProfileCosmetics, new ProfileCosmetics { BannerId = "bambi_arcade" });
+        LoginDialog.ClearIfOtherAccount("acct a");
+        Assert.Equal("bambi_arcade", ReadStudioDraft(null).Recovery?.BannerId);
+        Assert.False(s.ProfileStudioPushOwed);
+        Assert.Empty(wire.Seen);
     }));
 
     [Theory]

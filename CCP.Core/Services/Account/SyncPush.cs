@@ -1014,7 +1014,8 @@ namespace ConditioningControlPanel.Services
                     s.ProfileEquipAccount = syncAccount;
                     s.ProfileStudioRevision = revision.Value<long>();
                 }
-                else if (_sanitizeCosmetics != null && reply["studio_revision"] == null
+                else if (_sanitizeCosmetics != null && (reply["studio_revision"] == null
+                    || (reply["studio_revision"] is JValue { Type: JTokenType.Integer } first && first.Value<long>() == 0))
                     && reply["cosmetics"] is JObject c && s.ProfileCosmetics.IsEmpty && !s.ProfileEquipPushOwed
                     && !s.ProfileStudioPushOwed && s.ProfileStudioRevision == 0)
                 {
