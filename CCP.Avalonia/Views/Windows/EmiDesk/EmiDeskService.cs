@@ -76,7 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 if (_shuttingDown) return;
                 if (!CoreSettings.Current.EmiDeskEnabled)
                 {
-                    Log.Debug("[EmiDesk] summon ignored: EmiDeskEnabled is off");
+                    Log.Information("[EmiDesk] summon ignored ({Why}): EMI Desk is switched off in Settings", why ?? "user");
                     return;
                 }
                 if (!Dispatcher.UIThread.CheckAccess())
@@ -119,7 +119,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 }
                 catch (Exception ex) { Log.Debug(ex, "[EmiDesk] book route failed"); }
                 RaiseOutChanged();
-                Log.Information("[EmiDesk] summoned ({Why}), firstBoot={First}, summon #{N}", why ?? "user", first, summons);
+                // Where she went: "she does not come" can also be a window outside every screen (ccp-bugs #1983).
+                Log.Information("[EmiDesk] summoned ({Why}), firstBoot={First}, summon #{N}, visible={Visible} at {Position} size {Size}, screens {Screens}",
+                    why ?? "user", first, summons, win.IsVisible, win.Position.ToString(), win.ClientSize.ToString(),
+                    string.Join(" | ", System.Linq.Enumerable.Select(win.Screens.All, s => s.Bounds.ToString())));
                 // WPF EmiDeskService.cs:374-411: backSoon, weekend, and bedtimeBroken summon beats.
                 try
                 {
