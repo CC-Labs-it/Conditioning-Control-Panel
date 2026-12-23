@@ -203,7 +203,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Summary = content.Tagline,
                     Open = () =>
                     {
-                        try { ShowCore(key, owner, paced: !quiet, doorKey: quiet ? null : doorKey); }
+                        // Held behind another card, it can come up after EMI has started pointing.
+                        try { if (quiet || owner is not MainShellWindow shell || !shell.HoldsIntroForEmi(key)) ShowCore(key, owner, paced: !quiet, doorKey: quiet ? null : doorKey); }
                         finally { _settling.Remove(key); }
                     },
                     Dismiss = () => _settling.Remove(key),

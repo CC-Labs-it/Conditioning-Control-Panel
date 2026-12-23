@@ -22,6 +22,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     public partial class MainShellWindow
     {
         private AssetsNudgeCard? _assetsNudgeCard;
+        private bool _assetsNudgeOffered;
 
         /// <summary>The card on screen, if any (tests).</summary>
         internal AssetsNudgeCard? AssetsNudgeCardOpen => _assetsNudgeCard;
@@ -66,7 +67,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         live.AssetsNudgeShown = true;
                         CoreSettings.Save();
                     }
-                    ShowAssetsNudge();
+                    ShowAssetsNudge(offered: true);
                 },
             };
             return item;
@@ -109,7 +110,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>Opens the cards (owned, non-modal, never activated). One at a time.</summary>
-        internal void ShowAssetsNudge()
+        internal void ShowAssetsNudge(bool offered = false)
         {
             try
             {
@@ -125,6 +126,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (ReferenceEquals(_assetsNudgeCard, card)) _assetsNudgeCard = null;
                 };
                 _assetsNudgeCard = card;
+                _assetsNudgeOffered = offered;
                 // Owned, so it closes with its owner and never holds the app open at shutdown. Avalonia
                 // refuses a hidden owner (the panel sits behind the launcher at boot) where WPF shows
                 // the card anyway, centred and without an arrow: fall back to the launcher as Start here does.
@@ -137,11 +139,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
-        /// <summary>The card belongs to its step's page. Someone who goes elsewhere has moved on, so it closes as Skip
-        /// does instead of pointing at nothing over the next page. Help replays it.</summary>
+        /// <summary>The card belongs to its step's page, so it closes when that page goes instead of pointing at nothing
+        /// over the next one. Pages, not keys: the Folders pill shows the Assets page too. An offer left halfway waits
+        /// in the Inbox; a replay from Help does not.</summary>
         private void AssetsNudgePageChanged(string tab)
         {
-            if (_assetsNudgeCard is { } card && card.StepTab != tab) card.Close();
+            if (_assetsNudgeCard is not { } card || TabPanels[card.StepTab] == TabPanels[tab]) return;
+            card.Close();
+            if (_assetsNudgeOffered) Platform.StartupLadder.Inbox.File(AssetsNudgeItem());
         }
 
         /// <summary>Goes to the step's tab and hands back the control the arrow points at.</summary>

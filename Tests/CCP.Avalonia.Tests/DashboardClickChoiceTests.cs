@@ -102,22 +102,25 @@ public sealed class DashboardClickChoiceTests
     });
 
     [Theory]
-    [InlineData("en", 1459, 900)]
-    [InlineData("en", 1180, 760)]
-    [InlineData("de", 1459, 900)]
-    [InlineData("ru", 1180, 760)]
-    public Task TheHintNeverLiesOverTheLogo(string language, double width, double height) => AvaloniaTestDispatcher.RunAsync(() =>
+    [InlineData("en", 1459, 900, false)]
+    [InlineData("en", 1131, 620, false)]   // the smallest window
+    [InlineData("en", 1131, 620, true)]
+    [InlineData("de", 1131, 620, false)]
+    [InlineData("fr", 1131, 620, true)]
+    [InlineData("ru", 1180, 760, false)]
+    public Task TheHintNeverLiesOverTheLogo(string language, double width, double height, bool swapped) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var s = CoreSettings.Current;
-        var (uses, motion, was) = (s.DashboardToggleHintUses, s.MotionLevel, LocalizationManager.Instance.CurrentLanguage);
-        (s.DashboardToggleHintUses, s.MotionLevel) = (0, MotionLevel.Off);
-        LocalizationManager.Instance.SetLanguage(language);
-        var shell = new MainShellWindow { Width = width, Height = height };
+        var (uses, motion, invert, was) = (s.DashboardToggleHintUses, s.MotionLevel, s.DashboardInvertClicks, LocalizationManager.Instance.CurrentLanguage);
+        MainShellWindow? shell = null;
         try
         {
+            (s.DashboardToggleHintUses, s.MotionLevel, s.DashboardInvertClicks) = (0, MotionLevel.Off, swapped);
+            LocalizationManager.Instance.SetLanguage(language);
+            shell = new MainShellWindow { Width = width, Height = height };
             shell.Show(); Dispatcher.UIThread.RunJobs();
             var dash = shell.SettingsPage!;
             dash.RefreshClickPreference(); Dispatcher.UIThread.RunJobs(); shell.UpdateLayout();
@@ -127,7 +130,7 @@ public sealed class DashboardClickChoiceTests
             if (Environment.GetEnvironmentVariable("CCP_PROOF_SHOTS") is { Length: > 0 } shots)
             {
                 using var frame = shell.CaptureRenderedFrame();
-                frame?.Save(Path.Combine(shots, $"logo-hint-{language}-{width}.png"));
+                frame?.Save(Path.Combine(shots, $"logo-hint-{language}-{width}-{swapped}.png"));
             }
             Assert.True(hint.IsVisible);
             Assert.True(logo.Bounds.Height > 60, $"the logo shrank to {logo.Bounds}");
@@ -141,8 +144,8 @@ public sealed class DashboardClickChoiceTests
         }
         finally
         {
-            shell.Close(); Dispatcher.UIThread.RunJobs();
-            (s.DashboardToggleHintUses, s.MotionLevel) = (uses, motion);
+            shell?.Close(); Dispatcher.UIThread.RunJobs();
+            (s.DashboardToggleHintUses, s.MotionLevel, s.DashboardInvertClicks) = (uses, motion, invert);
             LocalizationManager.Instance.SetLanguage(was);
         }
         return Task.CompletedTask;

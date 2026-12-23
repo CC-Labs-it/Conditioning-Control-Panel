@@ -272,14 +272,28 @@ public sealed class AssetsNudgeTests
         shell.ShowAssetsNudge();
         Dispatcher.UIThread.RunJobs();
         var card = shell.AssetsNudgeCardOpen!;
-        shell.ShowTab("assets");                       // its own page again: it stays
-        Dispatcher.UIThread.RunJobs();
-        Assert.Same(card, shell.AssetsNudgeCardOpen);
+        foreach (var own in new[] { "assets", "folders" })   // its own page, and the Folders pill of that page
+        {
+            shell.ShowTab(own);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(card, shell.AssetsNudgeCardOpen);
+        }
         shell.ShowTab("quests");
         Dispatcher.UIThread.RunJobs();
         Assert.False(card.IsVisible);
         Assert.Null(shell.AssetsNudgeCardOpen);
         Assert.Equal("quests", shell.CurrentTab);
+        var inbox = ConditioningControlPanel.Avalonia.Platform.StartupLadder.Inbox;
+        Assert.False(inbox.Contains("intro:assetsnudge"));   // a replay leaves nothing behind
+
+        CoreSettings.Current.AssetsNudgeShown = false;       // the one offer, left at once: it waits in the Inbox
+        shell.OfferAssetsNudgeIfNeeded(freshInstall: true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotNull(shell.AssetsNudgeCardOpen);
+        shell.ShowTab("quests");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(shell.AssetsNudgeCardOpen);
+        Assert.True(inbox.Contains("intro:assetsnudge"));
 
         shell.ShowAssetsNudge();                       // the last card sits on Home, and leaves with Home
         Dispatcher.UIThread.RunJobs();

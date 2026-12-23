@@ -390,12 +390,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// startup ladder, so a quiet window turns the card into an Inbox row; never over the welcome show (:948).</summary>
         internal void MaybeShowFeatureIntro(string key, string? doorTab = null)
         {
-            // EMI's "Show me" opened this page and points at one thing on it. The introduction stays unseen and comes
-            // with the next ordinary visit.
-            if (WelcomeShow.FirstShowService.IsActive || _changingPage) return;
+            if (WelcomeShow.FirstShowService.IsActive || HoldsIntroForEmi(key)) return;
             try { FeatureIntroPopup.ShowWhenStartupSettles(key, this, NavDoorForTab(doorTab ?? key)); }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Feature intro hook failed for {Key}", key); }
         }
+
+        /// <summary>EMI's "Show me" points at one thing on the page. An introduction would open on top of it, so it stays
+        /// unseen and comes with the next ordinary visit. "remotemedia" explains Scrolller at the moment somebody picks
+        /// it, and is never held.</summary>
+        internal bool HoldsIntroForEmi(string key) => key != Platform.RemoteMediaOffer.IntroKey && _exploreStep?.IsVisible == true;
 
         /// <summary>WPF OnDashboardTabVisibilityChanged (MainWindow.TabNavigation.cs:1131): the fold's backstop. Called
         /// by SettingsTabView. A DELIBERATE DIFFERENCE from WPF (owner survey, 2026-12-11): WPF queues two launch cards

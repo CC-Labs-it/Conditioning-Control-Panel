@@ -18,7 +18,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// </summary>
     internal static class RemoteMediaOffer
     {
-        private const string IntroKey = "remotemedia";
+        internal const string IntroKey = "remotemedia";
         private static int _claimed;
         // WPF's one slot (App.xaml.cs:890): a dead end behind a modal and one hit before any window
         // (App.xaml.cs:229) share it, the first wins, and a flush always empties it.

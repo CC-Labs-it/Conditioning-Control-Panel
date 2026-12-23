@@ -184,9 +184,37 @@ public sealed class FeatureIntroWiringTests
         Assert.DoesNotContain("studio-rack", CoreSettings.Current.SeenFeatureIntros);
         Assert.False(StartupLadder.Inbox.Contains("intro:studio-rack"));
 
+        Assert.True(shell.HoldsIntroForEmi("studio-rack"));
+        Assert.False(shell.HoldsIntroForEmi("remotemedia"));   // the Scrolller card is never held
+
         shell.ShowTab("settings");
         ClickPill(shell, "studio", "studio");   // the next ordinary visit brings it
         Assert.Equal(FeatureIntros.All["studio-rack"].Title, CardTitle(opened));
+    }, "studio-rack");
+
+    [Fact]
+    public Task AWaitingStudioRackCardStaysAwayFromEmisHint() => Run((opened, shell) =>
+    {
+        StartupLadder.ResetForTests();
+        FeatureIntroPopup.ResetForTests();
+        var other = new FeatureIntroPopup(FeatureIntros.All["lockdown"]);   // a passive card up: the next one waits
+        other.Show(shell);
+        shell.ShowTab("studio");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Single(opened.OfType<FeatureIntroPopup>());
+        shell.ShowTab("settings");
+        shell.BeginDiscovery(0);
+        Dispatcher.UIThread.RunJobs();
+        other.Close();
+        ((StartupLadder.TestClock)StartupLadder.Time).Advance(TimeSpan.FromMinutes(1));
+        StartupLadder.PumpHeld();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Single(opened.OfType<FeatureIntroPopup>());
+        Assert.DoesNotContain("studio-rack", CoreSettings.Current.SeenFeatureIntros);
+
+        shell.ShowTab("settings");
+        ClickPill(shell, "studio", "studio");
+        Assert.Contains("studio-rack", CoreSettings.Current.SeenFeatureIntros);
     }, "studio-rack");
 
     [Fact]
