@@ -82,6 +82,77 @@ public class WebcamPipelineTests
         for (int i = 0; i < 10; i++) Assert.Equal(BlinkEvent.None, Feed(Open));
     }
 
+    // Looking at the bottom of the screen with the webcam on top of it: the lids read about 0.78 of the
+    // open eye for as long as the look lasts (recorded 2026-12-23). Never as deep as a shut eye.
+    private const double Lowered = 0.78 * Open;
+    private static readonly (double Ear, int Frames)[] ThreeBlinks =
+        { (Open, 60), (Shut, 4), (Open, 40), (Shut, 4), (Open, 40), (Shut, 4), (Open, 40) };
+
+    private static (double Ear, int Frames)[] After3Blinks(params (double Ear, int Frames)[] rest) => ThreeBlinks.Concat(rest).ToArray();
+
+    /// <summary>As <see cref="Run"/>, counting the frames on which the gaze dot is held.</summary>
+    private static (int Blinks, int Longs, int Held) Watch(params (double Ear, int Frames)[] segments)
+    {
+        var d = new BlinkDetector();
+        int frame = 0, blinks = 0, longs = 0, held = 0;
+        foreach (var (ear, n) in segments)
+            for (int i = 0; i < n; i++, frame++)
+            {
+                var e = d.Update(ear, ear, T0.AddMilliseconds(frame * 33));
+                if (e == BlinkEvent.Blink) blinks++;
+                if (e == BlinkEvent.EyesClosedLong) longs++;
+                if (d.EyesClosed) held++;
+            }
+        return (blinks, longs, held);
+    }
+
+    [Theory]
+    [InlineData(25)]   // a glance
+    [InlineData(70)]   // a long look
+    public void LookingDownIsNotShutAndNotABlink(int frames)
+    {
+        var before = Watch(ThreeBlinks);
+        var after = Watch(After3Blinks((Lowered, frames), (Open, 40)));
+        Assert.Equal(3, before.Blinks);
+        Assert.Equal(3, after.Blinks);
+        Assert.Equal(0, after.Longs);
+        Assert.InRange(after.Held - before.Held, 0, 8);   // only the time it takes to see the lids settle
+    }
+
+    [Fact]
+    public void ABlinkWhileLookingDownStillCounts()
+        => Assert.Equal(4, Watch(After3Blinks((Lowered, 20), (0.12, 4), (Lowered, 20), (Open, 40))).Blinks);
+
+    [Fact]
+    public void ABlinkThatOpensOntoALookDownCountsOnceAndFreesTheDot()
+    {
+        var seen = Watch((Open, 60), (Shut, 4), (Lowered, 60), (Open, 40));
+        Assert.Equal((1, 0), (seen.Blinks, seen.Longs));
+        Assert.InRange(seen.Held, 4, 12);
+    }
+
+    [Fact]
+    public void BeforeTheFirstBlinksALookDownAlreadyFreesTheDot()
+        => Assert.InRange(Watch((Open, 60), (Lowered, 40)).Held, 1, 8);
+
+    [Fact]
+    public void AFaceWithShallowBlinksKeepsEveryBlink()
+    {
+        // Shut reads only 0.77 of open here, about where another face reads when it looks down.
+        var eight = Enumerable.Range(0, 8).SelectMany(_ => new[] { (0.77 * Open, 9), (Open, 30) });
+        var slow = new[] { (0.77 * Open, 24), (Open, 30) };
+        Assert.Equal(9, Watch(new[] { (Open, 60) }.Concat(eight).Concat(slow).ToArray()).Blinks);
+    }
+
+    [Fact]
+    public void SlowBlinksAndHeldShutEyesReadAsBefore()
+    {
+        Assert.Equal(4, Watch(After3Blinks((Shut, 30), (Open, 40))).Blinks);   // 1 s, deliberate
+        var held = Watch(After3Blinks((Shut, 75), (Open, 40)));
+        Assert.Equal((3, 1), (held.Blinks, held.Longs));
+        Assert.Equal(12 + 75, held.Held);                                       // the dot holds the whole time
+    }
+
     [Fact]
     public void GazeSideHysteresisHoldsInsideTheLeaveBand()
     {

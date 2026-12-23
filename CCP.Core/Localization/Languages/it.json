@@ -4134,6 +4134,7 @@
   "voice_test_companion_off_title": "Il companion è spento",
   "voice_test_companion_off_body": "Il companion è spento e per il test della voce deve essere sullo schermo. Accenderlo ora?",
   "modmgr_avatar_single_hint": "Questa mod ha un solo aspetto.",
+  "modmgr_avatar_3d_hint": "Gli aspetti sono per l'avatar classico. Fai clic su Classico, sotto il tubo, per usarli.",
   "modmgr_more": "Altro",
   "fold_more_options": "Più opzioni",
   "fold_fewer_options": "Meno opzioni",

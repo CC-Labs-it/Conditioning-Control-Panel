@@ -1677,7 +1677,19 @@ public sealed class MandatoryVideoSchedulerTests
         Assert.Equal(VideoKeyAction.Swallow, MandatoryVideoScheduler.KeyAction(true, key, false, false, "F12", false, lockdownActive: true));
         Assert.Null(MandatoryVideoScheduler.GraceKey(true, key, false, "F12", false, lockdownActive: true));
         Assert.Null(MandatoryVideoScheduler.GraceKey(true, key, true, "F12", true, lockdownActive: true));
-        Assert.Equal(VideoKeyAction.ForceStop, MandatoryVideoScheduler.KeyAction(true, key, false, false, "F12", false));
+    }
+
+    // #1980: panic switched off by the user, listener fine -> strict holds, as WPF. The listener broken or never
+    // registered -> the way out stays, whatever the setting says (#875).
+    [Theory]
+    [InlineData("Escape", true, VideoKeyAction.None)]
+    [InlineData("F12", true, VideoKeyAction.Swallow)]
+    [InlineData("Escape", false, VideoKeyAction.ForceStop)]
+    [InlineData("F12", false, VideoKeyAction.ForceStop)]
+    public void Strict_with_the_panic_key_switched_off_holds_unless_the_listener_is_broken(string key, bool listenerLive, VideoKeyAction expected)
+    {
+        Assert.Equal(expected, MandatoryVideoScheduler.KeyAction(true, key, false, panicEnabled: false, panicKey: "F12", panicListenerLive: listenerLive));
+        Assert.Null(MandatoryVideoScheduler.GraceKey(true, key, false, "F12", listenerLive));
     }
 
     // #875: no live global panic listener -> strict must not trap; panic key and Esc force-stop.

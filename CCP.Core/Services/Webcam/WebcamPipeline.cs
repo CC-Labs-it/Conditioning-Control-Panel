@@ -35,6 +35,22 @@ namespace ConditioningControlPanel.Services
         // closure long enough to fire it can never also be reported as a blink.
         public const int EyesClosedLongMs = 2000;
 
+        // Looking down lowers the upper lid: a webcam on top of the screen then reads 0.70-0.90 of the
+        // open eye for as long as the look lasts, which the two ratios above took for shut eyes. The gaze
+        // dot froze on the bottom third of the screen, and coming back up counted as a blink. A shut lid
+        // goes well below that level and a blink does not stay at it, so a closure that settles there is
+        // a lowered lid. How deep a shut lid reads differs per face, so the line follows this user's own
+        // recent blinks; a face whose blinks are shallow keeps the plain rule above.
+        public const int LidSettleMs = 200;                 // steady this long before the level counts
+        public const int LidSettleMinSamples = 4;           // slow cameras need more time for the same proof
+        public const double LidSettleSpread = 0.15;         // "steady": max - min within this x baseline
+        public const double LoweredLidFloorRatio = 0.68;    // below this the eyes are shut, whoever it is
+        public const double LookedUpRatio = 0.92;           // above this x baseline the lids are fully up again
+        public const double DefaultShutRatio = 0.60;        // a shut lid before this user has blinked
+        public const int ShutRatioHistory = 5;
+        public const int ShutRatioMinBlinks = 3;            // before this many, a lowered lid only frees the dot
+        public const int QuickBlinkMs = 500;                // only these teach how deep a shut lid reads
+
         // EAR on the IRIS MODEL's 71-point eye contour (FaceMesh eyelids barely move mid-blink).
         // P1=0 outer, P2=11, P3=13 upper, P4=8 inner, P5=5, P6=3 lower. Same for both eyes (the
         // right-eye contour is un-flipped by the iris detector).
@@ -52,9 +68,17 @@ namespace ConditioningControlPanel.Services
         private int _windowNearMissCount;
         private DateTime _lastBlinkDiagAt = DateTime.MinValue;
         private int _blinkCount;
+        private readonly List<(DateTime At, double Ear)> _closure = new();   // this closure, frame by frame
+        private readonly Queue<double> _shutRatios = new();                  // lowest ratio of the last quick blinks
+        private double _loweredEar;                                          // the open eye while looking down; 0 = not lowered
+        private bool _lidsOnlyLowered;
+        private double _loweredLevel;
 
         public int BlinkCount => _blinkCount;
-        public bool EyesClosed => _eyesClosed;
+
+        /// <summary>The eyes read shut, so the iris cannot be trusted and the gaze dot holds. Lids that
+        /// are only lowered (looking down) do not count.</summary>
+        public bool EyesClosed => _eyesClosed && !_lidsOnlyLowered;
 
         public void Reset()
         {
@@ -69,6 +93,15 @@ namespace ConditioningControlPanel.Services
             _windowNearMissCount = 0;
             _lastBlinkDiagAt = DateTime.MinValue;
             _blinkCount = 0;
+            _shutRatios.Clear();
+            ClearLids();
+        }
+
+        private void ClearLids()
+        {
+            _closure.Clear();
+            _loweredEar = 0;
+            _lidsOnlyLowered = false;
         }
 
         /// <summary>Face lost: drop mid-closure state so a loss is never read as a giant blink.</summary>
@@ -77,6 +110,7 @@ namespace ConditioningControlPanel.Services
             _eyesClosed = false;
             _eyesClosedAt = null;
             _eyesClosedLongFired = false;
+            ClearLids();
         }
 
         /// <summary>Standard 6-point EAR: (|p2-p6| + |p3-p5|) / (2 |p1-p4|).</summary>
@@ -133,9 +167,11 @@ namespace ConditioningControlPanel.Services
 
             if (!_eyesClosed && avgEar < EarNearMissRatio * _earBaseline) _windowNearMissCount++;
 
+            // While looking down the open eye is the lowered one: a blink is a dip below that level.
+            double openEar = _loweredEar > 0 ? Math.Min(_loweredEar, _earBaseline) : _earBaseline;
             bool nowClosed = _eyesClosed
-                ? avgEar < EarOpenRatio * _earBaseline
-                : avgEar < EarClosedRatio * _earBaseline;
+                ? avgEar < EarOpenRatio * openEar
+                : avgEar < EarClosedRatio * openEar;
 
             var result = BlinkEvent.None;
             if (nowClosed && !_eyesClosed)
@@ -143,12 +179,48 @@ namespace ConditioningControlPanel.Services
                 _eyesClosedAt = now;
                 _minEarThisClosure = avgEar;
                 _eyesClosedLongFired = false;
+                _closure.Clear();
+                _closure.Add((now, avgEar));
+                _lidsOnlyLowered = false;
             }
             else if (nowClosed)
             {
                 if (avgEar < _minEarThisClosure) _minEarThisClosure = avgEar;
+                _closure.Add((now, avgEar));
+                if (LoweredLidLevel(now) is { } level)
+                {
+                    var dip = DipBelow(EarClosedRatio * level);
+                    if (dip is { } blink && (now - _lastBlinkAt).TotalMilliseconds >= BlinkCooldownMs)
+                    {
+                        // A blink that opened onto a look down: it is over, although the lids stay low.
+                        if (TryFireBlink(blink.Ms, blink.MinEar, now)) result = BlinkEvent.Blink;
+                        nowClosed = false;
+                    }
+                    else if (dip == null && _shutRatios.Count >= ShutRatioMinBlinks)
+                    {
+                        nowClosed = false;   // looking down, never shut: no blink now and none on the way up
+                    }
+                    else
+                    {
+                        // Not sure enough to drop the closure, so blinks keep the plain rule. The dot is freed.
+                        _lidsOnlyLowered = true;
+                        _loweredLevel = level;
+                    }
+                    if (!nowClosed)
+                    {
+                        _loweredEar = level;
+                        _eyesClosedAt = null;
+                        _minEarThisClosure = double.MaxValue;
+                        _eyesClosedLongFired = false;
+                    }
+                }
+                else if (_lidsOnlyLowered && avgEar < EarClosedRatio * _loweredLevel)
+                {
+                    _lidsOnlyLowered = false;
+                }
+
                 // Still closed: the 2s hold fires here, once per closure, without waiting to reopen.
-                if (!_eyesClosedLongFired && _eyesClosedAt.HasValue
+                if (nowClosed && !_eyesClosedLongFired && _eyesClosedAt.HasValue
                     && (now - _eyesClosedAt.Value).TotalMilliseconds >= EyesClosedLongMs)
                 {
                     _eyesClosedLongFired = true;
@@ -158,15 +230,8 @@ namespace ConditioningControlPanel.Services
             else if (_eyesClosed && _eyesClosedAt.HasValue)
             {
                 var closedMs = (now - _eyesClosedAt.Value).TotalMilliseconds;
-                bool fired = false;
-                if (closedMs >= MinBlinkClosedMs && closedMs <= MaxBlinkClosedMs
-                    && (now - _lastBlinkAt).TotalMilliseconds >= BlinkCooldownMs)
-                {
-                    _lastBlinkAt = now;
-                    _blinkCount++;
-                    fired = true;
-                    result = BlinkEvent.Blink;
-                }
+                bool fired = TryFireBlink(closedMs, _minEarThisClosure, now);
+                if (fired) result = BlinkEvent.Blink;
                 // Debug, not Information: per-blink timing is a biometric correlate.
                 Log.Debug(
                     "WebcamTrackingService: blink {Outcome} (closed for {Ms:F0}ms, baseline EAR={Base:F3}, min EAR during closure={Min:F3}, ratio={Ratio:F2}× baseline)",
@@ -184,7 +249,84 @@ namespace ConditioningControlPanel.Services
             }
 
             _eyesClosed = nowClosed;
+            if (!nowClosed)
+            {
+                _closure.Clear();
+                _lidsOnlyLowered = false;
+                // Follow the lids further down or back up, never below the line where they read as shut.
+                if (_loweredEar > 0)
+                    _loweredEar = avgEar > LookedUpRatio * _earBaseline ? 0
+                        : Math.Max(LoweredLidLine() * _earBaseline, _loweredEar + 0.1 * (avgEar - _loweredEar));
+            }
             return result;
+        }
+
+        private bool TryFireBlink(double closedMs, double minEar, DateTime now)
+        {
+            if (closedMs < MinBlinkClosedMs || closedMs > MaxBlinkClosedMs
+                || (now - _lastBlinkAt).TotalMilliseconds < BlinkCooldownMs) return false;
+            _lastBlinkAt = now;
+            _blinkCount++;
+            if (closedMs <= QuickBlinkMs)
+            {
+                _shutRatios.Enqueue(minEar / _earBaseline);
+                while (_shutRatios.Count > ShutRatioHistory) _shutRatios.Dequeue();
+            }
+            return true;
+        }
+
+        /// <summary>The ratio a settled closure must reach to be a lowered lid instead of a shut one: a
+        /// third of the way up from how deep this user's blinks go (second lowest of the last few, so one
+        /// odd frame does not move it).</summary>
+        private double LoweredLidLine()
+        {
+            double shut = DefaultShutRatio;
+            if (_shutRatios.Count > 0)
+            {
+                var sorted = _shutRatios.ToArray();
+                Array.Sort(sorted);
+                shut = sorted[Math.Min(1, sorted.Length - 1)];
+            }
+            return Math.Max(LoweredLidFloorRatio, shut + (1 - shut) / 3);
+        }
+
+        /// <summary>The level this closure has settled at when that is a lowered lid; null while it still
+        /// moves or reads as shut.</summary>
+        private double? LoweredLidLevel(DateTime now)
+        {
+            int from = _closure.Count - LidSettleMinSamples;
+            while (from >= 0 && (now - _closure[from].At).TotalMilliseconds < LidSettleMs) from--;
+            if (from < 0) return null;
+            var recent = new double[_closure.Count - from];
+            for (int i = 0; i < recent.Length; i++) recent[i] = _closure[from + i].Ear;
+            Array.Sort(recent);
+            if (recent[^1] - recent[0] > LidSettleSpread * _earBaseline) return null;
+            double level = recent[recent.Length / 2];
+            return level >= LoweredLidLine() * _earBaseline ? level : null;
+        }
+
+        /// <summary>The last stretch of this closure, at least <see cref="MinBlinkClosedMs"/> long, that
+        /// went below <paramref name="ear"/> and came back: the blink inside a look down.</summary>
+        private (double Ms, double MinEar)? DipBelow(double ear)
+        {
+            (double Ms, double MinEar)? found = null;
+            DateTime? since = null;
+            double min = double.MaxValue;
+            foreach (var (at, value) in _closure)
+            {
+                if (value < ear)
+                {
+                    if (since == null) { since = at; min = value; }
+                    else if (value < min) min = value;
+                }
+                else if (since is { } start)
+                {
+                    double ms = (at - start).TotalMilliseconds;
+                    if (ms >= MinBlinkClosedMs) found = (ms, min);
+                    since = null;
+                }
+            }
+            return found;
         }
 
         private void MaybeLogDiag(DateTime now)

@@ -299,8 +299,10 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>WPF SetupStrictHandlers minus the grace pause. Strict: the panic key, Alt+F4 and the
         /// System key do nothing - but only while a global panic listener is live to stop the video
-        /// (<paramref name="panicListenerLive"/>: panic enabled AND its listener bound). Without one, the panic key and Esc force-stop it:
+        /// (<paramref name="panicListenerLive"/>: the listener is bound). Without one, the panic key and Esc force-stop it:
         /// strict must never trap the user behind a topmost full-screen window outside Lockdown (LockCardWindow #875).
+        /// A video passes the listener alone, so a user who switched the panic key off keeps the lock they asked for (#1980);
+        /// Bubble Count also passes false while the panic key is off, and stays open on Esc.
         /// Otherwise Esc dismisses (the run goes on) and the panic key force-stops.</summary>
         public static VideoKeyAction KeyAction(bool strict, string key, bool alt, bool panicEnabled, string? panicKey, bool panicListenerLive = true, bool lockdownActive = false)
         {

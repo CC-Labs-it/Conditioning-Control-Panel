@@ -30,6 +30,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         private bool _syncing;
         private bool _previewing;
         private bool _hooked;
+        private AppSettings? _watched;
 
         public CompanionPickerCard()
         {
@@ -47,13 +48,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             Refresh();
             AttachedToVisualTree += (_, _) =>
             {
-                if (!_hooked) PersonalityService.Shared.PersonalityChanged += OnPersonalityChanged;
+                if (!_hooked)
+                {
+                    PersonalityService.Shared.PersonalityChanged += OnPersonalityChanged;
+                    _watched = CoreSettings.Current;
+                    if (_watched != null) _watched.PropertyChanged += OnSettingChanged;
+                }
                 _hooked = true;
                 if (!_previewing) Refresh();
             };
             DetachedFromVisualTree += (_, _) =>
             {
                 if (_hooked) PersonalityService.Shared.PersonalityChanged -= OnPersonalityChanged;
+                if (_watched != null) _watched.PropertyChanged -= OnSettingChanged;
+                _watched = null;
                 _hooked = false;
             };
         }
@@ -251,8 +259,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                     CmbAvatar.Items.Add(item);
                     if (pick == set) CmbAvatar.SelectedItem = item;
                 }
-                CmbAvatar.IsEnabled = sets.Length > 1;
+                // The looks belong to the classic avatar: while 3D plays, a pick here would change nothing she wears.
+                var threeD = tube.Plays3dAvatar;
+                CmbAvatar.IsEnabled = sets.Length > 1 && !threeD;
                 if (sets.Length <= 1) ShowHint(Loc.Get("modmgr_avatar_single_hint"));
+                else if (threeD) ShowHint(Loc.Get("modmgr_avatar_3d_hint"));
                 else TxtAvatarHint.IsVisible = false;
             }
             ShowPortrait(EmoteStill(CoreMods.ActiveModId, set, CoreMods.ActiveModPackage?.InstalledPath)
@@ -321,6 +332,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         private void OnPersonalityChanged(object? sender, PersonalityPreset preset)
             // Another door (chip row, tube menu) switched her. Follow it.
             => Dispatcher.UIThread.Post(() => { if (!_previewing) Refresh(); });
+
+        // Classic | 3D is picked on the tube's own switch or the Customise tick. Follow either one.
+        private void OnSettingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(AppSettings.AvatarGeneration) or nameof(AppSettings.Mod3dCompanion))
+                Dispatcher.UIThread.Post(() => { if (_hooked && !_previewing) Refresh(); });
+        }
 
         private void ShowSamples(PersonalityPreset? preset)
         {

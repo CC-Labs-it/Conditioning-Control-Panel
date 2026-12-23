@@ -2492,6 +2492,7 @@ namespace ConditioningControlPanel.Services
                 // Force the manifest ID to match the built-in slot we're
                 // filling so a tampered mod.json can't squat a different ID.
                 manifest.Id = builtInId;
+                BuiltInMods.CorrectPackTubeFit(manifest);
 
                 AdoptBuiltInPackage(builtInId, new ModPackage(manifest, extractDir, isBuiltIn: true));
                 System.Threading.Interlocked.Increment(ref _builtInsRegistered);

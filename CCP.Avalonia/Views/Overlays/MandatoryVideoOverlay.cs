@@ -808,7 +808,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 // WPF main 642a040e9e (#1594 #1595): a floating video leaves Escape alone unless it is the panic key.
                 if (e.Key == Key.Escape && !VideoTakesEscape()) return;
                 var s = CoreSettings.Current;
-                var live = s.PanicKeyEnabled && PanicListenerLive();
+                // #1980, as WPF: the user switching the panic key off is their lock, not a broken listener, so
+                // strict holds. Only a listener that died or never registered opens Escape (#875).
+                var live = PanicListenerLive();
                 var lockdown = LockdownService.Current;
                 var lockdownActive = lockdown?.IsActive == true;
                 var panicKey = HotkeyNames.Canonical(s.PanicKey);   // "Enter" prints as "Return"

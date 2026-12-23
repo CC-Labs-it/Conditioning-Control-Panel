@@ -52,6 +52,12 @@ public partial class AvatarTubeWindow
     private bool UsesMod3d() => RainGateOn() && HasModChoice(CoreMods.ActiveModId)
         && AvatarGenerationRule.IsV2(ChosenGeneration(CoreMods.ActiveModId)) && V2FolderFor(CoreMods.ActiveModId) != null;
 
+    /// <summary>The 3D avatar plays for the active mod. Her clothes come from the Dressing room, so the classic looks
+    /// (avatar sets, portrait skins) change nothing on screen until the player goes back to Classic.</summary>
+    internal bool Plays3dAvatar
+        => AvatarGenerationRule.IsV2(AvatarGenerationRule.Effective(ChosenGeneration(CoreMods.ActiveModId), RainGateOn()))
+            && V2FolderFor(CoreMods.ActiveModId) != null;
+
     /// <summary>The mod's own registry row or the shared set selected for that specific mod.</summary>
     internal static string? HerV2Folder(string? mod)
         => Avatar3dOnMod.V2Folder(EmoteGenerationFolder(mod, AvatarGenerationRule.V2), mod, CoreSettings.Current?.Mod3dCompanion, Helpers.Avatar3dShipped.EmotesFolder);

@@ -3191,6 +3191,7 @@
   "voice_test_companion_off_title": "Acompañante desactivado",
   "voice_test_companion_off_body": "El acompañante está desactivado y la prueba de voz lo necesita en pantalla. ¿Activarlo ahora?",
   "modmgr_avatar_single_hint": "Este mod tiene un aspecto.",
+  "modmgr_avatar_3d_hint": "Los aspectos son para el avatar clásico. Haz clic en Clásico, bajo el tubo, para usarlos.",
   "modmgr_more": "Más",
   "fold_more_options": "Más opciones",
   "fold_fewer_options": "Menos opciones",

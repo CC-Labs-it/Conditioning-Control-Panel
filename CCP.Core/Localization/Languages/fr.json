@@ -3191,6 +3191,7 @@
   "voice_test_companion_off_title": "Compagnon désactivé",
   "voice_test_companion_off_body": "Le compagnon est désactivé, et le test vocal en a besoin à l'écran. L'activer maintenant ?",
   "modmgr_avatar_single_hint": "Ce mod a une seule apparence.",
+  "modmgr_avatar_3d_hint": "Les apparences sont pour l'avatar classique. Clique sur Classique, sous le tube, pour les utiliser.",
   "modmgr_more": "Plus",
   "fold_more_options": "Plus d'options",
   "fold_fewer_options": "Moins d'options",
