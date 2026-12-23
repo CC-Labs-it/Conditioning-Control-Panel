@@ -2053,6 +2053,20 @@ namespace ConditioningControlPanel.Models
             AvatarDetachedOffsetY = 95
         };
 
+        /// <summary>
+        /// #1972: the detached margins suit the default tube2.png, whose glass sits 155 units left of the
+        /// attached one. The Infection pack's tube2.png keeps the glass where its tube.png has it, but its
+        /// mod.json (1.1.0) leaves the detached offset at 0, so Amber stood beside her tube. Drone and
+        /// Locked ship the same kind of art and carry 305 and 330. A pack that sets its own value keeps it,
+        /// and the art-less stub above keeps 0 because it stands in the default glass.
+        /// </summary>
+        public static void CorrectPackTubeFit(ModManifest manifest)
+        {
+            if (manifest.Id == InfectionControlId
+                && manifest.TubeLayout is { AvatarDetachedOffsetX: 0 } fit)
+                fit.AvatarDetachedOffsetX = 305;
+        }
+
         private static ModManifest CreateInfectionControl()
         {
             return new ModManifest
