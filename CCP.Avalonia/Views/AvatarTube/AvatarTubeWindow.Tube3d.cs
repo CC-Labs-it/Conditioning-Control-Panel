@@ -153,6 +153,7 @@ public partial class AvatarTubeWindow
         if (this.FindControl<AmbientFxCanvas>("TubeMotes") is { } motes) { motes.Stop(); motes.IsVisible = false; }
         _tubeMotesStarted = false;   // the steam takes the motes' place
         _imgTubeFrame.IsVisible = false;
+        _imgTubeFront.IsVisible = false;
         if (!_t3On)
         {
             _t3On = true;
