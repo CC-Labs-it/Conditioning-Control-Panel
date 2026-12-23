@@ -1,0 +1,252 @@
+using System;
+using System.IO;
+using System.Linq;
+using CCP.Testing;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Services.Webcam;
+using Xunit;
+
+namespace CCP.Core.Tests;
+
+/// <summary>The gaze dot that remembers its person, on eyes that never existed. The memory file lands in this
+/// assembly's CCP_USERDATA_DIR sandbox (RoadmapTestProfile).</summary>
+public sealed class RememberedGazeTests : IDisposable
+{
+    private readonly RememberedGaze _gaze = new();
+    private readonly MadeUpEyes _eyes = new();
+    private static readonly TimeSpan Long = TimeSpan.FromSeconds(30);
+
+    public RememberedGazeTests() => GazeMemoryFile.DeleteAll();
+    public void Dispose() { _gaze.WaitUntilIdle(Long); GazeMemoryFile.DeleteAll(); }
+
+    private static string[] Files() => Directory.Exists(CorePaths.UserData) ? Directory.GetFiles(CorePaths.UserData, GazeMemoryFile.Pattern) : Array.Empty<string>();
+
+    /// <summary>How far off the dot rests, in cm, on places nobody taught it.</summary>
+    private static double Off(RememberedGaze gaze, MadeUpEyes eyes, double headX = 0, double turned = 0)
+    {
+        var r = new Random(9); double sum = 0; const int Places = 25; double at = 5000;
+        for (int p = 0; p < Places; p++, at += 10)
+        {
+            double x = MadeUpEyes.Width * (.08 + .84 * r.NextDouble()), y = MadeUpEyes.Height * (.08 + .84 * r.NextDouble());
+            (double X, double Y)? dot = null;
+            for (int i = 0; i < 6; i++) dot = gaze.Seen(eyes.Look(x, y, at + i / 30.0, headX, turned));
+            Assert.NotNull(dot);
+            sum += Math.Sqrt(Math.Pow((dot.Value.X - x) / MadeUpEyes.Width * MadeUpEyes.WidthCm, 2) + Math.Pow((dot.Value.Y - y) / MadeUpEyes.Height * MadeUpEyes.HeightCm, 2));
+        }
+        return sum / Places;
+    }
+
+    [Fact]
+    public void OneCalibration_ThenItFindsOtherPlaces_AlsoAfterTheHeadMoved()
+    {
+        _eyes.Teach(_gaze);
+        Assert.True(_gaze.Trusted);
+        Assert.Equal(16, _gaze.Looks);
+        double still = Off(_gaze, _eyes), moved = Off(_gaze, _eyes, headX: 6), turned = Off(_gaze, _eyes, turned: 8);
+        Assert.True(still < 2.6 && moved < 3.4 && turned < 3.4, $"cm off: still {still:F2}, moved {moved:F2}, turned {turned:F2}");
+    }
+
+    [Fact]
+    public void NothingIsShown_BeforeAWholeCalibrationIsKnown()
+    {
+        _gaze.UseScreen(MadeUpEyes.Screen());
+        _gaze.Collecting = true;
+        _gaze.Calibrated(_eyes.Dots(_gaze, RememberedGaze.FirstLooks - 1));
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        Assert.False(_gaze.Trusted);
+        Assert.Null(_gaze.Seen(_eyes.Look(900, 500, 3000)));
+
+        _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550), asked: true);
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        // A look learned later than the big ones waits for its turn; the next frame starts it.
+        if (!_gaze.Trusted) { System.Threading.Thread.Sleep(1500); _gaze.See(new byte[3], 1, 1, 3, Array.Empty<float[]>(), Array.Empty<float>(), 1, 3100); Assert.True(_gaze.WaitUntilIdle(Long)); }
+        Assert.True(_gaze.Trusted);
+        Assert.NotNull(_gaze.Seen(_eyes.Look(900, 500, 3200)));
+    }
+
+    [Fact]
+    public void ALookFarFromTheDot_IsNotBelieved_UnlessThreeInARowSayTheSame()
+    {
+        _eyes.Teach(_gaze);
+        const double Aside = 500;   // DIPs, 17 cm: about 16 degrees
+        int known = Known();
+
+        for (int i = 0; i < 5; i++) _gaze.LookedAt(_eyes.Take(_gaze, 400 + 200 * i, 500, said: (400 + 200 * i + Aside, 500), came: (1900, 100)), asked: false);
+        Assert.Equal(known, Known());                       // a bubble that popped while the eyes were elsewhere
+
+        for (int i = 0; i < 2; i++) _gaze.LookedAt(_eyes.Take(_gaze, 400 + 300 * i, 400, said: (400 + 300 * i + Aside, 400)), asked: true);
+        Assert.Equal(known, Known());
+        _gaze.LookedAt(_eyes.Take(_gaze, 900, 700, said: (900 + Aside, 700)), asked: true);
+        Assert.Equal(known + 3, Known());                   // three times the same: the camera or the chair has moved
+
+        _gaze.LookedAt(_eyes.Take(_gaze, 1200, 300), asked: true);
+        Assert.Equal(known + 4, Known());                   // close by: it counts at once
+    }
+
+    /// <summary>Somebody watches a video in the middle while bubbles float by and pop: learning those places would pull
+    /// the dot after the bubbles, a little further each time.</summary>
+    [Fact]
+    public void ABubbleThatFloatedByRestingEyes_TeachesNothing_OneTheyJumpedToDoes()
+    {
+        _eyes.Teach(_gaze);
+        int known = Known();
+        for (int i = 0; i < 6; i++) _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550, said: (1000, 650), came: (1010, 540)), asked: false);
+        _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550), asked: false);     // and nobody knows where these came from
+        Assert.Equal(known, Known());
+        _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550, came: (400, 300)), asked: false);
+        Assert.Equal(known + 1, Known());
+    }
+
+    /// <summary>Everything learned so far, also what waits for its turn: that is what the file gets.</summary>
+    private int Known()
+    {
+        _gaze.Flush();
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        return GazeMemoryFile.Load(MadeUpEyes.Screen().Key).Count;
+    }
+
+    [Fact]
+    public void WorseThanTheCalibratedWay_ItStepsBack_AndReturnsWhenItIsBetter()
+    {
+        _eyes.Teach(_gaze);
+        var strange = new MadeUpEyes(2);
+        for (int i = 0; i < 3; i++) _gaze.LookedAt(strange.Take(_gaze, 500 + 300 * i, 500, old: (500 + 300 * i, 500)), asked: true);
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        Assert.False(_gaze.Trusted);
+        Assert.Null(_gaze.Seen(_eyes.Look(900, 500, 3000)));
+
+        for (int i = 0; i < 8; i++) _gaze.LookedAt(_eyes.Take(_gaze, 300 + 180 * i, 600, old: (300 + 180 * i + 400, 600)), asked: true);
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        Assert.True(_gaze.Trusted);
+    }
+
+    [Fact]
+    public void SomebodyElsesCalibration_ReplacesTheOldEyes_TheSamePersonsIsAdded()
+    {
+        _eyes.Teach(_gaze);
+        _gaze.Calibrated(_eyes.Dots(_gaze));
+        Assert.Equal(32, Known());
+        var other = new MadeUpEyes(2);
+        _gaze.Calibrated(other.Dots(_gaze));
+        Assert.Equal(16, Known());
+    }
+
+    [Fact]
+    public void ACalibration_CountsAtOnce_AlsoRightAfterAnotherLearning()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            _eyes.Teach(_gaze);
+            Assert.True(_gaze.Trusted);
+            Assert.Equal(16, _gaze.Looks);
+            _gaze.Forget();
+            Assert.False(_gaze.Trusted);
+        }
+    }
+
+    [Fact]
+    public void ItRemembersTheNextTime_OnThisScreenOnly_UntilItHasToForget()
+    {
+        _eyes.Teach(_gaze);
+        _gaze.Flush();
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        Assert.Single(Files());
+
+        var next = new RememberedGaze();
+        next.UseScreen(MadeUpEyes.Screen());
+        Assert.True(next.WaitUntilIdle(Long));
+        Assert.True(next.Trusted);
+        Assert.InRange(Off(next, _eyes), 0, 2.6);
+
+        next.UseScreen(MadeUpEyes.Screen("another monitor"));
+        Assert.True(next.WaitUntilIdle(Long));
+        Assert.False(next.Trusted);
+        Assert.Equal(0, next.Looks);
+
+        next.UseScreen(MadeUpEyes.Screen());
+        next.Forget();
+        Assert.Empty(Files());
+        Assert.False(next.Trusted);
+        Assert.Equal(0, next.Looks);
+        Assert.Null(next.Take(0, 1e9, _ => (1, 1)));
+        next.Flush();
+        Assert.True(next.WaitUntilIdle(Long));
+        Assert.Empty(Files());                              // nothing comes back with the next save
+    }
+
+    [Fact]
+    public void TheFile_GoesThroughTheHeadsLock_AndAnUnreadableOneIsLearnedAgain()
+    {
+        var old = (GazeMemoryFile.Lock, GazeMemoryFile.Unlock);
+        static byte[] Flip(byte[] b) => b.Select(v => (byte)(v ^ 0x5A)).ToArray();
+        try
+        {
+            (GazeMemoryFile.Lock, GazeMemoryFile.Unlock) = (Flip, Flip);
+            _eyes.Teach(_gaze);
+            _gaze.Flush();
+            Assert.True(_gaze.WaitUntilIdle(Long));
+            var file = Assert.Single(Files());
+            Assert.NotEqual(1, BitConverter.ToInt32(File.ReadAllBytes(file)));   // not the plain file's first number
+            var looks = GazeMemoryFile.Load(MadeUpEyes.Screen().Key);
+            Assert.Equal(16, looks.Count);
+            Assert.All(looks, l => Assert.Equal(GazeLook.Frames, l.Seen.Length));
+
+            (GazeMemoryFile.Lock, GazeMemoryFile.Unlock) = (null, null);
+            Assert.Empty(GazeMemoryFile.Load(MadeUpEyes.Screen().Key));
+            File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+            Assert.Empty(GazeMemoryFile.Load(MadeUpEyes.Screen().Key));
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.True(GazeMemoryFile.Save("plain", looks));
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(GazeMemoryFile.PathOf("plain")));
+            }
+        }
+        finally { (GazeMemoryFile.Lock, GazeMemoryFile.Unlock) = old; }
+    }
+
+    [Fact]
+    public void APlaceBesideTheScreen_OrTooFewFrames_IsNoLook()
+    {
+        _gaze.UseScreen(MadeUpEyes.Screen());
+        for (int i = 0; i < 8; i++) _gaze.Seen(_eyes.Look(100, 100, 10 + i / 30.0));
+        Assert.NotNull(_gaze.Take(10, 11, _ => (0, MadeUpEyes.Height)));
+        Assert.Null(_gaze.Take(10, 11, _ => (-1, 500)));
+        Assert.Null(_gaze.Take(10, 11, _ => (500, MadeUpEyes.Height + 1)));
+        Assert.Null(_gaze.Take(10, 11, _ => (double.NaN, 1)));
+        Assert.Null(_gaze.Take(10.12, 11, _ => (100, 100)));
+    }
+
+    [Fact]
+    public void TooManyLooks_TheOldestInTheCrowdGoes()
+    {
+        _gaze.UseScreen(MadeUpEyes.Screen());
+        GazeLook At(double x, double y, int day)
+        {
+            var look = _eyes.Take(_gaze, x, y).Look;
+            return new GazeLook { Seen = look.Seen, When = new DateTime(2026, 1, 1).AddDays(day) };
+        }
+        var looks = Enumerable.Range(0, 12).Select(i => At(1000 + i, 500, i + 1)).Append(At(50, 1000, 0)).ToList();
+        RememberedGaze.Thin(looks, 8);
+        Assert.Equal(8, looks.Count);
+        Assert.Contains(looks, l => l.When.Day == 1);        // alone in its corner, so it stays although it is the oldest
+        Assert.Contains(looks, l => l.When.Day == 13);       // the newest of the crowd
+    }
+
+    [Fact]
+    public void TheDot_StandsStillInALook_AndIsThereAtOnceAfterAJump()
+    {
+        var steady = new GazeSteady(); var r = new Random(3);
+        double Shake() => (r.NextDouble() + r.NextDouble() + r.NextDouble() - 1.5) * 2;   // about a cm
+        double t = 0, moved = 0; (double X, double Y) dot = default;
+        for (int i = 0; i < 60; i++, t += .033)
+        {
+            var next = steady.Add(20 + Shake(), 15 + Shake(), t);
+            if (i > 20) moved = Math.Max(moved, Math.Sqrt(Math.Pow(next.X - dot.X, 2) + Math.Pow(next.Y - dot.Y, 2)));
+            dot = next;
+        }
+        Assert.InRange(moved, 0, .35);
+        Assert.InRange(Math.Abs(dot.X - 20) + Math.Abs(dot.Y - 15), 0, 1);
+        for (int i = 0; i < 3; i++, t += .033) dot = steady.Add(50 + Shake(), 30 + Shake(), t);
+        Assert.InRange(Math.Abs(dot.X - 50) + Math.Abs(dot.Y - 30), 0, 3);
+    }
+}
