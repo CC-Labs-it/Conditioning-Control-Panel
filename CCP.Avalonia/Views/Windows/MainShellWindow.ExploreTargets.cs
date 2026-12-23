@@ -94,7 +94,16 @@ public partial class MainShellWindow
                 desktop.Poke();
                 void Hit() => Done();
                 bubbles.BubbleHit += Hit;
-                watch.Unhook = () => bubbles.BubbleHit -= Hit;
+                // One poke plays for ten seconds. The first-visit introduction, or a look elsewhere, outlasts it and
+                // left "Click a bubble" over an empty desktop.
+                var keep = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+                keep.Tick += (_, _) =>
+                {
+                    if (!watch.HintFinished && Available() && NeedsBubble(desktop.Driver?.Pace ?? PreviewPace.Hold, bubbles.OnScreen))
+                        desktop.Poke();
+                };
+                keep.Start();
+                watch.Unhook = () => { keep.Stop(); bubbles.BubbleHit -= Hit; };
                 break;
             case Slider slider when read != null:
                 watch.Unhook = WatchDiscoverySlider(slider, read, Available, Done);
@@ -159,6 +168,11 @@ public partial class MainShellWindow
         else Dispatcher.UIThread.Post(Reveal, DispatcherPriority.Background);
         return watch;
     }
+
+    /// <summary>While "Click a bubble" is up the preview keeps playing. Without motion it only moves on until a
+    /// bubble stands there, then holds still.</summary>
+    internal static bool NeedsBubble(PreviewPace pace, int onScreen)
+        => pace == PreviewPace.Live || (pace == PreviewPace.Still && onScreen == 0);
 
     // Observe completed gestures. A settings rebind also raises ValueChanged, and a single drag
     // can produce dozens of intermediate values before the user releases the thumb.

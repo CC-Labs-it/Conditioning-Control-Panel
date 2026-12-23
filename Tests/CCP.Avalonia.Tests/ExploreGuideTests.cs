@@ -109,6 +109,15 @@ public sealed class ExploreGuideTests
         Assert.Equal(1,Free.Suggest(book,DateTime.Today));
     }
 
+    [Theory]
+    [InlineData(PreviewPace.Live,0,true)]
+    [InlineData(PreviewPace.Live,3,true)]
+    [InlineData(PreviewPace.Still,0,true)]
+    [InlineData(PreviewPace.Still,1,false)]
+    [InlineData(PreviewPace.Hold,0,false)]
+    public void TheBubbleHintKeepsAPreviewGoing(PreviewPace pace,int onScreen,bool expected)
+        => Assert.Equal(expected,MainShellWindow.NeedsBubble(pace,onScreen));
+
     [Fact]
     public void PreviewRequiresAnActualHitAndIgnoresRepeatClicks()
     {
@@ -149,7 +158,7 @@ public sealed class ExploreGuideTests
     }
 
     [Fact]
-    public Task NativeHomeBookAndStudioStayConnected() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task NativeHomeBookAndStudioStayConnected() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
@@ -236,6 +245,18 @@ public sealed class ExploreGuideTests
             var bubbles=shell.StudioRack.FindControl<Control>("PanelBubblePop")!;
             var preview=Assert.Single(bubbles.GetVisualDescendants().OfType<EffectPreview>());
             var scene=Assert.IsType<BubblesPreviewScene>(preview.SceneInstance);
+            // The hint outlasts the preview's ten seconds: with none left, a bubble comes back by itself.
+            var gate=EffectPreview.GateOverride;
+            try
+            {
+                EffectPreview.GateOverride=()=>(MotionLevel.Off,false,false,false);
+                preview.Poke(); // The driver takes the still pace now; its first ten seconds would hide the fault.
+                scene.SettingChanged(nameof(AppSettings.BubblesSize));
+                Assert.Equal(0,scene.OnScreen);
+                for(int i=0;i<60 && scene.OnScreen==0;i++) { await Task.Delay(100); Dispatcher.UIThread.RunJobs(); }
+                Assert.True(scene.OnScreen>0,"no bubble to click under the hint");
+            }
+            finally { EffectPreview.GateOverride=gate; }
             scene.Start();
             for(int i=0;i<30;i++) scene.Tick(1/30d);
             preview.InvalidateVisual();
@@ -343,7 +364,6 @@ public sealed class ExploreGuideTests
             shell.Close();
             LocalizationManager.Instance.SetLanguage(oldLanguage);
         }
-        return Task.CompletedTask;
     });
 
     private static void CheckLitSign(NeonTile tile)
