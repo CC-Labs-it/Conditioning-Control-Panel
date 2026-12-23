@@ -213,6 +213,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _tabBefore = CurrentTab;
             CurrentTab = tab;
             DiscoveryPageChanged();
+            AssetsNudgePageChanged(tab);
             timing?.Mark("history");
             RefreshSectionRail(tab); // the lit rail row (MainShellWindow.NavRail.cs)
             timing?.Mark("nav-rail");
@@ -389,7 +390,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// startup ladder, so a quiet window turns the card into an Inbox row; never over the welcome show (:948).</summary>
         internal void MaybeShowFeatureIntro(string key, string? doorTab = null)
         {
-            if (WelcomeShow.FirstShowService.IsActive) return;
+            // EMI's "Show me" opened this page and points at one thing on it. The introduction stays unseen and comes
+            // with the next ordinary visit.
+            if (WelcomeShow.FirstShowService.IsActive || _changingPage) return;
             try { FeatureIntroPopup.ShowWhenStartupSettles(key, this, NavDoorForTab(doorTab ?? key)); }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Feature intro hook failed for {Key}", key); }
         }

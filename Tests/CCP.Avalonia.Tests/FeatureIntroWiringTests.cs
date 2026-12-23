@@ -176,6 +176,20 @@ public sealed class FeatureIntroWiringTests
     }, "studio-rack");
 
     [Fact]
+    public Task StudioRackCardNeverOpensOverEmisHint() => Run((opened, shell) =>
+    {
+        ClickNav(shell, null, () => shell.BeginDiscovery(0));   // "Show me": Studio > Bubbles, "Click a bubble" on it
+        Assert.Equal("studio", shell.CurrentTab);
+        Assert.Empty(opened.OfType<FeatureIntroPopup>());
+        Assert.DoesNotContain("studio-rack", CoreSettings.Current.SeenFeatureIntros);
+        Assert.False(StartupLadder.Inbox.Contains("intro:studio-rack"));
+
+        shell.ShowTab("settings");
+        ClickPill(shell, "studio", "studio");   // the next ordinary visit brings it
+        Assert.Equal(FeatureIntros.All["studio-rack"].Title, CardTitle(opened));
+    }, "studio-rack");
+
+    [Fact]
     public Task ManualUpdateCheckWaitingOnTheNetworkDoesNotHoldTheCard() => Run((opened, shell) =>
     {
         // WPF App.xaml.cs:5492-5507: _isCheckingForUpdates is separate; IsUpdateDialogActive rises

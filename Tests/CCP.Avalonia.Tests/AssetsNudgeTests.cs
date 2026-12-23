@@ -267,6 +267,36 @@ public sealed class AssetsNudgeTests
     });
 
     [Fact]
+    public Task TheCardLeavesWithItsPage() => Shell(shell =>
+    {
+        shell.ShowAssetsNudge();
+        Dispatcher.UIThread.RunJobs();
+        var card = shell.AssetsNudgeCardOpen!;
+        shell.ShowTab("assets");                       // its own page again: it stays
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(card, shell.AssetsNudgeCardOpen);
+        shell.ShowTab("quests");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(card.IsVisible);
+        Assert.Null(shell.AssetsNudgeCardOpen);
+        Assert.Equal("quests", shell.CurrentTab);
+
+        shell.ShowAssetsNudge();                       // the last card sits on Home, and leaves with Home
+        Dispatcher.UIThread.RunJobs();
+        card = shell.AssetsNudgeCardOpen!;
+        for (int i = 0; i < 2; i++)
+        {
+            card.FindControl<Button>("BtnNext")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.Equal((2, "settings"), (card.Index, shell.CurrentTab));
+        Assert.Same(card, shell.AssetsNudgeCardOpen);
+        shell.ShowTab("assets");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(shell.AssetsNudgeCardOpen);
+    });
+
+    [Fact]
     public Task HelpReplaysItWithoutSpendingTheOffer() => Shell(shell =>
     {
         CoreSettings.Current.AssetsNudgeShown = false;

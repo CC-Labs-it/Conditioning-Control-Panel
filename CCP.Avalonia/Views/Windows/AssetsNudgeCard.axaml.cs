@@ -102,6 +102,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>The card currently shown (0-based); for the tests and the log.</summary>
         internal int Index => _index;
 
+        /// <summary>The page the current card points at.</summary>
+        internal string StepTab => _steps[_index].Tab;
+
         /// <summary>True while the arrow bobs (tests).</summary>
         internal bool ArrowBobbing => _bob?.IsRunning == true;
 

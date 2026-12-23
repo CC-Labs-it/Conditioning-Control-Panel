@@ -101,6 +101,53 @@ public sealed class DashboardClickChoiceTests
         return Task.CompletedTask;
     });
 
+    [Theory]
+    [InlineData("en", 1459, 900)]
+    [InlineData("en", 1180, 760)]
+    [InlineData("de", 1459, 900)]
+    [InlineData("ru", 1180, 760)]
+    public Task TheHintNeverLiesOverTheLogo(string language, double width, double height) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var (uses, motion, was) = (s.DashboardToggleHintUses, s.MotionLevel, LocalizationManager.Instance.CurrentLanguage);
+        (s.DashboardToggleHintUses, s.MotionLevel) = (0, MotionLevel.Off);
+        LocalizationManager.Instance.SetLanguage(language);
+        var shell = new MainShellWindow { Width = width, Height = height };
+        try
+        {
+            shell.Show(); Dispatcher.UIThread.RunJobs();
+            var dash = shell.SettingsPage!;
+            dash.RefreshClickPreference(); Dispatcher.UIThread.RunJobs(); shell.UpdateLayout();
+            var hint = dash.FindControl<TextBlock>("DashToggleHint")!;
+            var logo = dash.FindControl<Control>("ImgLogo")!;
+            var face = dash.FindControl<Grid>("LogoFaceClip")!;
+            if (Environment.GetEnvironmentVariable("CCP_PROOF_SHOTS") is { Length: > 0 } shots)
+            {
+                using var frame = shell.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(shots, $"logo-hint-{language}-{width}.png"));
+            }
+            Assert.True(hint.IsVisible);
+            Assert.True(logo.Bounds.Height > 60, $"the logo shrank to {logo.Bounds}");
+            Assert.True(hint.Bounds.Top >= logo.Bounds.Bottom, $"hint {hint.Bounds} over logo {logo.Bounds}");
+            Assert.True(hint.Bounds.Bottom <= face.Bounds.Height, $"hint {hint.Bounds} cut by {face.Bounds}");
+            double small = logo.Bounds.Height;
+            s.DashboardToggleHintUses = 3;   // learned: the logo has the whole face again
+            dash.RefreshClickPreference(); Dispatcher.UIThread.RunJobs(); shell.UpdateLayout();
+            Assert.False(hint.IsVisible);
+            Assert.True(logo.Bounds.Height >= small);
+        }
+        finally
+        {
+            shell.Close(); Dispatcher.UIThread.RunJobs();
+            (s.DashboardToggleHintUses, s.MotionLevel) = (uses, motion);
+            LocalizationManager.Instance.SetLanguage(was);
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task SingleAndSplitCardsUseSavedGestureWithoutSwappingNavigationOnlyCards() => AvaloniaTestDispatcher.RunAsync(() =>
     {

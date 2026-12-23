@@ -137,6 +137,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
+        /// <summary>The card belongs to its step's page. Someone who goes elsewhere has moved on, so it closes as Skip
+        /// does instead of pointing at nothing over the next page. Help replays it.</summary>
+        private void AssetsNudgePageChanged(string tab)
+        {
+            if (_assetsNudgeCard is { } card && card.StepTab != tab) card.Close();
+        }
+
         /// <summary>Goes to the step's tab and hands back the control the arrow points at.</summary>
         private Control? ResolveAssetsNudgeTarget(AssetsNudgeStep step)
         {

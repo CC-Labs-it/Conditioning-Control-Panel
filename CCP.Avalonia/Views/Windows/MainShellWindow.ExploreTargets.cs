@@ -94,7 +94,7 @@ public partial class MainShellWindow
                 desktop.Poke();
                 void Hit() => Done();
                 bubbles.BubbleHit += Hit;
-                // One poke plays for ten seconds. The first-visit introduction, or a look elsewhere, outlasts it and
+                // One poke plays for ten seconds. Another window on top, or a look elsewhere, outlasts it and
                 // left "Click a bubble" over an empty desktop.
                 var keep = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
                 keep.Tick += (_, _) =>

@@ -638,20 +638,22 @@
             <Border.RenderTransform>
               <ScaleTransform ScaleX="1" ScaleY="1"/>
             </Border.RenderTransform>
-            <Grid x:Name="LogoFaceClip">
+            <!-- The gesture caption has its own row, so it never lies over the logo's name. Once retired the logo
+                 has the whole face again. -->
+            <Grid x:Name="LogoFaceClip" RowDefinitions="*,Auto">
               <!-- The well shares this face's drift, flip and visibility, as in WPF. -->
-              <Border x:Name="LogoWellTop" Height="14" VerticalAlignment="Top"
+              <Border x:Name="LogoWellTop" Grid.RowSpan="2" Height="14" VerticalAlignment="Top"
                       Background="{DynamicResource DepthWellTop}" IsHitTestVisible="False"/>
-              <Border x:Name="LogoWellLeft" Width="9" HorizontalAlignment="Left"
+              <Border x:Name="LogoWellLeft" Grid.RowSpan="2" Width="9" HorizontalAlignment="Left"
                       Background="{DynamicResource DepthWellLeft}" IsHitTestVisible="False"/>
-              <Border Height="1" VerticalAlignment="Bottom"
+              <Border Grid.RowSpan="2" Height="1" VerticalAlignment="Bottom"
                       Background="{DynamicResource DepthWellFoot}" IsHitTestVisible="False"/>
               <fx:AnimatedLogoImage x:Name="ImgLogo"
                      HorizontalAlignment="Stretch" VerticalAlignment="Center"
                      RenderOptions.BitmapInterpolationMode="HighQuality"/>
               <!-- Occasional light pass over the wordmark (one shot every 25-40s, fired by a
                    timer in MainWindow.DashboardFx - never an idle loop). Opacity 0 at rest. -->
-              <Rectangle x:Name="LogoSheen" RenderTransformOrigin="0%,0%"
+              <Rectangle x:Name="LogoSheen" Grid.RowSpan="2" RenderTransformOrigin="0%,0%"
                          Width="110" HorizontalAlignment="Left"
                          IsHitTestVisible="False" Opacity="0">
                 <Rectangle.Fill>
@@ -669,9 +671,8 @@
                 </Rectangle.RenderTransform>
               </Rectangle>
               <!-- WPF's gesture caption: the logo is the wall's shared explanation, never a hit target. -->
-              <TextBlock x:Name="DashToggleHint" Text="{loc:Str dash_toggle_hint}"
-                         VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                         Margin="12,0,12,8" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"
+              <TextBlock x:Name="DashToggleHint" Grid.Row="1" Text="{loc:Str dash_toggle_hint}"
+                         HorizontalAlignment="Center" Margin="12,2,12,8" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"
                          TextAlignment="Center" TextWrapping="Wrap" IsHitTestVisible="False"/>
             </Grid>
           </Border>
