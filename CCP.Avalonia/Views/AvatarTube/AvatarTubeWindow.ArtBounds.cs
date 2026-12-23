@@ -145,6 +145,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _t3FlipHeld = !flip && holdTube3d && IsTube3dArtFlipped;
             _tubeArtFlipped = flip;
             FlipTubeLayer(_imgTubeFrame, flip);
+            FlipTubeLayer(_imgTubeFront, flip);
             if (_t3FlipHeld) return;
             foreach (var layer in Tube3dLayers()) FlipTubeLayer(layer, flip);
         }

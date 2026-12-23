@@ -158,6 +158,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private readonly TextBlock _txtSpeech;
         private readonly Border _policyBadge;
         private readonly Image _imgTubeFrame;
+        private readonly Image _imgTubeFront;
         private readonly Image _imgAvatar;
         private readonly Border _avatarBorder;
         private readonly TextBlock _txtAvatarTitle;
@@ -212,6 +213,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _txtSpeech = this.FindControl<TextBlock>("TxtSpeech")!;
             _policyBadge = this.FindControl<Border>("PolicyBadge")!;
             _imgTubeFrame = this.FindControl<Image>("ImgTubeFrame")!;
+            _imgTubeFront = this.FindControl<Image>("ImgTubeFront")!;
             _imgAvatar = this.FindControl<Image>("ImgAvatar")!;
             _avatarBorder = this.FindControl<Border>("AvatarBorder")!;
             _txtAvatarTitle = this.FindControl<TextBlock>("TxtAvatarTitle")!;
@@ -1109,6 +1111,18 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         //  Avatar.cs (LoadAvatarPoses / ApplyAvatarTransform / UpdateTitleDisplay).
         // =========================================================================================
 
+        /// <summary>The front half of a mod's own tube, over the companion: <c>tube_front.png</c> for tube.png and
+        /// <c>tube2_front.png</c> for tube2.png. Only for a tube the mod itself ships, so its bars never land on
+        /// our glass; anything else hides the layer.</summary>
+        private void ApplyTubeFront(string tubeName)
+        {
+            var frontName = tubeName.Replace(".png", "_front.png", StringComparison.Ordinal);
+            var front = CoreModArt.HasOverride(tubeName) && CoreModArt.HasOverride(frontName)
+                ? ModArt.TryLoad(frontName, 780, downscaleOnly: true) : null;
+            _imgTubeFront.Source = front;
+            _imgTubeFront.IsVisible = front != null;
+        }
+
         /// <summary>
         /// Points ImgTubeFrame at tube.png or tube2.png - the mod's replacement if it ships one,
         /// else this head's own shipped copy. A mod that overrides only the attached pane owns both
@@ -1133,6 +1147,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 }
                 art ??= ModArt.TryLoad(name, 780, downscaleOnly: true);
                 if (art != null) _imgTubeFrame.Source = art;
+                ApplyTubeFront(name);
                 Log.Information("Tube style changed to: {Style}", name);
                 ApplyTubeMotes(useAlternative, name.Contains("_midnight"));
             }

@@ -365,7 +365,7 @@ public sealed class AvatarTubeArtMirrorTests
         return Task.CompletedTask;
     });
 
-    private static Bitmap MakeArt(int width, int height, int minCol, int maxCol)
+    internal static Bitmap MakeArt(int width, int height, int minCol, int maxCol)
     {
         var bytes = new byte[width * height * 4];
         // Alpha <= 12 across row 0 must be ignored as haze (WPF Windowing.cs:1115).
@@ -441,7 +441,7 @@ public sealed class AvatarTubeArtMirrorTests
         try { Directory.Delete(settingsDir, recursive: true); } catch { }
     }
 
-    private static Task Run(Action<Window, AvatarTubeWindow> body, bool cramped = false) => AvaloniaTestDispatcher.RunAsync(() =>
+    internal static Task Run(Action<Window, AvatarTubeWindow> body, bool cramped = false) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         EnsureApp();
         var (settingsDir, prevSettings) = InstallPrivateSettings();

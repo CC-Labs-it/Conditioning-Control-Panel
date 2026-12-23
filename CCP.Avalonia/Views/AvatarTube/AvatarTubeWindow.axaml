@@ -590,6 +590,15 @@
                    Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
                    Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
 
+            <!-- A mod's own tube can put bars or a rim IN FRONT of her: tube_front.png / tube2_front.png, drawn on the
+                 same square as tube.png / tube2.png. Sourceless and hidden for every tube that ships none. -->
+            <Image x:Name="ImgTubeFront"
+                   Stretch="Uniform"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   IsVisible="False"
+                   IsHitTestVisible="False"/>
+
             <!-- Possession (Lockdown R4): the warden's note, left in the tube while the companion is
                  away (Warden.LeaveAsync) and taken down by ReturnAsync. Crimson - the Lockdown THEME
                  colour, never ember: ember means something is happening RIGHT NOW, and a note is the

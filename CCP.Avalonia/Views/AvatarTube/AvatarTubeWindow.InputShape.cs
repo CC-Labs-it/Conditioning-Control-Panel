@@ -279,7 +279,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (this.FindControl<Viewbox>("ContentViewbox")?.Child is Panel canvas)
                 foreach (var child in canvas.Children)
                 {
-                    if (!child.IsVisible || child == _imgTubeFrame || IsTube3dLayer(child)) continue;
+                    if (!child.IsVisible || child == _imgTubeFrame || child == _imgTubeFront || IsTube3dLayer(child)) continue;
                     if (child.Name == "TubeMotes")   // decorative, inside the glass: never input, but it paints
                     {
                         if (WindowBox(child, s) is { } motes) TubeInputShape.AddBox(paint, motes);
