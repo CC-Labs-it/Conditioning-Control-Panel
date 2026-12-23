@@ -117,12 +117,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         try { FypOnlineCoordinator.SaveAll(); } catch (Exception ex) { Log.Debug("[Game] fyp channels save: {E}", ex.Message); }
                     };
                 }
+                _fypInitPending = true;
                 FypInitTask = SendFypInitAsync(_fypMeta, ++_fypInitAsk);
             }
             catch (Exception ex) { Log.Warning("[Game] fyp: init failed: {E}", ex.Message); }
         }
 
         private int _fypInitAsk;   // a page that reloads during the scan gets one init, the newest
+        private bool _fypInitPending;   // UI thread only: the page has no feed yet, and a batch or a blink would crash it
+
+        /// <summary>Waits, on the UI thread, until the page has its library.</summary>
+        private async Task FypPageHasInit() { while (_fypInitPending && !_closing && FypInitTask is { } init) await init; }
 
         /// <summary>The library scan and the init it feeds (tests await it).</summary>
         internal Task? FypInitTask { get; private set; }
@@ -136,10 +141,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var assets = FypAssets(found);
                 Post(FypRules.BuildInit(CoreSettings.Current, assets, eyeControl: true, FypStatsPath,
                     hits.Any ? Loc.Get("fyp_library_limits") : null));
+                _fypInitPending = false;
                 if (CoreSettings.Current.FypEyeControl) FypEyeTask = EnableFypEyes();
                 Log.Information("[Game] fyp: page ready, init sent ({N} library clips)", assets.Count);   // WPF :124 "launched"
             }
             catch (Exception ex) { Log.Warning("[Game] fyp: init failed: {E}", ex.Message); }
+            finally { if (ask == _fypInitAsk) _fypInitPending = false; }
         }
 
         /// <summary>The library manifest with each url on this window's asset gate (WPF's https://ccp.assets/).</summary>
@@ -295,8 +302,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 var fetch = FypFetchOverride ?? (ct => FypOnlineCoordinator.Fyp.FetchBatchDetailedAsync(ct));
                 var batch = await Task.Run(() => fetch(CancellationToken.None)).ConfigureAwait(false);
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
+                    await FypPageHasInit();
                     if (_closing) return;   // feed closed while fetching
                     // WPF FypHostService.cs:349-354: repeated cached ids must not reset the dry backoff.
                     int newToPage = ScrolllerReuse.CountNewToPage(_fypRemoteSentIds, (batch.Entries ?? new()).Select(e => e.Id));
@@ -321,8 +329,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 var run = FypProbeOverride ?? ((sub, ct) => FypOnlineCoordinator.ProbeSubAsync(sub, ct));
                 var probe = await Task.Run(() => run(clean, CancellationToken.None)).ConfigureAwait(false);
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
+                    await FypPageHasInit();
                     if (_closing) return;   // feed closed while probing
                     Post(FypRules.CommitProbe(CoreSettings.Current, clean, probe));
                     // The pill row is built from the library, so it has to hear about a new keeper.

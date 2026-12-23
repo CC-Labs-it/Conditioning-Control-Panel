@@ -103,8 +103,8 @@ internal sealed partial class GameWindow
     }
 
     // WPF FypHostService.cs:1092 and :1098 gesture frames.
-    internal void FypBlink() { if (_fypEyeSubscribed && !_closing) Post(new { type = "blink" }); }
-    internal void FypEyesClosed() { if (_fypEyeSubscribed && !_closing) Post(new { type = "eyesClosed" }); }
+    internal void FypBlink() { if (_fypEyeSubscribed && !_closing && !_fypInitPending) Post(new { type = "blink" }); }
+    internal void FypEyesClosed() { if (_fypEyeSubscribed && !_closing && !_fypInitPending) Post(new { type = "eyesClosed" }); }
 
     // WPF FypHostService.cs:1071 native calibration over the feed.
     private async Task CalibrateFypEyes()

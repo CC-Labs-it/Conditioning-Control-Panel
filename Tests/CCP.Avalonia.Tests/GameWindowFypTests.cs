@@ -944,7 +944,7 @@ public sealed class GameWindowFypTests
     });
 
     /// <summary>A big or slow library is read in the background: the app stays usable, a page that reloads meanwhile gets
-    /// one init, and a feed closed meanwhile gets none.</summary>
+    /// one init before anything else, and a feed closed meanwhile gets none.</summary>
     [Fact]
     public void SlowLibrary_NeverHoldsTheApp() => Run((_, lib) =>
     {
@@ -972,14 +972,34 @@ public sealed class GameWindowFypTests
             Wait(second);
             Assert.Equal("videos/slow.mp4", (string?)Assert.Single(sent, o => (string?)o["type"] == "init")["assets"]!.Single()["id"]);
 
+            // The page reloads with a batch and a probe on their way: it has no feed to put them in before its library.
             gate.Reset();
             sent.Clear();
+            CoreSettings.Current.FypOnlineConsented = true;
+            CoreSettings.Current.FypSource = "online";
+            w.FypFetchOverride = _ => Task.FromResult(new FypOnlineCoordinator.FeedBatch(
+                new List<ConditioningControlPanel.Services.Fyp.FypAssetManifest.Entry> { new() { Id = "scrolller/a/1", Url = "https://cdn.invalid/1" } }, "", false, 1));
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var batch = w.ServeFypRemoteBatch();
+            for (var i = 0; i < 20; i++) { Thread.Sleep(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.Empty(sent);
+            gate.Set();
+            Wait(batch);
+            Assert.Equal(new[] { "init", "assets-append", "online-status" }, sent.Select(o => (string?)o["type"]));
+
+            // Closed during the scan: no init, and the saved eye setting must not start the camera afterwards.
+            gate.Reset();
+            sent.Clear();
+            CoreSettings.Current.FypEyeControl = true;
+            w.FypConsent = () => Task.FromResult(false);
+            Assert.Null(w.FypEyeTask);
             w.HandleMessage("{\"type\":\"ready\"}");
             var closed = w.FypInitTask!;
             w.Close();
             gate.Set();
             Wait(closed);
             Assert.Empty(sent);
+            Assert.Null(w.FypEyeTask);
         }
         finally
         {
