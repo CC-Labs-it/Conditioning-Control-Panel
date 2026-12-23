@@ -192,6 +192,7 @@ export function createWebMediaPool(o) {
     const items = g.children && Array.isArray(g.children.items) ? g.children.items : [];
     const urls = [];
     for (const item of items) {
+      if (item && (item.id === 5826098 || item.id === 55463907)) continue;   // never shown (ScrolllerSource.HiddenPosts)
       const u = kind === 'image' ? pickStill(item && item.mediaSources) : pickClip(item && item.mediaSources);
       if (u) urls.push(u);
     }

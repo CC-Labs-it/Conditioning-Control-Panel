@@ -57,6 +57,9 @@ internal sealed class ScrolllerSource : IFeedSource
 
     private const string Endpoint = "https://api.scrolller.com/admin";
     private const int PageLimit = 30;
+    /// <summary>Posts never shown anywhere, by Scrolller id: two chat screenshots in which a stranger asks for a child.
+    /// They stay listed even after Scrolller has taken them down.</summary>
+    internal static readonly System.Collections.Generic.HashSet<long> HiddenPosts = new() { 5826098, 55463907 };
     private const int NullStrikesBeforeDead = 3;   // a null answer is a bad minute until it repeats
     private const int MaxSourceWidth = 1920;          // don't stream 4K into a feed tile
     // Clips cap at 720p by the SHORT side (portrait and landscape alike). Scrolller's
@@ -356,7 +359,7 @@ query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $
         if (best == null) return null;
 
         long postId = (long?)item["id"] ?? 0;
-        if (postId <= 0) return null;
+        if (postId <= 0 || HiddenPosts.Contains(postId)) return null;
 
         var title = ((string?)item["title"] ?? "").Trim();
         if (title.Length > 90) title = title[..87] + "...";
