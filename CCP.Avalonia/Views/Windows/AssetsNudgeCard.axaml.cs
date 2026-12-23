@@ -62,12 +62,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// app; it is placed beside the target, never over it, so the control stays clickable. Next
     /// moves on, Skip (or the last Next) closes it. Replay lives in Help.
     /// </summary>
-    public partial class AssetsNudgeCard : Window
+    public partial class AssetsNudgeCard : Window, Services.Startup.IPassiveStartupSurface
     {
         private readonly IReadOnlyList<AssetsNudgeStep> _steps;
         private readonly Func<AssetsNudgeStep, Control?> _resolve;
         private readonly bool _arrowMoves;
         private int _index;
+        private Control? _target;
+        private Window? _followed;
         private BeatLoop? _bob;
 
         private readonly Path _arrowUp, _arrowDown;
@@ -95,9 +97,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF Window_PreviewKeyDown: Escape is the panic key's job and reaches it on its own;
             // the card closes with it.
             AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Escape) Close(); }, RoutingStrategies.Tunnel);
-            Opened += (_, _) => ShowStep(0);
-            Closed += (_, _) => StopBob();
+            Opened += (_, _) => { Follow(Owner as Window); ShowStep(0); };
+            Closed += (_, _) => { Follow(null); StopBob(); };
         }
+
+        // The panel is moved or maximised right after launch, and an owned window does not travel with it.
+        private void Follow(Window? owner)
+        {
+            if (_followed is { } old) { old.PositionChanged -= OnOwnerMoved; old.SizeChanged -= OnOwnerSized; }
+            _followed = owner;
+            if (owner != null) { owner.PositionChanged += OnOwnerMoved; owner.SizeChanged += OnOwnerSized; }
+        }
+
+        private void OnOwnerMoved(object? sender, PixelPointEventArgs e) => PlaceSoon();
+        private void OnOwnerSized(object? sender, SizeChangedEventArgs e) => PlaceSoon();
+        private void PlaceSoon() => Dispatcher.UIThread.Post(() => PlaceNear(_target), DispatcherPriority.Loaded);
+
+        /// <summary>Next, for a host that saw the user do what the card asks.</summary>
+        internal void Advance() => ShowStep(_index + 1);
 
         /// <summary>The card currently shown (0-based); for the tests and the log.</summary>
         internal int Index => _index;
@@ -147,6 +164,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try { target = _resolve(step); }
             catch (Exception ex) { Log.Debug("Assets nudge: {Id} target failed: {E}", step.Id, ex.Message); }
             if (!IsVisible) return;   // the resolver closed us (a Lockdown started)
+            _target = target;
 
             // The tab switch lays out on the next pass: place the card once it has.
             Dispatcher.UIThread.Post(() => PlaceNear(target), DispatcherPriority.Loaded);

@@ -2179,6 +2179,8 @@ namespace ConditioningControlPanel.Models
                 if (_activeModId != value)
                 {
                     _activeModId = value;
+                    // A mod always opens on its own Home pictures: the neon pick belongs to the mod it was made on.
+                    if (!string.Equals(NeonIconsMod, value, StringComparison.OrdinalIgnoreCase)) NeonIconsMod = "";
                     // Keep legacy field in sync for backward compat (only Bambi/Sissy map cleanly to the old enum)
                     _contentMode = value == BuiltInMods.SissyHypnoId ? ContentMode.SissyHypno : ContentMode.BambiSleep;
                     OnPropertyChanged();
@@ -10391,6 +10393,19 @@ namespace ConditioningControlPanel.Models
 
         /// <summary>Swap open and toggle gestures on Home feature tiles only.</summary>
         public bool DashboardInvertClicks { get; set; }
+
+        /// <summary>Neon icons on the Home tiles while CCP Default is worn. Read through
+        /// <see cref="Services.UI.NeonIcons"/>.</summary>
+        public bool NeonIconsOnDefault { get; set; } = true;
+
+        private string _neonIconsMod = "";
+        /// <summary>The mod the neon icons were switched on for; empty = every mod shows its own pictures.
+        /// Emptied by any change of <see cref="ActiveModId"/>.</summary>
+        public string NeonIconsMod { get => _neonIconsMod; set => _neonIconsMod = value ?? ""; }
+
+        /// <summary>True once the arrow cards about the neon icons have opened, or on a fresh install, which never
+        /// knew the pictures.</summary>
+        public bool NeonIconsNudgeShown { get; set; }
 
         /// <summary>
         /// The Home dashboard's browser card is folded shut: the header strip stays, everything
