@@ -1,0 +1,379 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using Serilog;
+
+namespace ConditioningControlPanel.Services.Webcam
+{
+    /// <summary>The screen the known places are on: its real size, and its size in the DIPs places are given in.</summary>
+    /// <param name="Key">Names this screen together with the camera; each pair has its own memory.</param>
+    public sealed record GazeScreen(string Key, double WidthCm, double HeightCm, double Width, double Height);
+
+    /// <summary>
+    /// The gaze dot that remembers its person. Every place they are known to have looked at (a calibration dot, a
+    /// bubble popped by looking) teaches it what their eyes look like for that place, wherever they sit, and it keeps
+    /// that for the next time. So it needs one calibration and then gets better by being used.
+    ///
+    /// <para>Frames come in on the capture thread (<see cref="See"/>), known looks on the UI thread. Learning and the
+    /// file run one after the other on a low-priority thread of their own, which exists only while there is work.</para>
+    ///
+    /// <para>PRIVACY: a frame is turned into rows of numbers while it is looked at (<see cref="EyePicture"/>) and no
+    /// picture outlives that. The numbers are kept for a few seconds, those of known looks also in a file on this
+    /// computer (<see cref="GazeMemoryFile"/>); <see cref="Forget"/> deletes them all.</para>
+    /// </summary>
+    public sealed class RememberedGaze
+    {
+        /// <summary>Known looks before the dot is shown: one calibration, of which a few dots may have been missed.</summary>
+        public const int FirstLooks = 12;
+        /// <summary>Known looks kept. When there are more, the oldest in the most crowded place goes.</summary>
+        public const int MostLooks = 240;
+        private const double KeepSeconds = 5;
+        private const double Near = 5;            // degrees between the dot and a known place, beyond which the eyes were probably elsewhere
+        private const double NearAtFirst = 8;     // the same while fewer than FewLooks are known, when the dot itself is often that far off
+        private const int FewLooks = 40;
+        private const double Jump = 3;            // cm the eyes must have come from to a place nobody asked them to look at,
+        private const double CameFrom = .9, CameBy = .3;   // between these many seconds before the look
+        private const double SomebodyElse = 8;    // a whole calibration usually this far off: other eyes, or another place for the camera
+        private const double Alike = 3;           // three looks off in the same way within this: the world has changed, not the eyes
+        private const double SaveEverySeconds = 60;
+
+        /// <summary>What one frame said: the head, and both eyes as numbers together with their slightly wrong copies.</summary>
+        /// <param name="Old">Where the calibrated way put this frame.</param>
+        internal sealed record Shot(double At, double[] Turn, double[] Eyes, float[] Numbers, (double X, double Y)? Old = null);
+
+        /// <summary>The frames of one known look, not learned yet.</summary>
+        public sealed class Taken
+        {
+            internal Taken(GazeLook look, Shot[] before, double? oldMiss) => (Look, Before, OldMiss) = (look, before, oldMiss);
+            internal GazeLook Look { get; }
+            /// <summary>A few frames from just before the look, to see whether the eyes came from elsewhere.</summary>
+            internal Shot[] Before { get; }
+            /// <summary>How far today's calibrated way was off, in cm. Null when it had no answer.</summary>
+            internal double? OldMiss { get; }
+        }
+
+        private readonly object _gate = new();
+        private readonly Queue<Shot> _recent = new();
+        private readonly GazeSteady _steady = new();
+        private readonly Random _random = new(1);
+        private readonly Queue<double> _ears = new();
+        private bool _shutBefore = true, _shutLast = true;
+        private volatile GazeModel? _model;
+        private volatile bool _trusted, _collecting, _due;
+        private volatile GazeScreen? _screen;
+        private long _notBefore;
+
+        // Touched only by the worker.
+        private GazeScreen? _learned;            // the screen all of this is about
+        private List<GazeLook> _looks = new();
+        private readonly List<((double Side, double Up) Off, GazeLook Look)> _waiting = new();
+        private readonly Queue<(double New, double Old)> _misses = new();
+        private bool _unsaved;
+        private long _savedAt = long.MinValue;
+
+        /// <summary>How many known looks the dot has learned from.</summary>
+        public int Looks { get; private set; }
+        /// <summary>The dot is good enough to be shown: a whole calibration is known, and on the last known looks it was no worse than the calibrated way.</summary>
+        public bool Trusted => _trusted && _model != null;
+        /// <summary>A calibration or a bubble test is running, so frames are kept even while nothing is known yet.</summary>
+        public bool Collecting { get => _collecting; set => _collecting = value; }
+        public GazeScreen? Screen => _screen;
+
+        /// <summary>From now on places are on this screen. Loads what is remembered for it.</summary>
+        public void UseScreen(GazeScreen screen)
+        {
+            if (_screen == screen) return;
+            _screen = screen; _model = null; _trusted = false;
+            Work(() =>
+            {
+                if (_unsaved) Save();
+                _learned = screen; _unsaved = _due = false; _savedAt = long.MinValue;
+                _model = null; _trusted = false;   // again: the last screen's learning may have ended in between
+                _waiting.Clear(); _misses.Clear();
+                _looks = GazeMemoryFile.Load(screen.Key);
+                Learn();
+            });
+        }
+
+        // ───────────────────────────── frames (capture thread) ─────────────────────────────
+
+        /// <summary>One frame. Null while the eyes are shut, nothing is known yet, or the head could not be found.</summary>
+        /// <param name="points">The 468 face points of this frame, with their <paramref name="depth"/>.</param>
+        /// <param name="open">How open the eyes are (the blink detector's ratio, both eyes averaged).</param>
+        /// <param name="old">Where the calibrated way puts this frame, so that both can be compared on known looks.</param>
+        /// <returns>DIPs from the screen's top left corner.</returns>
+        public (double X, double Y)? See(ReadOnlySpan<byte> bgr, int width, int height, int stride, float[][] points, float[] depth, double open, double seconds, (double X, double Y)? old = null)
+        {
+            if (_due && Environment.TickCount64 >= Interlocked.Read(ref _notBefore)) { _due = false; Work(Learn); }
+            if (_screen == null || (_model == null && !_collecting)) return null;
+            return Read(bgr, width, height, stride, points, depth, open, seconds) is { } shot ? Seen(shot with { Old = old }) : null;
+        }
+
+        /// <summary>The frame as numbers. Null while the eyes are shut or the head could not be found.</summary>
+        internal Shot? Read(ReadOnlySpan<byte> bgr, int width, int height, int stride, float[][] points, float[] depth, double open, double seconds)
+        {
+            if (Shut(open)) return null;
+            if (HeadPlace.Fit(points, depth, width, height) is not { } head) return null;
+            var numbers = new float[GazeLook.Row * (1 + GazeLook.Copies)];
+            // About how wrong a head usually is, in cm and as a share of its size; the same mistake for both eyes.
+            var wrong = new (double X, double Y, double Scale)[GazeLook.Copies];
+            for (int c = 0; c < wrong.Length; c++) wrong[c] = (Bell() * .05, Bell() * .05, 1 + Bell() * .03);
+            for (int e = 0; e < 2; e++)
+            {
+                var cut = EyePicture.Cut(bgr, width, height, stride, head, e);
+                EyePicture.Numbers(cut, numbers.AsSpan(e * EyePicture.Count, EyePicture.Count));
+                for (int c = 0; c < wrong.Length; c++)
+                    EyePicture.Numbers(EyePicture.CutWrong(cut, wrong[c].X, wrong[c].Y, wrong[c].Scale), numbers.AsSpan((c + 1) * GazeLook.Row + e * EyePicture.Count, EyePicture.Count));
+            }
+            return new Shot(seconds, head.Turn, head.Eyes(), numbers);
+        }
+
+        internal (double X, double Y)? Seen(Shot shot)
+        {
+            lock (_gate)
+            {
+                _recent.Enqueue(shot);
+                while (shot.At - _recent.Peek().At > KeepSeconds) _recent.Dequeue();
+            }
+            if (_model is not { } model || !_trusted || _screen is not { } screen) return null;
+            var (x, y) = model.Look(shot.Turn, shot.Eyes, shot.Numbers);
+            if (!double.IsFinite(x) || !double.IsFinite(y)) return null;
+            var rest = _steady.Add(x, y, shot.At);
+            return (Math.Clamp(rest.X / screen.WidthCm, 0, 1) * screen.Width, Math.Clamp(rest.Y / screen.HeightCm, 0, 1) * screen.Height);
+        }
+
+        private double Bell() => Math.Sqrt(-2 * Math.Log(1 - _random.NextDouble())) * Math.Cos(2 * Math.PI * _random.NextDouble());
+
+        /// <summary>Lids on their way down or up bend the picture long before a blink counts as one, so a frame
+        /// clearly below this person's usual opening, and the two after it, are left out.</summary>
+        private bool Shut(double open)
+        {
+            _ears.Enqueue(open);
+            while (_ears.Count > 121) _ears.Dequeue();
+            bool shut = false;
+            if (_ears.Count > 6)
+            {
+                var sorted = _ears.ToArray(); Array.Sort(sorted);
+                shut = open < .72 * sorted[(int)(.8 * (sorted.Length - 1))];
+            }
+            bool any = shut || _shutLast || _shutBefore;
+            _shutBefore = _shutLast; _shutLast = shut;
+            return any;
+        }
+
+        /// <summary>No face: the dot starts afresh with the next one.</summary>
+        public void NoFace() { _steady.Clear(); _shutLast = true; }
+
+        // ───────────────────────────── known looks (UI thread) ─────────────────────────────
+
+        /// <summary>The frames taken while the eyes rested on a known place. Null when there are too few of them, or the place was not on this screen.</summary>
+        /// <param name="place">Where the place was at a given second, in DIPs of the screen (bubbles float).</param>
+        public Taken? Take(double from, double to, Func<double, (double X, double Y)> place)
+        {
+            if (_screen is not { } screen) return null;
+            Shot[] shots, before;
+            lock (_gate)
+            {
+                shots = _recent.Where(s => s.At >= from && s.At <= to).ToArray();
+                before = _recent.Where(s => s.At >= from - CameFrom && s.At <= from - CameBy).ToArray();
+            }
+            if (shots.Length < GazeLook.Frames) return null;
+            if (shots.Select(s => place(s.At)).Any(p => !(p.X >= 0 && p.Y >= 0 && p.X <= screen.Width && p.Y <= screen.Height))) return null;
+            var frames = GazeModel.Spread(shots.Length, GazeLook.Frames).Select(i =>
+            {
+                var s = shots[i]; var (x, y) = place(s.At);
+                return new GazeLook.Frame(s.Turn, s.Eyes, x / screen.Width * screen.WidthCm, y / screen.Height * screen.HeightCm, s.Numbers);
+            }).ToArray();
+            var old = shots.Where(s => s.Old != null).ToList();
+            double? miss = old.Count < GazeLook.Frames ? null : Distance(
+                (Dense.Median(old.Select(s => s.Old!.Value.X)) - Dense.Median(old.Select(s => place(s.At).X))) / screen.Width * screen.WidthCm,
+                (Dense.Median(old.Select(s => s.Old!.Value.Y)) - Dense.Median(old.Select(s => place(s.At).Y))) / screen.Height * screen.HeightCm);
+            return new Taken(new GazeLook { Seen = frames, When = DateTime.UtcNow }, GazeModel.Spread(before.Length, 9).Select(i => before[i]).ToArray(), miss);
+        }
+
+        private static double Distance(double x, double y) => Math.Sqrt(x * x + y * y);
+
+        /// <summary>One known look. It counts when the dot already was close by.</summary>
+        /// <param name="asked">The person was asked to look there. Then it also counts when the dot was off in the same way
+        /// three times, and shows whether the dot is better than the calibrated way. Not asked: only when the eyes jumped there.</param>
+        public void LookedAt(Taken taken, bool asked) => Work(() =>
+        {
+            var look = taken.Look;
+            if (_model is not { } model) { if (asked) Add(look); return; }
+            if (!asked && !Came(model, taken)) return;
+            var off = model.Off(look);
+            if (asked && taken.OldMiss is { } old)
+            {
+                _misses.Enqueue((Miss(model, look), old));
+                while (_misses.Count > 8) _misses.Dequeue();
+                Trust();
+            }
+            if (Distance(off.Side, off.Up) <= (_looks.Count < FewLooks ? NearAtFirst : Near)) { Add(look); return; }
+            if (!asked) return;
+            _waiting.Add((off, look));
+            if (_waiting.Count > 4) _waiting.RemoveAt(0);
+            var same = _waiting.Where(w => Distance(w.Off.Side - off.Side, w.Off.Up - off.Up) < Alike).Select(w => w.Look).ToArray();
+            if (same.Length < 3) return;
+            _waiting.Clear();
+            Add(same);
+        });
+
+        /// <summary>A finished calibration. It is always believed: when what is remembered does not fit it at all,
+        /// somebody else sits here or the camera was moved, and everything older is forgotten.</summary>
+        public void Calibrated(IReadOnlyList<Taken> dots) => Work(() =>
+        {
+            var looks = dots.Select(d => d.Look).ToArray();
+            if (looks.Length == 0) return;
+            if (_model is { } model && Dense.Median(looks.Select(l => { var o = model.Off(l); return Distance(o.Side, o.Up); })) > SomebodyElse) _looks.Clear();
+            _misses.Clear(); _waiting.Clear();
+            Keep(looks);
+            Learn();
+        });
+
+        /// <summary>The eyes jumped to this place just before. A bubble also pops when it floats by where they had been
+        /// resting on something else; learning those would slowly pull the dot after the bubbles.</summary>
+        private static bool Came(GazeModel model, Taken taken)
+        {
+            if (taken.Before.Length < GazeLook.Frames) return false;
+            var before = taken.Before.Select(s => model.Look(s.Turn, s.Eyes, s.Numbers)).ToList();
+            var now = taken.Look.Seen.Select(f => model.Look(f.Turn, f.Eyes, f.Numbers)).ToList();
+            return Distance(Dense.Median(before.Select(p => p.X)) - Dense.Median(now.Select(p => p.X)), Dense.Median(before.Select(p => p.Y)) - Dense.Median(now.Select(p => p.Y))) > Jump;
+        }
+
+        private static double Miss(GazeModel model, GazeLook look)
+        {
+            var at = look.Seen.Select(f => { var (x, y) = model.Look(f.Turn, f.Eyes, f.Numbers); return (X: x - f.X, Y: y - f.Y); }).ToList();
+            return Distance(Dense.Median(at.Select(a => a.X)), Dense.Median(at.Select(a => a.Y)));
+        }
+
+        // ───────────────────────────── learning (worker) ─────────────────────────────
+
+        private void Add(params GazeLook[] looks)
+        {
+            Keep(looks);
+            // A big memory takes about a second to learn and one more look changes little, so it waits its turn.
+            if (Environment.TickCount64 >= Interlocked.Read(ref _notBefore)) Learn(); else _due = true;
+        }
+
+        private void Keep(GazeLook[] looks)
+        {
+            _looks.AddRange(looks);
+            Thin(_looks, MostLooks);
+            _unsaved = true;
+        }
+
+        private void Learn()
+        {
+            _due = false;
+            if (_learned is not { } screen) return;
+            long start = Environment.TickCount64;
+            GazeModel? model;
+            try { model = GazeModel.Learn(_looks, screen.WidthCm); }
+            catch (Exception ex) { Log.Warning(ex, "[Webcam] the known looks could not be learned"); return; }
+            if (!ReferenceEquals(_screen, screen)) return;   // the screen changed meanwhile; its own turn comes next
+            _model = model; Looks = _looks.Count;
+            Trust();
+            long took = Environment.TickCount64 - start;
+            Interlocked.Exchange(ref _notBefore, start + took * 10);
+            Log.Debug("[Webcam] learned {Looks} known looks in {Ms} ms", _looks.Count, took);
+            if (_unsaved && (_savedAt == long.MinValue || Environment.TickCount64 - _savedAt > SaveEverySeconds * 1000)) Save();
+        }
+
+        private void Trust()
+        {
+            bool trusted = _looks.Count >= FirstLooks && !(_misses.Count >= 3 && _misses.Sum(m => m.New) > _misses.Sum(m => m.Old));
+            if (trusted == _trusted) return;
+            _trusted = trusted;
+            Log.Information("[Webcam] the gaze dot {State} what it remembers ({Looks} known looks)", trusted ? "now follows" : "no longer follows", _looks.Count);
+        }
+
+        private void Save()
+        {
+            _savedAt = Environment.TickCount64;
+            if (_learned is { } screen && GazeMemoryFile.Save(screen.Key, _looks)) _unsaved = false;
+        }
+
+        /// <summary>The camera went off: what was learned since the last save goes to the file.</summary>
+        public void Flush()
+        {
+            lock (_gate) _recent.Clear();
+            Work(() => { if (_unsaved) Save(); });
+        }
+
+        /// <summary>Everything is gone when this returns, in memory and on disk (consent withdrawn).</summary>
+        public void Forget()
+        {
+            lock (_gate) { _recent.Clear(); _jobs.Clear(); }
+            Work(() =>
+            {
+                _looks = new(); _waiting.Clear(); _misses.Clear();
+                _model = null; _trusted = _due = _unsaved = false; Looks = 0;
+                GazeMemoryFile.DeleteAll();
+            });
+            WaitUntilIdle(TimeSpan.FromSeconds(5));
+        }
+
+        /// <summary>Too many looks: the oldest one of the most crowded sixth of the screen's places goes.</summary>
+        internal static void Thin(List<GazeLook> looks, int most)
+        {
+            while (looks.Count > most)
+            {
+                var near = new double[looks.Count];
+                for (int i = 0; i < looks.Count; i++)
+                {
+                    double a = double.MaxValue, b = a, c = a;   // the three nearest
+                    for (int j = 0; j < looks.Count; j++)
+                    {
+                        if (j == i) continue;
+                        double d = Distance(looks[i].Seen[0].X - looks[j].Seen[0].X, looks[i].Seen[0].Y - looks[j].Seen[0].Y);
+                        if (d < a) (a, b, c) = (d, a, b); else if (d < b) (b, c) = (d, b); else if (d < c) c = d;
+                    }
+                    near[i] = a + b + c;
+                }
+                looks.RemoveAt(Enumerable.Range(0, looks.Count).OrderBy(i => near[i]).Take(Math.Max(3, looks.Count / 6)).MinBy(i => looks[i].When));
+            }
+        }
+
+        // ───────────────────────────── the worker ─────────────────────────────
+
+        private readonly Queue<Action> _jobs = new();
+        private bool _working;
+
+        private void Work(Action job)
+        {
+            lock (_gate)
+            {
+                _jobs.Enqueue(job);
+                if (_working) return;
+                _working = true;
+            }
+            new Thread(() =>
+            {
+                while (true)
+                {
+                    Action next;
+                    lock (_gate)
+                    {
+                        if (_jobs.Count == 0) { _working = false; Monitor.PulseAll(_gate); return; }
+                        next = _jobs.Dequeue();
+                    }
+                    try { next(); }
+                    catch (Exception ex) { Log.Warning(ex, "[Webcam] remembering a look failed"); }
+                }
+            }) { IsBackground = true, Name = "WebcamGazeMemory", Priority = ThreadPriority.BelowNormal }.Start();
+        }
+
+        internal bool WaitUntilIdle(TimeSpan most)
+        {
+            var end = DateTime.UtcNow + most;
+            lock (_gate)
+                while (_working)
+                {
+                    var left = end - DateTime.UtcNow;
+                    if (left <= TimeSpan.Zero || !Monitor.Wait(_gate, left)) return !_working;
+                }
+            return true;
+        }
+    }
+}
