@@ -406,6 +406,7 @@ public sealed class ExploreGuideTests
         using var bmp=new RenderTargetBitmap(size,new Vector(192,192));
         bmp.Render(window);
         bmp.Save(Path.Combine(dir,name+".png"),PngBitmapEncoderOptions.Default);
+        using (var live=global::Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window)) live?.Save(Path.Combine(dir,name+"-live.png"),PngBitmapEncoderOptions.Default);
         File.AppendAllText(Path.Combine(dir,"views.log"),$"{name} pid={Environment.ProcessId} {size}\n");
     }
 }
