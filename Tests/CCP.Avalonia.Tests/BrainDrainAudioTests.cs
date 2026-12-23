@@ -179,6 +179,10 @@ public class BrainDrainAudioTests
                 Assert.Equal(BrainDrainPlayer.SafetyFloor, safety.Due);   // 3 s + 5 s, held to the 10 s floor
                 voices[0].OnStarted!(60_000);
                 Assert.Equal(TimeSpan.FromSeconds(65), safety.Due);
+                voices[0].OnStarted!(45 * 60_000);                  // a whole 45 minute track plays to its end
+                Assert.Equal(TimeSpan.FromMinutes(45) + TimeSpan.FromSeconds(5), safety.Due);
+                voices[0].OnStarted!(0);                            // no known length: the ceiling
+                Assert.Equal(BrainDrainPlayer.SafetyCeiling, safety.Due);
             }
             if (how == "ends-normally")
             {
