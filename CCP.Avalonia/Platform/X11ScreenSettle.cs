@@ -62,6 +62,32 @@ internal static class X11ScreenSettle
         catch (Exception ex) { Serilog.Log.Debug(ex, "[Placement] X monitor settle skipped"); }
     }
 
+    /// <summary>The real size the monitor with these pixels reports (RandR 1.5), null when it is not there.</summary>
+    internal static (double Width, double Height)? Centimetres(PixelRect pixels)
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))) return null;
+        var display = XOpenDisplay(IntPtr.Zero);
+        if (display == IntPtr.Zero) return null;
+        try
+        {
+            if (!XRRQueryExtension(display, out _, out _) || XRRQueryVersion(display, out var major, out var minor) == 0
+                || major < 1 || (major == 1 && minor < 5)) return null;
+            var monitors = XRRGetMonitors(display, XDefaultRootWindow(display), true, out var count);
+            if (monitors == IntPtr.Zero) return null;
+            try
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    var m = Marshal.PtrToStructure<XRRMonitorInfo>(monitors + i * Marshal.SizeOf<XRRMonitorInfo>());
+                    if (MonitorCentimetres.Same(new PixelRect(m.X, m.Y, m.Width, m.Height), pixels)) return (m.MWidth / 10.0, m.MHeight / 10.0);
+                }
+                return null;
+            }
+            finally { XRRFreeMonitors(monitors); }
+        }
+        finally { XCloseDisplay(display); }
+    }
+
     private static List<PixelRect> Read(IntPtr display, IntPtr root)
     {
         var list = new List<PixelRect>();

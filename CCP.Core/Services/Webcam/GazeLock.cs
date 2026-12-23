@@ -47,7 +47,9 @@ namespace ConditioningControlPanel.Services
         /// lock can't feed its own output back and hold forever. No target: resets and returns the
         /// point unchanged.
         /// </summary>
-        public (double X, double Y) Apply(double x, double y)
+        /// <param name="reach">How far out the pull begins, x radius. The default is for a gaze that is often a
+        /// hand's width off; a precise one (<c>RememberedGaze</c>) only needs to be held still on its target.</param>
+        public (double X, double Y) Apply(double x, double y, double reach = CaptureFrac)
         {
             var att = _target;
             if (att == null)
@@ -80,7 +82,7 @@ namespace ConditioningControlPanel.Services
             double dx = x - att.X, dy = y - att.Y;
             double dist = Math.Sqrt(dx * dx + dy * dy);
 
-            if (dist <= att.Radius * CaptureFrac)
+            if (dist <= att.Radius * reach)
                 _engage += (1.0 - _engage) * BuildRate;
             else
                 _engage -= LeaveDrain;
@@ -93,12 +95,13 @@ namespace ConditioningControlPanel.Services
             if (_engage <= 0) return (x, y);
 
             // Distance taper: full pull inside the radius, fading to nothing
-            // by 4x - quadrant reach, so an engaged lock draws the cursor in
-            // from anywhere in the target's region of the screen.
+            // half a radius beyond the reach (4x by default) - quadrant reach, so an
+            // engaged lock draws the cursor in from anywhere in the target's region of the screen.
+            double end = reach + 0.5;
             double taper = dist <= att.Radius
                 ? 1.0
-                : dist <= att.Radius * 4.0
-                    ? (att.Radius * 4.0 - dist) / (att.Radius * 3.0)
+                : dist <= att.Radius * end
+                    ? (att.Radius * end - dist) / (att.Radius * (end - 1.0))
                     : 0.0;
             double k = MaxStrength * _engage * taper;
             if (k <= 0) return (x, y);

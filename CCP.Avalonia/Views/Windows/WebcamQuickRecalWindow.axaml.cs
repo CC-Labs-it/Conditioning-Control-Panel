@@ -16,7 +16,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// user stares at it, computes the mean drift from screen center and persists it as the
     /// webcam calibration's runtime offset. At runtime the offset is added after the polynomial
     /// projection so the cursor lands where the user is actually looking - no full 16-point
-    /// recalibration needed.
+    /// recalibration needed. While the remembering gaze dot is the one shown (WebcamTracker.Remembered), it
+    /// learns this look instead and the offset stays as it was.
     ///
     /// PORTED from ConditioningControlPanel/Windows/WebcamQuickRecalWindow.xaml.cs over
     /// Platform/WebcamTracker (OnGazeMove / Calibration / SetRuntimeOffset); the median maths is
@@ -28,6 +29,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private const int ReadyMs = 600;
         private const int SampleMs = 2000;
         private const int FinishHoldMs = 350;
+        private const double RestS = 1.5;   // the end of the sampling, when the eyes have settled on the dot
 
         private readonly List<(double X, double Y)> _samples = new();
         private bool _collecting, _cancelled, _completedOk, _offsetParked;
@@ -141,13 +143,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ShowError($"Didn't capture enough gaze samples ({_samples.Count}). Make sure your face is visible and try again.");
                 return;
             }
-            var (dx, dy) = OffsetFor(Bounds.Size, _samples);
-            Tracker.SetRuntimeOffset(new RuntimeOffsetData { Dx = dx, Dy = dy, CapturedAt = DateTime.UtcNow }, persist: true);
-            Log.Information("WebcamQuickRecalWindow: offset captured dx={Dx:F1} dy={Dy:F1} from {N} samples", dx, dy, _samples.Count);
+            string done;
+            double now = WebcamTracker.Seconds;
+            if (Tracker.Remembered.Trusted)
+            {
+                // The dot comes from the remembered eyes: they learn this look, and the calibrated way keeps the offset it had.
+                Tracker.SetRuntimeOffset(_savedOffset, persist: false);
+                done = "Done.";
+            }
+            else
+            {
+                var (dx, dy) = OffsetFor(Bounds.Size, _samples);
+                Tracker.SetRuntimeOffset(new RuntimeOffsetData { Dx = dx, Dy = dy, CapturedAt = DateTime.UtcNow }, persist: true);
+                Log.Information("WebcamQuickRecalWindow: offset captured dx={Dx:F1} dy={Dy:F1} from {N} samples", dx, dy, _samples.Count);
+                done = $"Done. Cursor nudged by ({dx:F0}, {dy:F0}) px.";
+            }
+            if (Tracker.Calibration?.MonitorBounds is { } on && Screens.ScreenFromWindow(this)?.Bounds.Position == new global::Avalonia.PixelPoint(on.X, on.Y))   // else this dot was on another monitor
+                Tracker.RememberLook(now - RestS, now, _ => (Bounds.Width / 2, Bounds.Height / 2), asked: true);
 
             _completedOk = true;
             Play("chime3.mp3", 0.55f);   // CalibrationSoundService.QuickRecalComplete
-            _txtStatus.Text = $"Done. Cursor nudged by ({dx:F0}, {dy:F0}) px.";
+            _txtStatus.Text = done;
             await Task.Delay(FinishHoldMs);
             Close(true);
         }

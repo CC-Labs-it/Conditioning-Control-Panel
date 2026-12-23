@@ -40,6 +40,22 @@ public class GazeLockTests
         Assert.Equal((41.0, 0.0), lk.Apply(41, 0)); // engaged, but the taper is 0 past 4x
     }
 
+    /// <summary>The remembering gaze dot asks for a short reach: held still on its target, left alone beside it.</summary>
+    [Fact]
+    public void AShortReach_HoldsOnTheTarget_AndLeavesTheNeighbourhoodAlone()
+    {
+        var lk = new GazeLock();
+        lk.SetTarget(0, 0, 50);
+        (double X, double Y) p = default;
+        for (int i = 0; i < 60; i++) p = lk.Apply(40, 0, 1.5);
+        Assert.Equal(40 - 40 * 0.93, p.X, 3);
+        Assert.Equal((101.0, 0.0), lk.Apply(101, 0, 1.5));       // two radii away: nothing pulls
+        for (int i = 0; i < 60; i++) p = lk.Apply(90, 0, 1.5);   // resting beside it lets go of it
+        Assert.Equal((90.0, 0.0), p);
+        for (int i = 0; i < 60; i++) p = lk.Apply(90, 0);        // the default still draws in from there
+        Assert.True(p.X < 40);
+    }
+
     [Fact]
     public void ANewTarget_StartsFromZeroEngagement_ADriftingOneKeepsIt()
     {

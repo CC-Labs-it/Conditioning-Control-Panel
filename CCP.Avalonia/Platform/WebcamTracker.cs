@@ -157,10 +157,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         public bool Open()
         {
-            int index = int.TryParse(Environment.GetEnvironmentVariable("CCP_WEBCAM_DEVICE"), out var i)
-                ? Math.Max(0, i) : ResolveSavedIndex();
-            return Open(index, OperatingSystem.IsLinux(), OperatingSystem.IsWindows());
+            return Open(WantedIndex(), OperatingSystem.IsLinux(), OperatingSystem.IsWindows());
         }
+
+        internal static int WantedIndex() => int.TryParse(Environment.GetEnvironmentVariable("CCP_WEBCAM_DEVICE"), out var i)
+            ? Math.Max(0, i) : ResolveSavedIndex();
 
         /// <summary>A backend opened the device during the last Open but no usable frame arrived.
         /// WPF WebcamTrackingService.cs:1540-1556 reads that as CameraInUse, not CameraDenied.</summary>
@@ -374,6 +375,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             public BlazeFaceDetector? Face;
             public FaceMeshDetector? Mesh;
             public IrisDetector? Iris;
+            public readonly float[] Depth = new float[468];   // of the face points, for the head
+            public bool RememberedFailed;
             public Thread? Thread;
             public void Release()
             {
@@ -681,6 +684,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _tongue.FaceMissing();
                 _gaze.Reset();
                 _longStare.Clear();
+                RememberThisCamera();
                 Progress(0.92, "Starting capture…");   // WPF :889, before the capture thread starts
                 run.Thread = new Thread(() => Loop(run)) { IsBackground = true, Name = "WebcamCapture", Priority = ThreadPriority.BelowNormal };
                 bool stale;
@@ -714,8 +718,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         /// <summary>WPF WebcamTrackingService.RevokeConsent, all four promises: stop everything using the
-        /// camera, drop the calibration, clear the consent record, turn the webcam features off. Seeded as
-        /// CoreWebcam.RevokeConsentAction; UI thread (it closes the Blink Trainer overlays).</summary>
+        /// camera, drop the calibration (and what the gaze dot remembers), clear the consent record, turn the
+        /// webcam features off. Seeded as CoreWebcam.RevokeConsentAction; UI thread (it closes the Blink Trainer
+        /// overlays).</summary>
         internal static void RevokeConsent()
         {
             Views.Overlays.BlinkTrainerSession.Stop();
@@ -724,6 +729,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _ = Instance.StopAsync();
             WebcamCalibrationData.DeleteIfExists();   // WPF ClearCalibration (WebcamTrackingService.cs:1112)
             Instance.Calibration = null;
+            Instance.Remembered.Forget();
             var s = CoreSettings.Current;
             s.WebcamConsentGiven = false;
             s.WebcamConsentVersion = "";
@@ -738,7 +744,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public void Stop() => StopCore(false);
 
         // WPF WebcamTrackingService.Dispose: invalidate a pending open and reject later starts.
-        internal void Shutdown() => StopCore(true);
+        internal void Shutdown()
+        {
+            StopCore(true);
+            Remembered.WaitUntilIdle(TimeSpan.FromSeconds(2));   // the last known looks are on their way to the file
+        }
 
         private Run? DetachForStop(bool shutdown, object? owner = null)
         {
@@ -823,6 +833,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             finally
             {
                 run.Release();
+                Remembered.Flush();
                 lock (_gate)
                 {
                     // A Stop that already detached this run owns the terminal state.
@@ -852,6 +863,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             Calibration = data;
             _gaze.ResetSideHysteresis();
+            RememberOn(data?.MonitorBounds);
             Dispatcher.UIThread.Post(() => StateChanged?.Invoke());
         }
 
@@ -893,12 +905,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// iris, EAR blink, mouth MAR, then the shared gaze lock, follower and long-stare chain.</summary>
         private void ProcessFrame(Run run, Mat bgr)
         {
+            double at = Seconds;
             var found = run.Face!.Detect(bgr);
             if (found is not { } f0) { NoFace(run); return; }
             int x = Math.Clamp(f0.X, 0, bgr.Width - 1), y = Math.Clamp(f0.Y, 0, bgr.Height - 1);
             var r = new Rect(x, y, Math.Clamp(f0.Width, 0, bgr.Width - x), Math.Clamp(f0.Height, 0, bgr.Height - y));
             if (r.Width < 16 || r.Height < 16) { NoFace(run); return; }
-            var lm = run.Mesh!.Detect(bgr, r);
+            var lm = run.Mesh!.Detect(bgr, r, run.Depth);
             if (lm == null) { NoFace(run); return; }
             if (_gaze.FaceSeen())
             {
@@ -910,12 +923,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var left = run.Iris!.Detect(bgr, lm[FaceMeshDetector.LeftEyeOuterIdx], lm[FaceMeshDetector.LeftEyeInnerIdx], isRightEye: false);
             var right = run.Iris.Detect(bgr, lm[FaceMeshDetector.RightEyeOuterIdx], lm[FaceMeshDetector.RightEyeInnerIdx], isRightEye: true);
             if (left == null && right == null) return;
+            double? open = null;
             if (left != null && right != null)
             {
                 var observed = DateTime.UtcNow;
-                var ev = _blink.Update(
-                    BlinkDetector.ComputeEar(left.Contour, BlinkDetector.IrisContourEarIndices),
-                    BlinkDetector.ComputeEar(right.Contour, BlinkDetector.IrisContourEarIndices), observed);
+                double openLeft = BlinkDetector.ComputeEar(left.Contour, BlinkDetector.IrisContourEarIndices),
+                       openRight = BlinkDetector.ComputeEar(right.Contour, BlinkDetector.IrisContourEarIndices);
+                open = (openLeft + openRight) / 2;
+                var ev = _blink.Update(openLeft, openRight, observed);
                 if (ev == BlinkEvent.Blink) _events.Enqueue(() =>
                 {
                     BlinkAt = observed;
@@ -930,14 +945,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 : _gaze.NormalizeIris(left.IrisCenter, lm[FaceMeshDetector.LeftEyeOuterIdx], lm[FaceMeshDetector.LeftEyeInnerIdx], rightEye: false);
             (double Dx, double Dy)? vr = right == null ? null
                 : _gaze.NormalizeIris(right.IrisCenter, lm[FaceMeshDetector.RightEyeOuterIdx], lm[FaceMeshDetector.RightEyeInnerIdx], rightEye: true);
-            if (_gaze.CombineEyes(vl, vr) is not { } v || _blink.EyesClosed) return;   // eyes closed: hold, as WPF
-
-            var (dx, dy) = _gaze.PreFilter(v.Dx, v.Dy);
-            _events.Enqueue(() => OnRawIris?.Invoke(dx, dy), nameof(OnRawIris));
-            var mapped = _gaze.Step(Calibration, dx, dy, GazeEngine.Now(), out var side);
-            _events.Enqueue(() => OnGazeSide?.Invoke(side), nameof(OnGazeSide));
-            if (mapped is not { } m) return;
-            EmitProjectedGaze(m.X, m.Y, DateTime.UtcNow);
+            (double X, double Y)? mapped = null;
+            if (_gaze.CombineEyes(vl, vr) is { } v && !_blink.EyesClosed)   // eyes closed: hold, as WPF
+            {
+                var (dx, dy) = _gaze.PreFilter(v.Dx, v.Dy);
+                _events.Enqueue(() => OnRawIris?.Invoke(dx, dy), nameof(OnRawIris));
+                mapped = _gaze.Step(Calibration, dx, dy, GazeEngine.Now(), out var side);
+                _events.Enqueue(() => OnGazeSide?.Invoke(side), nameof(OnGazeSide));
+            }
+            var remembered = open is { } o ? SeeRemembered(run, bgr, lm, o, at, mapped) : null;
+            if (Calibration == null) return;
+            if (remembered is { } p) EmitRememberedGaze(p.X, p.Y, DateTime.UtcNow);
+            // Known eyes that say nothing in this frame (a blink): the dot rests, it does not jump to the other way.
+            else if (mapped is { } m && (run.RememberedFailed || !Remembered.Trusted)) EmitProjectedGaze(m.X, m.Y, DateTime.UtcNow);
         }
 
         /// <summary>WPF EmitGazeEvents' final stages. Also feeds synthetic projected points in tests.</summary>
@@ -946,8 +966,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _lastPreLockGaze = new GazeSnapshot(x, y); // accuracy uses the uncontracted projection
             var locked = _gazeLock.Apply(x, y);
             var p = _gaze.Follow(locked.X, locked.Y);
-            _events.Enqueue(() => OnGazeMove?.Invoke(new ScreenPoint(p.X, p.Y)), nameof(OnGazeMove));
-            if (_longStare.Push(now, p.X, p.Y) is { } stare)
+            PublishGaze(p.X, p.Y, now);
+        }
+
+        private void PublishGaze(double x, double y, DateTime now)
+        {
+            _events.Enqueue(() => OnGazeMove?.Invoke(new ScreenPoint(x, y)), nameof(OnGazeMove));
+            if (_longStare.Push(now, x, y) is { } stare)
                 _events.Enqueue(() => OnLongStare?.Invoke(new ScreenPoint(stare.X, stare.Y)));
         }
 
@@ -997,6 +1022,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _events.Enqueue(() => OnFaceLost?.Invoke());
             }
             _blink.CancelClosure();
+            Remembered.NoFace();
             _mouth.FaceMissing();
             _tongue.FaceMissing();
             if (_gaze.NoFaceFrames > GazeEngine.FaceLostFramesThreshold * 2) _longStare.Clear();

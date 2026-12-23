@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Webcam;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -25,7 +26,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// fit is Core WebcamCalibrationFit, which the WPF window calls too; the result is saved to the
     /// same profile file in the same format (WebcamCalibrationData.Save).
     ///
-    /// Same timing, retries, messages and gesture checks as WPF. Deviations: Escape, a tracker stop
+    /// Same retries, messages and gesture checks as WPF. Deviations: the dots go by in 18 s instead of 30 (measured
+    /// on a recording: the fit is as good, and the remembering gaze dot catches up within four bubbles); each accepted
+    /// calibration also teaches that dot (WebcamTracker.Remembered); Escape, a tracker stop
     /// (panic, revoke) or the X before the save restores the previously live calibration (WPF leaves the
     /// unsaved candidate live); Close(bool) for DialogResult; Screens.ScreenFromWindow for the monitor.
     /// Verify's and the bubble test's live cursor is the shared gaze cursor overlay, held by the keys WPF uses
@@ -35,9 +38,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// </summary>
     public partial class WebcamCalibrationWindow : Window
     {
-        private const int ReadyMs = 600, SampleMs = 1100, SampleCeilingMs = 4000, SampleSliceMs = 100;
-        private const int SettleMs = 200, RetryReadyMs = 900, MaxAttemptsPerPoint = 2, RingFullSampleTarget = 20;
+        private const int ReadyMs = 600, SampleMs = 550, SampleCeilingMs = 4000, SampleSliceMs = 100;
+        private const int RetryReadyMs = 900, MaxAttemptsPerPoint = 2, RingFullSampleTarget = 15;
         private const int MinSamplesPerPoint = WebcamCalibrationFit.MinSamplesPerPoint;
+        private const double LandedS = .1, RestS = .5;   // eyes still arriving when a dot is sampled; how long they rested on a bubble that popped
 
         /// <summary>Clock for every wait of the flow; tests step a manual one instead of sleeping.</summary>
         internal static TimeProvider Time = TimeProvider.System;
@@ -80,6 +84,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // Per-dot iris samples tagged with the head pose at that frame, and the session's poses.
         private readonly List<List<(double X, double Y, double Yaw, double Pitch, bool HasPose)>> _allSamples = new();
         private readonly List<(double Yaw, double Pitch)> _allPoseSamples = new();
+        private readonly List<RememberedGaze.Taken> _looks = new();   // the same dots for the remembering gaze dot
         private (double Yaw, double Pitch)? _lastPose;
         private bool _collecting, _cancelled, _ringIsFull, _subscribed, _saved;
         internal int ActiveDotIndex { get; private set; } = -1;
@@ -231,6 +236,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Nothing partial survives a cancel - but only undo our own candidate: a revoke (or any
             // other change) made while the window was open stands.
             if (!_saved && ReferenceEquals(Tracker.Calibration, _candidate)) Tracker.SetCalibrationLive(_before);
+            Tracker.Remembered.Collecting = false;
+            Tracker.RememberOn(Tracker.Calibration?.MonitorBounds);
+        }
+
+        /// <summary>The monitor this window covers (WPF Screen.FromHandle), with the window's own size: every dot
+        /// and bubble place is in this space.</summary>
+        private MonitorBoundsRecord Here()
+        {
+            var here = new MonitorBoundsRecord { Width = (int)Bounds.Width, Height = (int)Bounds.Height, DpiScale = RenderScaling };
+            if (Screens.ScreenFromWindow(this) is { } sc)
+            {
+                here.DeviceName = Platform.WebcamScreens.Name(sc);
+                here.X = sc.Bounds.X;
+                here.Y = sc.Bounds.Y;
+            }
+            return here;
         }
 
         private void OnTrackerStateChanged()
@@ -284,6 +305,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 .Select(p => (p.Label, Screen: new Point(p.Screen.X, p.Screen.Y))).ToArray();
             Positions = positions;
             foreach (var _ in positions) _allSamples.Add(new());
+            Tracker.RememberOn(Here());
+            Tracker.Remembered.Collecting = true;
 
             for (int i = 0; i < positions.Length; i++)
             {
@@ -309,6 +332,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
                     _txtStatus.Text = "Hold steady — sampling…";
                     WebcamQuickRecalWindow.Play("lvup.mp3", 0.25f);   // CalibrationSoundService.DotSampleStart
+                    double from = WebcamTracker.Seconds;
                     _collecting = true;
                     await Delay(SampleMs);
                     // Slow camera (#909): stretch the window until the count is met, up to the ceiling.
@@ -322,6 +346,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (_allSamples[i].Count >= MinSamplesPerPoint)
                     {
                         succeeded = true;
+                        var dot = positions[i].Screen;
+                        if (Tracker.Remembered.Take(from + LandedS, WebcamTracker.Seconds, _ => (dot.X, dot.Y)) is { } look) _looks.Add(look);
                         UpdateProgressRing(1.0);   // an accepted dot always shows a full ring
                         if (!_ringIsFull) RingFull();
                     }
@@ -338,7 +364,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     return;
                 }
                 StopRingPulse();
-                await Delay(SettleMs);
             }
             if (_cancelled) return;
             WebcamQuickRecalWindow.Play("chime2.mp3", 0.5f);   // CalibrationSoundService.AllDotsCollected
@@ -364,14 +389,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Information("WebcamCalibration: user kept low-quality calibration despite high residual");
             }
 
-            // The monitor calibration ran on (WPF Screen.FromHandle), for calibrated-screen placement.
-            if (Screens.ScreenFromWindow(this) is { } sc)
-            {
-                data.MonitorBounds!.DeviceName = Platform.WebcamScreens.Name(sc);
-                data.MonitorBounds.X = sc.Bounds.X;
-                data.MonitorBounds.Y = sc.Bounds.Y;
-            }
-            data.MonitorBounds!.DpiScale = RenderScaling;
+            data.MonitorBounds = Here();   // the monitor calibration ran on, for calibrated-screen placement
 
             _candidate = data;
             Tracker.SetCalibrationLive(data);   // in memory only until the gesture checks finish
@@ -385,6 +403,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
             _saved = true;
+            Tracker.Remembered.Calibrated(_looks);
             App.Notifications.Dismiss(LegacyNoticeKey); // WPF WebcamCalibrationWindow.xaml.cs:445-447
             CoreSettings.Current.WebcamCalibrated = true;
             CoreSettings.Current.WebcamCalibrationMode = "SixteenPoint";
@@ -593,6 +612,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtVerifyStatus.Text = summary;
         }
 
+        /// <summary>A bubble of the test was looked at until now. The remembering gaze dot learns it. True when the
+        /// points measured on it are that dot's own: those say nothing about the calibrated way, whose trim they would bend.</summary>
+        private static bool RememberBubble(Point center)
+        {
+            bool its = Tracker.Remembered.Trusted;
+            double now = WebcamTracker.Seconds;
+            Tracker.RememberLook(now - RestS, now, _ => (center.X, center.Y), asked: true);
+            return its;
+        }
+
         internal void OnBubbleTestGaze(Point p)
         {
             _bubbleGaze = p;
@@ -642,13 +671,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     popped++;
                     var med = dwell.PopSample;
                     errors.Add(Math.Sqrt(Math.Pow(med.X - center.X, 2) + Math.Pow(med.Y - center.Y, 2)));
-                    samples.Add(((center.X, center.Y), med));
+                    if (!RememberBubble(center)) samples.Add(((center.X, center.Y), med));
                     WebcamQuickRecalWindow.Play("bubbles/Pop.mp3", 0.5f);   // CalibrationSoundService.BubblePop
                     await PlayBubblePopAsync();
                 }
                 else
                 {
-                    if (dwell.NearMissSample() is { } near) samples.Add(((center.X, center.Y), near));
+                    if (dwell.NearMissSample() is { } near && !RememberBubble(center)) samples.Add(((center.X, center.Y), near));
                     _txtBubbleTestStatus.Text = "Moving on…";
                     _testBubble.Opacity = 0.25;
                     await Delay(500);

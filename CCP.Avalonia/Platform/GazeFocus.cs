@@ -54,6 +54,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private DateTimeOffset _dwellStartedAt;
         private DateTimeOffset _cooldownUntil = DateTimeOffset.MinValue;
         private AmbientBubble? _currentBubble;
+        private readonly List<(double At, Point Middle)> _path = new();   // where the bubble being looked at has been
         private FlashOverlayWindow? _currentFlash;
         private MandatoryVideoOverlay.Target? _currentVideo;
         private DateTimeOffset _lastLingerBoost = DateTimeOffset.MinValue;
@@ -377,13 +378,32 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 _currentBubble = b;
                 _dwellStartedAt = now;
             }
+            _path.Add((WebcamTracker.Seconds, TargetBounds(b)!.Value.Center));
             var elapsedMs = (now - _dwellStartedAt).TotalMilliseconds;
             b.Scale = 1.0 + Math.Clamp(elapsedMs / DwellMs, 0, 1) * 0.25;   // WPF SetGazeDwellProgress inflate
             if (elapsedMs < DwellMs) return;
             if (TryRaiseRefine()) return;
+            RememberLook(b);
             _currentBubble = null;
             Pop(b);
             _cooldownUntil = now.AddMilliseconds(CooldownMs);
+        }
+
+        /// <summary>A bubble looked at until it popped teaches the remembering gaze dot, unless the look may have been
+        /// meant for a neighbour or could have rested anywhere on a very big bubble.</summary>
+        private void RememberLook(AmbientBubble b)
+        {
+            if (RefineCandidates.Count > 1 || b.HitSize > 260 || _path.Count == 0) return;
+            const double Rest = .5, Behind = .2;   // seconds the eyes were on it; how far eyes and camera trail a floating bubble
+            var path = _path.ToArray();
+            var origin = GazeToDesktop(default);
+            double now = WebcamTracker.Seconds;
+            WebcamTracker.Instance.RememberLook(now - Rest, now, at =>
+            {
+                var middle = path[0].Middle;
+                foreach (var p in path) if (p.At <= at - Behind) middle = p.Middle;
+                return (middle.X - origin.X, middle.Y - origin.Y);
+            }, asked: false);
         }
 
         // WPF GazeFocusService.cs:605-870: the panel owns input until selection or cancellation.
@@ -487,6 +507,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             if (_currentBubble is { Popping: false } b) b.Scale = 1;
             _currentBubble = null;
+            _path.Clear();
             _currentFlash?.SetGazeDwellProgress(0);
             _currentFlash = null;
             _currentVideo = null;
