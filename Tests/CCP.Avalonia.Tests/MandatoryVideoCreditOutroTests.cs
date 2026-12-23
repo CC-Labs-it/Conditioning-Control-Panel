@@ -754,7 +754,7 @@ public sealed class MandatoryVideoCreditOutroTests
         bool offlineMode = false,
         bool gentleVisuals = false,
         bool useSharedInstance = false)
-        => AvaloniaTestDispatcher.RunAsync(() =>
+        => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var s = CoreSettings.Current;
         var saved = (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled,
@@ -800,6 +800,11 @@ public sealed class MandatoryVideoCreditOutroTests
 
             Assert.True(scheduler.Trigger(strictOverride: strict, path: path));
             clock.Fire();
+            // The shared player waits asynchronously for the previous clip to stop.
+            // Start the outro checks only once this clip has its own surface.
+            if (useSharedInstance)
+                for (int i = 0; i < 250 && overlay.Surfaces.Count == 0; i++)
+                    await Task.Delay(10);
             Assert.Single(overlay.Surfaces);
             body(new RunContext(overlay, scheduler, decoder, clock, opened, outroTimers, path));
         }
@@ -817,7 +822,6 @@ public sealed class MandatoryVideoCreditOutroTests
             (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled,
                 s.MandatoryVideoFloating, s.OfflineMode, s.AttentionChecksEnabled, s.GentleVisuals) = saved;
         }
-        return Task.CompletedTask;
     });
 
     private sealed class FakePlayback : IMandatoryPlayback
