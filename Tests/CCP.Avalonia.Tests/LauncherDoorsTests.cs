@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -16,6 +17,7 @@ using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.JustDrop;
 using ConditioningControlPanel.Services.Launcher;
 using ConditioningControlPanel.Services.UI;
 using Xunit;
@@ -119,6 +121,42 @@ public sealed class LauncherDoorsTests
         // Tools get no desktop shortcut.
         foreach (var tile in w.FindControl<UniformGrid>("GamesGrid")!.Children)
             Assert.DoesNotContain(tile.GetVisualDescendants().OfType<Button>(), b => Equals(b.Tag, "tile-shortcut"));
+    });
+
+    /// <summary>ccp-bugs #2005: the Just Drop answer lands after the launcher is up; the Tools door counts it at once,
+    /// and so does an open Tools page.</summary>
+    [Fact]
+    public void The_tools_door_counts_Just_Drop_when_the_server_answers_late() => Run(shell =>
+    {
+        var (oldFetch, oldEnabled) = (JustDropService.ConfigFetchOverride, JustDropService.ServerEnabledForTests);
+        void Answer(string body)
+        {
+            JustDropService.ConfigFetchOverride = () => Task.FromResult<(bool, string?)>((true, body));
+            JustDropService.RefreshAvailabilityAsync().GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+        }
+        try
+        {
+            JustDropService.SetServerEnabledForTests(false);
+            var w = OpenLauncher(shell);
+            string Tools(int n) => string.Format(Loc.Get("launcher_door_count_tools"), n);
+            Assert.Equal(Tools(4), w.DoorParts(1).Count);
+
+            Answer("{\"enabled\":true}");
+            Assert.Equal(Tools(5), w.DoorParts(1).Count);
+            Assert.Null(w.OpenDoor);
+
+            w.SeatDoorPage(LauncherDoor.Tools);
+            Assert.Contains("justdrop", Tiles(w));
+            Answer("{\"enabled\":false}");
+            Assert.DoesNotContain("justdrop", Tiles(w));
+            Assert.Equal(LauncherDoor.Tools, w.OpenDoor);
+        }
+        finally
+        {
+            JustDropService.ConfigFetchOverride = oldFetch;
+            JustDropService.SetServerEnabledForTests(oldEnabled);
+        }
     });
 
     [Fact]
