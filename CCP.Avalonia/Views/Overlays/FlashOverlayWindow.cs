@@ -424,6 +424,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     RenderTransform = new TransformGroup { Children = { new RotateTransform(), new TranslateTransform() } },
                 });
             }
+            if (Staged) RenderOptions.SetRequiresFullOpacityHandling(_shards, false); // no extra layer per shard
             _root.Children.Add(_shards);
             StartExitClock();
             return true;
@@ -543,6 +544,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (FlashExit.SparkCount(exit) > 0)
             {
                 _sparks = new Canvas { IsHitTestVisible = false };
+                if (Staged) RenderOptions.SetRequiresFullOpacityHandling(_sparks, false); // each dot keeps its own alpha
                 for (var i = 0; i < FlashExit.SparkCount(exit); i++)
                     _sparks.Children.Add(new global::Avalonia.Controls.Shapes.Ellipse { Fill = new SolidColorBrush(Color.FromRgb(0xFF, 0x69, 0xB4)) });
                 // WPF FlashLayer.cs:564, 785, 826-840 draws each spark at its own alpha, after and outside the item's
@@ -941,7 +943,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _fadeTimer.Start();
         }
 
-        private void StopFadeClock() { _fadeTimer?.Stop(); _fadeTimer = null; }
+        internal void StopFadeClock() { _fadeTimer?.Stop(); _fadeTimer = null; }
 
         private void SyncLiveSettings()
         {

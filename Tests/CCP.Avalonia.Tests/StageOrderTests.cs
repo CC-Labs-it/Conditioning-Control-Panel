@@ -84,7 +84,7 @@ public sealed class StageOrderTests
     private static string Name(Control c) => c switch
     {
         StageInputSlot => "flash",
-        _ when FlashOverlay.Hosted.Any(h => ReferenceEquals(h.Item, c)) => "flash",
+        _ when FlashOverlay.Hosted.Any(h => ReferenceEquals(h.Root, c)) => "flash",
         _ when PinkFilterOverlay.HostedShown.Any(t => ReferenceEquals(t.Root, c)) => "tint",
         _ => c.ZIndex == CompositorLayers.Subliminal ? "subliminal" : $"z{c.ZIndex}",
     };

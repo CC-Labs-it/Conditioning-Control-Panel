@@ -489,6 +489,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (CreditMark != null) CreditMark.IsVisible = false;
             double w = state.W / scale, h = state.H / scale;
             DeckShards = new Canvas { IsHitTestVisible = false };
+            if (Staged) RenderOptions.SetRequiresFullOpacityHandling(DeckShards, false); // no extra layer per triangle
             foreach (var sh in state.Shards)
             {
                 var tri = new StreamGeometry();

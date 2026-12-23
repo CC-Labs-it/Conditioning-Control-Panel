@@ -107,6 +107,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 IsVisible = false,
                 Children = { _root },
             };
+            // #2001: Avalonia's compositor pushes a visual's opacity before its own render options.
+            // Set the option on the parent so the backing, image and custom Skia Deck frame are
+            // composited together, then faded once. Keep the card's internal effects per-paint.
+            RenderOptions.SetRequiresFullOpacityHandling(_slot, true);
+            RenderOptions.SetRequiresFullOpacityHandling(_card, false);
             _root.Opacity = DisplayedAlpha;   // the flash's alpha fades the picture tree, never the slot (ApplyAlpha)
             (_stageLease, _stageWindow, _stageBounds, _stageScaling) = (lease, stage, screen, k);
             // WPF draws a compositor flash's credit as bare shadowed words (FlashLayer.DrawCredit); the pill is the

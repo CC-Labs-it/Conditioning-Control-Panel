@@ -90,6 +90,15 @@ public sealed class FlashSharedStageTests
             0.6, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(lifetimeSeconds), clickable, ambient: false, hydraGeneration: 0);
 
     [Fact]
+    public void ExpiryBeforeTheFirstVisibleFrameStillReleasesTheSlot() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((timers, _) =>
+        {
+            Assert.True(ShowOne(lifetimeSeconds: 0.001));
+            Advance(timers, TimeSpan.FromSeconds(1));
+            Assert.Empty(FlashOverlay.Hosted);
+        }));
+
+    [Fact]
     public void A_flash_expiring_mid_fade_in_turns_around_and_never_brightens_again() => AvaloniaTestDispatcher.Run(() =>
         WithStage((timers, _) =>
         {
@@ -136,10 +145,12 @@ public sealed class FlashSharedStageTests
             var classic = FlashOverlay.Active.Count;
             Assert.True(ShowOne());
             Assert.Equal(classic, FlashOverlay.Active.Count);
-            var item = Assert.IsType<Border>(Assert.Single(FlashOverlay.Hosted).Item);
+            var flash = Assert.Single(FlashOverlay.Hosted);
+            var item = Assert.IsType<Border>(flash.Item);
             var canvas = Assert.IsType<Grid>(stage()!.Content);
-            Assert.Same(item, Assert.Single(canvas.Children));
-            Assert.Equal(CompositorLayers.Flash, item.ZIndex);
+            Assert.Same(flash.Root, Assert.Single(canvas.Children));
+            Assert.Equal(CompositorLayers.Flash, flash.Root.ZIndex);
+            Assert.False(flash.Root.IsHitTestVisible);
             Assert.Equal(0, item.Opacity);
             // The black backing is the item's own background, so it fades with the picture.
             Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(item.Background).Color);
@@ -149,7 +160,7 @@ public sealed class FlashSharedStageTests
             // A subliminal card shares the stage and stays above the flash.
             Assert.True(SubliminalOverlay.ShowHosted(new Window().Screens.All[0].Bounds, "TEST", 0.8, TimeSpan.FromSeconds(30), (_, _) => { }));
             Assert.Equal(2, canvas.Children.Count);
-            Assert.True(canvas.Children.Single(c => c != item).ZIndex > item.ZIndex);
+            Assert.True(canvas.Children.Single(c => c != flash.Root).ZIndex > flash.Root.ZIndex);
 
             Advance(timers, TimeSpan.FromSeconds(4.9));
             Assert.Equal(0.6, item.Opacity, 3);
@@ -157,8 +168,24 @@ public sealed class FlashSharedStageTests
             Assert.InRange(item.Opacity, 0.01, 0.59);
             Advance(timers, TimeSpan.FromSeconds(10));
             Assert.Empty(FlashOverlay.Hosted);
-            Assert.DoesNotContain(item, canvas.Children);
+            Assert.DoesNotContain(flash.Root, canvas.Children);
             Assert.True(stage()!.IsVisible); // the subliminal lease still holds the stage
+        }));
+
+    [Fact]
+    public void A_passive_flash_fades_its_picture_and_black_backing_as_one_layer() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((timers, stage) =>
+        {
+            var screen = new Window().Screens.All[0];
+            var rect = new PixelRect(screen.Bounds.X, screen.Bounds.Y, 64, 32);
+            var red = new RenderTargetBitmap(new PixelSize(64, 32), new Vector(96, 96));
+            using (var dc = red.CreateDrawingContext()) dc.FillRectangle(Brushes.Red, new Rect(0, 0, 64, 32));
+            Assert.True(FlashOverlay.ShowHosted(red, rect, screen, TimeSpan.FromSeconds(10)));
+            Advance(timers, TimeSpan.FromSeconds(1));
+            using var frame = stage()!.CaptureRenderedFrame()!;
+            using var pixels = frame.Lock();
+            var centre = (uint)System.Runtime.InteropServices.Marshal.ReadInt32(pixels.Address + 16 * pixels.RowBytes + 32 * 4);
+            Assert.InRange(centre >> 24, 152u, 154u); // 60% once, not 60% over another 60%
         }));
 
     [Fact]
@@ -920,13 +947,13 @@ public sealed class FlashSharedStageTests
             var s = CoreSettings.Current;
             (s.UnifiedOverlayHost, s.FlashSolidMode) = (false, true);
             Assert.True(ShowOne());
-            var item = Assert.IsType<Border>(Assert.Single(FlashOverlay.Hosted).Item);
-            Assert.Equal(1000, item.ZIndex);
+            var root = Assert.Single(FlashOverlay.Hosted).Root;
+            Assert.Equal(1000, root.ZIndex);
 
             Assert.True(SubliminalOverlay.ShowHosted(new Window().Screens.All[0].Bounds, "TEST", 0.8, TimeSpan.FromSeconds(30), (_, _) => { }));
             var canvas = Assert.IsType<Grid>(stage()!.Content);
-            var card = canvas.Children.Single(c => c != item);
+            var card = canvas.Children.Single(c => c != root);
             Assert.Equal(1200, card.ZIndex);
-            Assert.True(card.ZIndex > item.ZIndex);
+            Assert.True(card.ZIndex > root.ZIndex);
         }));
 }

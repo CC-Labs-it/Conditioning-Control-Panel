@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Services.Flash;
 using ConditioningControlPanel.Services.PrizeCounter;
 using ConditioningControlPanel.Services.Prizes;
 using ConditioningControlPanel.Services.Prizes.AccountLooks;
@@ -123,6 +124,61 @@ public sealed partial class FlickerDeckOverlayTests
                 w.Close();
             });
     });
+
+    // #2001: the frame uses raw Skia, while the image and its black backing use Avalonia.
+    // Check composited pixels on the shared window through both ramps and a live slider change.
+    [Theory]
+    [InlineData("ink")]
+    [InlineData("check")]
+    [InlineData("lace")]
+    [InlineData("year-one")]
+    public Task A_staged_frame_fades_once_with_its_picture(string look) => OnUi((s, clock) =>
+        Wearing("{\"card\":\"fx.card." + look + "\"}", _ => true, () =>
+        {
+            var old = (SharedOverlayHost.Configure, s.FlashOpacity);
+            const int pad = 48;
+            var screen = new PixelRect(0, 0, W + 2 * pad, H + 2 * pad);
+            var w = new FlashOverlayWindow(Solid(255, 0, 0));
+            try
+            {
+                SharedOverlayHost.Configure = (stage, b) => { stage.Width = b.Width; stage.Height = b.Height; return true; };
+                Assert.True(w.TryStage(screen, 1, screen, unified: true));
+                w.AttachDeck(FlickerDeck.Create(0, new Random(7), 3, 3), pad, 1);
+                w.Show();
+                var stage = w.StageWindow!;
+                stage.UpdateLayout();
+                s.FlashOpacity = 60;
+                w.Run(0.6, TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(30));
+
+                void CheckStep(double expected)
+                {
+                    // CaptureRenderedFrame pumps the dispatcher. Only the fake clock should step the ramp.
+                    w.StopFadeClock();
+                    clock.Now += TimeSpan.TicksPerSecond / 10;
+                    w.FadeFrame();
+                    Assert.Equal(expected, w.DisplayedAlpha, 6);
+                    using var frame = stage.CaptureRenderedFrame()!;
+                    var centre = PixelAt(frame, pad + W / 2, pad + H / 2);
+                    var band = PixelAt(frame, pad + 3, pad + H / 2);
+                    Assert.NotEqual(centre, band);
+                    Assert.InRange(Math.Abs((centre >> 24) - expected * 255), 0, 2);
+                    Assert.InRange(Math.Abs((band >> 24) - expected * 255), 0, 2);
+                }
+
+                CheckStep(0.2);
+                CheckStep(0.4);
+                CheckStep(0.6);
+                s.FlashOpacity = 40;
+                CheckStep(0.4);
+                w.Expire();
+                CheckStep(0.2);
+            }
+            finally
+            {
+                w.Close();
+                (SharedOverlayHost.Configure, s.FlashOpacity) = old;
+            }
+        }));
 
     [Fact]
     public Task With_words_behind_the_card_the_flip_turns_to_a_spiral_back_with_the_phrase_and_back_to_a_picture() => OnUi((s, clock) =>

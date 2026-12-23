@@ -51,7 +51,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal sealed class HostedFlash
         {
-            internal required Control Item { get; init; }
+            internal required Decorator Root { get; init; }
+            internal Control Item => Root.Child!;
             internal PixelRect Rect { get; init; }
             internal Window? Stage { get; init; }
             internal bool Unified { get; init; }
@@ -672,9 +673,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var item = new Border
             {
                 Background = Brushes.Black, CornerRadius = new CornerRadius(r), IsHitTestVisible = false, Opacity = 0,
-                Width = box.Width, Height = box.Height, ZIndex = unified ? CompositorLayers.Flash : 1000,
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness((rect.X - screen.Bounds.X) / k, (rect.Y - screen.Bounds.Y) / k, 0, 0),
+                Width = box.Width, Height = box.Height,
                 Child = new Image
                 {
                     Source = bmp, Stretch = Stretch.Uniform,
@@ -682,6 +681,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         fit.Width, fit.Height), r, r) : null,
                 },
             };
+            // As in TryStage, group the picture and its backing before applying the item's opacity.
+            // Fading two overlapping opaque paints separately turns a 60% flash into an 84% one.
+            var root = new Decorator
+            {
+                Child = item, IsHitTestVisible = false, ZIndex = unified ? CompositorLayers.Flash : 1000,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness((rect.X - screen.Bounds.X) / k, (rect.Y - screen.Bounds.Y) / k, 0, 0),
+            };
+            RenderOptions.SetRequiresFullOpacityHandling(root, true);
             IDisposable? tick = null;
             var stopped = false;
             var last = Clock.GetTimestamp();
@@ -695,7 +703,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 stopped = true;
                 tick?.Dispose();
                 Hosted.Remove(entry);
-                lease.Canvas.Children.Remove(item);
+                lease.Canvas.Children.Remove(root);
                 lease.Dispose();
                 bmp.Dispose();
             }
@@ -715,18 +723,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var step = fadeSeconds > 0 ? dt / fadeSeconds : 1.0;
                 var from = item.Opacity;
                 item.Opacity = target > from ? Math.Min(target, from + step) : Math.Max(target, from - step);
-                if (item.Opacity < from && item.Opacity <= 0) { Stop(); return; }
+                if (entry.IsFadingOut && item.Opacity <= 0) { Stop(); return; }
                 tick = HostedTimer(Tick, HostedFrame);
             }
             entry = new HostedFlash
             {
-                Item = item,
+                Root = root,
                 Rect = rect,
                 Stage = TopLevel.GetTopLevel(lease.Canvas) as Window,
                 Unified = unified,
                 Stop = Stop,
             };
-            lease.Canvas.Children.Add(item);
+            lease.Canvas.Children.Add(root);
             Hosted.Add(entry);
             lease.Raise();
             SubliminalOverlay.RestackStages(); // the stage raise buried the spiral (60) and an over tint (70)
