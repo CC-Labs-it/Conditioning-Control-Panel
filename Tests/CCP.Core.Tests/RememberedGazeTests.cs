@@ -61,8 +61,12 @@ public sealed class RememberedGazeTests : IDisposable
 
         _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550), asked: true);
         Assert.True(_gaze.WaitUntilIdle(Long));
-        // A look learned later than the big ones waits for its turn; the next frame starts it.
-        if (!_gaze.Trusted) { Thread.Sleep(1500); _gaze.See(new byte[3], 1, 1, 3, Array.Empty<float[]>(), Array.Empty<float>(), 1, 3100); Assert.True(_gaze.WaitUntilIdle(Long)); }
+        // A look learned right after others waits for its turn, ten times as long as the learning took; then the next frame starts it.
+        for (var end = DateTime.UtcNow + Long; !_gaze.Trusted && DateTime.UtcNow < end; Thread.Sleep(20))
+        {
+            _gaze.See(new byte[3], 1, 1, 3, Array.Empty<float[]>(), Array.Empty<float>(), 1, 3100);
+            Assert.True(_gaze.WaitUntilIdle(Long));
+        }
         Assert.True(_gaze.Trusted);
         Assert.NotNull(_gaze.Seen(_eyes.Look(900, 500, 3200)));
     }
@@ -165,6 +169,57 @@ public sealed class RememberedGazeTests : IDisposable
         for (int i = 0; i < 8; i++) next.LookedAt(_eyes.Take(next, 300 + 180 * i, 600, old: (300 + 180 * i + 400, 600)), asked: true);
         Assert.True(next.WaitUntilIdle(Long));
         Assert.True(next.Trusted);
+    }
+
+    /// <summary>Somebody turns to another screen in the bubble test: both ways are far off then, and which of them was
+    /// less so is chance. It says nothing about them.</summary>
+    [Fact]
+    public void ABubbleNobodyLookedAt_IsNoReasonToStepBack()
+    {
+        _eyes.Teach(_gaze);
+        for (int i = 0; i < 4; i++) _gaze.LookedAt(_eyes.Take(_gaze, 300 + 40 * i, 300, said: (1700 - 300 * i, 900), old: (380 + 40 * i, 340)), asked: true);
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        Assert.True(_gaze.Trusted);
+    }
+
+    /// <summary>The webcam was pushed, so in the bubble test the calibrated way was better and took over. Once a Quick
+    /// Recal has moved everything, that test says nothing any more, or the repaired dot would stay hidden.</summary>
+    [Fact]
+    public void PutRightByHand_ADotThatHadSteppedBack_Returns()
+    {
+        _eyes.Teach(_gaze);
+        const double Pushed = 230;   // DIPs, 8 cm
+        for (int i = 0; i < 3; i++) _gaze.LookedAt(_eyes.Take(_gaze, 500 + 250 * i, 300 + 200 * i, said: (500 + 250 * i + Pushed, 300 + 200 * i), old: (500 + 250 * i + Pushed, 300 + 200 * i)), asked: true);
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        Assert.False(_gaze.Trusted);
+        _gaze.PutRight(_eyes.Take(_gaze, 1000, 550, said: (1000 + Pushed, 550)));
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        Assert.True(_gaze.Trusted);
+        double off = Off(_gaze, _eyes, aside: Pushed / MadeUpEyes.Width * MadeUpEyes.WidthCm);
+        Assert.True(off < 4, $"{off:F2} cm off");
+    }
+
+    /// <summary>The camera goes off in the very moment the consent is taken back, and asks for a last save.</summary>
+    [Fact]
+    public void ASaveAskedForWhileForgetting_FindsNothingToSave()
+    {
+        _eyes.Teach(_gaze);
+        _gaze.PutRight(_eyes.Take(_gaze, 1000, 550));
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        using var busy = new ManualResetEventSlim(); using var goOn = new ManualResetEventSlim();
+        // Another write holds the folder, so the forgetting has begun but cannot delete yet.
+        var other = new Thread(() => GazeMemoryFile.Save("another monitor", Array.Empty<GazeLook>(), null, () => { busy.Set(); goOn.Wait(Long); return false; }));
+        other.Start();
+        Assert.True(busy.Wait(Long));
+        var forgetting = new Thread(_gaze.Forget);
+        forgetting.Start();
+        Assert.True(SpinWait.SpinUntil(() => _gaze.Screen == null, Long));
+        _gaze.Flush();
+        Thread.Sleep(100);
+        goOn.Set();
+        Assert.True(forgetting.Join(Long) && other.Join(Long));
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        Assert.Empty(Files());
     }
 
     /// <summary>The consent goes while the worker is in the middle of a save, or of loading what it will show: taking it

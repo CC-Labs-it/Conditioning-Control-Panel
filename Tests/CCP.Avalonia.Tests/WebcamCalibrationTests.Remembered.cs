@@ -178,18 +178,18 @@ public sealed partial class WebcamCalibrationTests
         var win = OpenAndContinue();
         long from = Clock.GetTimestamp();
         Assert.True(Calibrate(win, tracker, eyes, () => win.FindControl<Grid>("ValidationPanel")!.IsVisible));
-        Assert.InRange(Clock.GetTimestamp() - from, 15000, 18500);
+        Assert.InRange(Clock.GetTimestamp() - from, 15500, 19000);
     });
 
-    /// <summary>A calibration at thirty frames a second in which the eyes look where <paramref name="at"/> says: given
-    /// the dot, and for how many ms it has been up.</summary>
-    private static void CalibrateLooking(WebcamCalibrationWindow win, WebcamTracker tracker, MadeUpEyes eyes, Func<int, long, int> at)
+    /// <summary>A calibration in which the eyes look where <paramref name="at"/> says: given the dot, and for how many
+    /// ms it has been up. A frame comes every <paramref name="frameMs"/>.</summary>
+    private static void CalibrateLooking(WebcamCalibrationWindow win, WebcamTracker tracker, MadeUpEyes eyes, Func<int, long, int> at, int frameMs = 30)
     {
         var verify = win.FindControl<Border>("VerifyPanel")!;
         int dot = -1; long since = 0;
         for (int t = 0; t < 90000 && !verify.IsVisible; t += 10, Clock.Advance(10))
         {
-            if (t % 30 == 0 && win.ActiveDotIndex is var i and >= 0)
+            if (t % frameMs == 0 && win.ActiveDotIndex is var i and >= 0)
             {
                 if (i != dot) (dot, since) = (i, Clock.GetTimestamp());
                 var place = win.Positions[at(i, Clock.GetTimestamp() - since)].Screen;
@@ -218,12 +218,13 @@ public sealed partial class WebcamCalibrationTests
     /// <summary>The dots go by twice as fast as they did, so every other one is reached late: while it is sampled, or
     /// only when that would have been over. The dot waits, and no way learns what the eyes look like on the dot before.</summary>
     [Theory]
-    [InlineData(750)]
-    [InlineData(1050)]
-    public void EyesThatComeLateToADot_AreWaitedFor(int late) => WithEyes((tracker, eyes) =>
+    [InlineData(750, 30)]
+    [InlineData(1050, 30)]
+    [InlineData(1050, 100)]   // a slow webcam, which needs longer than that for its samples anyway
+    public void EyesThatComeLateToADot_AreWaitedFor(int late, int frameMs) => WithEyes((tracker, eyes) =>
     {
         var win = OpenAndContinue();
-        CalibrateLooking(win, tracker, eyes, (dot, ms) => dot % 2 == 1 && ms < late ? dot - 1 : dot);
+        CalibrateLooking(win, tracker, eyes, (dot, ms) => dot % 2 == 1 && ms < late ? dot - 1 : dot, frameMs);
         Assert.Equal(16, Known(tracker).Count);
         AssertBothWaysFindTheDots(win, tracker, eyes);
     });

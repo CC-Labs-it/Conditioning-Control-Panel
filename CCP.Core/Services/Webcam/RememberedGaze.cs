@@ -37,6 +37,7 @@ namespace ConditioningControlPanel.Services.Webcam
         private const double SomebodyElse = 8;    // degrees the dots of a calibration are usually off, beside what all are off alike: other eyes
         private const double Alike = 3;           // three looks off in the same way within this: the world has changed, not the eyes
         private const double PutAside = 4;        // cm the dot must be off when the person stops to put it right, before all moves: one look alone may be off by less
+        private const double Elsewhere = 9;       // cm: when neither way of finding the dot was this close to a place they were asked to look at, they did not
         private const double SaveEverySeconds = 60;
 
         /// <summary>What one frame said: the head, and both eyes as numbers together with their slightly wrong copies.</summary>
@@ -207,10 +208,9 @@ namespace ConditioningControlPanel.Services.Webcam
             if (_model is not { } model) { if (asked) Add(look); return; }
             if (!asked && !Came(model, taken)) return;
             var off = model.Off(look);
-            if (asked && taken.OldMiss is { } old)
+            if (asked && taken.OldMiss is { } old && Missed(model, look) is var miss && Distance(miss.X, miss.Y) is var now && Math.Min(now, old) < Elsewhere)
             {
-                var miss = Missed(model, look);
-                _misses.Enqueue((Distance(miss.X, miss.Y), old));
+                _misses.Enqueue((now, old));
                 while (_misses.Count > 8) _misses.Dequeue();
                 _unsaved = true;
                 Trust();
@@ -221,7 +221,6 @@ namespace ConditioningControlPanel.Services.Webcam
             if (_waiting.Count > 4) _waiting.RemoveAt(0);
             var same = _waiting.Where(w => Distance(w.Off.Side - off.Side, w.Off.Up - off.Up) < Alike).Select(w => w.Look).ToArray();
             if (same.Length < 3) return;
-            _waiting.Clear(); _misses.Clear();   // the dot is another one now, and what comes next shows how good it is
             Move(same.Select(l => Missed(model, l)).ToList());
             Keep(same);
             Learn();
@@ -274,9 +273,11 @@ namespace ConditioningControlPanel.Services.Webcam
 
         // ───────────────────────────── learning (worker) ─────────────────────────────
 
-        /// <summary>Everything remembered moves by what these looks usually missed.</summary>
+        /// <summary>Everything remembered moves by what these looks usually missed. That makes it another dot: how good
+        /// the old one was says nothing any more, and the next looks show how good this one is.</summary>
         private void Move(IReadOnlyList<(double X, double Y)> missed)
         {
+            _waiting.Clear(); _misses.Clear();
             double x = Dense.Median(missed.Select(m => m.X)), y = Dense.Median(missed.Select(m => m.Y));
             _looks = _looks.Select(l => new GazeLook { When = l.When, Seen = l.Seen.Select(f => f with { X = f.X + x, Y = f.Y + y }).ToArray() }).ToList();
         }
@@ -349,9 +350,10 @@ namespace ConditioningControlPanel.Services.Webcam
                 _era++;
                 _recent.Clear(); _jobs.Clear();
                 _screen = null; _model = null; _trusted = _due = false; Looks = 0;   // no screen: the next start begins afresh
+                // In the same breath, so that a save asked for from now on (the camera going off) finds nothing to save.
+                Work(() => { _looks = new(); _waiting.Clear(); _misses.Clear(); _learned = null; _unsaved = false; });
             }
             GazeMemoryFile.DeleteAll();
-            Work(() => { _looks = new(); _waiting.Clear(); _misses.Clear(); _learned = null; _unsaved = false; });
         }
 
         /// <summary>Too many looks: the oldest one of the most crowded sixth of the screen's places goes.</summary>

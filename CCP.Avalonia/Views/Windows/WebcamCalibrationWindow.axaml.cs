@@ -41,7 +41,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     {
         private const int ReadyMs = 500, SampleMs = 500, SampleCeilingMs = 4000, SampleSliceMs = 100;
         private const int LateMs = 700;   // how much longer a dot may take when the eyes came late to it
-        private const int RetryReadyMs = 900, MaxAttemptsPerPoint = 2;
+        private const int LongReadyMs = 900, MaxAttemptsPerPoint = 2;   // for the first dot (the eyes were on the button) and a second try
         private const int MinSamplesPerPoint = WebcamCalibrationFit.MinSamplesPerPoint, RingFullSampleTarget = MinSamplesPerPoint;
         private const double LandedS = .1, RestS = .5;   // a last small jump of the eyes while a dot is sampled; how long they rested on a bubble
 
@@ -333,7 +333,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     _txtStatus.Text = attempt == 1
                         ? "Look at the pink dot…"
                         : "Missed that one — let's try again. Look at the pink dot…";
-                    await Delay(attempt == 1 ? ReadyMs : RetryReadyMs);
+                    await Delay(attempt == 1 && i > 0 ? ReadyMs : LongReadyMs);
                     if (_cancelled) return;
 
                     _txtStatus.Text = "Hold steady — sampling…";
@@ -344,10 +344,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // Slow camera (#909): stretch the window until the count is met, up to the ceiling. Eyes that came
                     // late to this dot get a little longer, until as many samples show them at rest on it.
                     var seen = _allSamples[i];
-                    long stretchFrom = Time.GetTimestamp();
-                    while (!_cancelled && Time.GetElapsedTime(stretchFrom).TotalMilliseconds <
-                           (seen.Count < MinSamplesPerPoint ? SampleCeilingMs - SampleMs : seen.Count - WebcamCalibrationFit.RestFrom(seen, _restedOn) < MinSamplesPerPoint ? LateMs : 0))
+                    long stretchFrom = Time.GetTimestamp(), enoughFrom = 0;
+                    while (!_cancelled)
+                    {
+                        if (seen.Count < MinSamplesPerPoint)
+                        {
+                            if (Time.GetElapsedTime(stretchFrom).TotalMilliseconds >= SampleCeilingMs - SampleMs) break;
+                        }
+                        else
+                        {
+                            if (enoughFrom == 0) enoughFrom = Time.GetTimestamp();
+                            if (seen.Count - WebcamCalibrationFit.RestFrom(seen, _restedOn) >= MinSamplesPerPoint
+                                || Time.GetElapsedTime(enoughFrom).TotalMilliseconds >= LateMs) break;
+                        }
                         await Delay(SampleSliceMs);
+                    }
                     _collecting = false;
                     if (_cancelled) return;
 

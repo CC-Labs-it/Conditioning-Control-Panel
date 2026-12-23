@@ -125,8 +125,8 @@ downloads happen only at developer build time, never on the user's machine.
 - Models run **only** when the user has explicitly consented via the
   multi-step consent dialog.
 - Frames are processed in RAM and immediately disposed.
-- No frame, image, or per-frame coordinate is ever written to disk or
-  transmitted over the network.
+- No frame or image is ever written to disk, and nothing that comes from the
+  camera is ever transmitted over the network.
 - Only state strings and counts are ever logged.
 - Persisted webcam-related data, both in the profile folder and both deleted
   when the consent is taken back or the app is reset:

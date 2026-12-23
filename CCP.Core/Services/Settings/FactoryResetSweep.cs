@@ -17,8 +17,9 @@ namespace ConditioningControlPanel.Services
     /// RemoteHoldings.HealOnLaunch and LockdownService.RecoverIfNeeded do the same, as does
     /// LockdownDoseRecovery with <see cref="Haptics.LockdownDoseRecovery.FileName"/>.</para>
     ///
-    /// <para>What the webcam remembers about the eyes (<see cref="Webcam.GazeMemoryFile"/>) goes too: the reset
-    /// takes back the consent it was made under.</para>
+    /// <para>What the webcam knows about the eyes goes too, the calibration (<see cref="WebcamCalibrationData.FileName"/>)
+    /// and what the gaze dot remembers (<see cref="Webcam.GazeMemoryFile"/>): the reset takes back the consent they were
+    /// made under, as revoking it does.</para>
     /// </summary>
     internal static class FactoryResetSweep
     {
@@ -45,7 +46,8 @@ namespace ConditioningControlPanel.Services
                 found.AddRange(Directory.GetFiles(dir, "settings.json*.tmp"));
                 found.AddRange(Directory.GetFiles(dir, Webcam.GazeMemoryFile.Pattern));
                 foreach (var name in new[] { "settings.json.restored", SessionJournalFileName, RampJournalFileName,
-                             Remote.RemoteHoldings.FileName, LockdownRecoveryFileName, Haptics.LockdownDoseRecovery.FileName })
+                             Remote.RemoteHoldings.FileName, LockdownRecoveryFileName, Haptics.LockdownDoseRecovery.FileName,
+                             WebcamCalibrationData.FileName })
                 {
                     var path = Path.Combine(dir, name);
                     if (File.Exists(path)) found.Add(path);
