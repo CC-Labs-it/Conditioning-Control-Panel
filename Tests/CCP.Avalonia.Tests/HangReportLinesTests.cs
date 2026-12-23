@@ -119,6 +119,7 @@ public class HangReportLinesTests : IDisposable
         Assert.Contains("CoreHangContext.Leave(\"session:\" + (session.Name ?? \"?\"));", src);
         var app = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia", "App.axaml.cs"));
         Assert.Contains("Platform.HangContext.SeedCore();", app);
+        Assert.Contains("Platform.HangContext.WatchShell();", app);   // ccp-bugs #1918: presses and windows outside a session
         var card = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia", "Views", "Windows", "LockCardWindow.axaml.cs"));
         Assert.Contains("HangContext.Scope(\"lockCard.show\")", card);
         var corner = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia", "Views", "Overlays", "CornerGifOverlay.cs"));

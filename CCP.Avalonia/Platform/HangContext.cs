@@ -3,6 +3,11 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Threading;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
@@ -58,6 +63,32 @@ internal static class HangContext
     {
         ConditioningControlPanel.Services.Diagnostics.CoreHangContext.EnterHandler = Enter;
         ConditioningControlPanel.Services.Diagnostics.CoreHangContext.LeaveHandler = Leave;
+    }
+
+    private static int _shellWatched;
+
+    /// <summary>Outside a session almost nothing marked a stage, so a freeze there named none (ccp-bugs #1918, #1979).
+    /// From here on every window that takes the focus and every press leaves a breadcrumb: the names the code gave
+    /// them, never a title or a text. The windows that do not take the focus (flashes, bubbles, overlays) are left
+    /// out: they would push everything else off the ring.</summary>
+    internal static void WatchShell()
+    {
+        if (Interlocked.Exchange(ref _shellWatched, 1) != 0) return;
+        Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) => { if (w.ShowActivated) Note("open " + w.GetType().Name); });
+        Window.WindowClosedEvent.AddClassHandler<Window>((w, _) => { if (w.ShowActivated) Note("close " + w.GetType().Name); });
+        InputElement.PointerPressedEvent.AddClassHandler<TopLevel>((top, e) => Note(DescribePress(top, e.Source)),
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    /// <summary>"press BtnReportBug in MainShellWindow": the nearest control with a name of its own (a template part
+    /// names nothing), or the type that was hit.</summary>
+    internal static string DescribePress(TopLevel top, object? source)
+    {
+        string what = source?.GetType().Name ?? "?";
+        var at = source as Visual;
+        for (int up = 0; at != null && up < 24; up++, at = at.GetVisualParent())
+            if (at is Control { TemplatedParent: null, Name: { Length: > 0 } name }) { what = name; break; }
+        return string.Concat("press ", what, " in ", top.GetType().Name);
     }
 
     /// <summary>Record one breadcrumb. Not for per-frame paths (use <see cref="VideoDiag.UiScope"/> there).</summary>
@@ -162,7 +193,7 @@ internal static class HangContext
         catch { return "(unavailable)"; }
     }
 
-    private static string LastBreadcrumb()
+    internal static string LastBreadcrumb()
     {
         try
         {

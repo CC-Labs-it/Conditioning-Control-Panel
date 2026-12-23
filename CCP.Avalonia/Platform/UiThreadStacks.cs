@@ -19,8 +19,9 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 ///
 /// <para>LINUX LIMIT: ClrMD's snapshot route is Windows only (PSS; its own docs throw PlatformNotSupported
 /// elsewhere), and its other route, attaching with suspend, is a ptrace attach that a Linux process cannot make
-/// on itself. So on Linux the report carries one line naming that, and the rest of the report (the feature
-/// state, the last UI mark, the stall times) is the same as on Windows.</para>
+/// on itself. So on Linux the report carries one line naming that and the thread states the kernel gives
+/// (<see cref="LinuxThreadFacts"/>), and the rest of the report (the feature state, the last UI mark, the stall
+/// times) is the same as on Windows.</para>
 ///
 /// <para>Text differs from WPF in one clause only: WPF points the reader at the hang_*.dmp beside the report.
 /// This head writes no minidump, so the pointer is left out rather than naming a file that is not there.</para>
@@ -42,7 +43,7 @@ internal static class UiThreadStacks
     /// <summary>WPF CaptureWithBudget: never throws, always returns something printable.</summary>
     internal static string CaptureWithBudget(int uiManagedThreadId, int budgetMs)
     {
-        if (!OperatingSystem.IsWindows()) return LinuxUnavailable;
+        if (!OperatingSystem.IsWindows()) return LinuxUnavailable + Environment.NewLine + LinuxThreadFacts.Describe();
         string result = "(stack capture produced nothing)";
         // One abandoned capture per process, ever: an abandoned worker still holds its snapshot.
         if (Volatile.Read(ref _abandoned) != 0)
