@@ -24,6 +24,8 @@ internal sealed class BrainDrainPlayer
     // that never reported either held _busy, which silenced Brain Drain for the rest of the launch. The one-shot
     // player's rule (LibVlcAudio.PlayOneShot): released if it never starts within the floor, or once it runs
     // 5 s past its length (an unknown length gets the ceiling, never a cut). A clip that ends normally is untouched.
+    // The clips here are whole tracks, so a known length past the ceiling is kept: capped at 20 minutes, as the
+    // one-shot player caps its own, a longer track was cut there.
     internal static readonly TimeSpan SafetyFloor = TimeSpan.FromSeconds(10), SafetyCeiling = TimeSpan.FromMinutes(20);
     private ITimer? _safety;
     private MindWipePlayer.IVoice? _voice;
@@ -172,7 +174,7 @@ internal sealed class BrainDrainPlayer
         {
             if (generation != _generation || _voice == null || _safety == null) return;
             var due = lengthMs > 0
-                ? TimeSpan.FromMilliseconds(Math.Clamp(lengthMs + 5_000, SafetyFloor.TotalMilliseconds, SafetyCeiling.TotalMilliseconds))
+                ? TimeSpan.FromMilliseconds(Math.Clamp(lengthMs + 5_000, SafetyFloor.TotalMilliseconds, TimeSpan.FromDays(1).TotalMilliseconds))
                 : SafetyCeiling;
             _safety.Change(due, Timeout.InfiniteTimeSpan);
         }
