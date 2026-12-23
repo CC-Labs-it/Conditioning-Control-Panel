@@ -59,6 +59,18 @@ public sealed class VlcFrameSinkTests
     public Task A_clip_of_one_frame_shows_that_frame() => Play(
         "clip.mp4", "-i {src} -frames:v 1 -c:v mpeg4 -bf 2", async w => await FirstFrame(w));
 
+    /// <summary>ccp-bugs #1979: a frame is copied and uploaded whole, so it is never larger than what can be shown of it.</summary>
+    [Theory]
+    [InlineData(1920, 1080, 640, 360, 640, 360)]      // a floating window a third of the screen wide
+    [InlineData(3840, 2160, 1920, 1080, 1920, 1080)]  // 4K on a 1080p screen
+    [InlineData(1080, 1920, 1920, 1080, 608, 1080)]   // upright on a wide screen: fitted whole
+    [InlineData(1920, 1080, 1366, 768, 1366, 768)]
+    [InlineData(1280, 720, 1920, 1080, 1280, 720)]    // never enlarged
+    [InlineData(1920, 1080, 1800, 1012, 1920, 1080)]  // hardly smaller: VLC's unscaled path is the faster one
+    [InlineData(1920, 1080, 0, 0, 1920, 1080)]        // size not known: as before
+    public void A_frame_is_no_larger_than_the_screen_can_show(int width, int height, int largestW, int largestH, int shownW, int shownH) =>
+        Assert.Equal(((uint)shownW, (uint)shownH), VlcFrameSink.Within(new PixelSize(largestW, largestH), (uint)width, (uint)height));
+
     private static async Task<WriteableBitmap> FirstFrame(MiniPlayerWindow w)
     {
         for (var i = 0; i < 100 && w.VideoFrame == null; i++) await Task.Delay(50);

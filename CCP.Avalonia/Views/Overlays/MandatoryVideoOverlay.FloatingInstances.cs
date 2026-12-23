@@ -215,7 +215,7 @@ internal sealed partial class MandatoryVideoOverlay
                     f.FrameSeen = true;
                     if (f.Sink?.Bitmap is { } frame) UpdateFloatingFill(f, frame, s.VideoBlurredBackgroundEnabled);
                     f.Surface.Video.InvalidateVisual();
-                });
+                }, largest: LargestShown(f.Surface, floating: true));
                 player.Playing += (_, _) => Dispatcher.UIThread.Post(() =>
                 {
                     if (f.Closed) return;

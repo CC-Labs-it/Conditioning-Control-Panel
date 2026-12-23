@@ -26,6 +26,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private readonly Action<WriteableBitmap> _bitmapChanged;
         private readonly Action _frame;
         private readonly int _decodeWidth;
+        private readonly PixelSize _largest;
         private IntPtr _buffer;
         private int _width, _height, _blitQueued, _frames;
         private int _shownWidth, _shownHeight;   // the bitmap's size: the buffer's, unless Display corrected it
@@ -36,8 +37,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <param name="bitmapChanged">UI thread: a new bitmap (first frame or a size change) to show.</param>
         /// <param name="frame">UI thread: the bitmap holds a new frame (invalidate what shows it).</param>
-        public VlcFrameSink(MediaPlayer player, Func<Media?> media, Action<WriteableBitmap> bitmapChanged, Action frame, int decodeWidth = 0)
+        /// <param name="largest">The most screen pixels the whole picture can ever take, or default for no limit
+        /// (<see cref="Within"/>).</param>
+        public VlcFrameSink(MediaPlayer player, Func<Media?> media, Action<WriteableBitmap> bitmapChanged, Action frame, int decodeWidth = 0,
+            PixelSize largest = default)
         {
+            _largest = largest;
             _media = media;
             _bitmapChanged = bitmapChanged;
             _frame = frame;
@@ -82,8 +87,21 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return 1;
         }
 
-        private (uint Width, uint Height) Shrink(uint width, uint height) => _decodeWidth <= 0 ? (width, height)
+        private (uint Width, uint Height) Shrink(uint width, uint height) => _decodeWidth <= 0 ? Within(_largest, width, height)
             : ((uint)_decodeWidth, Math.Max(1, (uint)((ulong)height * (uint)_decodeWidth / Math.Max(1u, width))));
+
+        /// <summary>The frame size for a picture that is only ever shown inside <paramref name="largest"/>. Every frame is
+        /// copied whole on the UI thread and uploaded whole, so four floating 1080p clips moved about 1 GB a second there
+        /// for windows that show a ninth of it (ccp-bugs #1979). VLC's scaler does it on its own thread instead, and the
+        /// screen gets the same number of pixels. A small gain is not worth leaving VLC's faster unscaled path.</summary>
+        internal static (uint Width, uint Height) Within(PixelSize largest, uint width, uint height)
+        {
+            if (largest.Width <= 0 || largest.Height <= 0 || width == 0 || height == 0) return (width, height);
+            var factor = Math.Min((double)largest.Width / width, (double)largest.Height / height);
+            return factor >= 0.9 ? (width, height) : (Even(width * factor), Even(height * factor));
+
+            static uint Even(double v) => Math.Max(2u, (uint)Math.Round(v / 2) * 2u);
+        }
 
         /// <summary>The video track's display size (pixel shape and rotation applied), or null while the track has
         /// no size or still describes the picture from before a resolution change.</summary>

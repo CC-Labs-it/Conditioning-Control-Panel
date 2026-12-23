@@ -582,7 +582,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     x.Video.InvalidateVisual();
                     if (fill) x.Fill.InvalidateVisual();
                 }
-            }));
+            }), largest: LargestShown(_surfaces.FirstOrDefault(), Floating));
             var live = _player;
             _player.Playing += (_, _) => volume?.Reapply(() => Dispatcher.UIThread.Post(() => { if (_player == live) ReleaseVolumeHold(); }));
             // Teardown runs on the UI thread, so checking _player there never touches a disposed player.
@@ -1360,6 +1360,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (video.Width <= 0 || video.Height <= 0 || !(box.Width > 0 && box.Height > 0)) return box;
             var scale = Math.Min(box.Width / video.Width, box.Height / video.Height);
             return new Size(Math.Max(1, video.Width * scale), Math.Max(1, video.Height * scale));
+        }
+
+        /// <summary>The most screen pixels the clip in <paramref name="surface"/> can take (VlcFrameSink.Within), the picture
+        /// being fitted whole in its window: the largest monitor, or the floating window's own fixed size at the highest
+        /// scale it can be dragged to. Default (no limit) when a size is not known.</summary>
+        internal static PixelSize LargestShown(Surface? surface, bool floating)
+        {
+            try
+            {
+                if (surface is not { Window: { } w }) return default;
+                double width = 0, height = 0, scale = w.RenderScaling;
+                foreach (var screen in w.Screens.All)
+                {
+                    width = Math.Max(width, screen.Bounds.Width);
+                    height = Math.Max(height, screen.Bounds.Height);
+                    scale = Math.Max(scale, screen.Scaling);
+                }
+                if (floating) (width, height) = (w.Width * scale, w.Height * scale);
+                return width > 0 && height > 0 && width < 32768 && height < 32768
+                    ? new PixelSize((int)Math.Ceiling(width), (int)Math.Ceiling(height)) : default;
+            }
+            catch (Exception ex) { Log.Debug("VideoService: shown size not known - {Error}", ex.Message); return default; }
         }
 
         /// <summary>VLC can correct the picture's shape after the first fit, so each fit starts from the first box, around
