@@ -7,11 +7,15 @@ namespace ConditioningControlPanel
             "v7.5.2 - Profile Studio\n" +
             "\n" +
             "- Try scenes, arrange your card and save looks in Profile Studio. When signed in, choose Share Profile on your profile to save a picture with or without your name.\n" +
-            "- The Tonight Board and Year One card fit on screens with larger Windows scaling, and photos follow their camera orientation.\n" +
+            "- Home has a Things to explore card, where EMI shows you one feature at a time with a short hint. You can skip any of them or try them again later.\n" +
+            "- The tiles on Home are neon signs now, and they light up when their feature is on.\n" +
+            "- The Tonight Board and Year One card fit on screens with larger Windows scaling, EMI is whole again at the top of the Year One card, and photos follow their camera orientation.\n" +
             "- Flash Images handles long GIFs and busy bursts more smoothly, and picture frames fade with the image.\n" +
             "- Device tests respect travel limits, and switching browser videos stops the previous haptic track.\n" +
+            "- Webcam tracking keeps following you when you look at the bottom of the screen, and a mandatory video no longer drops its sound for a moment when it starts on a busy PC.\n" +
+            "- With the panic key switched off, Escape no longer closes a strict video.\n" +
             "- Account changes and interrupted syncs have better protection against late replies.\n" +
-            "- Linux keeps your chosen media folder and handles Brain Drain screen sharing and display placement more reliably.\n" +
+            "- Linux keeps your chosen media folder and handles Brain Drain screen sharing and display placement more reliably. Sideways phone videos and uncompressed AVI files show their picture there, and media folders can be links to another place.\n" +
             "\n" +
             "v7.5.1 - Linux hotfix\n" +
             "\n" +
