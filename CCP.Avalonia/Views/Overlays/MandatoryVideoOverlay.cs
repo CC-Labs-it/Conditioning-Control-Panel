@@ -526,10 +526,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _playingEngine = vlc;
             Volatile.Write(ref _player, Untitled(new MediaPlayer(vlc!) { EnableHardwareDecoding = s.VideoForceHardwareDecoding }));
             Volatile.Write(ref _playback, new NativeMandatoryPlayback(_player!));
-            // Silent until the volume re-applied after Play lands (WPF VideoService.cs:4007-4015).
-            _volumeHeld = true;
-            _playback.SetAudioOff(true);
-            ApplyVolume(_player);
+            // Silent until the volume re-applied after Play lands (WPF VideoService.cs:4007-4015). A floating clip holds
+            // its audio track, which its sound focus owns; a full-screen one holds its own mute (StartupSilence).
+            var starting = _player!;
+            StartupSilence? silence = null;
+            _volumeHeld = Floating;
+            if (Floating) _playback.SetAudioOff(true);
+            else
+            {
+                silence = new StartupSilence(on => starting.Mute = on);
+                silence.Hold();
+            }
+            // DirectSound lists and takes its device before Play. Picked on Playing, it restarted the output mid-sound (#1964).
+            if (OperatingSystem.IsWindows()) LibVlcAudio.ApplyPreferredDevice(starting);
+            ApplyVolume(starting, () => silence?.VolumeWritten());
             var volume = _volumePlayer;
             var blur = s.VideoBlurredBackgroundEnabled;
             Media? sinkMedia = null;
@@ -582,7 +592,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
             }));
             var live = _player;
-            _player.Playing += (_, _) => volume?.Reapply(() => Dispatcher.UIThread.Post(() => { if (_player == live) ReleaseVolumeHold(); }));
+            _player.Playing += (_, _) =>
+            {
+                silence?.Playing();
+                volume?.Reapply(() => Dispatcher.UIThread.Post(() => { if (_player == live) ReleaseVolumeHold(); }));
+            };
             // Teardown runs on the UI thread, so checking _player there never touches a disposed player.
             _player.Playing += (_, _) => Dispatcher.UIThread.Post(() => { if (OnPlayerPlaying(_player == live))
             {

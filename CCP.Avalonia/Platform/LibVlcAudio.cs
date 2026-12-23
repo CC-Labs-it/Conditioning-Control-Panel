@@ -1438,8 +1438,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (id != null && selectOutput("pulse")) setDevice(id, "pulse");
         }
 
-        /// <summary>Call once the player is live (its Playing event), never before: like WPF's
-        /// mmdevice, the output's device list is only meaningful once it exists.</summary>
+        /// <summary>Call once the player is live (its Playing event): like WPF's mmdevice, an output's device
+        /// list is only meaningful once it exists. DirectSound, this head's Windows output, exists with the player
+        /// and lists its devices before Play, so there an early call spares a restart mid-sound (#1964).</summary>
         internal static void ApplyPreferredDevice(MediaPlayer player)
         {
             try

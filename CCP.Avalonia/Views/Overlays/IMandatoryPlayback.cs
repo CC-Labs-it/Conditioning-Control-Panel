@@ -93,6 +93,30 @@ internal sealed class NativeMandatoryPlayback : IMandatoryPlayback
     }
 }
 
+/// <summary>ccp-bugs #1964: a full-screen clip is silent until its volume has been written after Play. The hold is the
+/// player's own mute (per player on DirectSound and on Pulse), never its audio track: LibVLC sends sound to the output
+/// about a second ahead, so a track dropped and taken back after a busy start throws that second away. The player heard
+/// a second of sound, a second of nothing, then the rest.</summary>
+internal sealed class StartupSilence(Action<bool> mute)
+{
+    private volatile bool _playing;
+    private bool _freed;
+
+    /// <summary>Before Play.</summary>
+    public void Hold() => mute(true);
+
+    /// <summary>LibVLC's Playing event; the caller writes the volume again right after.</summary>
+    public void Playing() => _playing = true;
+
+    /// <summary>On the volume worker after every write, a failed one included: the first one after Playing frees the sound.</summary>
+    public void VolumeWritten()
+    {
+        if (!_playing || _freed) return;
+        _freed = true;
+        mute(false);
+    }
+}
+
 /// <summary>WPF ApplyPrimaryAudioTrack (VideoService.FloatingInstances.cs:378-401): silence ONE player through its own
 /// audio track (LibVLC volume can be process-wide). The wish outlives a track that does not exist yet.</summary>
 internal sealed class AudioTrackFocus(Func<int> current, Func<int, bool> select, Func<IEnumerable<int>> ids)
