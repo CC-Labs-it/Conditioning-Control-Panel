@@ -141,12 +141,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>The card belongs to its step's page, so it closes when that page goes instead of pointing at nothing
         /// over the next one. Pages, not keys: the Folders pill shows the Assets page too. An offer left halfway waits
-        /// in the Inbox; a replay from Help does not.</summary>
+        /// in the Inbox. On the last card, clicking a tile is what it asks for, so that is done; so is a replay.</summary>
         private void AssetsNudgePageChanged(string tab)
         {
             if (_assetsNudgeCard is not { } card || TabPanels[card.StepTab] == TabPanels[tab]) return;
             card.Close();
-            if (_assetsNudgeOffered) Platform.StartupLadder.Inbox.File(AssetsNudgeItem());
+            if (_assetsNudgeOffered && card.Index < AssetsNudgePlan.Steps.Count - 1) Platform.StartupLadder.Inbox.File(AssetsNudgeItem());
         }
 
         /// <summary>Goes to the step's tab and hands back the control the arrow points at.</summary>

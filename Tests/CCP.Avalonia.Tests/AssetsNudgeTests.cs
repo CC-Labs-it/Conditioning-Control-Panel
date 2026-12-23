@@ -295,7 +295,8 @@ public sealed class AssetsNudgeTests
         Assert.Null(shell.AssetsNudgeCardOpen);
         Assert.True(inbox.Contains("intro:assetsnudge"));
 
-        shell.ShowAssetsNudge();                       // the last card sits on Home, and leaves with Home
+        inbox.Remove("intro:assetsnudge");
+        shell.ShowAssetsNudge(offered: true);          // the last card sits on Home, leaves with Home and is done
         Dispatcher.UIThread.RunJobs();
         card = shell.AssetsNudgeCardOpen!;
         for (int i = 0; i < 2; i++)
@@ -308,6 +309,7 @@ public sealed class AssetsNudgeTests
         shell.ShowTab("assets");
         Dispatcher.UIThread.RunJobs();
         Assert.Null(shell.AssetsNudgeCardOpen);
+        Assert.False(inbox.Contains("intro:assetsnudge"));
     });
 
     [Fact]
