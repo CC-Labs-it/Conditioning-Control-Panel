@@ -120,6 +120,8 @@ namespace ConditioningControlPanel
             foreach (var file in files)
             {
                 if (file.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)) continue;
+                // What the webcam remembers about the eyes stays the one copy: taking the consent back has to delete it.
+                if (Path.GetFileName(file).StartsWith(Services.Webcam.GazeMemoryFile.Prefix, StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
                     var target = Path.Combine(to, Path.GetFileName(file));

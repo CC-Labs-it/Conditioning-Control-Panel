@@ -15,7 +15,8 @@ namespace ConditioningControlPanel.Services.Webcam
     /// </summary>
     public static class GazeMemoryFile
     {
-        private const string Prefix = "webcam-gaze-", Suffix = ".bin";
+        internal const string Prefix = "webcam-gaze-";
+        private const string Suffix = ".bin";
         /// <summary>Every memory in a profile folder, a half-written one included.</summary>
         internal const string Pattern = Prefix + "*" + Suffix + "*";
         private const int Version = 1;
@@ -29,21 +30,24 @@ namespace ConditioningControlPanel.Services.Webcam
         internal static string PathOf(string key) => Path.Combine(CorePaths.UserData,
             Prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..12].ToLowerInvariant() + Suffix);
 
-        internal static List<GazeLook> Load(string key)
+        /// <summary>The known looks, and how far both ways of finding the dot were off on the last ones (cm).</summary>
+        internal static (List<GazeLook> Looks, List<(double New, double Old)> Misses) Load(string key)
         {
             var looks = new List<GazeLook>();
+            var misses = new List<(double, double)>();
             try
             {
                 byte[] bytes;
                 lock (Gate)
                 {
                     var path = PathOf(key);
-                    if (!File.Exists(path)) return looks;
+                    if (!File.Exists(path)) return (looks, misses);
                     bytes = File.ReadAllBytes(path);
                 }
                 if (Unlock != null) bytes = Unlock(bytes);
                 using var r = new BinaryReader(new MemoryStream(bytes));
-                if (r.ReadInt32() != Version || r.ReadInt32() != GazeLook.Row) return looks;   // made by another version: learned again
+                if (r.ReadInt32() != Version || r.ReadInt32() != GazeLook.Row) return (looks, misses);   // made by another version: learned again
+                for (int i = r.ReadByte(); i > 0; i--) misses.Add((r.ReadSingle(), r.ReadSingle()));
                 int count = r.ReadInt32();
                 for (int i = 0; i < count; i++)
                 {
@@ -58,17 +62,18 @@ namespace ConditioningControlPanel.Services.Webcam
                     }
                     if (seen.Length > 0) looks.Add(new GazeLook { Seen = seen, When = when });
                 }
-                return looks;
+                return (looks, misses);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "[Webcam] what was remembered about the eyes could not be read; it is learned again");
-                return new List<GazeLook>();
+                return (new(), new());
             }
         }
 
         /// <summary>Written beside the old file and then swapped, so a crash never leaves half of it.</summary>
-        internal static bool Save(string key, IReadOnlyList<GazeLook> looks)
+        /// <param name="still">Asked at the last moment, when no <see cref="DeleteAll"/> can come in between any more: false when all of this was forgotten meanwhile.</param>
+        internal static bool Save(string key, IReadOnlyCollection<GazeLook> looks, IReadOnlyCollection<(double New, double Old)>? misses = null, Func<bool>? still = null)
         {
             string path = PathOf(key), tmp = path + ".tmp";
             try
@@ -76,7 +81,10 @@ namespace ConditioningControlPanel.Services.Webcam
                 using var m = new MemoryStream();
                 using (var w = new BinaryWriter(m, Encoding.UTF8, leaveOpen: true))
                 {
-                    w.Write(Version); w.Write(GazeLook.Row); w.Write(looks.Count);
+                    w.Write(Version); w.Write(GazeLook.Row);
+                    w.Write((byte)(misses?.Count ?? 0));
+                    foreach (var (now, old) in misses ?? Array.Empty<(double, double)>()) { w.Write((float)now); w.Write((float)old); }
+                    w.Write(looks.Count);
                     foreach (var look in looks)
                     {
                         w.Write(look.When.Ticks); w.Write((byte)look.Seen.Length);
@@ -94,6 +102,7 @@ namespace ConditioningControlPanel.Services.Webcam
                 if (Lock != null) bytes = Lock(bytes);
                 lock (Gate)
                 {
+                    if (still?.Invoke() == false) return false;
                     Directory.CreateDirectory(CorePaths.UserData);
                     var open = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
                     if (!OperatingSystem.IsWindows()) open.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -115,10 +124,12 @@ namespace ConditioningControlPanel.Services.Webcam
         {
             lock (Gate)
             {
-                if (!Directory.Exists(CorePaths.UserData)) return;
-                foreach (var file in Directory.GetFiles(CorePaths.UserData, Pattern))
+                string[] files;
+                try { files = Directory.Exists(CorePaths.UserData) ? Directory.GetFiles(CorePaths.UserData, Pattern) : Array.Empty<string>(); }
+                catch (Exception ex) { Log.Warning(ex, "[Webcam] the profile folder could not be read"); return; }
+                foreach (var file in files)
                     try { File.Delete(file); }
-                    catch (Exception ex) { Log.Warning(ex, "[Webcam] what was remembered about the eyes could not be deleted"); }
+                    catch (Exception ex) { Log.Warning(ex, "[Webcam] what was remembered about the eyes could not be deleted; the next start tries again"); }
             }
         }
 

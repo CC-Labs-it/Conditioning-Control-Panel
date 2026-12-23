@@ -112,6 +112,7 @@ public class PreviewProfileWebcamCarryTests : IDisposable
         var wpfCal = Write(Path.Combine("wpf-local", WebcamCalibrationData.FileName), WpfCalibrationJson);
         Write(@"wpf-local\settings.json", WpfSettingsJson);
         Write(@"wpf-local\gaze-minigame-settings.json", "{}");
+        Write(@"wpf-local\webcam-gaze-0123456789ab.bin", "eyes");
         Write(@"wpf-roaming\achievements.json", "{}");
 
         Assert.True(PreviewProfile.Seed(local, roaming, preview));
@@ -122,6 +123,8 @@ public class PreviewProfileWebcamCarryTests : IDisposable
         Assert.True(File.Exists(seededCal));
         Assert.Equal(File.ReadAllBytes(wpfCal), File.ReadAllBytes(seededCal));
         Assert.True(File.Exists(Path.Combine(preview, "gaze-minigame-settings.json")));
+        // What the webcam remembers about the eyes is never copied: taking the consent back deletes the only one there is.
+        Assert.Empty(Directory.GetFiles(preview, "webcam-gaze-*", SearchOption.AllDirectories));
 
         // Read exactly as Core WebcamCalibrationData.Load reads it: every field WPF wrote survives.
         var cal = JsonConvert.DeserializeObject<WebcamCalibrationData>(File.ReadAllText(seededCal));

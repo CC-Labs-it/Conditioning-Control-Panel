@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using CCP.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Services.Webcam;
@@ -22,7 +23,8 @@ public sealed class RememberedGazeTests : IDisposable
     private static string[] Files() => Directory.Exists(CorePaths.UserData) ? Directory.GetFiles(CorePaths.UserData, GazeMemoryFile.Pattern) : Array.Empty<string>();
 
     /// <summary>How far off the dot rests, in cm, on places nobody taught it.</summary>
-    private static double Off(RememberedGaze gaze, MadeUpEyes eyes, double headX = 0, double turned = 0)
+    /// <param name="aside">Where the dot is expected, beside the place looked at (cm to the right).</param>
+    private static double Off(RememberedGaze gaze, MadeUpEyes eyes, double headX = 0, double turned = 0, double aside = 0)
     {
         var r = new Random(9); double sum = 0; const int Places = 25; double at = 5000;
         for (int p = 0; p < Places; p++, at += 10)
@@ -31,7 +33,8 @@ public sealed class RememberedGazeTests : IDisposable
             (double X, double Y)? dot = null;
             for (int i = 0; i < 6; i++) dot = gaze.Seen(eyes.Look(x, y, at + i / 30.0, headX, turned));
             Assert.NotNull(dot);
-            sum += Math.Sqrt(Math.Pow((dot.Value.X - x) / MadeUpEyes.Width * MadeUpEyes.WidthCm, 2) + Math.Pow((dot.Value.Y - y) / MadeUpEyes.Height * MadeUpEyes.HeightCm, 2));
+            double expected = Math.Clamp(x + aside / MadeUpEyes.WidthCm * MadeUpEyes.Width, 0, MadeUpEyes.Width);
+            sum += Math.Sqrt(Math.Pow((dot.Value.X - expected) / MadeUpEyes.Width * MadeUpEyes.WidthCm, 2) + Math.Pow((dot.Value.Y - y) / MadeUpEyes.Height * MadeUpEyes.HeightCm, 2));
         }
         return sum / Places;
     }
@@ -59,13 +62,13 @@ public sealed class RememberedGazeTests : IDisposable
         _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550), asked: true);
         Assert.True(_gaze.WaitUntilIdle(Long));
         // A look learned later than the big ones waits for its turn; the next frame starts it.
-        if (!_gaze.Trusted) { System.Threading.Thread.Sleep(1500); _gaze.See(new byte[3], 1, 1, 3, Array.Empty<float[]>(), Array.Empty<float>(), 1, 3100); Assert.True(_gaze.WaitUntilIdle(Long)); }
+        if (!_gaze.Trusted) { Thread.Sleep(1500); _gaze.See(new byte[3], 1, 1, 3, Array.Empty<float[]>(), Array.Empty<float>(), 1, 3100); Assert.True(_gaze.WaitUntilIdle(Long)); }
         Assert.True(_gaze.Trusted);
         Assert.NotNull(_gaze.Seen(_eyes.Look(900, 500, 3200)));
     }
 
     [Fact]
-    public void ALookFarFromTheDot_IsNotBelieved_UnlessThreeInARowSayTheSame()
+    public void ALookFarFromTheDot_IsNotBelieved_UnlessThreeInARowSayTheSame_ThenEverythingMoves()
     {
         _eyes.Teach(_gaze);
         const double Aside = 500;   // DIPs, 17 cm: about 16 degrees
@@ -77,10 +80,46 @@ public sealed class RememberedGazeTests : IDisposable
         for (int i = 0; i < 2; i++) _gaze.LookedAt(_eyes.Take(_gaze, 400 + 300 * i, 400, said: (400 + 300 * i + Aside, 400)), asked: true);
         Assert.Equal(known, Known());
         _gaze.LookedAt(_eyes.Take(_gaze, 900, 700, said: (900 + Aside, 700)), asked: true);
-        Assert.Equal(known + 3, Known());                   // three times the same: the camera or the chair has moved
+        Assert.Equal(known + 3, Known());                   // three times the same: the camera or the screen has moved
+        double off = Off(_gaze, _eyes, aside: Aside / MadeUpEyes.Width * MadeUpEyes.WidthCm);
+        Assert.True(off < 4, $"{off:F2} cm off");           // everywhere, not only at those three places
 
-        _gaze.LookedAt(_eyes.Take(_gaze, 1200, 300), asked: true);
+        _gaze.LookedAt(_eyes.Take(_gaze, 1200, 300, said: (1200 + Aside, 300)), asked: true);
         Assert.Equal(known + 4, Known());                   // close by: it counts at once
+    }
+
+    /// <summary>Quick Recal: the person stops and looks at one dot because the gaze dot is off. That is always believed.
+    /// A small miss is only one more look; a big one means the webcam or the screen was pushed, so all of it moves.</summary>
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(9, 9)]
+    public void PutRightByHand_ItIsAlwaysBelieved_AndEverythingMoves_WhenItWasWellOff(double aside, double moved)
+    {
+        _eyes.Teach(_gaze);
+        int known = Known();
+        _gaze.PutRight(_eyes.Take(_gaze, 1000, 550, said: (1000 + aside / MadeUpEyes.WidthCm * MadeUpEyes.Width, 550)));
+        Assert.Equal(known + 1, Known());
+        double off = Off(_gaze, _eyes, aside: moved);
+        Assert.True(off < 3, $"{off:F2} cm off");
+    }
+
+    /// <summary>Everything remembered is 9 cm off (the webcam was pushed since). The next calibration puts it right, and
+    /// what was learned before still helps.</summary>
+    [Fact]
+    public void ACalibration_RepairsAMemoryThatIsOffEverywhere_AndKeepsIt()
+    {
+        const double Aside = 260;   // DIPs, 9 cm
+        _gaze.UseScreen(MadeUpEyes.Screen());
+        _gaze.Collecting = true;
+        _gaze.Calibrated(Enumerable.Range(0, 16).Select(i => (X: 60 + 520 * (i * 7 % 16 % 4), Y: 60 + 320 * (i * 7 % 16 / 4)))
+            .Select(p => _eyes.Take(_gaze, p.X, p.Y, said: (p.X + Aside, p.Y))).ToList());
+        Assert.Equal(16, Known());
+        double before = Off(_gaze, _eyes);
+        Assert.True(before > 6, $"{before:F2} cm off");
+        _gaze.Calibrated(_eyes.Dots(_gaze));
+        Assert.Equal(32, Known());
+        double after = Off(_gaze, _eyes);
+        Assert.True(after < 2.6, $"{after:F2} cm off");
     }
 
     /// <summary>Somebody watches a video in the middle while bubbles float by and pop: learning those places would pull
@@ -102,7 +141,7 @@ public sealed class RememberedGazeTests : IDisposable
     {
         _gaze.Flush();
         Assert.True(_gaze.WaitUntilIdle(Long));
-        return GazeMemoryFile.Load(MadeUpEyes.Screen().Key).Count;
+        return GazeMemoryFile.Load(MadeUpEyes.Screen().Key).Looks.Count;
     }
 
     [Fact]
@@ -115,9 +154,61 @@ public sealed class RememberedGazeTests : IDisposable
         Assert.False(_gaze.Trusted);
         Assert.Null(_gaze.Seen(_eyes.Look(900, 500, 3000)));
 
-        for (int i = 0; i < 8; i++) _gaze.LookedAt(_eyes.Take(_gaze, 300 + 180 * i, 600, old: (300 + 180 * i + 400, 600)), asked: true);
-        Assert.True(_gaze.WaitUntilIdle(Long));
-        Assert.True(_gaze.Trusted);
+        // The next time CCP starts it still knows that, instead of showing the worse dot again.
+        int known = Known();
+        var next = new RememberedGaze();
+        next.UseScreen(MadeUpEyes.Screen());
+        Assert.True(next.WaitUntilIdle(Long));
+        Assert.False(next.Trusted);
+        Assert.Equal(known, next.Looks);
+
+        for (int i = 0; i < 8; i++) next.LookedAt(_eyes.Take(next, 300 + 180 * i, 600, old: (300 + 180 * i + 400, 600)), asked: true);
+        Assert.True(next.WaitUntilIdle(Long));
+        Assert.True(next.Trusted);
+    }
+
+    /// <summary>The consent goes while the worker is in the middle of a save, or of loading what it will show: taking it
+    /// back does not wait, and nothing comes back afterwards.</summary>
+    [Fact]
+    public void ForgettingInTheMiddleOfItsWork_DoesNotWait_AndNothingComesBack()
+    {
+        var old = (GazeMemoryFile.Lock, GazeMemoryFile.Unlock);
+        using var inside = new ManualResetEventSlim(); using var goOn = new ManualResetEventSlim();
+        byte[] Hold(byte[] b) { inside.Set(); Assert.True(goOn.Wait(Long)); return b; }
+        try
+        {
+            _eyes.Teach(_gaze);
+            _gaze.PutRight(_eyes.Take(_gaze, 1000, 550));
+            Assert.True(_gaze.WaitUntilIdle(Long));
+            GazeMemoryFile.Lock = Hold;
+            _gaze.Flush();
+            Assert.True(inside.Wait(Long));
+            _gaze.Forget();                                 // returns although the worker is stuck
+            Assert.False(_gaze.Trusted);
+            Assert.Empty(Files());
+            goOn.Set();
+            Assert.True(_gaze.WaitUntilIdle(Long));
+            Assert.Empty(Files());
+
+            GazeMemoryFile.Lock = null;
+            _eyes.Teach(_gaze);                             // and a new start works
+            Assert.True(_gaze.Trusted);
+            Assert.Equal(16, _gaze.Looks);
+            Assert.Equal(16, Known());
+
+            inside.Reset(); goOn.Reset();
+            GazeMemoryFile.Unlock = Hold;
+            var next = new RememberedGaze();
+            next.UseScreen(MadeUpEyes.Screen());
+            Assert.True(inside.Wait(Long));
+            next.Forget();
+            goOn.Set();
+            Assert.True(next.WaitUntilIdle(Long));
+            Assert.False(next.Trusted);
+            Assert.Equal(0, next.Looks);
+            Assert.Empty(Files());
+        }
+        finally { goOn.Set(); (GazeMemoryFile.Lock, GazeMemoryFile.Unlock) = old; }
     }
 
     [Fact]
@@ -187,14 +278,16 @@ public sealed class RememberedGazeTests : IDisposable
             Assert.True(_gaze.WaitUntilIdle(Long));
             var file = Assert.Single(Files());
             Assert.NotEqual(1, BitConverter.ToInt32(File.ReadAllBytes(file)));   // not the plain file's first number
-            var looks = GazeMemoryFile.Load(MadeUpEyes.Screen().Key);
+            Assert.True(GazeMemoryFile.Save(MadeUpEyes.Screen().Key, GazeMemoryFile.Load(MadeUpEyes.Screen().Key).Looks, new[] { (1.5, 8.25) }));
+            var (looks, misses) = GazeMemoryFile.Load(MadeUpEyes.Screen().Key);
+            Assert.Equal((1.5, 8.25), Assert.Single(misses));
             Assert.Equal(16, looks.Count);
             Assert.All(looks, l => Assert.Equal(GazeLook.Frames, l.Seen.Length));
 
             (GazeMemoryFile.Lock, GazeMemoryFile.Unlock) = (null, null);
-            Assert.Empty(GazeMemoryFile.Load(MadeUpEyes.Screen().Key));
+            Assert.Empty(GazeMemoryFile.Load(MadeUpEyes.Screen().Key).Looks);
             File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
-            Assert.Empty(GazeMemoryFile.Load(MadeUpEyes.Screen().Key));
+            Assert.Empty(GazeMemoryFile.Load(MadeUpEyes.Screen().Key).Looks);
             if (!OperatingSystem.IsWindows())
             {
                 Assert.True(GazeMemoryFile.Save("plain", looks));

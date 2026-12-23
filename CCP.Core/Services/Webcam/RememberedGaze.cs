@@ -34,8 +34,9 @@ namespace ConditioningControlPanel.Services.Webcam
         private const int FewLooks = 40;
         private const double Jump = 3;            // cm the eyes must have come from to a place nobody asked them to look at,
         private const double CameFrom = .9, CameBy = .3;   // between these many seconds before the look
-        private const double SomebodyElse = 8;    // a whole calibration usually this far off: other eyes, or another place for the camera
+        private const double SomebodyElse = 8;    // degrees the dots of a calibration are usually off, beside what all are off alike: other eyes
         private const double Alike = 3;           // three looks off in the same way within this: the world has changed, not the eyes
+        private const double PutAside = 4;        // cm the dot must be off when the person stops to put it right, before all moves: one look alone may be off by less
         private const double SaveEverySeconds = 60;
 
         /// <summary>What one frame said: the head, and both eyes as numbers together with their slightly wrong copies.</summary>
@@ -63,8 +64,10 @@ namespace ConditioningControlPanel.Services.Webcam
         private volatile bool _trusted, _collecting, _due;
         private volatile GazeScreen? _screen;
         private long _notBefore;
+        private int _era;                        // under _gate: Forget starts a new one, and nothing of the old one is shown or saved any more
 
         // Touched only by the worker.
+        private int _itsEra;                     // the one its job belongs to
         private GazeScreen? _learned;            // the screen all of this is about
         private List<GazeLook> _looks = new();
         private readonly List<((double Side, double Up) Off, GazeLook Look)> _waiting = new();
@@ -91,7 +94,8 @@ namespace ConditioningControlPanel.Services.Webcam
                 _learned = screen; _unsaved = _due = false; _savedAt = long.MinValue;
                 _model = null; _trusted = false;   // again: the last screen's learning may have ended in between
                 _waiting.Clear(); _misses.Clear();
-                _looks = GazeMemoryFile.Load(screen.Key);
+                (_looks, var misses) = GazeMemoryFile.Load(screen.Key);
+                foreach (var miss in misses) _misses.Enqueue(miss);
                 Learn();
             });
         }
@@ -205,8 +209,10 @@ namespace ConditioningControlPanel.Services.Webcam
             var off = model.Off(look);
             if (asked && taken.OldMiss is { } old)
             {
-                _misses.Enqueue((Miss(model, look), old));
+                var miss = Missed(model, look);
+                _misses.Enqueue((Distance(miss.X, miss.Y), old));
                 while (_misses.Count > 8) _misses.Dequeue();
+                _unsaved = true;
                 Trust();
             }
             if (Distance(off.Side, off.Up) <= (_looks.Count < FewLooks ? NearAtFirst : Near)) { Add(look); return; }
@@ -215,17 +221,35 @@ namespace ConditioningControlPanel.Services.Webcam
             if (_waiting.Count > 4) _waiting.RemoveAt(0);
             var same = _waiting.Where(w => Distance(w.Off.Side - off.Side, w.Off.Up - off.Up) < Alike).Select(w => w.Look).ToArray();
             if (same.Length < 3) return;
-            _waiting.Clear();
-            Add(same);
+            _waiting.Clear(); _misses.Clear();   // the dot is another one now, and what comes next shows how good it is
+            Move(same.Select(l => Missed(model, l)).ToList());
+            Keep(same);
+            Learn();
         });
 
-        /// <summary>A finished calibration. It is always believed: when what is remembered does not fit it at all,
-        /// somebody else sits here or the camera was moved, and everything older is forgotten.</summary>
+        /// <summary>The person stopped to put the dot right (Quick Recal). Always believed: when it was well off,
+        /// everything remembered moves along with it, as a small push to the camera or the screen would have it.</summary>
+        public void PutRight(Taken taken) => Work(() =>
+        {
+            if (_model is { } model && Missed(model, taken.Look) is var off && Distance(off.X, off.Y) > PutAside) Move(new[] { off });
+            _waiting.Clear();
+            Keep(taken.Look);
+            Learn();
+        });
+
+        /// <summary>A finished calibration. It is always believed: everything remembered moves to where its dots say it
+        /// belongs. When it does not fit even then, somebody else sits here, and everything older is forgotten.</summary>
         public void Calibrated(IReadOnlyList<Taken> dots) => Work(() =>
         {
             var looks = dots.Select(d => d.Look).ToArray();
             if (looks.Length == 0) return;
-            if (_model is { } model && Dense.Median(looks.Select(l => { var o = model.Off(l); return Distance(o.Side, o.Up); })) > SomebodyElse) _looks.Clear();
+            if (_model is { } model)
+            {
+                var off = looks.Select(model.Off).ToList();
+                double side = Dense.Median(off.Select(o => o.Side)), up = Dense.Median(off.Select(o => o.Up));
+                if (Dense.Median(off.Select(o => Distance(o.Side - side, o.Up - up))) > SomebodyElse) _looks.Clear();
+                else Move(looks.Select(l => Missed(model, l)).ToList());
+            }
             _misses.Clear(); _waiting.Clear();
             Keep(looks);
             Learn();
@@ -241,13 +265,21 @@ namespace ConditioningControlPanel.Services.Webcam
             return Distance(Dense.Median(before.Select(p => p.X)) - Dense.Median(now.Select(p => p.X)), Dense.Median(before.Select(p => p.Y)) - Dense.Median(now.Select(p => p.Y))) > Jump;
         }
 
-        private static double Miss(GazeModel model, GazeLook look)
+        /// <summary>How far the known place was from where the dot had it, in cm to the right and down.</summary>
+        private static (double X, double Y) Missed(GazeModel model, GazeLook look)
         {
-            var at = look.Seen.Select(f => { var (x, y) = model.Look(f.Turn, f.Eyes, f.Numbers); return (X: x - f.X, Y: y - f.Y); }).ToList();
-            return Distance(Dense.Median(at.Select(a => a.X)), Dense.Median(at.Select(a => a.Y)));
+            var at = look.Seen.Select(f => { var (x, y) = model.Look(f.Turn, f.Eyes, f.Numbers); return (X: f.X - x, Y: f.Y - y); }).ToList();
+            return (Dense.Median(at.Select(a => a.X)), Dense.Median(at.Select(a => a.Y)));
         }
 
         // ───────────────────────────── learning (worker) ─────────────────────────────
+
+        /// <summary>Everything remembered moves by what these looks usually missed.</summary>
+        private void Move(IReadOnlyList<(double X, double Y)> missed)
+        {
+            double x = Dense.Median(missed.Select(m => m.X)), y = Dense.Median(missed.Select(m => m.Y));
+            _looks = _looks.Select(l => new GazeLook { When = l.When, Seen = l.Seen.Select(f => f with { X = f.X + x, Y = f.Y + y }).ToArray() }).ToList();
+        }
 
         private void Add(params GazeLook[] looks)
         {
@@ -256,7 +288,7 @@ namespace ConditioningControlPanel.Services.Webcam
             if (Environment.TickCount64 >= Interlocked.Read(ref _notBefore)) Learn(); else _due = true;
         }
 
-        private void Keep(GazeLook[] looks)
+        private void Keep(params GazeLook[] looks)
         {
             _looks.AddRange(looks);
             Thin(_looks, MostLooks);
@@ -271,8 +303,12 @@ namespace ConditioningControlPanel.Services.Webcam
             GazeModel? model;
             try { model = GazeModel.Learn(_looks, screen.WidthCm); }
             catch (Exception ex) { Log.Warning(ex, "[Webcam] the known looks could not be learned"); return; }
-            if (!ReferenceEquals(_screen, screen)) return;   // the screen changed meanwhile; its own turn comes next
-            _model = model; Looks = _looks.Count;
+            lock (_gate)
+            {
+                // All was forgotten meanwhile, or the screen changed; then its own turn comes next.
+                if (_itsEra != _era || !ReferenceEquals(_screen, screen)) return;
+                _model = model; Looks = _looks.Count;
+            }
             Trust();
             long took = Environment.TickCount64 - start;
             Interlocked.Exchange(ref _notBefore, start + took * 10);
@@ -283,15 +319,18 @@ namespace ConditioningControlPanel.Services.Webcam
         private void Trust()
         {
             bool trusted = _looks.Count >= FirstLooks && !(_misses.Count >= 3 && _misses.Sum(m => m.New) > _misses.Sum(m => m.Old));
-            if (trusted == _trusted) return;
-            _trusted = trusted;
+            lock (_gate)
+            {
+                if (_itsEra != _era || trusted == _trusted) return;
+                _trusted = trusted;
+            }
             Log.Information("[Webcam] the gaze dot {State} what it remembers ({Looks} known looks)", trusted ? "now follows" : "no longer follows", _looks.Count);
         }
 
         private void Save()
         {
             _savedAt = Environment.TickCount64;
-            if (_learned is { } screen && GazeMemoryFile.Save(screen.Key, _looks)) _unsaved = false;
+            if (_learned is { } screen && GazeMemoryFile.Save(screen.Key, _looks, _misses, () => { lock (_gate) return _itsEra == _era; })) _unsaved = false;
         }
 
         /// <summary>The camera went off: what was learned since the last save goes to the file.</summary>
@@ -301,17 +340,18 @@ namespace ConditioningControlPanel.Services.Webcam
             Work(() => { if (_unsaved) Save(); });
         }
 
-        /// <summary>Everything is gone when this returns, in memory and on disk (consent withdrawn).</summary>
+        /// <summary>Consent withdrawn. When this returns the dot is gone and so are the files, and nothing learned until
+        /// now can come back. It does not wait for a learning under way: that one ends unheard, within about a second.</summary>
         public void Forget()
         {
-            lock (_gate) { _recent.Clear(); _jobs.Clear(); }
-            Work(() =>
+            lock (_gate)
             {
-                _looks = new(); _waiting.Clear(); _misses.Clear();
-                _model = null; _trusted = _due = _unsaved = false; Looks = 0;
-                GazeMemoryFile.DeleteAll();
-            });
-            WaitUntilIdle(TimeSpan.FromSeconds(5));
+                _era++;
+                _recent.Clear(); _jobs.Clear();
+                _screen = null; _model = null; _trusted = _due = false; Looks = 0;   // no screen: the next start begins afresh
+            }
+            GazeMemoryFile.DeleteAll();
+            Work(() => { _looks = new(); _waiting.Clear(); _misses.Clear(); _learned = null; _unsaved = false; });
         }
 
         /// <summary>Too many looks: the oldest one of the most crowded sixth of the screen's places goes.</summary>
@@ -357,6 +397,7 @@ namespace ConditioningControlPanel.Services.Webcam
                     {
                         if (_jobs.Count == 0) { _working = false; Monitor.PulseAll(_gate); return; }
                         next = _jobs.Dequeue();
+                        _itsEra = _era;
                     }
                     try { next(); }
                     catch (Exception ex) { Log.Warning(ex, "[Webcam] remembering a look failed"); }
