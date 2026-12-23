@@ -39,7 +39,9 @@ public partial class PromoCardWindow
         (HookText.Text, HookText.FontSize, HookText.LineHeight, HookText.Margin) = (Loc.Get("year_one_card_dates"), 25, 30, new Thickness(8, 30, 8, 0));
         MessageText.Text = string.Empty;
         MessageText.Inlines = new InlineCollection { new Run(Loc.Get("year_one_card_line1")), new LineBreak(), new Run(Loc.Get("year_one_card_line2")), new LineBreak(), new Run(Loc.Get("year_one_card_signed")) { FontStyle = FontStyle.Italic } };
-        if (_emi != null && _emi.Parent == HeroBox) { HeroBox.Children.Remove(_emi); HeroBox.Children.Add(new LayoutTransformControl { LayoutTransform = new ScaleTransform(0.58, 0.58), Child = _emi }); (HeroBox.Width, HeroBox.Height) = (EmiWidth * 0.58, EmiWidth * 869 / 859 * 0.58); }
+        // LayoutTransformControl shrinks through its child's RenderTransform, the same property her entrance pop writes. The plain
+        // grid between them keeps the two apart: without it she came back full size and the smaller box cut her off.
+        if (_emi != null && _emi.Parent == HeroBox) { HeroBox.Children.Remove(_emi); HeroBox.Children.Add(new LayoutTransformControl { LayoutTransform = new ScaleTransform(0.58, 0.58), Child = new Grid { Children = { _emi } } }); (HeroBox.Width, HeroBox.Height) = (EmiWidth * 0.58, EmiWidth * 869 / 859 * 0.58); }
         HeroRow.Margin = new Thickness(0, 2, 0, 0);
         MenuStack.Children.Clear();
         MenuStack.Children.Add(WrappedLine());

@@ -159,6 +159,55 @@ public sealed class YearOneCardTests
         finally { WinterGiftHead.Changed -= PanicOnQueue; }
     }));
 
+    /// <summary>EMI stands whole inside her small box once her entrance has played. The pop used to overwrite the shrink, so
+    /// members saw her full size with only the top left corner left (7.5.0, 23 December). Every other test here has no EMI.</summary>
+    [Fact]
+    public Task EmiFitsHerBoxOnTheYearOneCardAfterHerEntrance() => AvaloniaTestDispatcher.RunAsync(() => Run(async panel =>
+    {
+        var body = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-emi-" + Guid.NewGuid().ToString("N") + ".png");
+        using (var art = new global::Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(859, 869), new Vector(96, 96), global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Premul))
+            art.Save(body);
+        var real = ConditioningControlPanel.Services.EmiDesk.EmiChains.BodyPath("idle");
+        var present = new YearOnePresent(1060, null, Set: true, SetBy: new DateTime(2027, 1, 14, 23, 59, 59, DateTimeKind.Utc));
+        try
+        {
+            PromoCardWindow.ShowHoliday(new HolidayCardModel { Present = () => present, StartOnPresent = true, Body = () => System.IO.File.Exists(real) ? real : body, Snow = false, Wear = () => { } });
+            Dispatcher.UIThread.RunJobs();
+            var card = Assert.Single(PromoCardWindow.OpenForTests);
+            for (var tick = 0; tick < 40; tick++)
+            {
+                global::Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(35);
+            }
+            if (Environment.GetEnvironmentVariable("CCP_PROOF_SHOTS") is { Length: > 0 } dir)
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                foreach (var scale in new[] { 1.0, 1.25, 1.5 })
+                {
+                    using var image = new global::Avalonia.Media.Imaging.RenderTargetBitmap(
+                        PixelSize.FromSize(card.Bounds.Size, scale), new Vector(96 * scale, 96 * scale));
+                    image.Render(card);
+                    image.Save(System.IO.Path.Combine(dir, FormattableString.Invariant($"year-one-emi-{scale}.png")));
+                }
+            }
+            var box = card.FindControl<Canvas>("HeroBox")!;
+            var emi = Assert.Single(box.GetVisualDescendants().OfType<Image>(), i => i.Source is global::Avalonia.Media.Imaging.Bitmap { PixelSize: { Width: 859, Height: 869 } });
+            Assert.True(emi.Bounds.Width > 0);
+            var topLeft = emi.TranslatePoint(default, box)!.Value;
+            var bottomRight = emi.TranslatePoint(new Point(emi.Bounds.Width, emi.Bounds.Height), box)!.Value;
+            Assert.InRange(topLeft.X, -1, 1);
+            Assert.InRange(topLeft.Y, -1, 1);
+            Assert.InRange(bottomRight.X, box.Width - 1, box.Width + 1);
+            Assert.InRange(bottomRight.Y, box.Height - 1, box.Height + 1);
+        }
+        finally
+        {
+            PromoCardWindow.CloseForPanic(); Dispatcher.UIThread.RunJobs();
+            try { System.IO.File.Delete(body); } catch { }
+        }
+    }));
+
     /// <summary>WPF PromoCardWindow.YearOne.cs:98-107 and OnYearOneWear: an account that got the set sees "Wear them"
     /// beside "Not now"; Wear puts the set on and closes the card. Without a Wear action the card keeps its one close.</summary>
     [Fact]
