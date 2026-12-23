@@ -256,7 +256,7 @@
                                    TextAlignment="Left"
                                    Padding="0,0,6,0"/>
                         <!-- Ask card answers (AvatarTubeWindow.Chat.cs); empty and hidden otherwise -->
-                        <WrapPanel x:Name="AskButtons" IsVisible="False" Margin="0,10,0,0"/>
+                        <WrapPanel x:Name="AskButtons" IsVisible="False" Margin="0,10,0,0" ItemSpacing="6"/>
                         </StackPanel>
                     </ScrollViewer>
 

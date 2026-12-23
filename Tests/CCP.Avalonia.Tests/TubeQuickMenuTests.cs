@@ -107,26 +107,26 @@ public sealed class TubeQuickMenuTests
         public string? Body;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Body = await request.Content!.ReadAsStringAsync(token);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+            if (request.RequestUri!.AbsolutePath.EndsWith("/remote/emote", StringComparison.Ordinal)) Body = await request.Content!.ReadAsStringAsync(token);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"code\":\"ABCDEF\"}") };
         }
     }
 
     [Fact]
-    public Task RemotePresetsReplaceControlsAndSendThroughRelay() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task RemotePresetsReplaceControlsAndSendThroughRelay() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         ChatThresholdLinksTests.Setup();
         var tube = new AvatarTubeWindow(null);
         var old = RemoteControlTabView.Relay;
         var handler = new EmoteHandler();
-        using var relay = new RemoteRelay(() => null, () => "test-user", "test", (_, _) => null, _ => { }, handler);
+        using var relay = new RemoteRelay(() => null, () => "test-user", "test", (_, _) => null, _ => { }, handler) { AutoPoll = false };
         var preset = CoreSettings.Current.RemoteEmotePresets[0];
         var (text, icon) = (preset.Text, preset.Icon);
         try
         {
             RemoteControlTabView.Relay = new Lazy<RemoteRelay>(() => relay);
             _ = RemoteControlTabView.Relay.Value;
-            typeof(RemoteRelay).GetProperty(nameof(RemoteRelay.IsActive))!.SetValue(relay, true);
+            Assert.Equal("ABCDEF", await relay.StartAsync("light"));   // a reply belongs to a session that was really opened
             typeof(RemoteRelay).GetProperty(nameof(RemoteRelay.ControllerConnected))!.SetValue(relay, true);
             preset.Text = "Hello controller"; preset.Icon = "★";
             tube.UpdateQuickMenuState();
@@ -140,6 +140,7 @@ public sealed class TubeQuickMenuTests
             Assert.False(relay.IsWithinDebounceWindow);
             preset.Text = "Hello controller";
             Click(tube, "MenuItemEmote1");
+            for (var i = 0; handler.Body == null && i < 200; i++) await Task.Delay(10);
             Assert.NotNull(handler.Body);
             var body = Newtonsoft.Json.Linq.JObject.Parse(handler.Body!);
             Assert.Equal("Hello controller", (string?)body["text"]);
@@ -153,10 +154,10 @@ public sealed class TubeQuickMenuTests
         finally
         {
             (preset.Text, preset.Icon) = (text, icon);
+            await relay.StopAsync();
             RemoteControlTabView.Relay = old;
             tube.Close();
         }
-        return Task.CompletedTask;
     });
 
     [Fact]
@@ -344,6 +345,50 @@ public sealed class TubeQuickMenuTests
         var avatar = tube.FindControl<Border>("AvatarBorder")!;
         avatar.RaiseEvent(Press(avatar));   // WPF ImgAvatar_MouseRightButtonDown
         Assert.False(panel.IsVisible);
+    });
+
+    /// <summary>With the panel over nearly the whole screen the bubble is a narrow column: a long answer wraps inside its
+    /// button and no button is cut at the bubble's edge.</summary>
+    [Theory]
+    [InlineData(120)]
+    [InlineData(340)]
+    public Task AnswerButtonsStayInsideTheBubble(double width) => WithShell((shell, tube) =>
+    {
+        var bubble = tube.FindControl<Border>("SpeechBubble")!;
+        ConditioningControlPanel.Services.Companion.Asks.AskChoice Choice(string id, string label, ConditioningControlPanel.Services.Companion.Asks.AskTone tone) =>
+            new(id, label, tone, ConditioningControlPanel.Services.Companion.Asks.AskAction.Loved);
+        tube.ShowAskCard(new ConditioningControlPanel.Services.Companion.Asks.AskCard(
+            ConditioningControlPanel.Services.Companion.Asks.AskKind.Feedback, "you look like you need a session. which one?",
+            new[]
+            {
+                Choice("b", "Look, Don't Touch", ConditioningControlPanel.Services.Companion.Asks.AskTone.Yes),
+                Choice("c", "Something else...", ConditioningControlPanel.Services.Companion.Asks.AskTone.Yes),
+                Choice("d", "Not now", ConditioningControlPanel.Services.Companion.Asks.AskTone.No),
+            }, DateTime.UtcNow));
+        bubble.MaxWidth = width;   // a new line resets it
+        Dispatcher.UIThread.RunJobs();
+        while (tube.TypewriterFrame is { } type) type();   // the whole question: every letter can widen the bubble
+        for (var i = 0; i < 5; i++) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }
+        var buttons = tube.FindControl<WrapPanel>("AskButtons")!;
+        Assert.True(buttons.IsVisible);
+        var window = tube.BubbleWindow!;
+        if (Environment.GetEnvironmentVariable("CCP_PROOF_SHOTS") is { Length: > 0 } dir)
+        {
+            Directory.CreateDirectory(dir);
+            window.CaptureRenderedFrame()?.Save(Path.Combine(dir, $"answers-{width}.png"));
+        }
+        Assert.True(bubble.Bounds.Width <= width + 1);
+        foreach (var chip in buttons.Children.OfType<Border>())
+        {
+            var text = ((ConditioningControlPanel.Avalonia.Controls.IconLabel)chip.Child!).Label;
+            var right = text.TranslatePoint(new Point(text.TextLayout.WidthIncludingTrailingWhitespace, 0), buttons)!.Value.X;
+            Assert.True(right <= chip.Bounds.Right - 5, $"'{text.Text}' ends at {right}, its button at {chip.Bounds.Right}");
+            Assert.True(chip.Bounds.Right <= buttons.Bounds.Width + 0.5, $"'{text.Text}' button ends at {chip.Bounds.Right} of {buttons.Bounds.Width}");
+            Assert.True(text.TextLayout.Height <= chip.Bounds.Height - 8, $"'{text.Text}' is cut at the bottom");
+            if (width > 300) Assert.Single(text.TextLayout.TextLines);
+            foreach (var line in text.TextLayout.TextLines.SkipLast(1))   // between words, never inside one
+                Assert.True(char.IsWhiteSpace(text.Text![line.FirstTextSourceIndex + line.Length - 1]), $"'{text.Text}' breaks inside a word");
+        }
     });
 
     [Fact]

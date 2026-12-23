@@ -173,6 +173,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             buttons.IsVisible = false;
         }
 
+        private double _askFontSize = 13;
+
+        /// <summary>In the narrow column beside a wide panel the answers take smaller letters, so their words stay whole.</summary>
+        private void SizeAskButtons(double column)
+        {
+            _askFontSize = column < 130 ? 11 : 13;
+            foreach (var chip in this.FindControl<WrapPanel>("AskButtons")!.Children)
+                if (chip is Border { Child: IconLabel label }) TextElement.SetFontSize(label, _askFontSize);
+        }
+
         private void RenderAskButtons(AskCard card)
         {
             var buttons = this.FindControl<WrapPanel>("AskButtons")!;
@@ -182,6 +192,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             {
                 var (bg, border, fg) = AskTones.Colours(choice.Tone);
                 bool chosen = card.ChosenId == choice.Id;
+                var label = new IconLabel
+                {
+                    Text = choice.Label,
+                    Kind = chosen ? IconKind.Checkmark : null,
+                    Spacing = 4,
+                    [TextElement.ForegroundProperty] = Brush.Parse(fg),
+                    [TextElement.FontSizeProperty] = _askFontSize,
+                    [TextElement.FontWeightProperty] = FontWeight.SemiBold,
+                };
+                label.Label.TextWrapping = TextWrapping.Wrap;   // beside a wide panel the bubble is narrow; a long answer was cut
                 var chip = new Border
                 {
                     Name = "AskChoice_" + choice.Id,
@@ -189,20 +209,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     BorderBrush = Brush.Parse(border),
                     BorderThickness = new global::Avalonia.Thickness(1),
                     CornerRadius = new global::Avalonia.CornerRadius(8),
-                    Padding = new global::Avalonia.Thickness(11, 6, 11, 6),
-                    Margin = new global::Avalonia.Thickness(0, 0, 6, 6),
+                    Padding = new global::Avalonia.Thickness(9, 6, 9, 6),
+                    Margin = new global::Avalonia.Thickness(0, 0, 0, 6),   // the panel spaces them sideways: a narrow bubble needs every pixel
                     Cursor = new Cursor(open ? StandardCursorType.Hand : StandardCursorType.Arrow),
                     Opacity = open || chosen ? 1 : 0.4,
                     VerticalAlignment = VerticalAlignment.Top,
-                    Child = new IconLabel
-                    {
-                        Text = choice.Label,
-                        Kind = chosen ? IconKind.Checkmark : null,
-                        Spacing = 4,
-                        [TextElement.ForegroundProperty] = Brush.Parse(fg),
-                        [TextElement.FontSizeProperty] = 13.0,
-                        [TextElement.FontWeightProperty] = FontWeight.SemiBold,
-                    },
+                    Child = label,
                 };
                 if (card.Kind == AskKind.Watch && choice.Action == AskAction.Watch) ToolTip.SetTip(chip, card.Subject);
                 if (open)

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
+using Avalonia.Media;
 using ConditioningControlPanel.Localization;
 
 namespace ConditioningControlPanel.Avalonia.Controls
@@ -72,6 +73,21 @@ namespace ConditioningControlPanel.Avalonia.Controls
         {
             LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
             base.OnDetachedFromVisualTree(e);
+        }
+
+        /// <summary>A label set to wrap gets the width its icons leave; a horizontal StackPanel would offer it no limit.</summary>
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (Label.TextWrapping == TextWrapping.NoWrap || !double.IsFinite(availableSize.Width)) return base.MeasureOverride(availableSize);
+            double icons = 0;
+            foreach (var child in Children)
+            {
+                if (child == Label) continue;
+                child.Measure(Size.Infinity);
+                icons += child.DesiredSize.Width + Spacing;
+            }
+            Label.MaxWidth = Math.Max(0, availableSize.Width - icons);
+            return base.MeasureOverride(availableSize);
         }
 
         private void OnLanguageChanged(object? sender, EventArgs e) => Rebuild();

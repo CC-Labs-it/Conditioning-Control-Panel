@@ -288,6 +288,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                         double outerMax = outerMaxPx / s;
                         if (content == null) return (outerMaxPx, 80 * s);
                         double inner = Math.Max(0, outerMax - chromeW);
+                        SizeAskButtons(inner);
                         content.MaxWidth = inner;
                         content.Measure(new Size(inner, double.PositiveInfinity));
                         double width = Math.Max(_speechBubble.MinWidth, content.DesiredSize.Width + chromeW);
