@@ -99,7 +99,7 @@ public partial class MainShellWindow
                 var keep = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
                 keep.Tick += (_, _) =>
                 {
-                    if (!watch.HintFinished && Available() && NeedsBubble(desktop.Driver?.Pace ?? PreviewPace.Hold, bubbles.OnScreen))
+                    if (!watch.HintFinished && Available() && NeedsBubble(desktop.Driver?.Pace ?? PreviewPace.Hold, bubbles.InView))
                         desktop.Poke();
                 };
                 keep.Start();
@@ -171,8 +171,8 @@ public partial class MainShellWindow
 
     /// <summary>While "Click a bubble" is up the preview keeps playing. Without motion it only moves on until a
     /// bubble stands there, then holds still.</summary>
-    internal static bool NeedsBubble(PreviewPace pace, int onScreen)
-        => pace == PreviewPace.Live || (pace == PreviewPace.Still && onScreen == 0);
+    internal static bool NeedsBubble(PreviewPace pace, int inView)
+        => pace == PreviewPace.Live || (pace == PreviewPace.Still && inView == 0);
 
     // Observe completed gestures. A settings rebind also raises ValueChanged, and a single drag
     // can produce dozens of intermediate values before the user releases the thumb.

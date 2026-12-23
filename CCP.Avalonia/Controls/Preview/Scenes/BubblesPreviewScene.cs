@@ -91,6 +91,8 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
 
         // ---- read-outs for tests ----
         public int OnScreen { get { int n = 0; foreach (var b in _bubbles) if (!b.Popping) n++; return n; } }
+        /// <summary>Bubbles with at least half their glass in view: something a player can aim at.</summary>
+        internal int InView { get { int n = 0; foreach (var b in _bubbles) if (!b.Popping && _band.Contains((float)b.Item.CenterXPx, (float)b.Item.CenterYPx)) n++; return n; } }
         public double Clock => _t;
         public SKRect SpawnBand => _band;
         internal IEnumerable<PreviewBubbleGlass.BubbleItem> Items { get { foreach (var b in _bubbles) if (!b.Popping) yield return b.Item; } }

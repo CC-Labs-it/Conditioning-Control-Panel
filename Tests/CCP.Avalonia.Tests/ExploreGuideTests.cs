@@ -253,8 +253,8 @@ public sealed class ExploreGuideTests
                 preview.Poke(); // The driver takes the still pace now; its first ten seconds would hide the fault.
                 scene.SettingChanged(nameof(AppSettings.BubblesSize));
                 Assert.Equal(0,scene.OnScreen);
-                for(int i=0;i<60 && scene.OnScreen==0;i++) { await Task.Delay(100); Dispatcher.UIThread.RunJobs(); }
-                Assert.True(scene.OnScreen>0,"no bubble to click under the hint");
+                for(int i=0;i<60 && scene.InView==0;i++) { await Task.Delay(100); Dispatcher.UIThread.RunJobs(); }
+                Assert.True(scene.InView>0,"no bubble to click under the hint");
             }
             finally { EffectPreview.GateOverride=gate; }
             scene.Start();
