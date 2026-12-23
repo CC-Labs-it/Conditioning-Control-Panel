@@ -192,6 +192,9 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
             _next = Math.Min(_next, _t + 0.15);
         }
 
+        // Only a successful hit in this preview counts. The driver also wakes on misses.
+        internal event Action? BubbleHit;
+
         public void Click(SKPoint at)
         {
             if (_disposed || !S.BubblesClickable) return;
@@ -202,6 +205,7 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
                 double r = b.Size * 0.5 * b.Item.FrothScale, dx = at.X - b.Item.CenterXPx, dy = at.Y - b.Item.CenterYPx;
                 if (dx * dx + dy * dy > r * r) continue;
                 Pop(b);
+                BubbleHit?.Invoke();
                 return;
             }
         }

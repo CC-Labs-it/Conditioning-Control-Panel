@@ -212,6 +212,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             NoteTabHistory(tab); // back/forward (MainShellWindow.TabHistory.cs); unknown keys never reach it
             _tabBefore = CurrentTab;
             CurrentTab = tab;
+            DiscoveryPageChanged();
             timing?.Mark("history");
             RefreshSectionRail(tab); // the lit rail row (MainShellWindow.NavRail.cs)
             timing?.Mark("nav-rail");

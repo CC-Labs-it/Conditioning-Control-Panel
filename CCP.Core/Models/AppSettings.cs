@@ -663,6 +663,10 @@ namespace ConditioningControlPanel.Models
 
         #region Skill Tree / Enhancements
 
+        // The isolated preview keeps the 30 receipts in the same snapshot as its wallet.
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public int SandboxDiscoveryClaims { get; set; }
+
         private int _skillPoints = 0;
         /// <summary>
         /// Available skill points to spend on the enhancement tree.

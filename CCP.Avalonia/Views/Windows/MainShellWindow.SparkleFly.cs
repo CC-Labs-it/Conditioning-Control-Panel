@@ -36,6 +36,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // level-up came from "you": the profile bubble, the same honest origin THE BANK uses.
             public Control? OriginFor(SparkleSource source) =>
                 source == SparkleSource.Gift ? WinterGiftButton.Current
+                : source == SparkleSource.Discovery ? _w._exploreStep
                 : source == SparkleSource.LevelUp ? _w.Named<Control>("BtnProfileBubble") : null;
             public void HoldCount(int value) => _w.HeaderWallet?.HoldShown(value);
             // The header readout has no tween: a release is always a snap.

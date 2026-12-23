@@ -100,6 +100,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public MainShellWindow()
         {
             AvaloniaXamlLoader.Load(this);
+            Opened += StartDiscoveryGuide;
             Title = ShellTitle(CoreReleaseContent.AppVersion, PreviewTitle());
             this.FindControl<TextBlock>("TxtTitleBarVersion")!.Text = Title;
             if (Platform.AccountSeed.Sync is { } sync)
