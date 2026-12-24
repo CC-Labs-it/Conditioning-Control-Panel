@@ -7,7 +7,13 @@ namespace ConditioningControlPanel
             "v7.5.2 - Profile Studio\n" +
             "\n" +
             "- Try scenes, arrange your card and save looks in Profile Studio. When signed in, choose Share Profile on your profile to save a picture with or without your name.\n" +
-            "- Home has a Things to explore card, where EMI shows you one feature at a time with a short hint. You can skip any of them or try them again later.\n" +
+            "- Home has a Things to explore strip with 30 short tutorials. EMI walks you along a map one chapter at a time and wins a new outfit at the end of each one. Every step is free, and you can skip a step, start with any of them or play it again.\n" +
+            "- Every effect page in Studio has bigger text and controls, a preview that stays in view, and one big button that turns the effect on or off.\n" +
+            "- The Library shows your own pictures and videos as a wall of folders, and the Catalogue opens inside CCP.\n" +
+            "- The phrase manager sorts your phrases into categories, and each category has its own switch.\n" +
+            "- The Companion page keeps your companion and the chat side by side, with Personality, Permissions, Links and AI on their own pages.\n" +
+            "- Webcam calibration is now a set of bubbles that pop when you look at them and takes about 15 seconds. CCP remembers your eyes on this PC, which makes the gaze dot more precise, and it asks for your webcam consent once more because of that. Quick Recal is one bubble to follow.\n" +
+            "- CCP needs less graphics memory when it stays open for a long time, and Home answers the mouse faster.\n" +
             "- Home has new neon icons that are easier to read and light up when their feature is on. Mods keep their own pictures unless you turn the neon icons on in Settings.\n" +
             "- The Tonight Board and Year One card fit on screens with larger Windows scaling, EMI is whole again at the top of the Year One card, and photos follow their camera orientation.\n" +
             "- Flash Images handles long GIFs and busy bursts more smoothly, and picture frames fade with the image.\n" +
