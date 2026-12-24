@@ -158,6 +158,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 Env.MotionGateChanged -= RefreshFx;
                 LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
+                Services.UI.NeonIcons.Changed -= OnNeonIconsChanged;
                 HookWindow(null);
                 _visibilityWatch?.Dispose();
                 _visibilityWatch = null;
@@ -167,6 +168,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Loaded += (_, _) =>
             {
                 RefreshSign();
+                Services.UI.NeonIcons.Changed -= OnNeonIconsChanged;
+                Services.UI.NeonIcons.Changed += OnNeonIconsChanged;
                 _depthSocket.IsVisible = DashboardDepth;
                 HookWindow(TopLevel.GetTopLevel(this) as Window);
                 Env.MotionGateChanged -= RefreshFx;
@@ -215,6 +218,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _glyphHost.IsVisible = src is null && !string.IsNullOrEmpty(Glyph);
             RefreshSign();
         }
+
+        private void OnNeonIconsChanged() => Dispatcher.UIThread.Post(() => { if (IsLoaded) RefreshSign(); });
 
         private void RefreshSign()
         {

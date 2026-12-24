@@ -184,7 +184,8 @@ internal sealed class DiscoveryWindow : Window
             go.IsEnabled = _plan.Available(slot);
             if (!go.IsEnabled) ToolTip.SetTip(go, ExploreArt.T("paused"));
             AutomationProperties.SetName(go, $"{go.Content}  {item.Title}");
-            var badge = ExploreArt.Text(done ? "✓" : (j+1).ToString("00"), 16, done ? "#81F6C0" : today ? color : "#ACA4CB");
+            Control badge = done ? DiscoveryStrip.Symbol(IconKind.Checkmark,18,"#81F6C0")
+                : ExploreArt.Text((j+1).ToString("00"),16,today ? color : "#ACA4CB");
             var text = ExploreArt.Text(item.Title,15,done ? "#D5CCE3" : "#FFF9FF");
             text.Margin = new Thickness(0,0,8,0);
             list.Children.Add(new Border

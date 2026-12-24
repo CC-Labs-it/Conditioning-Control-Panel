@@ -214,6 +214,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             CurrentTab = tab;
             DiscoveryPageChanged();
             AssetsNudgePageChanged(tab);
+            NeonNudgePageChanged(tab);
             timing?.Mark("history");
             RefreshSectionRail(tab); // the lit rail row (MainShellWindow.NavRail.cs)
             timing?.Mark("nav-rail");

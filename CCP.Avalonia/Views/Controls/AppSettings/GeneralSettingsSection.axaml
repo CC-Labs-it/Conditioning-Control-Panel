@@ -83,6 +83,14 @@
 
                     <!-- Nav rework (2026-10-06, WPF 5a3123f71): the monitor picker lives in Settings > Monitors only. -->
 
+                    <!-- The Home tiles' neon signs or the pictures (Services.UI.NeonIcons). The neon hint's arrow lands on the switch. -->
+                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                          ToolTip.Tip="{loc:Str tooltip_neon_icons}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_neon_icons}" Emblem="Glow" IsOn="{Binding #ChkNeonIcons.IsChecked}" Margin="0,0,10,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkNeonIcons"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                    </Grid>
+
                     <!-- The START button's MM:SS while a session runs. Default on; AppSettings.ShowSessionCountdown. -->
                     <Grid Theme="{StaticResource OptionRow}" Background="Transparent" Margin="0,8,0,0" ColumnDefinitions="*,Auto"
                           ToolTip.Tip="{loc:Str set2_general_show_countdown_tip}">

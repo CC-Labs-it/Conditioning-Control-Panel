@@ -55,6 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             ChkVidLaunch.IsCheckedChanged += ChkVidLaunch_Changed;
             ChkShowSessionCountdown.IsCheckedChanged += ChkShowSessionCountdown_Changed;
             ChkEnableDeeper.IsCheckedChanged += ChkEnableDeeper_Changed;
+            ChkNeonIcons.IsCheckedChanged += (_, _) => Services.UI.NeonIcons.Set(ChkNeonIcons.IsChecked == true);
             BtnSelectStartupVideo.Click += BtnSelectStartupVideo_Click;
             BtnClearStartupVideo.Click += BtnClearStartupVideo_Click;
 
@@ -66,13 +67,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             base.OnAttachedToVisualTree(e);
             LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
             LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
+            Services.UI.NeonIcons.Changed -= OnNeonIconsChanged;
+            Services.UI.NeonIcons.Changed += OnNeonIconsChanged;
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
+            Services.UI.NeonIcons.Changed -= OnNeonIconsChanged;
             base.OnDetachedFromVisualTree(e);
         }
+
+        // A mod switch moves the switch too: each mod opens on its own pictures.
+        private void OnNeonIconsChanged() =>
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => ChkNeonIcons.IsChecked = Services.UI.NeonIcons.IsOn);
 
         private void OnLanguageChanged(object? sender, EventArgs e) =>
             global::Avalonia.Threading.Dispatcher.UIThread.Post(RelabelStartupVideo);
@@ -135,6 +143,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Set(ChkVidLaunch, s.ForceVideoOnLaunch);
                 Set(ChkEnableDeeper, s.EnableDeeper);
                 Set(ChkShowSessionCountdown, s.ShowSessionCountdown);
+                Set(ChkNeonIcons, Services.UI.NeonIcons.IsOn);
                 TxtStartupVideo.Text = StartupVideoText(s.StartupVideoPath);
                 WinterCard.Refresh();
             }

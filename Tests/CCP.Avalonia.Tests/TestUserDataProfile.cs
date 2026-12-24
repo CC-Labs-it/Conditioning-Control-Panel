@@ -39,6 +39,8 @@ internal static class TestUserDataProfile
         // In the winter window a shown shell would offer the holiday card; HolidayCardTests drive it themselves.
         ConditioningControlPanel.Avalonia.Platform.HolidayCardHead.Disabled = true;
         ConditioningControlPanel.Avalonia.Platform.YearOneCardHead.Disabled = true;
+        // Every shell on an upgraded profile would open the neon icons hint; NeonIconsTests drive it themselves.
+        ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.NeonNudgeDisabled = true;
         // The 3D companion's encrypted pack: a cut PC's build carries it in Resources/avatar3d, CI's does not. Every test
         // sees the build without her unless it builds its own pack (Avatar3dTestPack), so both read the same.
         ConditioningControlPanel.Avalonia.Helpers.Avatar3dShipped.PackFolder = () => Path.Combine(Root, "no-avatar3d-pack");

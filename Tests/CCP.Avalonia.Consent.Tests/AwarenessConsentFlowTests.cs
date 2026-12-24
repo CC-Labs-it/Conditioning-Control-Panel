@@ -266,6 +266,7 @@ public sealed class AwarenessConsentFlowTests
             // WPF MainWindow.xaml.cs:620-621: the same profile gets the launch assets nudge (207b4c956d), an owned AssetsNudgeCard
             // that would sit in OwnedWindows beside the consent dialog these tests look for. Spent here; the consent checks are unchanged.
             AssetsNudgeShown = true,
+            NeonIconsNudgeShown = true,   // the same for the neon icons hint (MainShellWindow.NeonNudge.cs)
         };
         // The shell queues its Dashboard feature cards on open (FeatureIntroPopup.ShowWhenStartupSettles);
         // one is held 3 s by the startup ladder and then opens over WHICHEVER test's shell is up,
