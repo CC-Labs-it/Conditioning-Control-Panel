@@ -22,21 +22,22 @@ using App = ConditioningControlPanel.Avalonia.App;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>Pictures of Library > Assets in the real shell, for a look by eye. Does nothing unless CCP_WALL_LIBRARY names a
-/// media library on this PC; CCP_WALL_ONLY picks shots by a part of their name.</summary>
+/// <summary>Pictures of Library > Assets in the real shell, for a look by eye. Does nothing unless CCP_WALL_ONLY
+/// picks shots by a part of their name and CCP_PROOF_SHOTS names a folder. The library is made here: plain colour gradients only.</summary>
 public sealed class AssetsWallStills
 {
     [Fact]
     public Task The_page_in_the_shell() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
-        if (Environment.GetEnvironmentVariable("CCP_WALL_LIBRARY") is not { Length: > 0 } library
+        if (Environment.GetEnvironmentVariable("CCP_WALL_ONLY") is not { Length: > 0 } wanted
             || Environment.GetEnvironmentVariable("CCP_PROOF_SHOTS") is not { Length: > 0 } dir) return;
-        var only = Environment.GetEnvironmentVariable("CCP_WALL_ONLY")?.Split(',');
+        var only = wanted.Split(',');
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         Directory.CreateDirectory(dir);
         App.StartMods();
+        var library = PlainLibrary();
         var empty = Directory.CreateTempSubdirectory("ccp-wall-empty-").FullName;
         Directory.CreateDirectory(Path.Combine(empty, "images"));
         Directory.CreateDirectory(Path.Combine(empty, "videos"));
@@ -62,7 +63,7 @@ public sealed class AssetsWallStills
             async Task Shot(string name, string source = "local", string? folder = null, double y = 0, string mods = BuiltInMods.CCPDefaultId, string language = "en",
                 double w = 1585, double h = 901, double scale = 1.25, bool nothing = false, Action<AssetsTabView>? set = null)
             {
-                if (only != null && !only.Any(name.Contains)) return;
+                if (!only.Any(name.Contains)) return;
                 if (App.Mods!.ActiveModId != mods) App.Mods.ActivateMod(mods);
                 LocalizationManager.Instance.SetLanguage(language);
                 shell.Width = w; shell.Height = h;
@@ -95,7 +96,7 @@ public sealed class AssetsWallStills
             await Shot("05-own-partly", y: 330);
             await Shot("06-scrolller", source: "online");
             await Shot("07-scrolller-tune", source: "online", y: 420, set: t => t.BtnRemoteFineTune.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)));
-            if (only == null || only.Any("07-scrolller-tune".Contains))
+            if (only.Any("07-scrolller-tune".Contains))
                 shell.Named<AssetsTabView>("AssetsTab")!.BtnRemoteFineTune.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await Shot("08-both", source: "mixed");
             await Shot("09-empty", nothing: true);
@@ -126,6 +127,37 @@ public sealed class AssetsWallStills
             CoreSettings.ServiceProvider = settings;
             CorePaths.EffectiveAssetsProvider = provider;
             try { Directory.Delete(empty, true); } catch { }
+            try { Directory.Delete(library, true); } catch { }
         }
     });
+
+    /// <summary>A library of plain gradients: a few folders of different sizes and some loose pictures.</summary>
+    private static string PlainLibrary()
+    {
+        var root = Directory.CreateTempSubdirectory("ccp-wall-plain-").FullName;
+        Directory.CreateDirectory(Path.Combine(root, "videos"));
+        int n = 0;
+        foreach (var (folder, count) in new[] { ("beach", 14), ("forest", 7), ("night", 3), ("a folder with quite a long name", 5), ("one", 1), ("", 4) })
+        {
+            var at = Path.Combine(root, "images", folder);
+            Directory.CreateDirectory(at);
+            for (int i = 0; i < count; i++, n++)
+            {
+                var (w, h) = (n % 3) switch { 0 => (640, 420), 1 => (420, 640), _ => (520, 520) };
+                using var bmp = new RenderTargetBitmap(new PixelSize(w, h));
+                using (var ctx = bmp.CreateDrawingContext())
+                    ctx.FillRectangle(new global::Avalonia.Media.LinearGradientBrush
+                    {
+                        StartPoint = RelativePoint.TopLeft, EndPoint = RelativePoint.BottomRight,
+                        GradientStops =
+                        {
+                            new(new global::Avalonia.Media.HsvColor(1, n * 37 % 360, 0.55, 0.85).ToRgb(), 0),
+                            new(new global::Avalonia.Media.HsvColor(1, (n * 37 + 50) % 360, 0.7, 0.45).ToRgb(), 1),
+                        },
+                    }, new Rect(0, 0, w, h));
+                bmp.Save(Path.Combine(at, $"plain {i + 1:00}.png"), PngBitmapEncoderOptions.Default);
+            }
+        }
+        return root;
+    }
 }
