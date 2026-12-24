@@ -424,7 +424,7 @@ internal sealed partial class BillboardCardHost
             {
                 if (context.TryGetFeature<global::Avalonia.Skia.ISkiaSharpApiLeaseFeature>() is { } feat)
                 {
-                    using var lease = feat.Lease();
+                    using var lease = feat.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(lease.GrContext);
                     PaintSparks(lease.SkCanvas, dots);
                     return;
                 }

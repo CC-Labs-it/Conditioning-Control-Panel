@@ -244,7 +244,7 @@ internal sealed class ChaosHubLogoFx : Control
         {
             var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
             if (feature == null) return;
-            using var lease = feature.Lease();
+            using var lease = feature.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(lease.GrContext);
             lease.SkCanvas.DrawPicture(_picture);
         }
     }

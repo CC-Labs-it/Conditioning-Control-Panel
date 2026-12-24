@@ -64,15 +64,14 @@ public sealed class CompanionPagesTests
             Assert.False(room.IsVisible);
             Assert.True(chat.IsEffectivelyVisible);
             Assert.False(room.IsVisualAncestorOf(chat));
-            Assert.Contains("personality", strip.PillKeys);
-            Assert.Contains("permissions", strip.PillKeys);
-            Assert.Contains("companionlinks", strip.PillKeys);
+            Assert.DoesNotContain(strip.PillKeys, k => k is "personality" or "permissions" or "companionlinks" or "companionai");
 
-            // A user click on the pill, as the strip raises it: the page shows with the live grid.
-            strip.PillFor("permissions")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // A user click on the page's door: the page shows with the live grid, and the strip keeps one chip, the way back.
+            w.OpenDoor("permissions");
             Dispatcher.UIThread.RunJobs();
             var permissions = w.Named<PermissionsPage>("CompanionPermissionsTab")!;
-            Assert.Equal(("permissions", "permissions"), (w.CurrentTab, strip.ActivePillKey));
+            Assert.Equal("permissions", w.CurrentTab);
+            Assert.Equal(new[] { "companion" }, strip.PillKeys);
             Assert.True(permissions.IsVisible);
             Assert.False(tab.IsVisible);
             Assert.True(permissions.IsVisualAncestorOf(grid));
@@ -90,7 +89,7 @@ public sealed class CompanionPagesTests
 
             w.ShowTab("companion");
             Dispatcher.UIThread.RunJobs();
-            strip.PillFor("companionlinks")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.OpenDoor("companionlinks");
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("companionlinks", w.CurrentTab);
             Assert.True(w.Named<LinksPage>("CompanionLinksTab")!.IsVisualAncestorOf(workshop.Parts.Library));

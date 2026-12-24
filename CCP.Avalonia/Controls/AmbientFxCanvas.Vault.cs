@@ -233,7 +233,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
                 if (feature != null)
                 {
-                    using var lease = feature.Lease();
+                    using var lease = feature.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(lease.GrContext);
                     PaintVault(lease.SkCanvas, _sprites, new SKRect(0, 0, (float)Bounds.Width, (float)Bounds.Height));
                     return;
                 }

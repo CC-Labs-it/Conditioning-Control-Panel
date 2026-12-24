@@ -1,3 +1,4 @@
+using ConditioningControlPanel;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,6 +35,10 @@ public sealed partial class GameWindowTests
         using var http = new HttpClient(wire);
         GameWindow.PbpHttpClient = () => http;
         var settings = new AppSettings { UnifiedId = "u_tombstone1" };
+        // One person, one account: a merge reply for an id that is not the signed-in one is ignored since 2f4f8aa660.
+        var signedIn = CoreAccount.UnifiedUserId;
+        CoreAccount.UnifiedUserId = settings.UnifiedId;
+        try {
         MergedAccountRecovery.ResetForTest();
         MergedAccountRecovery.SettingsForTest = () => settings;
         int stops = 0;
@@ -79,5 +84,6 @@ public sealed partial class GameWindowTests
             Assert.Equal("", (string?)reply["body"]);
         }
         w.Close();
+        } finally { CoreAccount.UnifiedUserId = signedIn; }
     });
 }

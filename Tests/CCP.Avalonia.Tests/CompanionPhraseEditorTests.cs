@@ -118,8 +118,7 @@ public sealed class CompanionPhraseEditorTests
             Dispatcher.UIThread.RunJobs();
             shell.ShowTab("companion");
             // WPF v2: Companion > AI adopts the Workshop Triggers cell (Pages/AiPage.xaml.cs:32).
-            shell.Named<SectionTabStrip>("SectionStrip")!.PillFor("companionai")!
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            shell.OpenDoor("companionai");
             Dispatcher.UIThread.RunJobs();
             // The active room is now the AI page; the legacy CompanionRoomView stays collapsed.
             var room = shell.Named<AiPage>("CompanionAiTab")!;

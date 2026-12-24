@@ -239,7 +239,7 @@ internal sealed class GazeDebugCursor : Window
             {
                 var lease = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
                 if (lease == null) return;
-                using var leased = lease.Lease();
+                using var leased = lease.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(leased.GrContext);
                 try { Draw(leased.SkCanvas, _trail, _x, _y, _locked); }
                 catch (Exception ex) { Serilog.Log.Debug("Gaze cursor draw failed: {E}", ex.Message); }
             }

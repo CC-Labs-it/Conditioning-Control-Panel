@@ -57,7 +57,7 @@ public partial class ConversationPage : UserControl
         double side = width >= 1000 ? 380 : width >= 900 ? 340 : width >= 760 ? 280 : 240;
         Halves.ColumnDefinitions[0].Width = new GridLength(side);
         // What the switches and the seven doors leave free goes to the portrait.
-        Portrait.Height = Math.Clamp(height - 520, 88, 228);
+        Portrait.Height = Math.Clamp(height - 560, 88, 228);
         DoorsTitle.IsVisible = height >= 640;
         bool row = width - side < 560;
         Starters.Columns = row ? 1 : 3;
@@ -83,6 +83,11 @@ public partial class ConversationPage : UserControl
         Services.Companion.Asks.CompanionAskService.Instance.FocusChatRequested += FocusComposer;
         _window = TopLevel.GetTopLevel(this) as Window;
         if (_window != null) _window.Closed += WindowClosed;
+        // Right-click pins a page to the Home favourites, as its chip in the top strip did before the doors replaced the chips.
+        if (_window is MainShellWindow shell)
+            foreach (var one in Doors.Children)
+                if (one is SignButton { ContextMenu: null, Tag: string kind } door && PageFor(kind) is { } page && MainShellWindow.PinIdFor("tab." + page) is { } id)
+                    shell.AttachPinMenu(door, id);
     }
     private Window? _window;
     private void WindowClosed(object? sender, EventArgs e) => Release();

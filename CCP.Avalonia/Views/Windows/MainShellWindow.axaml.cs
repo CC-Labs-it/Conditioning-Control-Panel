@@ -100,6 +100,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public MainShellWindow()
         {
             AvaloniaXamlLoader.Load(this);
+            Named<Grid>("RootGrid")?.Children.Add(new Platform.GpuSweepPixel { HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top });
             Opened += StartDiscoveryGuide;
             Title = ShellTitle(CoreReleaseContent.AppVersion, PreviewTitle());
             this.FindControl<TextBlock>("TxtTitleBarVersion")!.Text = Title;

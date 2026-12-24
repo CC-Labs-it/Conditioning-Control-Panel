@@ -60,11 +60,10 @@ public sealed class CompanionAiPageTests
             var engine = room.FindControl<EngineRoomDrawer>("EngineZone")!;
             var diary = room.FindControl<MemoryDiaryView>("MemoryZone")!;
             Control[] zones = { engine, workshop.Parts.Behavior, workshop.Parts.Triggers, diary };
-            // WPF MainWindow.CompanionTabs.cs:20 and SectionTabStrip.xaml.cs:228, :629:
-            // the visible AI pill has a leading glyph and opens the registered page.
-            var aiPill = shell.PageStrip!.PillFor("companionai")!;
-            Assert.Single(aiPill.GetLogicalDescendants().OfType<IconGlyph>());
-            aiPill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // The AI door has its sign and its name and opens the registered page.
+            var aiDoor = shell.Door("companionai");
+            Assert.Equal(Loc.Get("label_ai_badge"), aiDoor.Label);
+            aiDoor.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             var page = shell.GetLogicalDescendants().OfType<AiPage>().Single();
             Assert.True(page.IsVisible);
@@ -73,9 +72,8 @@ public sealed class CompanionAiPageTests
             Assert.Equal("probe-model", ((EngineRoomVm)engine.DataContext!).OllamaModel);
             Assert.True(((EngineRoomVm)engine.DataContext!).IsExpanded);   // WPF: Engine.IsExpanded = true
 
-            // The section strip draws the pill (it only draws pages this head can open).
-            var strip = shell.PageStrip!;
-            Assert.Contains(strip.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == Loc.Get("label_ai_badge"));
+            // The section strip keeps one chip here: the way back to the chat.
+            Assert.Equal(new[] { "companion" }, shell.PageStrip!.PillKeys);
 
             // WPF AiPage.xaml:30-32 and AiPage.xaml.cs:26-28: name, recap, then diary;
             // every visit rebuilds the first two so an account change cannot leave stale editors.

@@ -226,6 +226,6 @@ internal sealed class ChaosHubMenuFx : Control
         public bool HitTest(Point p) => false;
         public bool Equals(ICustomDrawOperation? other) => false;
         public void Dispose() => _picture.Dispose();
-        public void Render(ImmediateDrawingContext context) { var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>(); if (feature == null) return; using var lease = feature.Lease(); lease.SkCanvas.DrawPicture(_picture); }
+        public void Render(ImmediateDrawingContext context) { var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>(); if (feature == null) return; using var lease = feature.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(lease.GrContext); lease.SkCanvas.DrawPicture(_picture); }
     }
 }

@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -26,6 +27,14 @@ public sealed partial class GameWindowTests
         window.Web.OnNavigationCompleted(window.PageUrl);
     }
 
+    /// <summary>The feed reads its folder in the background before it answers ready, so its first frame comes a moment later.</summary>
+    private static void AwaitFirstFrame(GameWindow window)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (window.FypInitTask is { IsCompleted: false } && DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(5); }
+        Dispatcher.UIThread.RunJobs();
+    }
+
     private static void RunPageBoot(Action action)
     {
         var oldProvider = CoreSettings.ServiceProvider;
@@ -49,6 +58,7 @@ public sealed partial class GameWindowTests
             Assert.True(w.IsReady, $"{id}: early ready did not mark the host ready");
             // WPF LoomHostService.cs:140 sends loom-list; PieceByPieceHostService.cs:286 sends settings.
             var expected = id == "loom" ? "loom-list" : id == "piecebypiece" ? "pbp:settings" : "init";
+            AwaitFirstFrame(w);
             Assert.NotEmpty(sent);
             Assert.Equal(expected, (string?)JObject.Parse(sent[0])["type"]);
         }
@@ -207,6 +217,7 @@ public sealed partial class GameWindowTests
             sent.Clear();
             w.Web.OnWebMessage("{\"type\":\"ready\"}");
             Assert.True(w.IsReady, $"{id}: ready through the carrier did not reach the host");
+            AwaitFirstFrame(w);
             Assert.NotEmpty(sent);
         }
         finally { w.Close(); }

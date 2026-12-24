@@ -361,7 +361,7 @@ namespace ConditioningControlPanel.Controls.Preview
             {
                 var lease = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
                 if (lease == null) return;
-                using var leased = lease.Lease();
+                using var leased = lease.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(leased.GrContext);
                 var c = leased.SkCanvas;
                 var screen = new SKRect((float)_screen.X, (float)_screen.Y, (float)_screen.Right, (float)_screen.Bottom);
                 var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);

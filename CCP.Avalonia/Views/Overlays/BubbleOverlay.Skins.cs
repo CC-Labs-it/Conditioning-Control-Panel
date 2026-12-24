@@ -230,7 +230,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 var feature = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
                 if (feature == null) return;
-                using var lease = feature.Lease();
+                using var lease = feature.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(lease.GrContext);
                 try { Paint(lease.SkCanvas, (float)lease.CurrentOpacity); }
                 catch (Exception ex) { Log.Debug("Bubble skin: draw failed: {E}", ex.Message); }
             }

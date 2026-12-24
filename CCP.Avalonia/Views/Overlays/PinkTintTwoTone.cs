@@ -169,7 +169,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 var lease = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
                 if (lease == null) return;
-                using var leased = lease.Lease();
+                using var leased = lease.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(leased.GrContext);
                 try { _owner.Draw(leased.SkCanvas, Bounds, _worn, _alpha, _t); }
                 catch (Exception ex) { Log.Debug("Pink tint two-tone: draw failed: {E}", ex.Message); }
             }

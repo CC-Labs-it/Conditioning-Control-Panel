@@ -1139,6 +1139,7 @@ namespace ConditioningControlPanel.Avalonia
 
         public override void Initialize()
         {
+            Controls.ComboBoxPictureCache.Hook();
             Platform.MemoryTrim.ConfigureStartup();
             // Core cannot read the running build's version - the entry assembly is whichever
             // head started the process, and Core is not it. Reading the version is a head job,

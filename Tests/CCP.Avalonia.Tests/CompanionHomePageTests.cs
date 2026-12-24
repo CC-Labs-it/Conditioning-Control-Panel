@@ -84,7 +84,8 @@ public sealed class CompanionHomePageTests
             if (text.TranslatePoint(default, page) is not { } at) continue;
             Assert.True(at.X >= -.5 && at.X + text.Bounds.Width <= page.Bounds.Width + .5, $"'{text.Text}' hangs over the side");
             if (text.FindAncestorOfType<SignButton>() is not { } button || text.TranslatePoint(default, button) is not { } inside) continue;
-            Assert.True(text.TextLayout.WidthIncludingTrailingWhitespace <= text.Bounds.Width + 1.5, $"'{text.Text}' is cut");
+            if (text.Name is not ("LabelText" or "LineText")) continue;   // the tier sign leans on purpose
+            Assert.True(global::ConditioningControlPanel.Avalonia.Controls.Rows.RowComboFit.LongestWord(text) <= text.Bounds.Width + 1.5, $"'{text.Text}' is broken inside a word");
             Assert.True(inside.X >= 0 && inside.X + text.Bounds.Width <= button.Bounds.Width + .5
                 && inside.Y >= 0 && inside.Y + text.Bounds.Height <= button.Bounds.Height + .5, $"'{text.Text}' leaves its button");
         }
@@ -98,6 +99,9 @@ public sealed class CompanionHomePageTests
         Assert.False(page.FindControl<Button>("SendButton")!.IsEffectivelyVisible);
         Assert.Equal(Loc.Get("comp2_wait_signin"), page.Vm.ComposerHint);
         AssertNothingClipped(page);
+        // All seven doors stand in the app's normal window, the last one included.
+        var side = page.FindControl<ScrollViewer>("SideScroll")!;
+        Assert.True(side.Extent.Height <= side.Viewport.Height + .5, $"the left half needs {side.Extent.Height:0} px and has {side.Viewport.Height:0}");
         Proof(shell, "companion-signed-out");
 
         // The three switches read the companion's own state.

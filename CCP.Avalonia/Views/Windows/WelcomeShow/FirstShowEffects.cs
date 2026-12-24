@@ -404,7 +404,7 @@ internal sealed class FirstShowEffects : Control, IDisposable
         public void Render(ImmediateDrawingContext context)
         {
             if (context.TryGetFeature<global::Avalonia.Skia.ISkiaSharpApiLeaseFeature>() is not { } lease) return;
-            using var leased = lease.Lease();
+            using var leased = lease.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(leased.GrContext);
             leased.SkCanvas.DrawPicture(_picture);
         }
     }

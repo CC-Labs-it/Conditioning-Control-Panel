@@ -100,7 +100,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 var lease = context.TryGetFeature<ISkiaSharpApiLeaseFeature>();
                 if (lease is null) return;
-                using var leased = lease.Lease();
+                using var leased = lease.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(leased.GrContext);
                 Paint(leased.SkCanvas, _dots);
             }
         }

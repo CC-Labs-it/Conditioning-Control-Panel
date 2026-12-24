@@ -639,7 +639,7 @@ public sealed class CatalogueTabViewTests
             var page = await Open(shell, CatalogueKind.Sessions);
             for (int i = 0; i < 20; i++) { Thread.Sleep(10); HeadlessFrame.Publish(shell); }
             Assert.Equal(new[] { CatalogueKind.Sessions }, Kinds(page).Where(k => k.Button.Scene!.IsMoving).Select(k => k.Kind));
-            Assert.Equal(16, FeatureScenes.Keys.Count());
+            Assert.Equal(19, FeatureScenes.Keys.Count());   // sixteen in the Studio, three on Assets
             Assert.Empty(FeatureScenes.Keys.Intersect(FeatureScenes.CatalogueKeys));
             StreetClock.CalmForTests = true;
             HeadlessFrame.Publish(shell);

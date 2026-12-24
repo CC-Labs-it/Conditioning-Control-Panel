@@ -71,11 +71,14 @@ public sealed class FavoritesRailShellTests
                 Assert.Equal(builds, w.RailChipBuildCount);
                 Assert.Equal(chips, recent.Children.ToArray());
 
-                // Right-click the Companion strip's Awareness pill (WPF ea2d4cfca; Haptics was the locked example until toys went free):
-                // the menu reads "Pin to favorites" and pins it.
-                w.ShowTab("awareness");
+                // Right-click the Companion page's Awareness door (the chip's menu until 24 December 2026, WPF ea2d4cfca; Haptics was
+                // the locked example until toys went free): the menu reads "Pin to favorites" and pins it.
+                w.ShowTab("companion");
                 Dispatcher.UIThread.RunJobs();
-                var row = w.PageStrip!.PillFor("awareness")!;
+                foreach (var page in new[] { "personality", "permissions", "companionlinks", "companionai", "bambitakeover", "shelistening" })
+                    Assert.NotNull(w.Door(page).ContextMenu);
+                s.RailRecent.Remove("tab.companion");   // the way to the door is no part of this list
+                var row = w.Door("awareness");
                 var menu = row.ContextMenu!;
                 row.RaiseEvent(new ContextRequestedEventArgs());   // what a right-click raises
                 Dispatcher.UIThread.RunJobs();

@@ -597,6 +597,6 @@ public sealed partial class WinterLayer : Control
         public bool HitTest(Point p) => false;
         public bool Equals(ICustomDrawOperation? other) => false;
         public void Dispose() { }
-        public void Render(ImmediateDrawingContext context) { if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feat) return; using var lease = feat.Lease(); bool gpuLease = lease.GrContext != null || lease.SkSurface?.Context != null; try { owner.Draw(lease.SkSurface, lease.SkCanvas, gpuLease); } catch (Exception ex) { Log.Debug("WinterLayer.Draw: {E}", ex.Message); } }
+        public void Render(ImmediateDrawingContext context) { if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feat) return; using var lease = feat.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(lease.GrContext); bool gpuLease = lease.GrContext != null || lease.SkSurface?.Context != null; try { owner.Draw(lease.SkSurface, lease.SkCanvas, gpuLease); } catch (Exception ex) { Log.Debug("WinterLayer.Draw: {E}", ex.Message); } }
     }
 }

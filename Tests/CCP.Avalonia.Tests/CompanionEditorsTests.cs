@@ -209,8 +209,7 @@ public sealed class CompanionEditorsTests
             shell.Show();
             shell.ShowTab("companion");
             // WPF v2: Companion > Personality adopts Make-her-yours (Pages/PersonalityPage.xaml.cs:43).
-            shell.Named<SectionTabStrip>("SectionStrip")!.PillFor("personality")!
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            shell.OpenDoor("personality");
             Assert.NotNull(shell.EnteringTab);
             // Dispatcher jobs do not advance animation time. Settle the entrance before sampling hit geometry.
             shell.CompleteTabTransition();

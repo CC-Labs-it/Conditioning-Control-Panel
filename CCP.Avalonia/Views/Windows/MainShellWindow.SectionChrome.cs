@@ -516,8 +516,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var id = tab.Kind == NavTabKind.Launcher || tab.Key == "catalogue" ? "launch." + tab.Key
                    : tab.Key == "justdrop" ? "door.justdrop"
                    : "tab." + tab.Key;
-            return FavoritesRailRule.IsDestination(id) && SettingsPaletteIndex.ById(id) != null ? id : null;
+            return PinIdFor(id);
         }
+
+        /// <summary>The same rule for a button that opens a page but is no pill (the Companion page's doors).</summary>
+        internal static string? PinIdFor(string id) =>
+            FavoritesRailRule.IsDestination(id) && SettingsPaletteIndex.ById(id) != null ? id : null;
 
         /// <summary>
         /// Ctrl+K from every page (WPF EnsurePaletteShortcut, d858d6108). WPF reads the raw

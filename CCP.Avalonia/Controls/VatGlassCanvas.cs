@@ -975,7 +975,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     for (var i = 1; i < _pts.Length; i++) context.DrawLine(pen, _pts[i - 1], _pts[i]);
                     return;
                 }
-                using var lease = feature.Lease();
+                using var lease = feature.Lease(); global::ConditioningControlPanel.Avalonia.Platform.GpuSweep.Tick(lease.GrContext);
                 using var path = new SkiaSharp.SKPath();
                 path.MoveTo((float)_pts[0].X, (float)_pts[0].Y);
                 for (var i = 1; i < _pts.Length; i++) path.LineTo((float)_pts[i].X, (float)_pts[i].Y);

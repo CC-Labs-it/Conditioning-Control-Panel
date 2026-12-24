@@ -195,7 +195,9 @@ public sealed class NavRehomeShellTests
                 Assert.Equal(CorePaths.EffectiveAssets, assets.FindControl<TextBlock>("TxtAssetsFolderPath")!.Text);
                 // The landing glows the chip and the preset picker once (WPF AssetsTabView :25-68).
                 Assert.Equal(1, Glows(assets.FindControl<Control>("ZoneFolders")!));
-                Assert.Equal(1, Glows(assets.FindControl<Control>("CmbAssetPresets")!));
+                // An empty library hides the preset picker (24 December 2026), and a hidden box cannot glow.
+                var presets = assets.FindControl<Control>("CmbAssetPresets")!;
+                Assert.Equal(presets.IsEffectivelyVisible ? 1 : 0, Glows(presets));
 
                 // Declutter wave 1 (2026-11-15): no pill carries a "?" badge of its own (its host
                 // holds the pill and nothing else); every pill still says its line in its tooltip.
@@ -265,7 +267,12 @@ public sealed class NavRehomeShellTests
             MainShellWindow? w = null;
             try
             {
-                int before = ModChangedCount();
+                // The app-wide helpers (neon signs, radio) sign up once, with the first window of the run.
+                var first = new MainShellWindow();
+                first.Show();
+                Dispatcher.UIThread.RunJobs();
+                first.Close();
+                var before = ModListeners();
                 w = new MainShellWindow();
                 w.Show();
                 Dispatcher.UIThread.RunJobs();
@@ -283,7 +290,8 @@ public sealed class NavRehomeShellTests
                 Assert.Equal(new PixelSize(128, 64), ((Bitmap)w.Named<Image>("ImgDoorSocial")!.Source!).PixelSize);
 
                 w.Close();
-                Assert.Equal(before, ModChangedCount()); // the window leaves with its subscriber (P68)
+                // The window leaves with its subscriber (P68).
+                Assert.Empty(ModListeners().Except(before).Select(l => $"{l.Method.DeclaringType}.{l.Method.Name} on {l.Target ?? "the class itself"}"));
             }
             finally
             {
@@ -296,7 +304,7 @@ public sealed class NavRehomeShellTests
         });
     }
 
-    private static int ModChangedCount()
+    private static System.Delegate[] ModListeners()
         => (typeof(CoreMods).GetField(nameof(CoreMods.ModChanged), BindingFlags.Static | BindingFlags.NonPublic)!
-            .GetValue(null) as System.Delegate)?.GetInvocationList().Length ?? 0;
+            .GetValue(null) as System.Delegate)?.GetInvocationList() ?? System.Array.Empty<System.Delegate>();
 }

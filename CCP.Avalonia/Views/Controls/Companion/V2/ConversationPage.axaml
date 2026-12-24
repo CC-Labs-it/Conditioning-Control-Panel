@@ -57,20 +57,23 @@
             <Border x:Name="Plate" CornerRadius="14" Background="{DynamicResource SurfaceBgBrush}"/>
             <Border x:Name="Wash" CornerRadius="14" Background="{TemplateBinding Hue}" Opacity="0.05"/>
             <Border x:Name="Rim" CornerRadius="14" BorderThickness="1.5" BorderBrush="{TemplateBinding Hue}" Opacity="0.35"/>
-            <Grid ColumnDefinitions="Auto,*,Auto" Margin="9,8,12,8">
+            <Grid ColumnDefinitions="Auto,*" Margin="9,8,12,8">
               <Panel x:Name="Coin" Width="44" Height="44" VerticalAlignment="Center">
                 <Border CornerRadius="12" Background="{DynamicResource DarkerBgBrush}"/>
                 <Border CornerRadius="12" Background="{TemplateBinding Hue}" Opacity="0.14"/>
                 <Border CornerRadius="12" BorderThickness="2" BorderBrush="{TemplateBinding Hue}"/>
                 <fx:IconGlyph Kind="{TemplateBinding Kind}" Brand="{TemplateBinding Brand}" Size="25" Foreground="{TemplateBinding Hue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Panel>
+              <!-- The tier sign stands beside the name, so the line under it has the whole width. -->
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
-                <TextBlock x:Name="LabelText" Text="{TemplateBinding Label}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" Foreground="{DynamicResource TextLightBrush}"/>
+                <DockPanel>
+                  <Border x:Name="Tier" DockPanel.Dock="Right" Width="52" Height="24" CornerRadius="7" Margin="8,2,0,-3" IsVisible="False" VerticalAlignment="Top" Background="{DynamicResource DarkerBgBrush}">
+                    <fx:TierBadge Tier="1" MaxWidthOverride="50" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock x:Name="LabelText" Text="{TemplateBinding Label}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" Foreground="{DynamicResource TextLightBrush}"/>
+                </DockPanel>
                 <TextBlock x:Name="LineText" Text="{TemplateBinding Line}" FontSize="13" TextWrapping="Wrap" Margin="0,1,0,0" IsVisible="False" Foreground="{DynamicResource TextSecondaryBrush}"/>
               </StackPanel>
-              <Border x:Name="Tier" Grid.Column="2" Width="52" Height="24" CornerRadius="7" Margin="8,0,0,0" IsVisible="False" VerticalAlignment="Center" Background="{DynamicResource DarkerBgBrush}">
-                <fx:TierBadge Tier="1" MaxWidthOverride="50" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
             </Grid>
           </Panel>
         </ControlTemplate>
@@ -113,7 +116,7 @@
     <Style Selector="v2|SignButton.switch /template/ Panel#Coin"><Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/></Style>
     <Style Selector="v2|SignButton.switch /template/ fx|IconGlyph"><Setter Property="Size" Value="20"/></Style>
     <Style Selector="v2|SignButton.switch /template/ TextBlock#LabelText"><Setter Property="Margin" Value="0,3,0,0"/></Style>
-    <Style Selector="v2|SignButton.door /template/ Grid"><Setter Property="Margin" Value="7,4,10,4"/></Style>
+    <Style Selector="v2|SignButton.door /template/ Grid"><Setter Property="Margin" Value="7,2,10,2"/></Style>
     <Style Selector="v2|SignButton.door /template/ Panel#Coin"><Setter Property="Width" Value="36"/><Setter Property="Height" Value="36"/></Style>
     <Style Selector="v2|SignButton.door /template/ fx|IconGlyph"><Setter Property="Size" Value="21"/></Style>
     <Style Selector="v2|SignButton.starter /template/ TextBlock#LabelText"><Setter Property="FontSize" Value="17"/></Style>
@@ -135,7 +138,7 @@
             <fx:AmbientFxCanvas x:Name="StageDust" IsHitTestVisible="False"/>
             <Image x:Name="Portrait" Source="{Binding Hero.Portrait}" Height="88" Stretch="Uniform" IsHitTestVisible="False" RenderOptions.BitmapInterpolationMode="HighQuality"/>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
-              <TextBlock Text="{Binding Name}" FontFamily="Fredoka, Segoe UI" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock Text="{Binding Name}" FontFamily="Fredoka, Segoe UI" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <TextBlock Text="{Binding Flavor}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0"/>
               <TextBlock Text="{Binding PerkCost}" IsVisible="{Binding HasPerkCost}" Foreground="{DynamicResource IconDangerBrush}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"/>
               <Grid ColumnDefinitions="Auto,*" Margin="0,5,0,0">
