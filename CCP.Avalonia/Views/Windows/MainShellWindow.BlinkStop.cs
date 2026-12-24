@@ -69,7 +69,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>One blink (UI thread). True when this blink completed a run and fired the stop.</summary>
         internal bool OnRapidBlink(DateTime nowUtc)
         {
-            // WPF :174-178: opt-in toggle; never while calibrating (its verify step asks for blinks) or mid-trigger.
+            // WPF :174-178: opt-in toggle; never while calibrating (that is where it leads) or mid-trigger.
             if (!CoreSettings.Current.BlinkRecalibrateShortcutEnabled) return false;
             if (_rapidBlinkRecalInProgress || WebcamCalibrationWindow.IsShowing) return false;
 

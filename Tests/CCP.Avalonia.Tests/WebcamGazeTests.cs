@@ -55,8 +55,10 @@ public sealed class WebcamGazeTests
         public void Dispose() { }
     }
 
+    /// <summary>Nobody in front of the webcam: the bubble comes twice, then it says so. The old nudge is not touched before
+    /// there is a better one, so neither the dot nor a game loses it meanwhile.</summary>
     [Fact]
-    public void QuickRecal_WithNoGaze_RefusesAsWpf_AndRestoresTheOldOffset() => AvaloniaTestDispatcher.Run(() =>
+    public void QuickRecal_WithNoGaze_SaysSo_AndKeepsTheOldOffset() => AvaloniaTestDispatcher.Run(() =>
     {
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
@@ -76,12 +78,15 @@ public sealed class WebcamGazeTests
 
             var win = new WebcamQuickRecalWindow();
             win.Show();
-            Assert.True(WaitUntil(() => tracker.Calibration!.RuntimeOffset == null));   // sampling the raw projection
             var error = win.FindControl<TextBlock>("TxtErrorDetail")!;
-            Assert.True(WaitUntil(() => error.IsEffectivelyVisible && error.Text != null));
-            Assert.Equal("Didn't capture enough gaze samples (0). Make sure your face is visible and try again.", error.Text);
+            Assert.True(WaitUntil(() =>
+            {
+                Assert.Equal(5, tracker.Calibration!.RuntimeOffset!.Dx);
+                return error.IsEffectivelyVisible && error.Text != null;
+            }, 25000));
+            Assert.Equal(WebcamCalibrationWindow.EyesNotSeen, error.Text);
             win.Close();
-            Assert.Equal(5, tracker.Calibration!.RuntimeOffset!.Dx);                   // cancelled: old nudge back
+            Assert.Equal((5.0, 7.0), (tracker.Calibration!.RuntimeOffset!.Dx, tracker.Calibration.RuntimeOffset.Dy));
         }
         finally
         {
@@ -89,31 +94,6 @@ public sealed class WebcamGazeTests
             tracker.Calibration = oldCal;
             (s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory) = old;
         }
-    });
-
-    [Fact]
-    public void QuickRecal_AimsAtTheWindowCentre_WhenSavedMonitorDimensionsAreStale() => AvaloniaTestDispatcher.Run(() =>
-    {
-        var tracker = WebcamTracker.Instance;
-        var oldCal = tracker.Calibration;
-        try
-        {
-            tracker.Calibration = new WebcamCalibrationData
-            {
-                MonitorBounds = new MonitorBoundsRecord { Width = 1000, Height = 800, DpiScale = 1.5 },
-            };
-            var samples = Enumerable.Repeat((900.0, 500.0), 30).ToList();
-            // The dot follows the actual window after a display-size or scaling change.
-            Assert.Equal((380.0, 220.0), WebcamQuickRecalWindow.OffsetFor(new global::Avalonia.Size(2560, 1440), samples));
-            Assert.Equal((60.0, 40.0), WebcamQuickRecalWindow.OffsetFor(new global::Avalonia.Size(1920, 1080), samples));
-            tracker.Calibration = null;
-            Assert.Equal((380.0, 220.0), WebcamQuickRecalWindow.OffsetFor(new global::Avalonia.Size(2560, 1440), samples));
-            // Keep WPF's settling trim and per-axis median despite residual outliers.
-            var settling = Enumerable.Repeat((2000.0, 2000.0), 10)
-                .Concat(Enumerable.Range(0, 14).Select(i => (490.0 + i, 390.0 + i))).Append((9000.0, 9000.0)).ToList();
-            Assert.Equal((783.0, 323.0), WebcamQuickRecalWindow.OffsetFor(new global::Avalonia.Size(2560, 1440), settling));
-        }
-        finally { tracker.Calibration = oldCal; }
     });
 
     [Fact]

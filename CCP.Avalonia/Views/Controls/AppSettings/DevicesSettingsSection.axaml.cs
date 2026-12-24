@@ -639,7 +639,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         {
             try
             {
-                await RunGazeWindowAsync(new WebcamGazeTrackerWindow(), "No calibration loaded — run Calibrate (16-point) first.",
+                await RunGazeWindowAsync(new WebcamGazeTrackerWindow(), "No calibration yet. Run Calibrate first.",
                     "Opening tracker test window…", _ => "Tracker test closed.");
             }
             catch (Exception ex) { Log.Warning(ex, "Webcam tracker test failed"); }
@@ -698,11 +698,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             try
             {
                 await RunGazeWindowAsync(new WebcamQuickRecalWindow(),
-                    "No calibration loaded — run Calibrate (16-point) first. Quick Recal only nudges an existing calibration.",
+                    "No calibration yet. Run Calibrate first: Quick Recal only corrects a calibration.",
                     "Opening quick-recal window…", ok =>
                     {
-                        var off = Platform.WebcamTracker.Instance.Calibration?.RuntimeOffset;
-                        return ok == true ? $"Quick recal applied (offset {off?.Dx:F0}, {off?.Dy:F0} px)." : "Quick recal cancelled.";
+                        // The dot that remembers has no offset to tell of.
+                        var off = Platform.WebcamTracker.Instance.Remembers ? null : Platform.WebcamTracker.Instance.Calibration?.RuntimeOffset;
+                        return ok != true ? "Quick recal cancelled." : off == null ? "Quick recal applied." : $"Quick recal applied (offset {off.Dx:F0}, {off.Dy:F0} px).";
                     });
             }
             catch (Exception ex) { Log.Warning(ex, "Webcam quick recal failed"); }

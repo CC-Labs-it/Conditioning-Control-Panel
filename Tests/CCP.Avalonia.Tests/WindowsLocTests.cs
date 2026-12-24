@@ -128,7 +128,7 @@ public sealed class WindowsLocTests
             var cal = Track(new WebcamCalibrationWindow());
             Assert.Equal(Loc.Get("btn_close"), BtnText(cal.FindControl<Button>("BtnErrorClose")!));
             Assert.Equal(Loc.Get("toast_legacy_calibration_action"), BtnText(cal.FindControl<Button>("BtnVerifyRecalibrate")!));
-            Assert.Equal(Loc.Get("btn_done"), BtnText(cal.FindControl<Button>("BtnVerifyDone")!));
+            Assert.Equal(Loc.Get("webcam_calibration_good_enough"), BtnText(cal.FindControl<Button>("BtnVerifyDone")!));
             Assert.Equal(Loc.Get("btn_close"), BtnText(Track(new WebcamGazeTrackerWindow()).FindControl<Button>("BtnErrorClose")!));
             Assert.Equal(Loc.Get("btn_close"), BtnText(Track(new WebcamQuickRecalWindow()).FindControl<Button>("BtnErrorClose")!));
         }

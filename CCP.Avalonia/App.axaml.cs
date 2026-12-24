@@ -1913,6 +1913,7 @@ namespace ConditioningControlPanel.Avalonia
                 // Start, which fails with a message; revoke keeps all four of the consent dialog's promises.
                 CoreWebcam.IsAvailableProvider = () => true;
                 CoreWebcam.RevokeConsentAction = Platform.WebcamTracker.RevokeConsent;
+                _ = Task.Run(Platform.WebcamTracker.DeleteLeftovers);
                 _gazeDrift = new Platform.GazeDriftCorrection(Platform.WebcamTracker.Instance, Settings.Current);
                 SeedDeeperEnhancements();
                 await step(0.6, "Initializing effects...");

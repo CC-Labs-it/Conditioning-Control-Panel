@@ -32,6 +32,12 @@ anchor-centers math is a port of `_ssd_generate_anchors` from
 strides [8, 16, 16, 16], interpolated_scale_aspect_ratio = 1.0). The
 generator script is `tools/generate-blazeface-anchors.py`.
 
+The gaze dot also lays a standard face over the 468 landmarks to find out where the
+head is. Its points (`CCP.Core/Services/Webcam/StandardFace.cs`) are MediaPipe's
+canonical face model, `canonical_face_model.obj` from
+[`google-ai-edge/mediapipe`](https://github.com/google-ai-edge/mediapipe), rounded to
+whole numbers (Copyright The MediaPipe Authors, Apache License 2.0).
+
 ## Pipeline contract
 
 | Stage | Input | Output |
@@ -119,15 +125,23 @@ downloads happen only at developer build time, never on the user's machine.
 - Models run **only** when the user has explicitly consented via the
   multi-step consent dialog.
 - Frames are processed in RAM and immediately disposed.
-- No frame, image, or per-frame coordinate is ever written to disk or
-  transmitted over the network.
+- No frame or image is ever written to disk, and nothing that comes from the
+  camera is ever transmitted over the network.
 - Only state strings and counts are ever logged.
-- The only persisted webcam-related data is the calibration JSON
-  (`%APPDATA%/.../webcam-calibration.json`) — homography coefficients
-  and reference iris-vectors, all numbers.
+- Persisted webcam-related data, both in the profile folder and both deleted
+  when the consent is taken back or the app is reset:
+  - the calibration JSON (`webcam-calibration.json`): homography coefficients
+    and reference iris-vectors, all numbers;
+  - what the gaze dot remembers (`webcam-gaze-*.bin`, the Avalonia app only):
+    for up to 240 places the person looked at, where the head was and a 26 x 15
+    pattern of light and dark for each eye. No frame and no face, but the
+    pattern is made from how the eye looked. On Windows it is locked to the
+    user's account, elsewhere only the user may read it. It is never sent
+    anywhere and never copied into a preview profile.
 
-See `Services/WebcamTrackingService.cs` for the source of truth (privacy
-contract is enforced by the banner block at the top of that file).
+See `CCP.Core/Services/Webcam/GazeMemoryFile.cs` for that file, and
+`Services/WebcamTrackingService.cs` for the rest (privacy contract is enforced
+by the banner block at the top of that file).
 
 ## Backup sources
 

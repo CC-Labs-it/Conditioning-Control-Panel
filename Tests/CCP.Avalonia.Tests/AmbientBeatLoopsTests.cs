@@ -100,8 +100,7 @@ public sealed class AmbientBeatLoopsTests
         "Views/Windows/ProgramsIntroPopup.axaml", "Views/Windows/QuestCompletePopup.axaml", "Views/Windows/QuizCategoryEditorWindow.axaml",
         "Views/Windows/QuizReportWindow.axaml", "Views/Windows/QuizWindow.axaml", "Views/Windows/SettingsPaletteWindow.axaml",
         "Views/Windows/SplashScreen.axaml", "Views/Windows/TeaseRevealPopup.axaml",
-        "Views/Windows/WebcamCalibrationWindow.axaml", "Views/Windows/WebcamGazeTrackerWindow.axaml",
-        "Views/Windows/WebcamQuickRecalWindow.axaml", "Views/Windows/WhatMovedCard.axaml",
+        "Views/Windows/WebcamGazeTrackerWindow.axaml", "Views/Windows/WhatMovedCard.axaml",
     };
 
     internal static readonly Regex EffectInXaml = new(@"\.Effect>|\sEffect\s*=\s*""");
@@ -134,7 +133,7 @@ public sealed class AmbientBeatLoopsTests
         "Views/Tabs/AchievementsTabView.Fx.cs", "Views/Tabs/ChasterTabView.Ladder.cs", "Views/Tabs/LockdownTabView.axaml.cs",
         "Views/Tabs/StudioTabView.Fx.cs", "Views/Windows/EmiDesk/EmiBookWindow.axaml.cs",
         "Views/Windows/MainShellWindow.Lockdown.cs", "Views/Windows/MantraWindow.axaml.cs",
-        "Views/Windows/QuizWindow.axaml.cs", "Views/Windows/WebcamCalibrationWindow.axaml.cs",
+        "Views/Windows/QuizWindow.axaml.cs",
     };
 
     internal static readonly Regex FrameRate = new(@"1000(\.0)?\s*/\s*[A-Za-z0-9_(]|FromMilliseconds\(\s*(16|33|40|41|42|50)\s*\)");

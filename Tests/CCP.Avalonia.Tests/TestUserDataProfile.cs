@@ -58,6 +58,8 @@ internal static class TestUserDataProfile
         // The owner's popup switches (WPF PopupSwitches) are off in shipped builds; the popup tests drive
         // the doors behind them. PopupSwitchesTests runs alone and checks the shipped values.
         ConditioningControlPanel.Avalonia.Platform.PopupSwitches.SetAllForTests(true);
+        // A camera start names the camera for the gaze dot's memory: no test asks this PC for its real ones.
+        ConditioningControlPanel.Avalonia.Platform.WebcamTracker.CameraName = () => "test camera";
         Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", Root);
         _ = ConditioningControlPanel.CorePaths.UserData;   // installs the SandboxNet guard before any test runs
         // Strings load once, as App.Initialize does, so a test that calls Loc.Get before any test

@@ -232,7 +232,7 @@ namespace ConditioningControlPanel.Services
 
         private const int InputSize = 192;
         private const int NumLandmarks = 468;
-        private const int LandmarkDims = 3;     // x, y, z (z dropped on output)
+        private const int LandmarkDims = 3;     // x, y, z (z only for who asks for it)
         private const float MinPresenceScore = 0.5f;
         private const float RoiScale = 1.5f;    // SquareLong scale around face bbox
 
@@ -262,7 +262,9 @@ namespace ConditioningControlPanel.Services
         /// Detect 468 face landmarks. Returns array of [x, y] in source-frame
         /// pixel coords, or null if no face.
         /// </summary>
-        public float[][]? Detect(Mat bgr, CvRect faceRect)
+        /// <param name="depth">When given (468 long), filled with how far each point is behind the
+        /// face's middle, on the same pixel scale. Rough, but it tells a nod from a lean (<see cref="HeadPlace"/>).</param>
+        public float[][]? Detect(Mat bgr, CvRect faceRect, float[]? depth = null)
         {
             int srcW = bgr.Width, srcH = bgr.Height;
 
@@ -334,6 +336,7 @@ namespace ConditioningControlPanel.Services
                 float nx = x192 / InputSize;
                 float ny = y192 / InputSize;
                 output[i] = new[] { rx + nx * rs, ry + ny * rs };
+                if (depth != null) depth[i] = raw[i * LandmarkDims + 2] / InputSize * rs;
             }
             return output;
         }

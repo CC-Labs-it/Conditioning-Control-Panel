@@ -52,6 +52,42 @@ public class GazeEngineTests
         Assert.InRange(p!.Value.X, 1800, 1920);                                          // settles short of the edge
     }
 
+    /// <summary>Quick Recal's nudge is what the calibrated way usually misses the bubbles by. It puts the dot on them
+    /// whatever trim comes after it, an old nudge does not count, and one bubble the eyes were not on changes nothing.</summary>
+    /// <param name="further">The eyes go further out than they did when the calibration was made, and the dot does not.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void QuickRecalsNudge_PutsTheDotOnTheBubbles(bool trimmed, bool further)
+    {
+        var cal = Linear();
+        if (further) cal.IrisRange = new IrisRangeData { MinX = -.1, MaxX = .1, MinY = -.1, MaxY = .1 };
+        if (trimmed) cal.GazeTrim = new GazeTrimData { X0 = 40, X1 = .12, Y0 = -10, Y1 = -.08, CenterX = 960, CenterY = 540 };
+        var irises = new (double X, double Y)[] { (-.3, -.3), (.3, -.28), (0, 0), (-.28, .3), (.3, .31) };
+        (double X, double Y) Dot((double X, double Y) iris)
+        {
+            var engine = new GazeEngine();
+            (double X, double Y)? p = null;
+            for (int i = 0; i < 60; i++) p = engine.Step(cal, iris.X, iris.Y, i * 333_333L, out _);
+            return p!.Value;
+        }
+        // The bubbles are where these eyes look: 60 to the right of the dot and 25 above it. The third time they were elsewhere.
+        double kx = trimmed ? 1.12 : 1, ky = trimmed ? .92 : 1;
+        var looks = irises.Select((iris, i) => (iris, i == 2 ? (300.0, 900.0) : (Dot(iris).X + 60 * kx, Dot(iris).Y - 25 * ky))).ToList();
+
+        cal.RuntimeOffset = new RuntimeOffsetData { Dx = -90, Dy = 30 };
+        var nudge = GazeEngine.OffsetFor(cal, looks)!.Value;
+        cal.RuntimeOffset = new RuntimeOffsetData { Dx = nudge.Dx, Dy = nudge.Dy };
+        Assert.Equal((60.0, -25.0), (System.Math.Round(nudge.Dx, 3), System.Math.Round(nudge.Dy, 3)));
+        for (int i = 0; i < irises.Length; i++)
+            if (i != 2) Assert.InRange(System.Math.Abs(Dot(irises[i]).X - looks[i].Item2.Item1) + System.Math.Abs(Dot(irises[i]).Y - looks[i].Item2.Item2), 0, .01);
+
+        Assert.Null(GazeEngine.OffsetFor(null, looks));
+        Assert.Null(GazeEngine.OffsetFor(new WebcamCalibrationData(), looks));
+        Assert.Null(GazeEngine.OffsetFor(cal, looks.Take(0).ToList()));
+    }
+
     [Fact]
     public void FaceLost_FiresOnceAfterFifteenMissingFrames_OnlyAfterAFace()
     {
@@ -88,13 +124,6 @@ public class GazeEngineTests
         Assert.Null(e.CombineEyes((0.10, 0), (0.60, 0)));                       // one eye lies: hold
         for (int i = 0; i < 7; i++) e.CombineEyes((0.10, 0), (0.60, 0));
         Assert.NotNull(e.CombineEyes((0.10, 0), (0.60, 0)));                    // budget spent: accept
-    }
-
-    [Fact]
-    public void QuickRecalMedian_DropsTheSaccade()
-    {
-        var samples = Enumerable.Repeat((900.0, 900.0), 10).Concat(Enumerable.Range(0, 15).Select(i => (500.0 + i, 300.0 + i))).ToList();
-        Assert.Equal((507.0, 307.0), GazeEngine.MedianAfterSaccadeSettle(samples, 10));   // 512 with the saccade kept
     }
 
     /// <summary>WPF's tuned values (WebcamTrackingService.cs tuning notes). Existing calibrations were fit

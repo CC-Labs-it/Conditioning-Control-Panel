@@ -269,7 +269,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
             // Start button that would otherwise bounce them (the actual hard check
             // still runs in BtnStartGame_Click).
             if (Tracker.Calibration == null)
-                ShowReadyBanner("Tip: run a 16-point gaze calibration before playing so the game can tell which side you're looking at.", showCalibrateAction: true);
+                ShowReadyBanner("Tip: run a gaze calibration before playing so the game can tell which side you're looking at.", showCalibrateAction: true);
         }
 
         /// <summary>Rescan content folders, preserving the current role assignments.</summary>
@@ -811,7 +811,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
             catch (Exception ex) { Log.Warning(ex, "GazeMinigame: calibration dialog failed"); }
 
             if (Tracker.Calibration == null)
-                ShowReadyBanner("Still not calibrated — run a 16-point gaze calibration so the game can read which side you're looking at.", showCalibrateAction: true);
+                ShowReadyBanner("Still not calibrated. Run a gaze calibration so the game can read which side you're looking at.", showCalibrateAction: true);
             else
                 HideReadyBanner();
         }
@@ -864,7 +864,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
 
             if (Tracker.Calibration == null)
             {
-                ShowReadyBanner("No gaze calibration loaded yet. Run a 16-point calibration first so the minigame can tell which side you're looking at.", showCalibrateAction: true);
+                ShowReadyBanner("No gaze calibration loaded yet. Run a calibration first so the minigame can tell which side you're looking at.", showCalibrateAction: true);
                 return;
             }
 

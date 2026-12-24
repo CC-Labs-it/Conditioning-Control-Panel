@@ -61,7 +61,8 @@ internal sealed class GazeDriftCorrection : IDisposable
     private void Pose(double yaw, double pitch) => _math.Pose(yaw, pitch, DateTime.UtcNow);
     private void Click(int x, int y, int generation)
     {
-        if (generation != _generation || _hook == null || !Allowed) return;
+        // The remembering gaze dot corrects itself; its points say nothing about the calibrated way.
+        if (generation != _generation || _hook == null || !Allowed || _tracker.Remembers) return;
         var result = _math.TryCorrect(true, true, true,
             WebcamCalibrationWindow.IsShowing || WebcamQuickRecalWindow.IsShowing,
             _tracker.Calibration, _gaze.ToArray(), x, y, DateTime.UtcNow);

@@ -127,14 +127,14 @@ public sealed class HelpLoopScenesTests
     });
 
     [Fact]
-    public Task WebcamCalibrationTicksTheGridPointsAlreadyRead() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task WebcamCalibrationTicksThePlacesWhereABubblePopped() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         EnsureAvalonia();
         Assert.True(HelpLoopRegistry.TryGet("WebcamCalibration", out var scene));
-        // Grid point 7 sits at (60,94) on the snake walk (WPF WebcamCalibrationLoop). At t=5000 the dot is on
-        // hop 8, so points 0..7 carry a Mint #5fffd0 tick; at t=2000 nothing has been read yet. RGBA -> 0xBBGGRR.
-        Assert.Equal(0xD0FF5Fu, Pixel(new FixedAt(scene, 5000), 60, 94));
-        Assert.NotEqual(0xD0FF5Fu, Pixel(new FixedAt(scene, 2000), 60, 94));
+        // The third bubble comes up at (60,118). At t=5000 it has popped and left a Mint #5fffd0 tick; at t=2000 the first
+        // one is still up. RGBA -> 0xBBGGRR.
+        Assert.Equal(0xD0FF5Fu, Pixel(new FixedAt(scene, 5000), 60, 118));
+        Assert.NotEqual(0xD0FF5Fu, Pixel(new FixedAt(scene, 2000), 60, 118));
         return Task.CompletedTask;
     });
 

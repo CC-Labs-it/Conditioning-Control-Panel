@@ -10,7 +10,7 @@ namespace ConditioningControlPanel.Services
     /// in %APPDATA%/ConditioningControlPanel/webcam-calibration.json.
     ///
     /// Contains ONLY numbers — homography coefficients and reference vectors — derived
-    /// from a few moments of looking at calibration dots. No images, no biometrics.
+    /// from a few moments of looking at known places. No images, no biometrics.
     /// Safe to delete at any time; user can recalibrate in seconds.
     /// </summary>
     public class WebcamCalibrationData
@@ -19,8 +19,9 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>
         /// "TwoPoint" (gaze-side only), "FivePoint" (legacy), "NinePoint" (3×3),
-        /// or "SixteenPoint" (4×4) — <b>SixteenPoint is what the calibration
-        /// window actually writes today</b> (WebcamCalibrationWindow GridSize = 4).
+        /// or "SixteenPoint" (4×4) — <b>SixteenPoint is what both calibration
+        /// windows actually write today</b>: WPF's sixteen dots, and Avalonia's
+        /// thirteen bubbles (CalibrationBubbles), which fill the same fields.
         /// <para>
         /// CORRECTED 2026-08-27: this summary previously claimed "TwentyFivePoint
         /// (current, 5×5)" and that the 5×5 grid "directly addresses the top/bottom
@@ -112,7 +113,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Translational nudge in screen DIPs, applied after the polynomial
         /// projection. Set by the Quick Recal flow when the user wants to
-        /// correct overall drift without redoing the full 16-point calibration.
+        /// correct overall drift without redoing the full calibration.
         /// Null on calibrations from older app versions or when the user has
         /// never run quick-recal — projection path skips the nudge.
         /// </summary>
@@ -202,15 +203,19 @@ namespace ConditioningControlPanel.Services
             }
         }
 
+        /// <summary>The calibration, and what a crash while saving may have left of one.</summary>
         public static void DeleteIfExists()
         {
-            try
+            foreach (var path in new[] { FilePath, FilePath + ".tmp" })
             {
-                if (File.Exists(FilePath)) File.Delete(FilePath);
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, "WebcamCalibrationData: failed to delete");
+                try
+                {
+                    if (File.Exists(path)) File.Delete(path);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "WebcamCalibrationData: failed to delete");
+                }
             }
         }
 

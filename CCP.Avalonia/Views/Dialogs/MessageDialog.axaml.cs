@@ -181,14 +181,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 .ShowDialogSafe<bool?>(owner) == true;
 
         /// <summary>WPF <c>MessageBoxButton.YesNoCancel</c>, in WPF's Yes/No/Cancel order.
-        /// True = Yes, false = No, null = Cancel or the X.</summary>
+        /// True = Yes, false = No, null = Cancel or the X. The buttons can say what they do instead.</summary>
         public static async Task<bool?> AskYesNoCancelAsync(Window owner, string title, string message,
-                                                            MessageIcon icon = MessageIcon.None)
+                                                            MessageIcon icon = MessageIcon.None,
+                                                            string? yesText = null, string? noText = null, string? cancelText = null)
         {
             var dialog = new MessageDialog(title, message, showCancel: true,
-                okText: Loc.Get("btn_yes"), icon: icon);
+                okText: yesText ?? Loc.Get("btn_yes"), cancelText: cancelText, icon: icon);
             var no = dialog.FindControl<Button>("BtnNo")!;
             no.IsVisible = true;
+            if (noText != null) no.Content = new TextBlock { Text = noText };
             var saidNo = false;
             no.Click += (_, _) => { saidNo = true; dialog.Close(false); };
             return await dialog.ShowDialogSafe<bool?>(owner) == true ? true : saidNo ? false : null;

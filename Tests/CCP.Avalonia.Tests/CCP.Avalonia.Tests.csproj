@@ -29,6 +29,7 @@
     <Compile Include="..\Shared\AvaloniaTestDispatcher.cs" Link="AvaloniaTestDispatcher.cs" />
     <Compile Include="..\Shared\FakeContentServer.cs" Link="FakeContentServer.cs" />
     <Compile Include="..\Shared\TestEnvironment.cs" Link="TestEnvironment.cs" />
+    <Compile Include="..\Shared\MadeUpEyes.cs" Link="MadeUpEyes.cs" />
     <Compile Include="..\Shared\ArcademyPresenceStatics.cs" Link="ArcademyPresenceStatics.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\SourceRoots.cs" Link="SourceRoots.cs" />
     <ProjectReference Include="..\..\CCP.Avalonia\CCP.Avalonia.csproj" />

@@ -352,6 +352,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     Log.Warning("[RESET] no settings.json to move aside (already at defaults)");
                 }
 
+                // The reset takes back the webcam consent: camera off, and what the gaze dot remembers is gone for good,
+                // so that nothing learned in the exit's last seconds is saved after the sweep.
+                try
+                {
+                    _ = Platform.WebcamTracker.Instance.StopAsync();
+                    Platform.WebcamTracker.Instance.Remembered.Forget();
+                }
+                catch (Exception ex) { Log.Warning("[RESET] webcam not cleared: {E}", ex.Message); }
+
                 // Temps, the cloud-restore marker, the session / ramp journals and the remote / Lockdown
                 // recovery files: each would hand old settings back on the next launch (FactoryResetSweep).
                 FactoryResetSweep.Delete(dir, LogSweep);
