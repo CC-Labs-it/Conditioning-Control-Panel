@@ -65,9 +65,9 @@ public sealed class CompanionPhraseEditorTests
             var rows = Rows(dialog);
             Assert.Contains(rows, p => p.Id == "VoiceLine:Alpha" && p.HasAudio);
             Assert.Contains(rows, p => p.Id == "Bark:test:hello" && p.GroupLabel == "Bark · Greeting");
-            var filter = dialog.FindControl<ComboBox>("CmbCategoryFilter")!;
-            filter.SelectedItem = filter.Items.OfType<ComboBoxItem>().Single(x => Equals(x.Tag, "VoiceLine"));
+            Shelf(dialog, "VoiceLine");
             Assert.Equal("VoiceLine:Alpha", Assert.Single(Rows(dialog)).Id);
+            Click(dialog, "BtnSelect");
             Click(dialog, "BtnSelectAll");
             Click(dialog, "BtnDisableSelected");
             Assert.Contains("VoiceLine:Alpha", CoreSettings.Current.DisabledPhraseIds);
@@ -80,11 +80,11 @@ public sealed class CompanionPhraseEditorTests
             dialog.Close();
             dialog = new CompanionPhraseEditorDialog(); // persisted model is re-read on open
             Assert.False(Assert.Single(Rows(dialog), p => p.Id == "VoiceLine:Alpha").IsEnabled);
+            Click(dialog, "BtnSelect");
             Click(dialog, "BtnSelectAll");
             Click(dialog, "BtnEnableSelected");
             Assert.DoesNotContain("VoiceLine:Alpha", CoreSettings.Current.DisabledPhraseIds);
-            filter = dialog.FindControl<ComboBox>("CmbCategoryFilter")!;
-            filter.SelectedItem = filter.Items.OfType<ComboBoxItem>().Single(x => Equals(x.Tag, "Bark"));
+            Shelf(dialog, "Bark");
             Assert.Equal("Bark:test:hello", Assert.Single(Rows(dialog)).Id);
             dialog.FindControl<TextBox>("TxtSearch")!.Text = "missing";
             Dispatcher.UIThread.RunJobs();
@@ -197,7 +197,13 @@ public sealed class CompanionPhraseEditorTests
     });
 
     private static CompanionPhrase[] Rows(CompanionPhraseEditorDialog dialog) =>
-        dialog.FindControl<ItemsControl>("PhraseList")!.Items.OfType<PhraseGroup>().SelectMany(g => g.Items).ToArray();
+        dialog.FindControl<ListBox>("PhraseList")!.Items.OfType<PhraseRow>().Select(r => r.Phrase).ToArray();
+    private static void Shelf(CompanionPhraseEditorDialog dialog, string key)
+    {
+        var rail = dialog.FindControl<ListBox>("RailList")!;
+        rail.SelectedItem = rail.Items.OfType<PhraseShelf>().Single(s => s.Key == key);
+        Dispatcher.UIThread.RunJobs();
+    }
     private static void Click(CompanionPhraseEditorDialog dialog, string name) =>
         dialog.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void Setup()

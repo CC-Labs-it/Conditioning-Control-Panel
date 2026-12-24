@@ -1,352 +1,511 @@
-<!-- PORTED from ConditioningControlPanel/Dialogs/CompanionPhraseEditorDialog.xaml.
-     Structure, ordering, spacing, x:Names and every loc key preserved so the two diff cleanly.
-     Deviations, all forced:
+<!-- The phrase manager, rebuilt for 7.5.2 (owner, 2026-12-24). Left the categories, right the open one with a
+     single switch for all of it and its phrases as speech bubbles. See the code-behind for what is stored.
 
-       ResizeMode="CanResizeWithGrip"   -> CanResize="True" (Avalonia has no resize grip)
-       Window.Resources brush shadows   -> dropped. PinkBrush / DarkerBgBrush / SurfaceBgBrush /
-         (PinkBrush, DarkBg, CardBg,       PanelBgBrush already exist in Theme/Brushes.xaml over
-          InputBg, BorderColor, MutedText) the same Colors; the WPF copies only re-wrapped them.
-                                           BorderColor and MutedText were never referenced.
-       ActionButton / SecondaryButton / -> local PhraseActionButton / PhraseSecondaryButton / PhraseComboBox,
-       DarkComboBox                        the WPF window's own styles verbatim (the app-wide keys differ)
-       per-row Browse / clear / remove  -> Aero2Button: WPF leaves them on the stock template
-       <Style x:Key="PhraseItemStyle">  -> dropped with the ListBox (see below)
-       CollectionViewSource + GroupStyle-> a nested ItemsControl over PhraseGroup rows. Avalonia
-         + VirtualizingPanel.*             has no CollectionViewSource, no GroupStyle and no
-                                           grouped virtualization; the code-behind groups and
-                                           filters in LINQ and rebinds. See the ponytail note on
-                                           PhraseList in the code-behind for the ceiling.
-       DataTemplate.Triggers            -> style classes and IsVisible bindings. Avalonia has no
-                                           DataTriggers, and - the trap - a LOCAL attribute value
-                                           outranks a style setter here, the reverse of what WPF's
-                                           template triggers did. So every property a trigger
-                                           touched (the row Background/BorderBrush/BorderThickness
-                                           and the phrase Foreground) is set ONLY from the styles
-                                           below, never as an attribute on the element.
-       EnableChk Content On/Off trigger -> two TextBlocks in a Panel, one per IsEnabled state. A
-                                           Content setter would lose to the local value the same way.
-       TxtSearchPlaceholder TextBlock   -> an fx:IconLabel (draws the 🔍 as a glyph), its visibility
-                                           bound to TxtSearch.Text being empty
-       MouseLeftButtonDown / Click /    -> PointerPressed / Button.ClickEvent / TextChanged /
-         LostFocus / SelectionChanged      SelectionChanged, wired in the constructor: a
-         in markup                         DataTemplate has no name scope to FindControl through,
-                                           so the two per-row events are AddHandler'd on the list
-       ToolTip="..."                    -> ToolTip.Tip="..."
-       Visibility="Collapsed"           -> IsVisible="False"
-
-     Buttons carry a TextBlock child rather than Content: Avalonia parses "_" in Content as an
-     access key and every loc key here is snake_case. See the porting notes in CLAUDE.md.
-     The per-row remove button gained x:Name="RemoveBtn" so the one list-level Click handler can
-     tell it from Browse and Clear; the Close button gained BtnClose for the same reason. -->
+     Both lists are ListBoxes over flat lists with their own bare item themes, so only the rows on screen have
+     controls and the arrows, Tab and a screen reader work as in any list. Rows are recycled while scrolling, hence
+     a switch of its own (PhraseSwitch): the house ToggleStyle plays its knob and spark every time a row is reused. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
-        xmlns:models="clr-namespace:ConditioningControlPanel.Models;assembly=CCP.Core"
-        xmlns:views="clr-namespace:ConditioningControlPanel.Avalonia.Views.Dialogs"
+        xmlns:d="clr-namespace:ConditioningControlPanel.Avalonia.Views.Dialogs"
         x:Class="ConditioningControlPanel.Avalonia.Views.Dialogs.CompanionPhraseEditorDialog"
         Title="{loc:Str dialog_manage_companion_phrases}"
-        Width="820" Height="620"
+        Width="1120" Height="760" MinWidth="860" MinHeight="560"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource DarkerBgBrush}"
         CanResize="True">
 
     <Window.Resources>
-        <!-- WPF CompanionPhraseEditorDialog.xaml:18-139, the dialog's own ActionButton, SecondaryButton
-             and DarkComboBox, setters and templates verbatim (the app-wide keys of the same names are a
-             size larger with other colours). WPF's template triggers set the button's own Background. -->
-        <ControlTheme x:Key="PhraseActionButton" TargetType="Button">
+        <!-- One on/off switch. The knob glides only under the pointer or the keyboard, never while a list scrolls. -->
+        <ControlTheme x:Key="PhraseSwitch" TargetType="CheckBox">
+            <Setter Property="Width" Value="52"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="FocusAdorner" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="CheckBox">
+                    <Panel Background="Transparent">
+                        <Border x:Name="Track" CornerRadius="14" BorderThickness="2"
+                                Background="{DynamicResource PanelAccentBrush}" BorderBrush="{DynamicResource GlassBorderBrush}"/>
+                        <Border x:Name="Knob" Width="18" Height="18" CornerRadius="9" Margin="5,0,0,0"
+                                HorizontalAlignment="Left" VerticalAlignment="Center"
+                                Background="{DynamicResource TextMutedBrush}" RenderTransform="translateX(0px)"/>
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:checked /template/ Border#Track">
+                <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+            <Style Selector="^:checked /template/ Border#Knob">
+                <Setter Property="Background" Value="White"/>
+                <Setter Property="RenderTransform" Value="translateX(24px)"/>
+            </Style>
+            <!-- Some on, some off: the knob waits in the middle. -->
+            <Style Selector="^:indeterminate /template/ Border#Track">
+                <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+            <Style Selector="^:indeterminate /template/ Border#Knob">
+                <Setter Property="Background" Value="White"/>
+                <Setter Property="RenderTransform" Value="translateX(12px)"/>
+            </Style>
+            <Style Selector="^:pointerover /template/ Border#Knob">
+                <Setter Property="Transitions">
+                    <Transitions>
+                        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut"/>
+                    </Transitions>
+                </Setter>
+            </Style>
+            <Style Selector="^:pointerover /template/ Border#Track">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+            <Style Selector="^:focus-visible /template/ Border#Track">
+                <Setter Property="BorderBrush" Value="{DynamicResource TextLightBrush}"/>
+            </Style>
+        </ControlTheme>
+
+        <!-- The tick of Select mode: a square with a check, so it reads as a tick and not as another switch. -->
+        <ControlTheme x:Key="PhraseTick" TargetType="CheckBox">
+            <Setter Property="FocusAdorner" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="CheckBox">
+                    <Border x:Name="Box" Width="26" Height="26" CornerRadius="8" BorderThickness="2"
+                            Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource TextMutedBrush}">
+                        <fx:IconGlyph x:Name="Tick" Kind="Checkmark" Variant="Filled" Size="18" Foreground="White" IsVisible="False"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:checked /template/ Border#Box">
+                <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
+            <Style Selector="^:checked /template/ fx|IconGlyph#Tick">
+                <Setter Property="IsVisible" Value="True"/>
+            </Style>
+        </ControlTheme>
+
+        <!-- Round picture buttons on a phrase. -->
+        <ControlTheme x:Key="PhraseIconButton" TargetType="Button">
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="FocusAdorner" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="17" BorderThickness="2" BorderBrush="Transparent"
+                            Background="{TemplateBinding Background}">
+                        <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover">
+                <Setter Property="Foreground" Value="White"/>
+            </Style>
+            <Style Selector="^:pointerover /template/ Border#Bd">
+                <Setter Property="Background" Value="{DynamicResource PanelAccentHoverBrush}"/>
+            </Style>
+            <Style Selector="^:focus-visible /template/ Border#Bd">
+                <Setter Property="BorderBrush" Value="{DynamicResource TextLightBrush}"/>
+            </Style>
+        </ControlTheme>
+        <ControlTheme x:Key="PhrasePlayButton" TargetType="Button" BasedOn="{StaticResource PhraseIconButton}">
+            <Setter Property="Width" Value="38"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Foreground" Value="White"/>
             <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="12,6"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FontSize" Value="12"/>
+            <Style Selector="^ /template/ Border#Bd">
+                <Setter Property="CornerRadius" Value="19"/>
+            </Style>
+            <Style Selector="^:pointerover /template/ Border#Bd">
+                <Setter Property="Background" Value="{DynamicResource DarkPinkBrush}"/>
+            </Style>
+        </ControlTheme>
+
+        <!-- A bare list item: the templates below draw everything, the ring shows where the arrows are. -->
+        <ControlTheme x:Key="PhraseItem" TargetType="ListBoxItem" x:DataType="d:PhraseEntry">
+            <Setter Property="Focusable" Value="{Binding IsRow}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/>
+            <Setter Property="FocusAdorner" Value="{x:Null}"/>
             <Setter Property="Template">
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="6,20,20,20" BorderThickness="2" BorderBrush="Transparent"
+                            Margin="0,0,14,6">
+                        <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"/>
                     </Border>
                 </ControlTemplate>
             </Setter>
-            <Style Selector="^:pointerover /template/ Border#border">
-                <Setter Property="Background" Value="#FF85C8"/>
+            <Style Selector="^:focus-visible /template/ Border#Bd">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
             </Style>
         </ControlTheme>
-        <ControlTheme x:Key="PhraseSecondaryButton" TargetType="Button">
-            <Setter Property="Background" Value="#353550"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="10,5"/>
+        <ControlTheme x:Key="ShelfItem" TargetType="ListBoxItem" x:DataType="d:PhraseShelf">
+            <Setter Property="Focusable" Value="{Binding IsPickable}"/>
+            <Setter Property="IsHitTestVisible" Value="{Binding IsPickable}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FocusAdorner" Value="{x:Null}"/>
             <Setter Property="Template">
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="3" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                </ControlTemplate>
-            </Setter>
-            <Style Selector="^:pointerover /template/ Border#border">
-                <Setter Property="Background" Value="#454570"/>
-            </Style>
-        </ControlTheme>
-        <ControlTheme x:Key="PhraseComboItem" TargetType="ComboBoxItem">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
-            <Setter Property="Padding" Value="8,5"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <ControlTemplate TargetType="ComboBoxItem">
-                    <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="14" BorderThickness="2" BorderBrush="Transparent"
+                            Margin="0,1,10,1">
+                        <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"/>
                     </Border>
                 </ControlTemplate>
             </Setter>
             <Style Selector="^:pointerover /template/ Border#Bd">
-                <Setter Property="Background" Value="{DynamicResource AccentTintedBgBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
             </Style>
             <Style Selector="^:selected /template/ Border#Bd">
-                <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
             </Style>
-        </ControlTheme>
-        <!-- The popup is square and still, as App.xaml.cs:2171-2191 de-layers every WPF ComboBox popup. -->
-        <ControlTheme x:Key="PhraseComboBox" TargetType="ComboBox">
-            <Setter Property="Background" Value="{DynamicResource PanelBgBrush}"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderBrush" Value="#505070"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="8,5"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FocusAdorner" Value="{x:Null}"/>
-            <Setter Property="MaxDropDownHeight" Value="300"/>
-            <Setter Property="ItemContainerTheme" Value="{StaticResource PhraseComboItem}"/>
-            <Setter Property="Template">
-                <ControlTemplate TargetType="ComboBox">
-                    <Grid>
-                        <Border x:Name="Background" Background="{DynamicResource PanelBgBrush}" BorderBrush="#505070"
-                                BorderThickness="1" CornerRadius="4">
-                            <Grid ColumnDefinitions="*,20">
-                                <Path Grid.Column="1" Fill="#E0E0E0" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                      Data="M 0 0 L 4 4 L 8 0 Z"/>
-                            </Grid>
-                        </Border>
-                        <ContentPresenter x:Name="ContentPresenter" IsHitTestVisible="False"
-                                          Content="{TemplateBinding SelectionBoxItem}"
-                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                          Foreground="White"
-                                          Margin="8,5,25,5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                        <Popup x:Name="PART_Popup" WindowManagerAddShadowHint="False"
-                               IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
-                               MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
-                               PlacementTarget="Background" fx:WpfPlacement.Mode="Bottom" IsLightDismissEnabled="True" InheritsTransform="True">
-                            <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource PinkBrush}"
-                                    BorderThickness="1" CornerRadius="0" Margin="0,2,0,0">
-                                <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto">
-                                    <ItemsPresenter x:Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
-                                </ScrollViewer>
-                            </Border>
-                        </Popup>
-                    </Grid>
-                </ControlTemplate>
-            </Setter>
+            <Style Selector="^:focus-visible /template/ Border#Bd">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            </Style>
         </ControlTheme>
     </Window.Resources>
 
     <Window.Styles>
-        <!-- The WPF DataTemplate.Triggers block, setters verbatim. Driven by the Classes.* bindings
-             on the row; the defaults live here rather than on the element so the .selected / .off
-             variants can win (see the header note). -->
+        <Style Selector="TextBlock.words">
+            <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="15"/>
+        </Style>
+
+        <!-- The bubble, in the panel colour the active mod sets. -->
         <Style Selector="Border.phraserow">
-            <Setter Property="Background" Value="#1E1E3A"/>
-            <Setter Property="BorderBrush" Value="#2A2A45"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="Background" Value="{DynamicResource PanelBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1.5"/>
+            <Setter Property="CornerRadius" Value="4,18,18,18"/>
         </Style>
-        <Style Selector="Border.phraserow.selected">
-            <Setter Property="Background" Value="#2A1E3A"/>
-            <Setter Property="BorderBrush" Value="#FF69B4"/>
-            <Setter Property="BorderThickness" Value="1,0,0,1"/>
+        <Style Selector="Border.phraserow.off">
+            <Setter Property="Background" Value="Transparent"/>
         </Style>
-        <Style Selector="TextBlock.phrasetext">
-            <Setter Property="Foreground" Value="White"/>
+        <Style Selector="TextBlock.say">
+            <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="LineHeight" Value="22"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
         </Style>
-        <Style Selector="TextBlock.phrasetext.off">
-            <Setter Property="Foreground" Value="#606060"/>
+        <Style Selector="Border.phraserow.off TextBlock.say">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
         </Style>
-        <Style Selector="TextBox.phrasetext">
-            <Setter Property="Foreground" Value="White"/>
+        <Style Selector="ListBoxItem:pointerover Border.phraserow">
+            <Setter Property="BorderBrush" Value="{DynamicResource TransparentPink50Brush}"/>
         </Style>
-        <Style Selector="TextBox.phrasetext.off">
-            <Setter Property="Foreground" Value="#606060"/>
+
+        <!-- The row's own buttons keep their place and show under the pointer or the keyboard. -->
+        <Style Selector="StackPanel.tools">
+            <Setter Property="Opacity" Value="0"/>
+        </Style>
+        <Style Selector="ListBoxItem:pointerover StackPanel.tools">
+            <Setter Property="Opacity" Value="1"/>
+        </Style>
+        <Style Selector="ListBoxItem:focus-within StackPanel.tools">
+            <Setter Property="Opacity" Value="1"/>
+        </Style>
+
+        <!-- Tab walks the row the arrows are on and leaves the list after it, not a thousand rows. -->
+        <Style Selector="ListBox#PhraseList /template/ ItemsPresenter">
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue"/>
+        </Style>
+        <Style Selector="ListBox#PhraseList VirtualizingStackPanel">
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue"/>
+        </Style>
+        <Style Selector="ListBox#PhraseList ListBoxItem">
+            <Setter Property="KeyboardNavigation.IsTabStop" Value="False"/>
+        </Style>
+        <Style Selector="ListBox#PhraseList ListBoxItem Button">
+            <Setter Property="KeyboardNavigation.IsTabStop" Value="False"/>
+        </Style>
+        <Style Selector="ListBox#PhraseList ListBoxItem CheckBox">
+            <Setter Property="KeyboardNavigation.IsTabStop" Value="False"/>
+        </Style>
+        <Style Selector="ListBox#PhraseList ListBoxItem:selected">
+            <Setter Property="KeyboardNavigation.IsTabStop" Value="True"/>
+        </Style>
+        <Style Selector="ListBox#PhraseList ListBoxItem:selected Button">
+            <Setter Property="KeyboardNavigation.IsTabStop" Value="True"/>
+        </Style>
+        <Style Selector="ListBox#PhraseList ListBoxItem:selected CheckBox">
+            <Setter Property="KeyboardNavigation.IsTabStop" Value="True"/>
+        </Style>
+
+        <!-- Select mode: a tick in front, and nothing else to press on a row. -->
+        <Style Selector="ListBox CheckBox.tick">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="ListBox TextBlock.offtag">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="ListBox.picking CheckBox.tick">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <Style Selector="ListBox.picking Border.phraserow.off TextBlock.offtag">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <Style Selector="ListBox.picking StackPanel.tools">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="ListBox.picking CheckBox#EnableChk">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="ListBox.picking Border.phraserow">
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="ListBox.picking Border.phraserow.picked">
+            <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+        </Style>
+
+        <!-- The buttons outside the list, a size up from the app-wide 12 pt. -->
+        <Style Selector="Button.big">
+            <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Height" Value="42"/>
+        </Style>
+        <Style Selector="Button.big:disabled">
+            <Setter Property="Opacity" Value="0.4"/>
         </Style>
     </Window.Styles>
 
-    <Grid Margin="15">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <Grid RowDefinitions="Auto,*,Auto" Margin="24,18,24,18">
 
-        <!-- Header -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,10">
-            <TextBlock Text="{loc:Str label_phrase_manager}" Foreground="{DynamicResource PinkBrush}" FontSize="18" FontWeight="Bold"/>
-            <TextBlock Text="{loc:Str label_manage_companion_speech_bubble_phrases_and_co}"
-                       Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,3,0,0"/>
-        </StackPanel>
-
-        <!-- Toolbar -->
-        <Grid Grid.Row="1" Margin="0,0,0,8">
-            <StackPanel Orientation="Horizontal">
-                <Button x:Name="BtnSelectAll" Theme="{StaticResource PhraseSecondaryButton}" Margin="0,0,6,0">
-                    <TextBlock Text="{loc:Str btn_select_all}"/>
-                </Button>
-                <Button x:Name="BtnDeselectAll" Theme="{StaticResource PhraseSecondaryButton}" Margin="0,0,6,0">
-                    <TextBlock Text="{loc:Str btn_deselect_all}"/>
-                </Button>
-                <Button x:Name="BtnEnableSelected" Theme="{StaticResource PhraseSecondaryButton}" Margin="0,0,6,0">
-                    <TextBlock Text="{loc:Str btn_enable_selected}"/>
-                </Button>
-                <Button x:Name="BtnDisableSelected" Theme="{StaticResource PhraseSecondaryButton}">
-                    <TextBlock Text="{loc:Str btn_disable_selected}"/>
-                </Button>
+        <!-- What this is, and the search over everything. -->
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24" Margin="0,0,0,16">
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="{loc:Str yl7_nav_phrases}" Theme="{StaticResource Type.PageTitle}"/>
+                <TextBlock Text="{loc:Str phr_subtitle}" Theme="{StaticResource Type.PageSubtitle}" FontSize="14.5"/>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Border Background="{DynamicResource PanelBgBrush}" BorderBrush="#505070" BorderThickness="1"
-                        CornerRadius="4" Margin="0,0,10,0" Width="190" VerticalAlignment="Center">
-                    <!-- WPF overlays TxtSearchPlaceholder ("🔍 Search…") on the box and hides it while a
-                         search term is typed; Watermark cannot draw the icon, so the overlay is ported. -->
-                    <Grid>
-                        <TextBox x:Name="TxtSearch" Background="Transparent" Foreground="White" BorderThickness="0"
-                                 Padding="8,4" FontSize="11" VerticalContentAlignment="Center"/>
-                        <fx:IconLabel x:Name="TxtSearchPlaceholder" Key="label_search_phrases"
-                                      TextElement.Foreground="#707070" TextElement.FontSize="11" IsHitTestVisible="False"
-                                      Margin="9,0,0,0" VerticalAlignment="Center"
-                                      IsVisible="{Binding #TxtSearch.Text, Converter={x:Static StringConverters.IsNullOrEmpty}}"/>
-                    </Grid>
-                </Border>
-                <TextBlock Text="{loc:Str label_filter}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <ComboBox x:Name="CmbCategoryFilter" Width="160" Theme="{StaticResource PhraseComboBox}"
-                          FontSize="11"/>
-            </StackPanel>
+            <TextBox Grid.Column="1" x:Name="TxtSearch" Theme="{StaticResource InputTextBoxTheme}"
+                     Width="360" Height="46" CornerRadius="23" Padding="5,0" FontSize="16"
+                     VerticalAlignment="Center" VerticalContentAlignment="Center"
+                     PlaceholderText="{loc:Str phr_search}" AutomationProperties.Name="{loc:Str phr_search}">
+                <TextBox.InnerLeftContent>
+                    <fx:IconGlyph Kind="Search" Size="20" Margin="16,0,2,0" Foreground="{DynamicResource PinkBrush}" VerticalAlignment="Center"/>
+                </TextBox.InnerLeftContent>
+                <TextBox.InnerRightContent>
+                    <Button x:Name="BtnClearSearch" Theme="{StaticResource PhraseIconButton}" Margin="0,0,6,0"
+                            IsVisible="{Binding #TxtSearch.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                            ToolTip.Tip="{loc:Str phr_search_clear}">
+                        <fx:IconGlyph Kind="Dismiss" Size="16"/>
+                    </Button>
+                </TextBox.InnerRightContent>
+            </TextBox>
         </Grid>
 
-        <!-- Phrase List (grouped; see the ponytail note in the code-behind for what replaced WPF's
-             grouped UI virtualization) -->
-        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <ItemsControl x:Name="PhraseList">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="views:PhraseGroup">
-                        <StackPanel>
-                            <!-- GroupStyle.HeaderTemplate. WPF built "Name (ItemCount)" out of four
-                                 Runs; PhraseGroup.Header is the same string, formed once. -->
-                            <Border Classes="phrasehead" Background="#20203C" CornerRadius="6,6,0,0" Padding="10,8" Margin="0,8,0,0">
-                                <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="#FF69B4"
-                                           Text="{Binding Header}"/>
-                            </Border>
+        <Grid Grid.Row="1" ColumnDefinitions="284,*" ColumnSpacing="22">
 
-                            <ItemsControl ItemsSource="{Binding Items}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="models:CompanionPhrase">
-                                        <Border Classes="phraserow" Classes.selected="{Binding IsSelected}"
-                                                Padding="10,6" Margin="0,0,0,1" Cursor="Hand">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="150"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
+            <!-- The categories. -->
+            <Border Background="{DynamicResource SurfaceBgBrush}" CornerRadius="18" Padding="10,10,2,10"
+                    BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
+                <ListBox x:Name="RailList" Background="Transparent" BorderThickness="0" Padding="0"
+                         ItemContainerTheme="{StaticResource ShelfItem}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         AutomationProperties.Name="{loc:Str yl7_nav_phrases}">
+                    <ListBox.DataTemplates>
+                        <DataTemplate DataType="d:PhraseHeading">
+                            <Panel>
+                                <TextBlock Text="{Binding Name}" IsVisible="{Binding IsLarge}" Margin="8,18,6,6"
+                                           FontFamily="{x:Static rows:RowFonts.Fredoka}" FontWeight="SemiBold" FontSize="17"
+                                           Foreground="{Binding Hue}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Name}" IsVisible="{Binding IsSmall}" Margin="20,12,6,4" Classes="words"
+                                           FontSize="13.5" Foreground="{Binding Hue}" TextWrapping="Wrap"/>
+                            </Panel>
+                        </DataTemplate>
+                        <DataTemplate DataType="d:PhraseTrigger">
+                            <StackPanel Margin="20,6,8,7">
+                                <TextBlock Text="{Binding Name}" Classes="words" TextWrapping="Wrap" Foreground="{DynamicResource TextLightBrush}"/>
+                                <TextBlock Text="{Binding CountText}" FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                        <DataTemplate DataType="d:PhraseShelf">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="8,7" ToolTip.Tip="{Binding FoldTip}">
+                                <Border Width="38" Height="38" CornerRadius="12" Background="{Binding Wash}" VerticalAlignment="Center">
+                                    <fx:IconGlyph Kind="{Binding Icon}" Variant="Filled" Size="20" Foreground="{Binding Hue}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" Classes="words" FontSize="16" TextWrapping="Wrap" Foreground="{DynamicResource TextLightBrush}"/>
+                                    <TextBlock Text="{Binding CountText}" IsVisible="{Binding Total}" FontSize="13" Foreground="{DynamicResource TextMutedBrush}"/>
+                                </StackPanel>
+                                <Panel Grid.Column="2" IsVisible="{Binding Folds}" VerticalAlignment="Center" Margin="0,0,2,0">
+                                    <fx:IconGlyph Kind="ChevronRight" Size="18" IsVisible="{Binding !IsOpen}" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <fx:IconGlyph Kind="ChevronDown" Size="18" IsVisible="{Binding IsOpen}" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </Panel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.DataTemplates>
+                </ListBox>
+            </Border>
 
-                                                <CheckBox Grid.Column="0" Theme="{StaticResource ItemCheckBox}"
-                                                          IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                          VerticalAlignment="Center" Margin="0,0,8,0"/>
-
-                                                <TextBlock Grid.Column="1" x:Name="BuiltInText" Text="{Binding Text}" FontSize="12"
-                                                           Classes="phrasetext" Classes.off="{Binding !IsEnabled}"
-                                                           IsVisible="{Binding IsBuiltIn}"
-                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                                           ToolTip.Tip="{Binding Text}"/>
-                                                <TextBox Grid.Column="1" x:Name="CustomText"
-                                                         IsVisible="{Binding !IsBuiltIn}"
-                                                         Text="{Binding Text, Mode=TwoWay}"
-                                                         Classes="phrasetext" Classes.off="{Binding !IsEnabled}"
-                                                         Background="#252542" BorderBrush="#404060" BorderThickness="1"
-                                                         Padding="4,2" FontSize="12" VerticalAlignment="Center"/>
-
-                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-                                                    <StackPanel x:Name="HasAudioPanel" Orientation="Horizontal"
-                                                                IsVisible="{Binding HasAudio}">
-                                                        <fx:IconGlyph Kind="MusicNote2" Foreground="#50C878" Size="12" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                                        <TextBlock Text="{Binding AudioDisplayName}" Foreground="#50C878" FontSize="10"
-                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="90"
-                                                                   ToolTip.Tip="{Binding AudioFileName}"/>
-                                                        <Button x:Name="ClearAudioBtn" Theme="{StaticResource Aero2Button}"
-                                                                Background="Transparent" Foreground="#FF6B6B" BorderThickness="0" FontSize="10"
-                                                                Padding="4,0,0,0" Cursor="Hand" VerticalAlignment="Center" ToolTip.Tip="Remove audio" AutomationProperties.Name="Remove audio"
-                                                                IsVisible="{Binding CanClearAudio}">
-                                                            <fx:IconGlyph Kind="Dismiss" Size="10"/>
-                                                        </Button>
-                                                    </StackPanel>
-                                                    <StackPanel x:Name="NoAudioPanel" Orientation="Horizontal"
-                                                                IsVisible="{Binding !HasAudio}">
-                                                        <TextBlock Text="No Audio" Foreground="#606060" FontSize="10" VerticalAlignment="Center"
-                                                                   Margin="0,0,6,0"/>
-                                                        <Button x:Name="BrowseBtn" Theme="{StaticResource Aero2Button}" Background="#353550"
-                                                                Foreground="White" BorderThickness="0" FontSize="10" Padding="6,2" Cursor="Hand"
-                                                                VerticalAlignment="Center" IsVisible="{Binding CanBrowseAudio}">
-                                                            <TextBlock Text="Browse"/>
-                                                        </Button>
-                                                    </StackPanel>
-                                                </StackPanel>
-
-                                                <CheckBox Grid.Column="3" x:Name="EnableChk" IsChecked="{Binding IsEnabled, Mode=TwoWay}"
-                                                          VerticalAlignment="Center" Margin="8,0,0,0">
-                                                    <Panel>
-                                                        <TextBlock Text="On" Foreground="#50C878" FontSize="10"
-                                                                   IsVisible="{Binding IsEnabled}"/>
-                                                        <TextBlock Text="Off" Foreground="{DynamicResource TextMutedBrush}" FontSize="10"
-                                                                   IsVisible="{Binding !IsEnabled}"/>
-                                                    </Panel>
-                                                </CheckBox>
-
-                                                <Button Grid.Column="4" x:Name="RemoveBtn" Theme="{StaticResource Aero2Button}" Background="Transparent"
-                                                        Foreground="#FF69B4" BorderThickness="0" FontSize="13" Padding="6,0,2,0" Cursor="Hand"
-                                                        VerticalAlignment="Center" AutomationProperties.Name="{loc:Str btn_remove_selected}">
-                                                    <fx:IconGlyph Kind="Dismiss" Size="13"/>
-                                                </Button>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+            <!-- The open category. -->
+            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="16" Margin="4,2,16,14" MinHeight="54">
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtShelfTitle" FontFamily="{x:Static rows:RowFonts.Fredoka}" FontWeight="SemiBold" FontSize="25"
+                                   TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="1"/>
+                        <TextBlock x:Name="TxtShelfCount" FontSize="14.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" x:Name="BtnSelect" Theme="{StaticResource SecondaryButton}" Classes="big" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <fx:IconGlyph Kind="CheckboxChecked" Size="18" VerticalAlignment="Center"/>
+                            <TextBlock Text="{loc:Str phr_select}" VerticalAlignment="Center"/>
                         </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+                    </Button>
+                    <CheckBox Grid.Column="2" x:Name="ChkWhole" Theme="{StaticResource PhraseSwitch}"
+                              ToolTip.Tip="{loc:Str phr_whole}" AutomationProperties.Name="{loc:Str phr_whole}"/>
+                </Grid>
 
-        <!-- Footer Buttons -->
-        <Grid Grid.Row="3" Margin="0,10,0,0">
-            <StackPanel Orientation="Horizontal">
-                <Button x:Name="BtnAddPhrase" Theme="{StaticResource PhraseActionButton}" Margin="0,0,8,0">
-                    <TextBlock Text="{loc:Str btn_add_phrase}"/>
-                </Button>
-                <Button x:Name="BtnRemoveSelected" Theme="{StaticResource PhraseSecondaryButton}" Foreground="#FF6B6B">
-                    <TextBlock Text="{loc:Str btn_remove_selected}"/>
-                </Button>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <TextBlock x:Name="TxtTotalCount" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
-                           VerticalAlignment="Center" Margin="0,0,12,0"/>
-                <Button x:Name="BtnClose" Theme="{StaticResource PhraseSecondaryButton}" Padding="16,6">
-                    <TextBlock Text="{loc:Str btn_close}"/>
-                </Button>
-            </StackPanel>
+                <!-- One line of your own. -->
+                <Border Grid.Row="1" x:Name="AddCard" IsVisible="False" Margin="0,0,16,14" Padding="14,12" CornerRadius="18"
+                        Background="{DynamicResource SurfaceBgBrush}" BorderThickness="1.5" BorderBrush="{DynamicResource TransparentPink50Brush}">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <TextBox x:Name="TxtNewPhrase" Theme="{StaticResource InputTextBoxTheme}" FontSize="16" Height="42" CornerRadius="12"
+                                     Padding="6,0" VerticalContentAlignment="Center"
+                                     PlaceholderText="{loc:Str phr_add_hint}" AutomationProperties.Name="{loc:Str phr_add_hint}"/>
+                            <Button Grid.Column="1" x:Name="BtnAdd" Theme="{StaticResource ActionButton}" Classes="big">
+                                <TextBlock Text="{loc:Str btn_add}"/>
+                            </Button>
+                        </Grid>
+                        <!-- Both can be left alone. They wrap under each other in a narrow window or a long language. -->
+                        <WrapPanel ItemSpacing="18" LineSpacing="6" Margin="4,0,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="{loc:Str phr_when}" FontSize="14.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="CmbWhen" Theme="{StaticResource RowComboBoxStyle}" MinWidth="170" Height="36"
+                                          MaxDropDownHeight="340" AutomationProperties.Name="{loc:Str phr_when}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Button x:Name="BtnNewSound" Theme="{StaticResource SecondaryButton}" Height="36" Padding="14,0">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <fx:IconGlyph Kind="MusicNote2" Size="17" Foreground="{DynamicResource PinkBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TxtNewSound" Classes="words" FontSize="14" MaxWidth="200" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="BtnNewSoundClear" Theme="{StaticResource PhraseIconButton}" IsVisible="False"
+                                        ToolTip.Tip="{loc:Str mod_mantra_remove_audio}">
+                                    <fx:IconGlyph Kind="Dismiss" Size="15"/>
+                                </Button>
+                            </StackPanel>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <ListBox Grid.Row="2" x:Name="PhraseList" KeyboardNavigation.TabNavigation="Continue" Background="Transparent" BorderThickness="0" Padding="0"
+                         ItemContainerTheme="{StaticResource PhraseItem}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         AutomationProperties.Name="{Binding #TxtShelfTitle.Text}">
+                    <ListBox.DataTemplates>
+                        <DataTemplate DataType="d:PhraseHead">
+                            <Border Classes="phrasehead" Background="Transparent" Padding="0,12,0,4">
+                                <Button x:Name="HeadBtn" Background="Transparent" BorderThickness="0" Padding="4,2" Cursor="Hand"
+                                        HorizontalAlignment="Left" Focusable="False">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <TextBlock Text="{Binding Name}" FontFamily="{x:Static rows:RowFonts.Fredoka}" FontWeight="SemiBold" FontSize="18"
+                                                   Foreground="{Binding Hue}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding CountText}" FontSize="13.5" Foreground="{DynamicResource TextMutedBrush}"
+                                                   VerticalAlignment="Center" Margin="0,2,0,0"/>
+                                        <fx:IconGlyph Kind="ChevronRight" Size="14" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </Border>
+                        </DataTemplate>
+                        <DataTemplate DataType="d:PhraseRow">
+                            <Border Classes="phraserow" Classes.off="{Binding !Phrase.IsEnabled}" Classes.picked="{Binding Phrase.IsSelected}"
+                                    Padding="16,9,14,9" MinHeight="60">
+                                <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto">
+                                    <CheckBox x:Name="PickChk" Classes="tick" Margin="0,0,14,0" VerticalAlignment="Center"
+                                              Theme="{StaticResource PhraseTick}" IsHitTestVisible="False" Focusable="False"
+                                              IsChecked="{Binding Phrase.IsSelected}" AutomationProperties.Name="{Binding Text}"/>
+                                    <Button Grid.Column="1" x:Name="PlayBtn" Theme="{StaticResource PhrasePlayButton}" Margin="-4,0,12,0"
+                                            IsVisible="{Binding HasSound}" ToolTip.Tip="{Binding PlayTip}">
+                                        <Panel>
+                                            <fx:IconGlyph Kind="Play" Variant="Filled" Size="18" IsVisible="{Binding !IsPlaying}"/>
+                                            <fx:IconGlyph Kind="Stop" Variant="Filled" Size="18" IsVisible="{Binding IsPlaying}"/>
+                                        </Panel>
+                                    </Button>
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <TextBlock Classes="say" Text="{Binding Text}" IsVisible="{Binding !IsEditing}"/>
+                                        <TextBox x:Name="CustomText" Theme="{StaticResource InputTextBoxTheme}" FontSize="16" CornerRadius="10"
+                                                 Padding="4,3" TextWrapping="Wrap" IsVisible="{Binding IsEditing}"
+                                                 Text="{Binding Draft}" AutomationProperties.Name="{loc:Str phr_edit}"/>
+                                        <TextBlock Text="{Binding Caption}" IsVisible="{Binding HasCaption}" FontSize="13" Margin="0,1,0,0"
+                                                   Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3" Classes="tools" Orientation="Horizontal" Spacing="2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <Button x:Name="BrowseBtn" Theme="{StaticResource PhraseIconButton}" IsVisible="{Binding CanSetSound}" ToolTip.Tip="{Binding SoundTip}">
+                                            <fx:IconGlyph Kind="MusicNote2" Size="18"/>
+                                        </Button>
+                                        <Button x:Name="ClearAudioBtn" Theme="{StaticResource PhraseIconButton}" IsVisible="{Binding CanClearSound}" ToolTip.Tip="{loc:Str mod_mantra_remove_audio}">
+                                            <fx:IconGlyph Kind="SpeakerMute" Size="18"/>
+                                        </Button>
+                                        <Button x:Name="EditBtn" Theme="{StaticResource PhraseIconButton}" IsVisible="{Binding IsOwn}" ToolTip.Tip="{loc:Str phr_edit}">
+                                            <fx:IconGlyph Kind="Edit" Size="18"/>
+                                        </Button>
+                                        <Button x:Name="RemoveBtn" Theme="{StaticResource PhraseIconButton}" ToolTip.Tip="{loc:Str mod_barks_remove}">
+                                            <fx:IconGlyph Kind="Delete" Size="18"/>
+                                        </Button>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="4" Classes="offtag words" Text="{loc:Str set2_chip_off}" FontSize="14" Margin="12,0,4,0"
+                                               Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                    <CheckBox Grid.Column="5" x:Name="EnableChk" Theme="{StaticResource PhraseSwitch}" Margin="12,0,0,0"
+                                              IsChecked="{Binding Phrase.IsEnabled}" AutomationProperties.Name="{Binding Text}"/>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.DataTemplates>
+                </ListBox>
+
+                <StackPanel Grid.Row="2" x:Name="EmptyState" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Margin="30,0,46,60" Spacing="14" IsHitTestVisible="False">
+                    <fx:IconGlyph Kind="Chat" Size="54" Foreground="{DynamicResource PinkBrush}" HorizontalAlignment="Center" Opacity="0.8"/>
+                    <TextBlock x:Name="TxtEmpty" FontFamily="{x:Static rows:RowFonts.Nunito}" FontWeight="Bold" FontSize="17" MaxWidth="420"
+                               TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </StackPanel>
+            </Grid>
         </Grid>
+
+        <!-- Below: add and close, or, in Select mode, what to do with the ticked ones. -->
+        <Grid Grid.Row="2" x:Name="FootBar" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16" Margin="0,16,0,0">
+            <Button x:Name="BtnAddPhrase" Theme="{StaticResource ActionButton}" Classes="big">
+                <TextBlock Text="{loc:Str btn_add_phrase}"/>
+            </Button>
+            <TextBlock Grid.Column="1" x:Name="TxtNotice" Classes="words" Foreground="{DynamicResource TextLightBrush}" VerticalAlignment="Center"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            <Button Grid.Column="2" x:Name="BtnClose" Theme="{StaticResource SecondaryButton}" Classes="big">
+                <TextBlock Text="{loc:Str btn_close}"/>
+            </Button>
+        </Grid>
+        <Border Grid.Row="2" x:Name="PickBar" IsVisible="False" Margin="0,10,0,-6" Padding="16,6" CornerRadius="16"
+                Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1.5">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+                <TextBlock x:Name="TxtPicked" Classes="words" FontSize="16" Foreground="{DynamicResource TextLightBrush}" VerticalAlignment="Center"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                <Panel Grid.Column="1">
+                    <Button x:Name="BtnSelectAll" Theme="{StaticResource SecondaryButton}" Classes="big"><TextBlock Text="{loc:Str btn_select_all}"/></Button>
+                    <Button x:Name="BtnDeselectAll" Theme="{StaticResource SecondaryButton}" Classes="big" IsVisible="False"><TextBlock Text="{loc:Str btn_deselect_all}"/></Button>
+                </Panel>
+                <Button Grid.Column="2" x:Name="BtnEnableSelected" Theme="{StaticResource SecondaryButton}" Classes="big"><TextBlock Text="{loc:Str set2_chip_on}"/></Button>
+                <Button Grid.Column="3" x:Name="BtnDisableSelected" Theme="{StaticResource SecondaryButton}" Classes="big"><TextBlock Text="{loc:Str set2_chip_off}"/></Button>
+                <Button Grid.Column="4" x:Name="BtnRemoveSelected" Theme="{StaticResource SecondaryButton}" Classes="big"><TextBlock Text="{loc:Str mod_barks_remove}"/></Button>
+                <Button Grid.Column="5" x:Name="BtnPickDone" Theme="{StaticResource ActionButton}" Classes="big"><TextBlock Text="{loc:Str btn_done}"/></Button>
+            </Grid>
+        </Border>
     </Grid>
 </Window>

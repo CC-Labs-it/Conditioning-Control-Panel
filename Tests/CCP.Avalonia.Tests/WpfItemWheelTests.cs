@@ -121,14 +121,13 @@ public sealed class WpfItemWheelTests
         {
             dialog = new CompanionPhraseEditorDialog { Height = 600 };
             dialog.Show(); Dispatcher.UIThread.RunJobs();
-            var list = dialog.FindControl<ItemsControl>("PhraseList")!;
-            var sv = Assert.IsType<ScrollViewer>(list.Parent);
+            var list = dialog.FindControl<ListBox>("PhraseList")!;
+            var sv = Assert.IsAssignableFrom<ScrollViewer>(list.Scroll);
             Assert.True(sv.Extent.Height > sv.Viewport.Height, "the built-in phrases overflow the list");
-            var rows = list.GetVisualDescendants().OfType<Border>()
-                .Where(b => b.Classes.Contains("phraserow") || b.Classes.Contains("phrasehead"))
-                .Select(b => (B: b, Top: b.TranslatePoint(default, (Visual)sv.Content!)!.Value.Y - b.Margin.Top))
+            var rows = list.GetVisualDescendants().OfType<ListBoxItem>()
+                .Select(b => (B: b, Top: b.TranslatePoint(default, (Visual)sv.Content!)!.Value.Y))
                 .OrderBy(r => r.Top).ToList();
-            Assert.True(rows[0].B.Classes.Contains("phrasehead"));
+            Assert.IsType<PhraseHead>(rows[0].B.DataContext);
             var source = rows[1].B;
             source.RaiseEvent(Wheel(source, dialog, -1));
             Assert.Equal(Math.Min(rows[3].Top, sv.Extent.Height - sv.Viewport.Height), sv.Offset.Y, 3);
@@ -157,7 +156,7 @@ public sealed class WpfItemWheelTests
     [InlineData("Views/Windows/EmiCodexWindow.axaml.cs", "ThreeRows(_chapterList)")]                         // EmiCodexWindow.xaml:85
     [InlineData("Views/Windows/SettingsPaletteWindow.axaml.cs", "ThreeRows(_listResults)")]                  // SettingsPaletteWindow.xaml:103
     [InlineData("Views/Windows/FeatureSettingsPopup.axaml.cs", "ThreeRows(listBox)")]                        // FeatureSettingsPopup.xaml.cs:441
-    [InlineData("Views/Dialogs/CompanionPhraseEditorDialog.axaml.cs", "ThreeRows(phraseScroll")]             // CompanionPhraseEditorDialog.xaml:296
+    [InlineData("Views/Dialogs/CompanionPhraseEditorDialog.axaml.cs", "ThreeRows(PhraseList)")]               // CompanionPhraseEditorDialog.xaml:296
     public void An_item_scrolling_list_takes_three_rows(string file, string needle) =>
         Assert.Contains(needle, File.ReadAllText(Path.Combine(Head(), file)));
 }
