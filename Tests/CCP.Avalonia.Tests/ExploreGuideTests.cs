@@ -168,6 +168,11 @@ public sealed class ExploreGuideTests
         book.OpenGate(0);
         Assert.Equal(-1,book.NextGate());
         Assert.Equal("varsity",StreetPlan.Outfit(book));
+        // Progress from before the gates: one ceremony, for the furthest chapter.
+        for (int i=6;i<18;i++) book.Complete(i);
+        Assert.Equal(2,book.NextGate());
+        book.OpenGate(2);
+        Assert.Equal(-1,book.NextGate());
     }
 
     [Fact]
@@ -484,6 +489,17 @@ public sealed class ExploreGuideTests
             await Strip(shell,strip.Clock,"arrive",10,.25);
             await Play(strip.Clock,1.2);
             Assert.False(strip.Busy);
+
+            // Go, and then another page at once: Home does not start the tutorial later.
+            strip.GoButton.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Play(strip.Clock,.1);
+            Assert.True(strip.Busy);
+            shell.ShowTab("presets");
+            Assert.False(strip.Busy);
+            shell.ShowTab("settings");
+            await Play(strip.Clock,1.5);
+            Assert.False(seat.IsVisible);
+            Assert.Equal("settings",shell.CurrentTab);
         }
         finally
         {
@@ -555,6 +571,42 @@ public sealed class ExploreGuideTests
         Assert.Equal(-1,book.NextGate());
         map.Leave();
         await Play(map.Clock,.3);
+    });
+
+    [Fact]
+    public Task PanicAndEscapeCloseTheMapAndKeysReadEverySign() => Ceremony(async owner =>
+    {
+        var book=DiscoveryBook.Load("");
+        for (int i=0;i<9;i++) book.Complete(i);
+        var asked=new System.Collections.Generic.List<string>();
+        void Heard(string file) => asked.Add(file);
+        var map=OpenMap(owner,book,-1);
+        await Play(map.Clock,1);
+        map.KeyPress(Key.Right,RawInputModifiers.None,PhysicalKey.ArrowRight,null);
+        await Play(map.Clock,1.5);
+        Assert.Equal(10,map.Scene.Selected);
+        var focused=Assert.IsType<StreetButton>(map.FocusManager!.GetFocusedElement());
+        Assert.Contains(Free.At(10).Title,global::Avalonia.Automation.AutomationProperties.GetName(focused));
+        map.KeyPress(Key.Escape,RawInputModifiers.None,PhysicalKey.Escape,null);
+        await Play(map.Clock,.3);
+        Assert.False(map.IsVisible);
+        map=OpenMap(owner,book,book.NextGate());
+        await Play(map.Clock,1);
+        Assert.True(map.Busy);
+        StreetSfx.Asked+=Heard;
+        try
+        {
+            PanicSurfaces.All.Single(x=>x.Id=="tutorial-street").Stop(null);
+            Assert.False(map.IsVisible);
+            StreetSfx.Gate();
+            Assert.Empty(asked);
+            Assert.Equal(0,book.NextGate());
+        }
+        finally
+        {
+            StreetSfx.Asked-=Heard;
+            typeof(StreetSfx).GetField("_quietUntil",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!.SetValue(null,0L);
+        }
     });
 
     [Fact]

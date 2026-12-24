@@ -37,6 +37,8 @@ internal sealed class StreetMap : Window
     private readonly StreetButton _back, _on;
     private readonly (Border Frame, StreetSign Sign)[] _tabs = new (Border, StreetSign)[5];
     private readonly int _gate;
+    private readonly int? _asked;
+    private static StreetMap? _shown;
     private double _walked, _velocity;
     private double? _target;
     private int _chapter = -1, _near = -1;
@@ -52,8 +54,10 @@ internal sealed class StreetMap : Window
     internal StreetEmi Emi => _emi;
 
     /// <param name="gate">A chapter whose gate opens now, or -1.</param>
-    internal StreetMap(DiscoveryBook book, DiscoveryPlan plan, int pick, bool hidden, int gate = -1)
+    /// <param name="asked">The sign someone clicked: EMI goes there after a gate.</param>
+    internal StreetMap(DiscoveryBook book, DiscoveryPlan plan, int pick, bool hidden, int gate = -1, int? asked = null)
     {
+        _asked = asked;
         _book = book;
         _plan = plan;
         _gate = gate;
@@ -67,7 +71,7 @@ internal sealed class StreetMap : Window
         Width = StreetScene.W + 60;
         Height = StreetScene.H + 60;
         _clock = new StreetClock(this);
-        _scene = new StreetScene(_clock, book, plan) { Cursor = new Cursor(StandardCursorType.SizeWestEast) };
+        _scene = new StreetScene(_clock, book, plan) { Focusable = true, Cursor = new Cursor(StandardCursorType.SizeWestEast) };
         _fx = new StreetFx(_clock) { Width = StreetScene.W, Height = StreetScene.H };
         _emi = new StreetEmi(_clock, 104, gate > 0 ? StreetPlan.Chapters[gate].Outfit : gate == 0 ? "plain" : StreetPlan.Outfit(book));
         _title = new StreetText(_clock, 46, FontWeight.Bold) { Width = 800, Height = 60 };
@@ -145,8 +149,8 @@ internal sealed class StreetMap : Window
         _scene.PointerReleased += Release;
         _scene.PointerWheelChanged += Wheel;
         _clock.Frame += Tick;
-        Opened += (_, _) => { _clock.Open(); Dispatcher.UIThread.Post(() => { Cover(); StreetClock.Play(Enter); }, DispatcherPriority.Loaded); };
-        Closed += (_, _) => { _clock.Dispose(); StreetSfx.StopAll(); };
+        Opened += (_, _) => { _shown = this; _clock.Open(); Dispatcher.UIThread.Post(() => { Cover(); StreetClock.Play(Enter); }, DispatcherPriority.Loaded); };
+        Closed += (_, _) => { if (_shown == this) _shown = null; _clock.Dispose(); StreetSfx.StopAll(); NeonTile.ForgetStreet(); };
     }
 
     // Lies exactly over the panel, on whichever screen that is.
@@ -213,8 +217,18 @@ internal sealed class StreetMap : Window
         var go = new StreetButton($"{ExploreArt.T(done ? "again" : "go")}  {item.Title}", ExploreArt.T(done ? "again" : "go"),
             done ? StreetButton.Look.Dark : StreetButton.Look.Main, Go, 22) { Height = 56, MinWidth = 110, IsEnabled = _plan.Available(slot) };
         if (!go.IsEnabled) ToolTip.SetTip(go, ExploreArt.T("paused"));
+        bool here = _goSeat.Children.Count > 0 && _goSeat.Children[0].IsFocused;
         _goSeat.Children.Clear();
         _goSeat.Children.Add(go);
+        AutomationProperties.SetName(_scene, StreetPlan.Name(item));
+        if (here) Read();
+    }
+
+    // Focus on the button (or the street, when the sign is resting) is what a screen reader speaks.
+    private void Read()
+    {
+        if (_goSeat.Children[0].IsEffectivelyEnabled) _goSeat.Children[0].Focus(NavigationMethod.Directional);
+        else _scene.Focus(NavigationMethod.Directional);
     }
 
     internal void Go()
@@ -230,6 +244,15 @@ internal sealed class StreetMap : Window
             Selected = slot;
             Leave();
         });
+    }
+
+    internal static void CloseForPanic()
+    {
+        if (_shown is not { } map) return;
+        map._closing = true;
+        map.Selected = null;
+        map._clock.Cancel();
+        map.Close();
     }
 
     /// <summary>Stops whatever plays and closes.</summary>
@@ -349,12 +372,14 @@ internal sealed class StreetMap : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (!e.Handled && e.Key == Key.Escape) { e.Handled = true; Leave(); return; }
         if (e.Handled || _scene.Busy) return;
         if (e.Key is Key.Left or Key.Right)
         {
             int slot = Math.Clamp(_scene.Selected + (e.Key == Key.Right ? 1 : -1), 0, 29);
             Pan(slot / 6);
             StreetClock.Play(() => PickStop(slot));
+            Read();
             e.Handled = true;
         }
         else if (e.Key == Key.Enter && FocusManager?.GetFocusedElement() is not Button) { Go(); e.Handled = true; }
@@ -452,7 +477,8 @@ internal sealed class StreetMap : Window
         await _clock.Wait(650);
         _emi.Settle();
         int first = Enumerable.Range((c + 1) * 6, 6).FirstOrDefault(i => !_book.IsComplete(i), -1);
-        if (first < 0) first = Enumerable.Range(0, 30).FirstOrDefault(i => !_book.IsComplete(i), (c + 1) * 6);
+        if (_asked is >= 0 and < 30) first = _asked.Value;
+        else if (first < 0) first = Enumerable.Range(0, 30).FirstOrDefault(i => !_book.IsComplete(i), (c + 1) * 6);
         Pan(first / 6);
         _scene.Selected = first;
         Choose();

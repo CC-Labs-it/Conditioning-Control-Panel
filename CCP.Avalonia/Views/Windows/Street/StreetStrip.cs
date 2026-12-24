@@ -312,6 +312,15 @@ internal sealed class StreetStrip : Viewbox
 
     private void Bump(Post post) => StreetClock.Play(() => _clock.Tween(460, Ease.Line, p => post.Bump = 1 + .22 * Ease.Settle(p)));
 
+    /// <summary>Home was left: nothing waits here to go on later.</summary>
+    internal void Rest()
+    {
+        _clock.Cancel();
+        _busy = _tapping = false;
+        _bead = -1;
+        _emi.Settle();
+    }
+
     private void Start()
     {
         if (_busy || _pick < 0) return;

@@ -137,6 +137,7 @@ public partial class MainShellWindow
         if (_changingPage || _exploreHome==null) return;
         EndDiscovery();
         if (CurrentTab=="settings") RefreshDiscoveries();
+        else _street?.Rest();
     }
 
     private void OpenDiscoveryHelp(object? sender, RoutedEventArgs e)
@@ -153,7 +154,7 @@ public partial class MainShellWindow
             var plan = CurrentPlan();
             // A gate that was left before it opened opens now.
             int gate = book.NextGate();
-            var dialog = new StreetMap(book,plan,at ?? plan.Suggest(book,DateTime.Today),book.Hidden,gate);
+            var dialog = new StreetMap(book,plan,at ?? plan.Suggest(book,DateTime.Today),book.Hidden,gate,at);
             _openBook = dialog;
             await dialog.ShowDialogSafe(this);
             if (!ReferenceEquals(book,_discoveries) || _exploreHome==null) return;

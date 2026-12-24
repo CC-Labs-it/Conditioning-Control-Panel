@@ -14,9 +14,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.Street;
 /// </summary>
 internal static class StreetSfx
 {
-    private const int MaxVoices = 10;
+    // The app plays ten one-shots at most; the street leaves room for the others.
+    private const int MaxVoices = 6;
     private static readonly List<Action> Live = new();
-    private static int _pop;
+    private static int _pop, _round;
+    private static long _quietUntil;
 
     /// <summary>Which cue asked to play last (tests).</summary>
     internal static event Action<string>? Asked;
@@ -38,13 +40,23 @@ internal static class StreetSfx
     internal static void Note(int rung, double level = .3, double delayMs = 0)
     {
         var file = $"launcher/wood_{Math.Clamp(rung, 0, 17):00}.wav";
-        if (delayMs <= 0) Play(file, level);
-        else DispatcherTimer.RunOnce(() => Play(file, level), TimeSpan.FromMilliseconds(delayMs));
+        if (delayMs <= 0) { Play(file, level); return; }
+        int round = _round;
+        DispatcherTimer.RunOnce(() => { if (round == _round) Play(file, level); }, TimeSpan.FromMilliseconds(delayMs));
     }
 
-    /// <summary>Panic, and closing the window: nothing keeps ringing.</summary>
+    /// <summary>Panic: the map goes away, and a scene that still plays on the panel does so without a sound.</summary>
+    internal static void Panic()
+    {
+        _quietUntil = Environment.TickCount64 + 3000;
+        StopAll();
+        StreetMap.CloseForPanic();
+    }
+
+    /// <summary>Panic, and closing the window: nothing keeps ringing, and no note that was still to come.</summary>
     internal static void StopAll()
     {
+        _round++;
         Action[] live;
         lock (Live) { live = Live.ToArray(); Live.Clear(); }
         foreach (var stop in live)
@@ -55,6 +67,7 @@ internal static class StreetSfx
 
     private static void Play(string file, double level)
     {
+        if (Environment.TickCount64 < _quietUntil) return;
         Asked?.Invoke(file);
         try
         {

@@ -406,6 +406,9 @@ internal sealed partial class NeonTile
         return StreetSigns[key] = new(PaintDead(design), parts, Array.ConvertAll(design.Light, Color.Parse));
     }
 
+    /// <summary>The whole street is large in memory. After the map only what is still on screen is painted again.</summary>
+    internal static void ForgetStreet() => StreetSigns.Clear();
+
     internal static bool HasStreet(string key) => (DashboardDesign(key) ?? StreetDesign(key)) != null;
 
     private static Bitmap PaintDead(Design design)
