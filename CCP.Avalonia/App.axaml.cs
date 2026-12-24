@@ -34,6 +34,14 @@ namespace ConditioningControlPanel.Avalonia
             shutdown();
         }
 
+        /// <summary>The holiday, promo and announcement cards are windows of their own. Left open when the panel closes for
+        /// good (no tray to hide in), one would keep the app running with nothing else on screen.</summary>
+        internal static void CloseCardsWithShell()
+        {
+            try { Platform.StartupLadder.CancelDeferred(); Views.Windows.AnnouncementPopup.CloseForPanic(); Views.Windows.PromoCardWindow.CloseForPanic(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Open cards did not close with the panel"); }
+        }
+
         internal static void StopHapticsBeforeGazeWait()
         {
             try { CoreHaptics.Service?.PanicStop(); }
@@ -2175,6 +2183,7 @@ namespace ConditioningControlPanel.Avalonia
                     Views.Overlays.SpeakCueOverlay.CloseActive();   // a topmost window must not outlive the shell
                     Views.Windows.LockCardWindow.ForceResetQueue();   // nothing queued outlives the shell
                     Views.Windows.LockCardWindow.ForceCloseAll();
+                    CloseCardsWithShell();
                 };
                 // WPF App.xaml.cs:2602: restore at ApplicationIdle, once startup has settled (#709).
                 Dispatcher.UIThread.Post(() =>

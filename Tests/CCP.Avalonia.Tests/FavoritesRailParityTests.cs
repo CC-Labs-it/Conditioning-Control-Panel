@@ -72,8 +72,8 @@ public class FavoritesRailParityTests
             Assert.Equal(savedOpen, s.FavoritesDrawerOpen);
             drawer.Handle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(drawer.IsOpen);
-            // Pin through the actual page pill menu.
-            var row = shell.PageStrip!.PillFor("haptics")!;
+            // Haptics has no pill (2026-12-24): its recent chip carries the same pin menu.
+            var row = drawer.RecentList.Children.OfType<Button>().Single(b => Equals(b.Tag, "tab.haptics"));
             row.RaiseEvent(new global::Avalonia.Input.ContextRequestedEventArgs());
             Dispatcher.UIThread.RunJobs();
             ((MenuItem)Assert.Single(row.ContextMenu!.Items)!).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

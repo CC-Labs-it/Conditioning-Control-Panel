@@ -81,6 +81,16 @@ namespace ConditioningControlPanel.Controls.Preview
             set => SetValue(WakeOnPageInputProperty, value);
         }
 
+        public static readonly StyledProperty<bool> WholeDesktopProperty =
+            AvaloniaProperty.Register<EffectPreview, bool>(nameof(WholeDesktop));
+
+        /// <summary>A landscape card (roomy pages, owner 2026-12-24) draws the whole small desktop instead of a slice.</summary>
+        public bool WholeDesktop
+        {
+            get => GetValue(WholeDesktopProperty);
+            set => SetValue(WholeDesktopProperty, value);
+        }
+
         /// <summary>The owner rule: the preview shows only on a page at least this wide (DIP).</summary>
         public const double HideBelowPageWidth = 700;
 
@@ -282,7 +292,8 @@ namespace ConditioningControlPanel.Controls.Preview
                 {
                     surface.Canvas.Clear(SKColors.Transparent);
                     surface.Canvas.Scale(pw / (float)_screen.Width, ph / (float)_screen.Height);
-                    PreviewDesktop.Paint(surface.Canvas, (float)_screen.Width, (float)_screen.Height, wallpaper);
+                    if (WholeDesktop) PreviewDesktop.PaintWhole(surface.Canvas, (float)_screen.Width, (float)_screen.Height, wallpaper);
+                    else PreviewDesktop.Paint(surface.Canvas, (float)_screen.Width, (float)_screen.Height, wallpaper);
                     surface.Canvas.Flush();
                     // The old image may still sit in a frame the compositor has not drawn yet: it is left to the
                     // finalizer rather than disposed here (a resize is rare).

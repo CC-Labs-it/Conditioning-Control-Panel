@@ -83,20 +83,6 @@ public sealed class FlashFinishTests
         finally { PrizeOwnership.IsGranted = was; }
     }
 
-    [Fact]
-    public Task Flash_card_paints_the_hero_plate_and_keeps_the_side_card_for_the_preview() => OnUi(() =>
-    {
-        var card = new FlashFeatureControl();
-        var host = new Window { Content = card };
-        try
-        {
-            host.Show();
-            Assert.IsType<ImageBrush>(card.FindControl<Border>("HeroArt")?.Background);
-            // WPF 7.4.5: the side card is the Live Preview frame on #06050D; the art brush is parked, never shown.
-            Assert.IsNotType<ImageBrush>(card.FindControl<Border>("SideArt")?.Background);
-        }
-        finally { host.Close(); }
-    });
     private sealed class Clock : TimeProvider
     {
         public long Now;

@@ -77,7 +77,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Dispatcher.UIThread.Post(ApplyFeatureArt);
 
         /// <summary>
-        /// The three vibe.png plates, mod override first. A null answer means neither the mod nor this
+        /// The vibe.png thumb of the video sync block, mod override first. A null answer means neither the mod nor this
         /// head has the picture; the authored bare surface then stands, which is what WPF's resolver
         /// falls back to as well.
         /// </summary>
@@ -86,13 +86,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var art = Helpers.ModArt.TryLoad("features/vibe.png");
             if (art == null) return;
 
-            HapticsHeroArt.Background = new ImageBrush(art)
-            {
-                Stretch = Stretch.UniformToFill,
-                AlignmentX = AlignmentX.Right,
-            };
-            // WPF 7.4.5: the side card hosts the Live Preview; its art brush is parked in Tag, never shown.
-            HapticsSideArt.Tag = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
             ImgVideoHapticSync.Source = art;
         }
 

@@ -33,6 +33,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private readonly TranslateTransform _sheenShift = new();
         private Border _sheenHost = null!;
         private AmbientFxCanvas _sparks = null!;
+        private Panel _fx = null!;
         private ITimer? _sheenClock;
         internal static TimeProvider SheenTime = TimeProvider.System;
         private int _sheenGeneration;
@@ -73,7 +74,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 },
             };
             _sparks = new AmbientFxCanvas { IsHitTestVisible = false };
-            var fx = new Panel
+            var fx = _fx = new Panel
             {
                 IsHitTestVisible = false, Margin = new Thickness(-bleed),
                 Children = { new Canvas { Margin = new Thickness(bleed), Children = { _sheenHost } }, _sparks },
@@ -86,6 +87,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
                 Children = { _trayFloor, _trayWellTop, _trayWellLeft, _trayWellFoot, track },
             };
+        }
+
+        /// <summary>The spark and sheen layer ends with the tray; stretch it over the big door beside it.</summary>
+        private void ReachBigDoor()
+        {
+            double bleed = NavStripMotion.SparkBleed, right = _bigHost.Children.Count > 0 ? _bigHost.Bounds.Width : 0;
+            _fx.Margin = new Thickness(-bleed, -bleed, -bleed - right, -bleed);
         }
 
         // ------------------------------------------------------------------ depth (wave 10)
@@ -133,12 +141,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             // pointer brings both back.
             PaintFace(p);
             bool hovered = p.Hovered || p.Pill.IsPointerOver;
-            double drop = NavStripRules.ShowsFace(active, hovered, p.Pressed)
+            double drop = p.Big || NavStripRules.ShowsFace(active, hovered, p.Pressed)
                 ? DepthLaw.ShadowFor(true, p.Pressed, active, hovered) : 0;
             p.Drop.Background = _pillDrop;
             p.Drop.IsVisible = drop > 0;
             p.Drop.Height = drop + 2;
-            p.Drop.Margin = new Thickness(NavStripRules.PillDropInset, 0, NavStripRules.PillDropInset, -drop);
+            double inset = p.Big ? 2 * NavStripRules.PillDropInset : NavStripRules.PillDropInset;
+            p.Drop.Margin = new Thickness(inset, 0, inset, -drop);
 
             double from = p.FaceShift.Y;
             p.FaceShift.Y = y;

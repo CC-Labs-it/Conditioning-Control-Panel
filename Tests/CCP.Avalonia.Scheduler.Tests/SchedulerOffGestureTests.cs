@@ -100,6 +100,9 @@ public sealed class SchedulerOffGestureTests
 
                     // Negative proof: the mounted row receives a real right-button press/release;
                     // disabled Scheduler stays off and the detail panel is selected instead.
+                    schedulerRow!.BringIntoView();   // the taller neon rows put it below the fold of a 900 px window
+                    host.UpdateLayout();
+                    global::Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                     RightClick(host, schedulerRow!);
                     Assert.False(activeService.Current.SchedulerEnabled);
                     Assert.False(enabled.IsChecked == true);

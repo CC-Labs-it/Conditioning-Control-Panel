@@ -170,6 +170,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ComboMindDrain.ToggleB += ComboMindDrain_ToggleB;
             CardMystery.Click += CardMystery_Click;
             MysteryRevealFace.PointerReleased += MysteryRevealFace_Click;
+            CardSessions.Click += (_, _) => Shell?.ShowTab("presets");
             CardVault.Click += CardVault_Click;
             CardDeeperEditor.Click += CardDeeperEditor_Click;
             LogoBrandFrame.PointerPressed += ImgLogo_MouseLeftButtonDown;

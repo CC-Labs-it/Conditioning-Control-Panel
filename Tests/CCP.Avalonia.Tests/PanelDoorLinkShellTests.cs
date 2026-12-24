@@ -274,7 +274,7 @@ public sealed class PanelDoorLinkShellTests
     });
 
     [Fact]
-    public Task HomeDropsTheDeeperEditorTileAndTheGiftPlateSpansItsSlot() => Shell(shell =>
+    public Task HomeDropsTheDeeperEditorTileAndTheGiftAndTheSessionsDoorShareItsColumn() => Shell(shell =>
     {
         shell.ShowTab("settings");
         Dispatcher.UIThread.RunJobs();
@@ -284,7 +284,7 @@ public sealed class PanelDoorLinkShellTests
         Assert.False(tile!.IsVisible);
         var host = dash.FindControl<Control>("MysteryFlipHost")!;
         Assert.Equal(1, Grid.GetRow(host));
-        Assert.Equal(2, Grid.GetRowSpan(host));
+        Assert.Equal(1, Grid.GetRowSpan(host));
         Assert.Equal(0, Grid.GetColumn(host));
         Assert.Equal(1, Grid.GetRow(dash.FindControl<Control>("MysteryBadge")!));
         var face = dash.FindControl<Border>("MysteryRevealFace")!;

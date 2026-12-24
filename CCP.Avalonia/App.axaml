@@ -31,6 +31,8 @@
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://CCP.Avalonia/Theme/InputMenus.axaml"/>
+    <!-- Only inside a rows:RoomyRows (Flash Images, owner 2026-12-24). -->
+    <StyleInclude Source="avares://CCP.Avalonia/Theme/RoomyRows.axaml"/>
     <!-- WPF Inputs.xaml implicit chrome; local/keyed themes retain precedence. -->
     <Style Selector="TextBox">
       <Setter Property="Theme" Value="{StaticResource InputTextBoxTheme}"/>

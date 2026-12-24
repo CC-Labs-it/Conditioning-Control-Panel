@@ -55,6 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CardBouncingText.Title = MLCard("Bouncing Text", "label_bouncing_text");
             CardBubblePop.Title = MLCard("Bubble Pop", "label_bubble_pop");
             CardLockCard.Title = MLCard("Lock Card", "label_lock_card");
+            CardSessions.Title = MLCard("Presets and sessions", "sd_page_title");
             CardVault.Title = MLCard("The Vault", "tab_exclusives");
             ComboVideoBubble.TitleA = MLCard("Mandatory Video", "section_mandatory_video");
             ComboVideoBubble.TitleB = MLCard("Bubble Count", "label_bubble_count");

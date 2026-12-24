@@ -59,16 +59,14 @@ public sealed class WorkingSetArtTests(ITestOutputHelper output)
                 Assert.Same(playArt[i], Art(play.FindControl<Border>(PlayPlates[i].Name)!));
             Report("return", shell, returnedRackArt, playArt);
 
-            // Each of the 12 rows shares ONE decode between its plate and resting chip.
-            Assert.Equal(24, rackArt.Length);
-            Assert.Equal(12, rackArt.Distinct().Count());
+            // The rack rows draw their signs and scenes and decode no picture (owner 2026-12-24).
+            Assert.Empty(rackArt);
             // Independent checks let one fail-proof mutation demonstrate all three caps.
             Assert.Multiple(
                 () =>
                 {
-                    Assert.All(rackArt, bitmap => Assert.Equal(256, bitmap.PixelSize.Width));
                     rack.RepaintModAwareChrome();
-                    Assert.All(RackArt(rack), bitmap => Assert.Equal(256, bitmap.PixelSize.Width));
+                    Assert.Empty(RackArt(rack));
                 },
                 () =>
                 {

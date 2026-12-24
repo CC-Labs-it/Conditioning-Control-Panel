@@ -7,6 +7,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using ConditioningControlPanel.Helpers;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Models;
 using Serilog;
 
@@ -78,11 +79,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _rangeEnd.ValueChanged += (_, e) => SliderRangeEnd_Changed(e.NewValue);
             foreach (var link in _links) link.IsCheckedChanged += (_, _) => Link_Changed();
             _canvas.SizeChanged += (_, _) => RedrawPreview();
+            SizeChanged += (_, e) => PlaceCurve(e.NewSize.Width);
 
             Loaded += (_, _) => RebindToCurrentSettings();
             Unloaded += (_, _) => Unhook();
 
             RebindToCurrentSettings();
+        }
+
+        /// <summary>The curve stands where other pages have their preview; a page too narrow for that shows it under the button.</summary>
+        private void PlaceCurve(double width)
+        {
+            var card = this.FindControl<Border>("CurveCard")!;
+            var place = width >= RoomyPage.PreviewFrom ? RoomyPage.Slot.Preview : RoomyPage.Slot.Title;
+            if (RoomyPage.GetPlace(card) == place) return;
+            RoomyPage.SetPlace(card, place);
+            card.Height = place == RoomyPage.Slot.Title ? 150 : double.NaN;
+            this.FindControl<RoomyPage>("Page")!.InvalidateMeasure();
         }
 
         /// <summary>Re-points the settings hook at the live instance and repaints from it.</summary>

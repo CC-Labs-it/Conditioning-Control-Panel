@@ -68,9 +68,13 @@ namespace ConditioningControlPanel.Services.Season
         /// <summary>Cap height ceiling: 6 to 24 px as the brief asks, wider edges carry deeper snow.</summary>
         public static float MaxHeightFor(float width) => Math.Clamp(8f + width * 0.065f, 8f, 32f);
 
-        public static SnowLedge Create(float x0, float x1, float y, float rh, int seed)
+        /// <summary>The free height above this edge, 0 = no limit. A pile keeps its shape and is cut flat at it, so it
+        /// never climbs over words that stand close above.</summary>
+        public float Room;
+
+        public static SnowLedge Create(float x0, float x1, float y, float rh, int seed, float room = 0)
         {
-            var l = new SnowLedge(seed) { X0 = x0, X1 = x1, Y = y, Rh = rh };
+            var l = new SnowLedge(seed) { X0 = x0, X1 = x1, Y = y, Rh = rh, Room = room };
             l.Shape(new Random(seed), fresh: true);
             return l;
         }
@@ -82,7 +86,8 @@ namespace ConditioningControlPanel.Services.Season
             float w = Width;
             _madeWidth = w;
             int n = CellsFor(w);
-            MaxH = MaxHeightFor(w);
+            float full = MaxHeightFor(w);
+            MaxH = Room > 0 ? Math.Min(full, Room) : full;
             if (fresh || H.Length == 0)
             {
                 N = n;
@@ -97,7 +102,7 @@ namespace ConditioningControlPanel.Services.Season
                 float top = 0;
                 for (int i = 0; i < n; i++) top = Math.Max(top, v[i]);
                 TBase = new float[n];
-                for (int i = 0; i < n; i++) TBase[i] = top <= 0 ? 0 : Math.Max(0, v[i]) / top * fill * side * 0.85f * MaxH;
+                for (int i = 0; i < n; i++) TBase[i] = top <= 0 ? 0 : Math.Min(MaxH, Math.Max(0, v[i]) / top * fill * side * 0.85f * full);
                 // coverage on arrival (owner 2026-12-01): about half the edges fully covered, a quarter half
                 // covered, a quarter bare or a light dusting; each then builds up toward its full cap at its own pace
                 double u = r.NextDouble();

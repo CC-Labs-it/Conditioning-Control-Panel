@@ -1,87 +1,52 @@
 <!-- PORTED from ConditioningControlPanel/Features/MindWipeFeatureControl.xaml (7.4.5, Readable Rows).
-     Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
+     Order, every x:Name and every loc key are preserved so the two diff
      directly. Deviations, all forced by real WPF/Avalonia differences:
 
        Style="{StaticResource X}"        -> Theme="{StaticResource X}"
        ToolTip="..."                     -> ToolTip.Tip="..."
        helpers:EmojiTextBlock            -> TextBlock
        Content="{loc:Str btn_x}"         -> a TextBlock child (Avalonia parses "_" as an access key)
-       ImageBrush x:Name HeroArtBrush/SideArtBrush -> named plate Borders HeroArt/SideArt painted by
-                                            ModArt.BindFeaturePlates (features/Mind_Wipers.png, mod override first)
        feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
-       feat:AdaptiveSideArt.CollapseBelow-> sideart:AdaptiveSideArt (Helpers/AdaptiveSideArt.cs), same threshold as WPF
+       feat:AdaptiveSideArt.CollapseBelow -> rows:RoomyPage, same 700 threshold as WPF
        LinearGradientBrush "0,1"/"0,0"   -> "0%,100%"/"0%,0%"
        <Slider> (unstyled)               -> Theme="{StaticResource PinkSlider}" (the WPF theme applies
                                             PinkSlider implicitly to every Slider: Resources/Theme/MainWindow.xaml:341)
        Checked/Unchecked/Click/...       -> wired in the constructor -->
-<UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
              rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.MindWipeFeatureControl">
 
-    <Grid>
-        <StackPanel Grid.IsSharedSizeScope="True">
-            <!-- HERO. The feature's blurb is the hero ToolTip; the enable checkbox lives in the pill. -->
-            <Border Height="72" CornerRadius="16" Margin="0,0,0,10"
-                    Background="{DynamicResource SurfaceBgBrush}"
-                    BorderBrush="{StaticResource SectionHueStudioBorderBrush}" BorderThickness="2"
-                    ToolTip.Tip="{loc:Str tooltip_random_mind_wipe_audio_effects_escalates_in_f}">
-                <Grid ClipToBounds="True">
-                    <Border x:Name="HeroArt" Width="240" HorizontalAlignment="Right" CornerRadius="0,16,16,0">
-                        <Border.OpacityMask>
-                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-                                <GradientStop Color="#00000000" Offset="0"/>
-                                <GradientStop Color="#E6000000" Offset="0.55"/>
-                            </LinearGradientBrush>
-                        </Border.OpacityMask>
-                    </Border>
+    <!-- Roomy page (owner 2026-12-24, the look of FlashFeatureControl): the options scroll on the left in two columns, a
+         quarter bigger; the on and off button and the preview stand still on the right. The root stays a Panel:
+         MainShellWindow.SessionFeatureLock.cs inserts the session-lock banner at index 0, a strip across the top. -->
+    <rows:RoomyPage Grid.IsSharedSizeScope="True">
 
-                    <StackPanel VerticalAlignment="Center" Margin="16,0,0,0">
-                        <fx:IconLabel Key="label_mind_wipe" TextElement.FontSize="17" TextElement.FontWeight="Bold" TextElement.Foreground="{StaticResource TextLightBrush}"/>
-                    </StackPanel>
+        <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="mindwipe" sessionLock:SessionLock.Owned="True"
+                            Content="{loc:StrBare label_mind_wipe}" ToolTip.Tip="{loc:Str tooltip_random_mind_wipe_audio_effects_escalates_in_f}"/>
 
-                    <Border HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"
-                            CornerRadius="9999" Padding="12,6"
-                            Background="#8C131320" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{loc:Str btn_enable}" FontSize="11.5" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <CheckBox x:Name="ChkEnable" sessionLock:SessionLock.Owned="True"
-                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-            </Border>
-
-            <Grid sideart:AdaptiveSideArt.CollapseBelow="700">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*" MaxWidth="780"/>
-                    <ColumnDefinition Width="2*"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0">
+        <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <rows:RoomyRows>
+                <StackPanel>
                     <!-- ONE dense controls card: the two dials, then the loop switch. -->
                     <Border Theme="{StaticResource SettingCardStyle}">
                         <Grid>
                             <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
                             <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
                                     Background="{StaticResource SectionHueStudioBrush}"/>
-                            <StackPanel Margin="16,8,16,8">
+                            <StackPanel Margin="14,6,12,8">
 
+                                <rows:RowColumns>
                                 <!-- Frequency -->
-                                <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_mind_wipe_frequency_1_180_per_hour}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_frequency}" Emblem="Often">
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_mind_wipe_frequency_1_180_per_hour}">
+                                    <rows:RowLabel Text="{loc:Str setting_frequency}" Emblem="Often">
                                         <rows:RowLabel.Value>
                                             <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
                                                 <Binding Path="Value" ElementName="SliderFreq"/>
@@ -89,37 +54,27 @@
                                             </MultiBinding>
                                         </rows:RowLabel.Value>
                                     </rows:RowLabel>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderFreq" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="180" Value="6"
-                                            VerticalAlignment="Center" Margin="10,0"/>
-                                    <rows:RowValue Grid.Column="2" x:Name="TxtFreq" Text="6" Unit="{loc:Str row_unit_an_hour}"/>
-                                </Grid>
+                                    <Slider x:Name="SliderFreq" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="180" Value="6"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtFreq" Text="6" Unit="{loc:Str row_unit_an_hour}"/>
+                                </rows:RowCell>
 
                                 <!-- Volume -->
-                                <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_volume_level_0_100}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_volume}" Emblem="Loud"/>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderVolume" Minimum="0" Maximum="100" Value="50"
-                                            VerticalAlignment="Center" Margin="10,0"/>
-                                    <rows:RowValue Grid.Column="2" x:Name="TxtVolume" Text="50%"/>
-                                </Grid>
-
-                                <Border Height="1" Margin="0,6" Background="{DynamicResource GlassBorderBrush}"/>
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_volume_level_0_100}">
+                                    <rows:RowLabel Text="{loc:Str setting_volume}" Emblem="Loud"/>
+                                    <Slider x:Name="SliderVolume" Minimum="0" Maximum="100" Value="50"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtVolume" Text="50%"/>
+                                </rows:RowCell>
 
                                 <!-- Loop in background -->
-                                <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_continuously_loop_a_single_track_instead_of_r}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:StrBare setting_loop_in_background}" Emblem="Loop"
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_continuously_loop_a_single_track_instead_of_r}">
+                                    <rows:RowLabel Text="{loc:StrBare setting_loop_in_background}" Emblem="Loop"
                                                    IsOn="{Binding #ChkLoop.IsChecked}"/>
-                                    <CheckBox Grid.Column="1" x:Name="ChkLoop"
+                                    <CheckBox x:Name="ChkLoop"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                                </Grid>
+                                </rows:RowCell>
+                                </rows:RowColumns>
 
                             </StackPanel>
                         </Grid>
@@ -133,8 +88,8 @@
                             <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
                             <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
                                     Background="{StaticResource SectionHueStudioBrush}"/>
-                            <StackPanel Margin="16,8,16,8">
-                                <Grid Height="34">
+                            <StackPanel Margin="14,6,12,8">
+                                <Grid MinHeight="34">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" MinWidth="120"/>
                                         <ColumnDefinition Width="*"/>
@@ -146,7 +101,7 @@
                                                HorizontalAlignment="Right" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" Margin="10,0,0,0"/>
                                 </Grid>
-                                <Grid Height="36">
+                                <Grid MinHeight="36">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
@@ -169,21 +124,17 @@
                         <fx:IconLabel Key="btn_test_now_2"/>
                     </Button>
                 </StackPanel>
+            </rows:RoomyRows>
+        </ScrollViewer>
 
-                <!-- SIDE ART -> LIVE PREVIEW (WPF 7.4.5, owner 2026-11-24): the card is a framed slice of a desktop
-                     where the effect plays with fake content (Controls/Preview/EffectPreview.cs). The mod art is still
-                     painted (ModArt), but into the plate parked in Tag, so nothing shows behind the preview; the card
-                     keeps its name, size and its AdaptiveSideArt collapse. -->
-                <Border Grid.Column="1" x:Name="SideArt" Margin="10,0,0,0" CornerRadius="14"
-                        BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                        Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
-                    <Border.Tag>
-                        <Border x:Name="SideArtPlate"/>
-                    </Border.Tag>
-                    <pv:EffectPreview Scene="mindwipe"/>
-                </Border>
-            </Grid>
+        <!-- LIVE PREVIEW: a small whole desktop where the effect plays with fake content. Gone under 700, as before. -->
+        <rows:RoomyPreview rows:RoomyPage.Place="Preview">
+            <Border x:Name="SideArt" CornerRadius="14"
+                    BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
+                    Background="#06050D">
+                <pv:EffectPreview Scene="mindwipe" WholeDesktop="True"/>
+            </Border>
+        </rows:RoomyPreview>
 
-        </StackPanel>
-    </Grid>
+    </rows:RoomyPage>
 </UserControl>

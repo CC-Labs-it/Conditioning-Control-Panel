@@ -81,6 +81,7 @@ public sealed class OpenPageRelabelTests
         var englishTips = strip.PillKeys.Select(k => ToolTip.GetTip(strip.PillFor(k)!)?.ToString()).ToArray();
         Assert.Contains(Loc.Get("nav_door_studio"), englishTitle);
         Assert.StartsWith(Loc.Get("nav_door_studio"), englishCrumb);
+        var opening = strip.CrumbFadeCompletion;   // the page's own fade, which may still run on a busy PC
 
         foreach (var lang in new[] { "de", "ja" })
         {
@@ -93,7 +94,7 @@ public sealed class OpenPageRelabelTests
             Assert.Contains(presetsLabel, shell.Title!);
             Assert.StartsWith(studioLabel, strip.CrumbText);
             Assert.Contains(presetsLabel, strip.CrumbText);
-            Assert.True(strip.CrumbFadeCompletion.IsCompleted, "Language relabel should not crossfade the crumb.");
+            Assert.True(ReferenceEquals(opening, strip.CrumbFadeCompletion), "Language relabel should not crossfade the crumb.");
 
             var relabeledPills = strip.PillKeys.Select(k => strip.Part(k)!.Label.Text).ToArray();
             var relabeledTips = strip.PillKeys.Select(k => ToolTip.GetTip(strip.PillFor(k)!)?.ToString()).ToArray();
@@ -289,10 +290,11 @@ public sealed class OpenPageRelabelTests
             host.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
 
-            var flashHero = flash.GetVisualDescendants().OfType<IconLabel>()
-                .First(l => l.Key == "section_flash_images");
-            var brainHero = brainDrain.GetVisualDescendants().OfType<TextBlock>()
-                .First(t => t.Text == Loc.Get("section_brain_drain"));
+            // Roomy pages (owner 2026-12-24): the title is the big button, which writes the bare words.
+            TextBlock Title(Control page, string key) => page.FindControl<CheckBox>("ChkEnable")!.GetVisualDescendants().OfType<TextBlock>()
+                .First(t => t.Text == IconText.Bare(Loc.Get(key)));
+            var flashHero = Title(flash, "section_flash_images");
+            var brainHero = Title(brainDrain, "section_brain_drain");
 
             foreach (var lang in new[] { "en", "de", "ja", "en", "de" })
             {
@@ -300,9 +302,8 @@ public sealed class OpenPageRelabelTests
                 Dispatcher.UIThread.RunJobs();
                 host.UpdateLayout();
 
-                Assert.Equal(IconText.Bare(Loc.Get("section_flash_images")), flashHero.Label.Text);
-                Assert.Contains(flashHero.Children, c => c is IconGlyph);
-                Assert.Equal(Loc.Get("section_brain_drain"), brainHero.Text);
+                Assert.Equal(IconText.Bare(Loc.Get("section_flash_images")), flashHero.Text);
+                Assert.Equal(IconText.Bare(Loc.Get("section_brain_drain")), brainHero.Text);
             }
         }
         finally

@@ -145,11 +145,11 @@ public sealed class SessionIoTests
         host.Show();
         try
         {
-            var size = Assert.IsType<Grid>(panel.FindControl<Slider>("SliderTargetSize")!.GetVisualParent());
-            var replay = Assert.IsType<Grid>(panel.FindControl<CheckBox>("ChkReplayFailedCheck")!.GetVisualParent());
-            var gaze = Assert.IsType<Grid>(panel.FindControl<CheckBox>("ChkVideoGazeClick")!.GetVisualParent());
+            var size = Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowCell>(panel.FindControl<Slider>("SliderTargetSize")!.GetVisualParent());
+            var replay = Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowCell>(panel.FindControl<CheckBox>("ChkReplayFailedCheck")!.GetVisualParent());
+            var gaze = Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowCell>(panel.FindControl<CheckBox>("ChkVideoGazeClick")!.GetVisualParent());
             var section = panel.FindControl<ConditioningControlPanel.Avalonia.Views.Features.OptionSection>("SectionMiniGame")!;
-            var rows = section.Rows;
+            var rows = Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowColumns>(Assert.Single(section.Rows)).Children;
             Assert.Contains(size, rows);
             var replayIndex = rows.IndexOf(replay);
             Assert.Equal(rows.IndexOf(size) + 1, replayIndex);
@@ -157,7 +157,7 @@ public sealed class SessionIoTests
             var outer = Assert.IsType<StackPanel>(section.GetVisualParent());
             var i = outer.Children.IndexOf(section);
             var gazeSection = Assert.IsType<ConditioningControlPanel.Avalonia.Views.Features.OptionSection>(outer.Children[i + 1]);
-            Assert.Contains(gaze, gazeSection.Rows);
+            Assert.Contains(gaze, Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowColumns>(gazeSection.Rows[0]).Children);
         }
         finally { host.Close(); }
         return Task.CompletedTask;

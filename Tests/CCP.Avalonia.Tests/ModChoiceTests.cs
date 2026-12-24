@@ -529,7 +529,7 @@ public sealed class ModChoiceTests
     {
         var dash = shell.FindControl<ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView>("SettingsTab")!;
         var cards = new[] { dash.CardFlash, dash.CardSubliminal, dash.CardBouncingText,
-            dash.CardBubblePop, dash.CardLockCard, dash.CardDeeperEditor, dash.CardMystery, dash.CardVault };
+            dash.CardBubblePop, dash.CardLockCard, dash.CardDeeperEditor, dash.CardSessions, dash.CardMystery, dash.CardVault };
         var pairs = new[] { dash.ComboVideoBubble, dash.ComboSpiralPink, dash.ComboMindDrain };
         var old = CoreModArt.OverridePathProvider;
         var scratch = Directory.CreateTempSubdirectory("ccp-home-art-");

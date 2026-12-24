@@ -146,6 +146,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 tab?.SyncAwarenessTabUi();
                 tab?.KeywordPanel?.SyncFromSettings();
             }),
+            // EMI's tutorial street: the map closes, and its notes and chimes stop.
+            new("tutorial-street", _ => Street.StreetSfx.Panic()),
             // Cancel pending browser audio work before zeroing toys (WPF AudioSyncService.cs:331;
             // MainWindow.xaml.cs:2066,2112). Otherwise decoding may finish after panic and resume haptics.
             new("audio-sync", _ => Platform.AudioSyncHost.Service?.StopSync()),

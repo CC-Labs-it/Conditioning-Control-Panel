@@ -202,7 +202,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
             return col < g.ColumnDefinitions.Count ? g.ColumnDefinitions[col].Width.IsStar : g.ColumnDefinitions.Count == 0;
         }
 
-        private static double LongestWord(TextBlock tb)
+        internal static double LongestWord(TextBlock tb)
         {
             double word = 0;
             var face = new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch);

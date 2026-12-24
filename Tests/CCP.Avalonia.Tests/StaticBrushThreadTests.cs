@@ -301,7 +301,7 @@ public sealed class StaticBrushThreadTests
             typeof(RemoteControlTabView), typeof(StudioTabView), typeof(EmiCodexWindow),
             typeof(BrowsingPainter), typeof(LauncherMediaDialog), typeof(MainShellWindow),
             typeof(FirstShowEffects));
-        Assert.Equal(83, collected.Brushes.Count);
+        Assert.Equal(81, collected.Brushes.Count);   // the Studio rack's two picture masks left with its pictures (2026-12-24)
         Assert.Empty(collected.Pens);
         Assert.Empty(collected.Drawings);
         RenderCollectedOnDispatcher(collected, () =>

@@ -33,29 +33,6 @@ public sealed class VideoFeatureLeftoverTests
     }
 
     [Fact]
-    public async Task The_hero_and_side_plates_carry_the_feature_art()
-    {
-        await AvaloniaTestDispatcher.RunAsync(() =>
-        {
-            EnsureApp();
-            var card = new VideoFeatureControl();
-            var owner = new Window { Content = card };
-            owner.Show();
-            try
-            {
-                var hero = Assert.IsType<ImageBrush>(card.FindControl<Border>("VideoHeroArt")!.Background);
-                Assert.NotNull(hero.Source);
-                Assert.Equal(0.9, hero.Opacity, 3);
-                Assert.Equal(AlignmentX.Right, hero.AlignmentX);
-                var side = Assert.IsType<ImageBrush>(card.FindControl<Border>("VideoSideArtPlate")!.Background);
-                Assert.NotNull(side.Source);
-            }
-            finally { owner.Close(); }
-            return Task.CompletedTask;
-        });
-    }
-
-    [Fact]
     public async Task A_Test_click_that_throws_tells_the_user()
     {
         await AvaloniaTestDispatcher.RunAsync(async () =>
@@ -79,54 +56,6 @@ public sealed class VideoFeatureLeftoverTests
                 await card.TestVideoRun;
             }
             finally { owner.Close(); CoreEngine.Video = old; }
-        });
-    }
-
-    [Fact]
-    public async Task VideoPlatesRepaintOnModSwitchAndUnsubscribe()
-    {
-        await AvaloniaTestDispatcher.RunAsync(() =>
-        {
-            EnsureApp();
-            LocalizationManager.Instance.SetLanguage("en");
-
-            int before = ModChangedCount();
-            var card = new VideoFeatureControl();
-            var window = new Window { Content = card, Width = 1100, Height = 780 };
-            window.Show();
-            Assert.Equal(before + 1, ModChangedCount());
-
-            var hero = Assert.IsType<ImageBrush>(card.FindControl<Border>("VideoHeroArt")!.Background);
-            var side = Assert.IsType<ImageBrush>(card.FindControl<Border>("VideoSideArtPlate")!.Background);
-            Assert.Equal(0.9, hero.Opacity);
-            Assert.Equal(AlignmentX.Right, hero.AlignmentX);
-            Assert.Equal(Stretch.UniformToFill, side.Stretch);
-            Assert.Equal(480, Width(hero)); // WPF hero decode cap
-            Assert.NotEqual(240, Height(hero));
-
-            var dir = Directory.CreateTempSubdirectory();
-            var png = Path.Combine(dir.FullName, "mod.png");
-            using (var bmp = new WriteableBitmap(new PixelSize(6, 3), new Vector(96, 96)))
-                bmp.Save(png);
-            var previous = CoreModArt.OverridePathProvider;
-            CoreModArt.OverridePathProvider = p => p == "features/mandatory_videos.png" ? png : null;
-            try
-            {
-                CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
-                Dispatcher.UIThread.RunJobs();
-                Assert.Equal(240, Height((ImageBrush)card.FindControl<Border>("VideoHeroArt")!.Background!));
-                Assert.Equal(400, Height((ImageBrush)card.FindControl<Border>("VideoSideArtPlate")!.Background!));
-
-                window.Content = null; // off screen: unsubscribed
-                Assert.Equal(before, ModChangedCount());
-            }
-            finally
-            {
-                CoreModArt.OverridePathProvider = previous;
-                window.Close();
-                dir.Delete(true);
-            }
-            return Task.CompletedTask;
         });
     }
 

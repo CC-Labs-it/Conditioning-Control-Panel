@@ -76,7 +76,8 @@ namespace ConditioningControlPanel.Services.UI
         /// <summary>
         /// The pill a tab key lights. A pill key lights itself; the permanent alias "lab" lights
         /// Eyes, where ShowTab lands it (declutter wave 2); pages that live inside a Play zone light
-        /// that zone (Graded Intake and Lockdown sit in Sessions, Blink Trainer in Eyes). Null when
+        /// that zone (Graded Intake and Lockdown sit in Sessions, Blink Trainer in Eyes); Haptics and
+        /// Scheduler &amp; Ramp are rows of the Effects Rack and light it. Null when
         /// no pill owns the page (Spiral Room).
         /// </summary>
         public static string? ActivePill(string? tab)
@@ -89,6 +90,8 @@ namespace ConditioningControlPanel.Services.UI
                 case "gradedintake":
                 case "lockdown": return "playsessions";
                 case "blinktrainer": return "playeyes";
+                case "haptics":
+                case "ramp": return "studio";
             }
             var section = NavSections.SectionForTab(key);
             return Pills(section).Any(p => p.Key == key) ? key : null;

@@ -37,7 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // The gold box's own rows (WPF SuperRows), then the Deck's looks: the card frame and the word behind the
             // card sit INSIDE DeckRows (WPF FlashFeatureControl.xaml:474-516), so they fold, dim and lock with them
             // (SuperRows.Apply(DeckRows, FlickerDeck), FlashFeatureControl.Deck.cs:40).
-            var deckRows = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Deck();
+            var deckRows = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Deck(cells: true);
             deckRows.Children.Add(new global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow { Slot = "card" });
             deckRows.Children.Add(new global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow { Slot = "behind" });
             SuperBoxMain.Body = deckRows;
@@ -88,9 +88,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
             LoadFromSettings();
 
-            // WPF 7.4.5: the side card hosts the Live Preview; its mod art brush is parked (Tag), never shown,
-            // so only the hero plate is painted here.
-            Helpers.ModArt.BindFeaturePlates(this, "features/flash.png", HeroArt, null);
         }
 
         // ---- settings instance tracking (WPF: SettingsHook + ISettingsRebindable) --------------

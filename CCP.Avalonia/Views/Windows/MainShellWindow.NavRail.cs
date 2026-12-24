@@ -13,6 +13,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
@@ -21,6 +22,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -123,10 +125,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Decode cap for a medallion: 64px native art in a 40px icon, 2x headroom (WPF :816).</summary>
         private const int NavDoorArtDecodeWidth = 128;
 
-        /// <summary>WPF ApplyDoorArt (:825): points the medallions at the active mod's art. The paths
-        /// (nav/door_*.png) are the mod compatibility surface. A null resolve leaves the authored
-        /// Source alone. Social's XAML placeholder (the Lobby picture under a shade) gives way to the
-        /// shipped or modded nav/door_social.png, and the shade goes with it.</summary>
+        /// <summary>How far a sign stays inside the medallion, clear of the coin's ring.</summary>
+        private const double NavSignInset = 5;
+
+        /// <summary>Every door wears its neon sign (owner, 2026-12-24). The paths nav/door_*.png stay the mod
+        /// compatibility surface: a mod someone made that ships one keeps its own picture on that door. Built-in mods
+        /// use the signs, whatever their packs carry. Runs again on a mod switch.</summary>
         internal void ApplyDoorArt()
         {
             try
@@ -135,16 +139,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     var img = Named<Image>("ImgDoor" + char.ToUpperInvariant(key[0]) + key.Substring(1));
                     if (img == null) continue;
-                    var art = Helpers.ModArt.TryLoad($"nav/door_{key}.png", NavDoorArtDecodeWidth);
+                    var art = OwnDoorPicture($"nav/door_{key}.png");
                     if (art != null) img.Source = art;
-                    else if (key == "social") img.Source = Helpers.ModArt.TryLoadBuiltIn("skills/hive_mind.png", NavDoorArtDecodeWidth);
-                    if (key == "social" && Named<Border>("ShadeDoorSocial") is { } shade) shade.IsVisible = art == null;
+                    WearDoorSign(img, key, art == null);
+                    if (key == "social" && Named<Border>("ShadeDoorSocial") is { } shade) shade.IsVisible = false;
                 }
                 var glow = AmbientFxCanvas.Env.GlowColor;
                 foreach (var row in _navSectionRows)
                     if (row.Label?.Effect is DropShadowEffect fx) fx.Color = glow;
             }
             catch (Exception ex) { Log.Warning(ex, "ApplyDoorArt failed; nav rail keeps its embedded medallions"); }
+        }
+
+        /// <summary>The picture a mod someone made carries for this door, else null.</summary>
+        private static Bitmap? OwnDoorPicture(string path)
+        {
+            if (CoreMods.ActiveModPackage is not { IsBuiltIn: false }) return null;
+            var art = Helpers.ModArt.TryLoad(path, out bool own, NavDoorArtDecodeWidth);
+            if (own) return art;
+            art?.Dispose();
+            return null;
+        }
+
+        /// <summary>The sign lies over the picture inside the medallion, so it takes the hover nudge and the hue wash.</summary>
+        private static void WearDoorSign(Image picture, string section, bool on)
+        {
+            picture.IsVisible = !on;
+            if (picture.Parent is not Panel well)
+            {
+                if (!on || picture.Parent is not Border medallion) return;
+                medallion.Child = null;
+                medallion.Child = well = new Panel { Children = { picture } };
+            }
+            var sign = well.Children.OfType<Features.NeonChip>().FirstOrDefault();
+            if (sign == null && on)
+                well.Children.Add(sign = new Features.NeonChip(Features.NeonTile.DoorSign(section), 52, 13, NavSignInset));
+            if (sign != null) sign.IsVisible = on;
         }
 
         /// <summary>WPF CacheNavSectionRows (:139): hue from the one table (NavStripTable.AccentRgb),
@@ -380,6 +410,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             PaintNavCoin(row);
         }
 
+        internal const double NavSnowRoom = 2.5;
+
         /// <summary>The opacity fade the halo and spur share, or none at Motion Off.</summary>
         private static Transitions? NavFade()
         {
@@ -406,6 +438,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
             // the spur, bar, fill, hover and focus ring are the row, not the coin: snow rests on the tile (SnowEdges.Plate)
             Views.Overlays.SnowEdges.SetPlate(row.Spur, true);
+            // the name of the door above ends a few pixels over this tile: its pile stops below the letters
+            if (row.Button.Name is not ("DoorHome" or "DoorSettings")) Views.Overlays.SnowEdges.SetRoom(row.Button, NavSnowRoom);
             kids.Insert(0, row.Spur);
             row.Tint = new Border { Tag = "navtint", Width = 52, Height = 52, CornerRadius = new CornerRadius(13), IsHitTestVisible = false };
             kids.Insert(row.Art is { } art ? kids.IndexOf(art) + 1 : kids.Count, row.Tint);

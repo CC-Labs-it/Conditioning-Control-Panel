@@ -180,3 +180,5 @@ Views/Controls/CounterSheetView.cs :: Data = Geometry.Parse("M 12,0 L 15.4,7.6 :
 Views/Windows/PromoCardWindow.YearOne.cs :: Data = Geometry.Parse("M 10,18 C 4,13 :: path: D6 art - Year One card wrapped-line heart artwork, not an icon slot (WPF PromoCardWindow.YearOne.cs)
 Views/Windows/PromoCardWindow.YearOne.cs :: Data = Geometry.Parse("M 3,0 L 27,0 :: path: D6 art - Year One card Prime pass ticket silhouette, not an icon slot (WPF PromoCardWindow.YearOne.cs)
 Views/Windows/PromoCardWindow.YearOne.cs :: Data = Geometry.Parse("M 10,4.5 L 11.6,8.2 :: path: D6 art - Year One card Prime pass ticket star emblem, not an icon slot (WPF PromoCardWindow.YearOne.cs)
+Views/Windows/Street/StreetStage.cs :: private static readonly Geometry Hand = Geometry.Parse( :: path: the tutorial street's pointing hand, a drawn figure that moves, not an icon
+Views/Windows/Street/StreetStage.cs :: private static readonly Geometry Knuckles = Geometry.Parse( :: path: the tutorial street's pointing hand, a drawn figure that moves, not an icon

@@ -112,6 +112,46 @@ public sealed class WinterRailGroundTests
     });
 
 
+    /// <summary>Seen in the 7.5.2 preview (24 Dec 2026): the pile on a door covered the lower half of the name above it.</summary>
+    [Fact]
+    public void Snow_on_a_door_never_reaches_the_name_above_it() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var s = CoreSettings.Current; (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.GentleVisuals) = (true, true, true, false);
+        WinterSeason.AllowAmbientLoopsProvider = () => true;
+        var win = new MainShellWindow { Width = 1100, Height = 1000 };
+        try
+        {
+            win.Show(); Dispatcher.UIThread.RunJobs();
+            var layer = win.FindControl<Grid>("RootGrid")!.Children.OfType<WinterLayer>().Single();
+            double now = 50; layer.Clock = () => now;
+            layer.Wake(show: true);
+            for (int i = 0; i < 60; i++) { now += 1 / 30.0; layer.Tick(1 / 30f); Dispatcher.UIThread.RunJobs(); }
+            var doors = Doors.Select(n => win.FindControl<Button>(n)).Where(d => d is { IsEffectivelyVisible: true }).Select(d => d!).ToArray();
+            float snow = 0; int near = 0;
+            foreach (var door in doors)
+            {
+                var ledge = layer.Ledges.Single(l => ReferenceEquals(l.Key, door));
+                ledge.Grow(10_000);
+                for (int i = 0; i < 400; i++) for (int c = 0; c < ledge.N; c++) ledge.Deposit(c, 3f);
+                float top = Enumerable.Range(0, ledge.N).Where(c => !float.IsNaN(ledge.G(c))).Min(c => ledge.Y + ledge.G(c) - ledge.H[c]);
+                snow = Math.Max(snow, ledge.H.Max());
+                foreach (var above in doors.Where(d => d != door))
+                {
+                    var name = above.GetVisualDescendants().OfType<TextBlock>().First(t => t.IsEffectivelyVisible && t.Text?.Length > 2);
+                    var words = SnowEdges.BoundsIn(name, layer);
+                    double letters = words.Bottom - (name.TextLayout.Height - name.TextLayout.Baseline);   // capitals end on the baseline
+                    if (letters > ledge.Y + ledge.Rh / 2 || ledge.Y - letters > 20) continue;
+                    near++;
+                    Assert.True(top >= letters, $"{door.Name}: snow up to {top:F1}, the letters of {name.Text} end at {letters:F1}");
+                }
+            }
+            Assert.True(near >= 5, "names above a door: " + near);
+            Assert.True(snow > 2, "the doors carry no snow");
+        }
+        finally { win.Close(); Dispatcher.UIThread.RunJobs(); }
+    });
+
     [Fact]
     public void A_lit_door_reads_its_tile_not_its_row_fill() => AvaloniaTestDispatcher.Run(() =>
     {

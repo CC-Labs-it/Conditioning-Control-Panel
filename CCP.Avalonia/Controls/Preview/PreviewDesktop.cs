@@ -48,6 +48,18 @@ namespace ConditioningControlPanel.Controls.Preview
             Taskbar(c, p, w, h);
         }
 
+        /// <summary>A landscape preview shows the WHOLE desktop, not a slice: both windows inside the screen.</summary>
+        public static void PaintWhole(SKCanvas c, float w, float h, bool wallpaper)
+        {
+            using var p = new SKPaint { IsAntialias = true };
+            if (wallpaper) Wallpaper(c, p, w, h);
+            float floor = h - TaskbarHeight;
+            Window(c, p, w * .19f, floor * .09f, w * .46f, floor * .60f, false, new[] { .52f, .74f, .44f, .62f }, .08f);
+            Window(c, p, w * .50f, floor * .36f, w * .45f, floor * .56f, true, new[] { .50f, .72f, .38f, .58f }, .08f);
+            Icons(c, p, floor);
+            Taskbar(c, p, w, h);
+        }
+
         private static void FittedWindow(SKCanvas c, SKPaint p, float floor, float x, float y, float w, float h, bool dark, float[] lines, float lineLeft)
         {
             float room = floor - 16 - y;

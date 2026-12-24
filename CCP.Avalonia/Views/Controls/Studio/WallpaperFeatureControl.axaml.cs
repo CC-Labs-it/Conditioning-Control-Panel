@@ -35,8 +35,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
     /// </summary>
     public partial class WallpaperFeatureControl : UserControl
     {
-        private const string FeatureArtPath = "features/wallpaper.png";
-
         private bool _isLoading = true;
         private bool _syncingInterval;
         private WallpaperMode _mode;
@@ -84,8 +82,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             _saveHint = this.FindControl<TextBlock>("TxtWpSaveHint")!;
             _btnSave = this.FindControl<Button>("BtnWpSave")!;
             _btnOpenSaved = this.FindControl<Button>("BtnWpOpenSaved")!;
-
-            ModArt.BindFeaturePlates(this, FeatureArtPath, this.FindControl<Border>("HeroArt"), null, 480);
 
             _enable.IsCheckedChanged += (_, _) => ChkEnable_Changed();
             _btnStatic.Click += (s, e) => _ = BtnWpMode_Click(s);

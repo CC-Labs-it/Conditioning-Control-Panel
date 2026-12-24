@@ -39,14 +39,7 @@ public sealed class StudioFeatureIconsTests
             shell.ShowTab("studio");
             Dispatcher.UIThread.RunJobs();
             var rack = shell.StudioRack!;
-            IconGlyph RowIcon(string key) => rack.GetVisualDescendants().OfType<RadioButton>()
-                .First(r => r.Tag as string == key).GetVisualDescendants().OfType<IconGlyph>().First();
-
-            Assert.Equal(IconKind.Heart, RowIcon("pinkfilter").Kind);
-            Assert.Equal(IconVariant.Filled, RowIcon("pinkfilter").Variant);
-            Assert.Equal(IconKind.Keyboard, RowIcon("lockcard").Kind);   // typing, not the premium padlock
-            Assert.Equal(IconBrand.Spiral, RowIcon("spiral").Brand);
-            Assert.Equal(IconKind.PhoneVibrate, RowIcon("haptics").Kind);
+            // The rows wear their neon signs instead (2026-12-24, StudioMenuTests); the detail header keeps the icon.
             // Every icon the rack and its hosted feature pages draw resolved to a Fluent icon, with no emoji fallback left.
             // The one there was, Flash's Hydra octopus (oracle table D4: "🐙 Hydra: keep"), went with the readable rows port
             // (lane R1 e328263a38, 2026-12-09): the Hydra row is now a rows:RowLabel with the Splits emblem, as WPF 7.4.5

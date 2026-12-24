@@ -67,10 +67,10 @@ public sealed class RequiredDisplayNameTests
                 var label = Assert.Single(view.GetVisualDescendants().OfType<RowLabel>(),
                     text => text.Text == Loc.Get("setting_video_replay_failed_check"));
                 Assert.True(label.IsEffectivelyVisible && label.Bounds.Width > 0 && label.Bounds.Height > 0);
-                var row = Assert.IsType<Grid>(toggle.Parent);
+                var row = Assert.IsType<RowCell>(toggle.Parent);
                 Assert.Same(row, label.Parent);
                 var size = view.FindControl<Slider>("SliderTargetSize")!;
-                var panel = Assert.IsType<StackPanel>(row.Parent);
+                var panel = Assert.IsType<RowColumns>(row.Parent);
                 Assert.Equal(panel.Children.IndexOf((Control)size.Parent!) + 1, panel.Children.IndexOf(row));
             }
             finally { host.Close(); }
