@@ -49,7 +49,7 @@ internal sealed partial class NeonTile
     {
         if (Chips.TryGetValue(key, out var cached)) return cached;
         const int side = 96;
-        var design = DashboardDesign(key) ?? StreetDesign(key) ?? RackDesign(key)
+        var design = DashboardDesign(key) ?? StreetDesign(key) ?? RackDesign(key) ?? RailDesign(key)
             ?? throw new ArgumentException($"No sign for {key}", nameof(key));
         var ink = SKRect.Empty;
         foreach (var (_, tubes) in design.Parts)
@@ -79,13 +79,16 @@ internal sealed class NeonChip : Border
     internal const double RestOpacity = .5;
     private static readonly IBrush PlateBrush = new ImmutableSolidColorBrush(Color.Parse("#FF130E22"));
     private readonly Face _face;
+    private readonly double _inset;
     private bool _lit = true;
 
     internal string Key { get; }
 
-    internal NeonChip(string key, double size, double round = 11)
+    /// <param name="inset">How far the sign stays inside the plate, for a plate whose edge wears a frame.</param>
+    internal NeonChip(string key, double size, double round = 11, double inset = 2)
     {
         Key = key;
+        _inset = inset;
         Width = Height = size;
         CornerRadius = new CornerRadius(round);
         Background = PlateBrush;
@@ -124,7 +127,7 @@ internal sealed class NeonChip : Border
                     },
                 }, null, box, round, round);
             using var fade = dc.PushOpacity(chip._lit ? 1 : RestOpacity);
-            dc.DrawImage(image, box.Deflate(2));
+            dc.DrawImage(image, box.Deflate(chip._inset));
         }
     }
 }

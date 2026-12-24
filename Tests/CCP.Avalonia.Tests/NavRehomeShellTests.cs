@@ -260,6 +260,7 @@ public sealed class NavRehomeShellTests
             using (var bmp = new WriteableBitmap(new PixelSize(6, 3), new Vector(96, 96)))
                 bmp.Save(png);
             var previous = CoreModArt.OverridePathProvider;
+            var previousMod = CoreMods.ActiveModPackageProvider;
             MainShellWindow? w = null;
             try
             {
@@ -268,14 +269,15 @@ public sealed class NavRehomeShellTests
                 w.Show();
                 Dispatcher.UIThread.RunJobs();
                 var play = w.Named<Image>("ImgDoorPlay")!;
-                Assert.Equal(play.Source!.Size.Width, play.Source.Size.Height); // the shipped square medallion
-                // The shipped Social door (Assets/nav/door_social.png, linked on both heads) replaces the
-                // placeholder and its shade, as WPF ApplyDoorArt resolves it at startup.
+                Assert.False(play.IsVisible); // the neon sign (owner, 2026-12-24; RailSignsTests)
                 Assert.False(w.Named<Border>("ShadeDoorSocial")!.IsVisible);
 
                 CoreModArt.OverridePathProvider = p => p is "nav/door_play.png" or "nav/door_social.png" ? png : null;
-                CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
+                var package = new ModPackage(new ModManifest(), null, false);
+                CoreMods.ActiveModPackageProvider = () => package;
+                CoreMods.RaiseModChanged(null, package);
                 Dispatcher.UIThread.RunJobs();
+                Assert.True(play.IsVisible);
                 Assert.Equal(new PixelSize(128, 64), ((Bitmap)play.Source!).PixelSize); // the mod's 2:1 art at the 128px cap
                 Assert.Equal(new PixelSize(128, 64), ((Bitmap)w.Named<Image>("ImgDoorSocial")!.Source!).PixelSize);
 
@@ -285,6 +287,7 @@ public sealed class NavRehomeShellTests
             finally
             {
                 CoreModArt.OverridePathProvider = previous;
+                CoreMods.ActiveModPackageProvider = previousMod;
                 w?.Close();
                 dir.Delete(true);
             }
