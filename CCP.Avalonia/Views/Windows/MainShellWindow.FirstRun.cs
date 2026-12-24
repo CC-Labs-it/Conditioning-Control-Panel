@@ -58,7 +58,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 OfferWhatMovedIfNeeded(freshInstall: fresh);
                 // WPF MainWindow.xaml.cs:620-621: the assets nudge, upgrades only when the library is still empty.
                 if (!fresh) OfferAssetsNudgeIfNeeded(freshInstall: false);
-                OfferNeonNudgeIfNeeded(freshInstall: fresh);
+                HookNeonIcons(freshInstall: fresh);
                 if (fresh)
                 {
                     // WPF MainWindow.xaml.cs:569-571: a HOLD, never a line; she does not talk over the wizard.

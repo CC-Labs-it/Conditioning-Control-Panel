@@ -1,15 +1,24 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Safety;
+using ConditioningControlPanel.Services.Startup;
+using ConditioningControlPanel.Services.UI;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
+/// <summary>The assets nudge's arrow card as a first-visit surface of its own: no other one opens while it is up.</summary>
+internal sealed class NeonNudgeCard(IReadOnlyList<AssetsNudgeStep> steps, Func<AssetsNudgeStep, Control?> resolve, bool arrowMoves)
+    : AssetsNudgeCard(steps, resolve, arrowMoves), IPassiveStartupSurface;
+
 /// <summary>The one-time hint about the neon icons (owner, 2026-12-24): after the update an arrow points at the Settings
-/// door, then at the switch. It wears the assets nudge's card and takes the same passive route, so it waits for What's
-/// New and for any other card, and becomes an Inbox row when something else owns the screen.</summary>
+/// door, then at the switch. It is what people see first in this version, so it waits for the panel to be on screen with
+/// nothing else over it (launcher, What's New, a session, another card) instead of going to the Inbox.</summary>
 public partial class MainShellWindow
 {
     internal const string NeonNudgeKey = "intro:neonicons";
@@ -23,37 +32,72 @@ public partial class MainShellWindow
     /// <summary>Test hosts show many shells on an upgraded profile; only the hint's own tests want the card.</summary>
     internal static bool NeonNudgeDisabled;
 
-    private AssetsNudgeCard? _neonNudgeCard;
-    internal AssetsNudgeCard? NeonNudgeCardOpen => _neonNudgeCard;
+    private NeonNudgeCard? _neonNudgeCard;
+    private DispatcherTimer? _neonNudgeWatch;
+    private long _neonNudgePanics;
 
-    internal void OfferNeonNudgeIfNeeded(bool freshInstall)
+    internal AssetsNudgeCard? NeonNudgeCardOpen => _neonNudgeCard;
+    internal bool NeonNudgeWaiting => _neonNudgeWatch != null;
+
+    /// <summary>Called once from the constructor.</summary>
+    internal void HookNeonIcons(bool freshInstall)
     {
-        try
-        {
-            if (NeonNudgeDisabled || CoreSettings.Service == null) return;
-            var s = CoreSettings.Current;
-            if (s.NeonIconsNudgeShown) return;
-            if (freshInstall) { SpendNeonNudge(); return; }   // never knew the pictures: nothing changed for them
-            if (!s.HasAcceptedAgeVerification || LockdownActive || s.StrictLockEnabled) return;
-            Platform.StartupLadder.PostOffer(NeonNudgeItem(), DispatcherPriority.Normal);
-        }
-        catch (Exception ex) { Log.Debug("Neon icons hint offer failed: {E}", ex.Message); }
+        if (CoreSettings.Service is not { } service) return;   // render / nav-check: no profile
+        service.CurrentReplaced += NeonIcons.Refresh;
+        Closed += (_, _) => { service.CurrentReplaced -= NeonIcons.Refresh; StopNeonNudgeWatch(); };
+        if (freshInstall) SetNeonNudgeShown(true);   // never knew the pictures: nothing changed for them
+        else WatchForNeonNudge();
     }
 
-    private static void SpendNeonNudge()
+    internal void WatchForNeonNudge()
     {
-        if (CoreSettings.Current.NeonIconsNudgeShown) return;
-        CoreSettings.Current.NeonIconsNudgeShown = true;
+        if (NeonNudgeDisabled || _neonNudgeWatch != null || CoreSettings.Service == null
+            || CoreSettings.Current.NeonIconsNudgeShown) return;
+        _neonNudgePanics = PanicAftermath.PanicCount;
+        _neonNudgeWatch = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, (_, _) => NeonNudgeTick());
+        _neonNudgeWatch.Start();
+    }
+
+    private void StopNeonNudgeWatch()
+    {
+        _neonNudgeWatch?.Stop();
+        _neonNudgeWatch = null;
+    }
+
+    internal void NeonNudgeTick()
+    {
+        if (_neonNudgeWatch == null) return;
+        // Nothing pops after a panic: the next launch offers it again.
+        if (CoreSettings.Current.NeonIconsNudgeShown || PanicAftermath.PanicCount != _neonNudgePanics) StopNeonNudgeWatch();
+        else if (NeonNudgeMayOpen())
+        {
+            StopNeonNudgeWatch();
+            StartupLadder.PresentOrInbox(NeonNudgeItem());
+        }
+    }
+
+    private bool NeonNudgeMayOpen() =>
+        IsVisible && !BuildingHiddenForBoot && WindowState != WindowState.Minimized
+        && CoreSettings.Current is { HasAcceptedAgeVerification: true, StrictLockEnabled: false } && !LockdownActive
+        && !StartupLadder.IsQuiet && !StartupLadder.PassiveWindowUp()
+        && _assetsNudgeCard == null && _exploreStep?.IsVisible != true && !Games.DressingRoomHost.IsOpen
+        && !OwnedWindows.OfType<WhatMovedCard>().Any(w => w.IsVisible);
+
+    private static void SetNeonNudgeShown(bool shown)
+    {
+        if (CoreSettings.Current.NeonIconsNudgeShown == shown) return;
+        CoreSettings.Current.NeonIconsNudgeShown = shown;
         CoreSettings.Save();
     }
 
-    private Services.Startup.InboxItem NeonNudgeItem() => new()
+    private InboxItem NeonNudgeItem() => new()
     {
         Key = NeonNudgeKey,
-        Glyph = "💡",
+        IconKey = "Lightbulb",
         Title = Loc.Get("neonnudge_title"),
         Summary = Loc.Get("neonnudge_door_text"),
         Open = ShowNeonNudge,
+        Dismiss = () => SetNeonNudgeShown(true),
     };
 
     internal void ShowNeonNudge()
@@ -62,14 +106,20 @@ public partial class MainShellWindow
         {
             if (LockdownActive || CoreSettings.Current.StrictLockEnabled) return;
             // The arrow needs the panel; the dressing room lies over it.
-            if (!IsVisible || Games.DressingRoomHost.IsOpen) { Platform.StartupLadder.Inbox.File(NeonNudgeItem()); return; }
-            SpendNeonNudge();
+            if (!IsVisible || Games.DressingRoomHost.IsOpen) { StartupLadder.Inbox.File(NeonNudgeItem()); return; }
+            SetNeonNudgeShown(true);
             _neonNudgeCard?.Close();
-            var card = new AssetsNudgeCard(NeonNudgeSteps, ResolveNeonNudgeTarget,
-                AssetsNudgePlan.ArrowMoves(CoreSettings.Current.MotionLevel, Platform.UiMotionPreference.AnimationsEnabled))
+            var card = new NeonNudgeCard(NeonNudgeSteps, ResolveNeonNudgeTarget,
+                AssetsNudgePlan.ArrowMoves(CoreSettings.Current.MotionLevel, UiMotionPreference.AnimationsEnabled))
             { Title = Loc.Get("neonnudge_title") };
             void StepAside() => LeaveNeonNudge(card);
             Games.DressingRoomHost.Opened += StepAside;
+            card.WentHidden += () =>   // to the tray, back to the launcher, under the shop sheet: not read yet
+            {
+                card.Close();
+                SetNeonNudgeShown(false);
+                WatchForNeonNudge();
+            };
             card.Closed += (_, _) =>
             {
                 Games.DressingRoomHost.Opened -= StepAside;
@@ -91,21 +141,35 @@ public partial class MainShellWindow
         return AppSettingsPage?.SectionGeneral.FindControl<Control>("ChkNeonIcons");
     }
 
-    /// <summary>Opening Settings is what the first card asks for, so it moves on to the switch. Any other page ends the
-    /// hint; left on the first card, it waits in the Inbox.</summary>
+    /// <summary>Opening Settings is what the first card asks for, so it moves on to the switch. A link to one section
+    /// (Sign in, a search hit) is another errand, and so is any other page: the hint leaves, and waits in the Inbox when
+    /// the switch was not shown yet.</summary>
     private void NeonNudgePageChanged(string tab)
     {
         if (_neonNudgeCard is not { } card) return;
-        bool onSettings = TabPanels[tab] == TabPanels["appsettings"];
-        if (!onSettings) LeaveNeonNudge(card);
-        else if (card.Index == 0)
-            Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_neonNudgeCard, card) && card.Index == 0) card.Advance(); });
+        if (TabPanels[tab] != TabPanels["appsettings"]) { LeaveNeonNudge(card); return; }
+        if (card.Index != 0) return;
+        int asked = AppSettingsPage?.FocusRequests ?? 0;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(_neonNudgeCard, card) || card.Index != 0) return;
+            if (AppSettingsPage?.FocusRequests == asked) card.Advance();
+            else LeaveNeonNudge(card);
+        });
     }
 
     private void LeaveNeonNudge(AssetsNudgeCard card)
     {
         bool unread = card.Index == 0;
         card.Close();
-        if (unread) Platform.StartupLadder.Inbox.File(NeonNudgeItem());
+        if (unread) StartupLadder.Inbox.File(NeonNudgeItem());
+    }
+
+    /// <summary>Panic takes both arrow cards down; one that was not read waits in the Inbox.</summary>
+    internal void CloseArrowCardsForPanic()
+    {
+        StopNeonNudgeWatch();
+        if (_neonNudgeCard is { } neon) LeaveNeonNudge(neon);
+        if (_assetsNudgeCard is { } assets) LeaveAssetsNudge(assets);
     }
 }

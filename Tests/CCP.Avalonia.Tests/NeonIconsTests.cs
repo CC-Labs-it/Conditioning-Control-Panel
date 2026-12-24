@@ -120,8 +120,7 @@ public class NeonIconsTests
     {
         shell.ShowTab("settings");
         Settle(shell);
-        shell.OfferNeonNudgeIfNeeded(freshInstall: false);
-        Settle(shell);
+        Offer(shell);
         var card = shell.NeonNudgeCardOpen!;
         Assert.True(card.IsVisible);
         Assert.True(CoreSettings.Current.NeonIconsNudgeShown);
@@ -147,9 +146,94 @@ public class NeonIconsTests
         Assert.Null(shell.NeonNudgeCardOpen);
         Assert.False(StartupLadder.Inbox.Contains(MainShellWindow.NeonNudgeKey));
 
-        shell.OfferNeonNudgeIfNeeded(freshInstall: false);   // once per profile
+        shell.WatchForNeonNudge();   // once per profile
+        Assert.False(shell.NeonNudgeWaiting);
+    });
+
+    [Fact]
+    public Task BehindTheLauncherItWaitsForThePanel() => Shell(shell =>
+    {
+        StartupLadder.Hold();
+        Offer(shell);
+        Assert.Null(shell.NeonNudgeCardOpen);
+        Assert.False(StartupLadder.Inbox.Contains(MainShellWindow.NeonNudgeKey));   // an arrow, not an Inbox row
+        Assert.True(shell.NeonNudgeWaiting);
+        StartupLadder.Release();
+        Offer(shell);
+        Assert.NotNull(shell.NeonNudgeCardOpen);
+        Assert.False(shell.NeonNudgeWaiting);
+    });
+
+    [Fact]
+    public Task HiddenWithThePanelOrUnderTheShopSheetItComesBackWhole() => Shell(shell =>
+    {
+        void Later() => ((StartupLadder.TestClock)StartupLadder.Time).Advance(TimeSpan.FromSeconds(30));
+        Offer(shell);
+        var first = shell.NeonNudgeCardOpen!;
+        shell.Hide();   // to the tray
         Settle(shell);
         Assert.Null(shell.NeonNudgeCardOpen);
+        Assert.False(CoreSettings.Current.NeonIconsNudgeShown);
+        Later();
+        Offer(shell);
+        Assert.Null(shell.NeonNudgeCardOpen);   // nothing to point at yet
+        shell.Show();
+        Settle(shell);
+        Offer(shell);
+        var second = shell.NeonNudgeCardOpen!;
+        Assert.NotSame(first, second);
+        AssertPointsAt(shell, second, shell.Named<Button>("DoorSettings")!);
+
+        second.Hide();   // what the shop sheet does to it
+        Settle(shell);
+        Assert.Null(shell.NeonNudgeCardOpen);
+        Later();
+        Offer(shell);
+        Assert.Same(shell, shell.NeonNudgeCardOpen!.Owner);
+        AssertPointsAt(shell, shell.NeonNudgeCardOpen!, shell.Named<Button>("DoorSettings")!);
+    });
+
+    [Fact]
+    public Task ALinkToAnotherSettingsSectionIsLeftAlone() => Shell(shell =>
+    {
+        Offer(shell);
+        shell.OpenAppSettingsSection("account");
+        Settle(shell);
+        Assert.Null(shell.NeonNudgeCardOpen);
+        Assert.True(StartupLadder.Inbox.Contains(MainShellWindow.NeonNudgeKey));
+        Assert.Equal(1, shell.AppSettingsPage!.FocusRequests);   // nobody scrolled away from what was asked for
+    });
+
+    [Fact]
+    public Task PanicTakesTheHintDownAndNothingPopsAfterIt() => Shell(shell =>
+    {
+        Offer(shell);
+        PanicSurfaces.All.Single(x => x.Id == "arrow-cards").Stop(shell);
+        Settle(shell);
+        Assert.Null(shell.NeonNudgeCardOpen);
+        Assert.True(StartupLadder.Inbox.Contains(MainShellWindow.NeonNudgeKey));
+
+        CoreSettings.Current.NeonIconsNudgeShown = false;
+        shell.WatchForNeonNudge();
+        Assert.True(shell.NeonNudgeWaiting);
+        PanicSurfaces.All.Single(x => x.Id == "arrow-cards").Stop(shell);
+        Assert.False(shell.NeonNudgeWaiting);
+    });
+
+    [Fact]
+    public Task RestoredSettingsMoveTheTilesAndTheSwitchTogether() => Shell(shell =>
+    {
+        shell.ShowTab("settings");
+        Settle(shell);
+        NeonIcons.Set(false);
+        Settle(shell);
+        Assert.Equal(0, Signs(shell));
+        var backup = JsonConvert.DeserializeObject<AppSettings>(JsonConvert.SerializeObject(CoreSettings.Current))!;
+        backup.NeonIconsOnDefault = true;   // a backup from before the switch has no such line: the default
+        CoreSettings.Service!.RestoreFrom(backup);
+        Settle(shell);
+        Assert.Equal(11, Signs(shell));
+        Assert.True(Switch(shell).IsChecked);
     });
 
     [Fact]
@@ -178,14 +262,14 @@ public class NeonIconsTests
     public Task FreshInstallsAndStrictLockNeverSeeIt() => Shell(shell =>
     {
         CoreSettings.Current.StrictLockEnabled = true;
-        shell.OfferNeonNudgeIfNeeded(freshInstall: false);
+        Offer(shell);
         shell.ShowNeonNudge();
         Settle(shell);
         Assert.Null(shell.NeonNudgeCardOpen);
         Assert.False(CoreSettings.Current.NeonIconsNudgeShown);   // owed until Strict Lock is off
         CoreSettings.Current.StrictLockEnabled = false;
-        shell.OfferNeonNudgeIfNeeded(freshInstall: true);
-        Settle(shell);
+        shell.HookNeonIcons(freshInstall: true);
+        Offer(shell);
         Assert.Null(shell.NeonNudgeCardOpen);
         Assert.True(CoreSettings.Current.NeonIconsNudgeShown);
     });
@@ -195,12 +279,10 @@ public class NeonIconsTests
     {
         shell.ShowAssetsNudge();
         Settle(shell);
-        shell.OfferNeonNudgeIfNeeded(freshInstall: false);
-        Settle(shell);
+        Offer(shell);
         Assert.Null(shell.NeonNudgeCardOpen);
         shell.AssetsNudgeCardOpen!.Close();
-        ((StartupLadder.TestClock)StartupLadder.Time).Advance(TimeSpan.FromSeconds(30));
-        Settle(shell);
+        Offer(shell);
         Assert.NotNull(shell.NeonNudgeCardOpen);
     });
 
@@ -219,6 +301,14 @@ public class NeonIconsTests
     });
 
     // ------------------------------------------------------------------ helpers
+
+    /// <summary>The once-a-second look for a free moment, asked now.</summary>
+    private static void Offer(MainShellWindow shell)
+    {
+        shell.WatchForNeonNudge();
+        shell.NeonNudgeTick();
+        Settle(shell);
+    }
 
     private static int Signs(MainShellWindow shell) => shell.TabRoot("settings")!.GetVisualDescendants()
         .OfType<NeonTile>().Select(x => x.Key).Distinct().Count();

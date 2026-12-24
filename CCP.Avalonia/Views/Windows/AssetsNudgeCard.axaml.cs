@@ -62,7 +62,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// app; it is placed beside the target, never over it, so the control stays clickable. Next
     /// moves on, Skip (or the last Next) closes it. Replay lives in Help.
     /// </summary>
-    public partial class AssetsNudgeCard : Window, Services.Startup.IPassiveStartupSurface
+    public partial class AssetsNudgeCard : Window
     {
         private readonly IReadOnlyList<AssetsNudgeStep> _steps;
         private readonly Func<AssetsNudgeStep, Control?> _resolve;
@@ -70,6 +70,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private int _index;
         private Control? _target;
         private Window? _followed;
+        private bool _closed;
         private BeatLoop? _bob;
 
         private readonly Path _arrowUp, _arrowDown;
@@ -98,7 +99,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // the card closes with it.
             AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Escape) Close(); }, RoutingStrategies.Tunnel);
             Opened += (_, _) => { Follow(Owner as Window); ShowStep(0); };
-            Closed += (_, _) => { Follow(null); StopBob(); };
+            Closed += (_, _) => { _closed = true; Follow(null); StopBob(); };
+        }
+
+        /// <summary>The card went off screen without being closed: the panel was hidden, or the shop sheet put it away.
+        /// It would come back without its owner, so the host closes it and offers it again.</summary>
+        internal event Action? WentHidden;
+
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+        {
+            base.OnPropertyChanged(change);
+            if (change.Property == IsVisibleProperty && !IsVisible)
+                Dispatcher.UIThread.Post(() => { if (!_closed) WentHidden?.Invoke(); });
         }
 
         // The panel is moved or maximised right after launch, and an owned window does not travel with it.

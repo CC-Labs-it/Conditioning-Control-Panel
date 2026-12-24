@@ -76,6 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("look-bake", _ => Platform.Avatar3dLookBaker.StopForPanic(), () => Platform.Avatar3dLookBaker.Baking != null),
             new("upgrade-intro", MainShellWindow.StopUpgradeIntroForPanic),
             new("deeper-nudge", MainShellWindow.StopVideoEnhanceNudgeForPanic),
+            new("arrow-cards", sh => sh?.CloseArrowCardsForPanic()),   // stricter than WPF: they never hold the keyboard, so Escape does not reach them
             new("online-licence", MainShellWindow.CloseOnlineLicenceCardForPanic),   // stricter, as upgrade-intro: closes unseen, owed next launch
             new("home-profile-notice", _ => { Platform.StartupLadder.CancelModal("home-profile-notice"); Platform.AppUpdater.HomeProfileDialog?.Close(); }),   // stricter than WPF; a queued one stays owed
             new("first-show", _ => WelcomeShow.FirstShowService.Stop()),   // WPF MainWindow.xaml.cs:1553, before CancelPendingAi

@@ -7,7 +7,7 @@ namespace ConditioningControlPanel.Services.UI;
 /// the neon signs. Every other mod opens on its own pictures; switching the signs on there lasts until the mod changes.</summary>
 public static class NeonIcons
 {
-    /// <summary>The switch moved or the mod changed. May be raised off the UI thread.</summary>
+    /// <summary>The switch moved, the mod changed or the settings were replaced. May be raised off the UI thread.</summary>
     public static event Action? Changed;
 
     static NeonIcons() => CoreMods.ModChanged += (_, _) => Changed?.Invoke();
@@ -28,6 +28,9 @@ public static class NeonIcons
         CoreSettings.Save();
         Changed?.Invoke();
     }
+
+    /// <summary>Another settings object took over (a cloud restore, a reset): the tiles and the switch read it again.</summary>
+    public static void Refresh() => Changed?.Invoke();
 
     private static bool IsDefault(string modId) =>
         string.Equals(modId, BuiltInMods.CCPDefaultId, StringComparison.OrdinalIgnoreCase);
