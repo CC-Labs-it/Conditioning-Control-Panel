@@ -31,36 +31,9 @@
          strip across the top. All of it is Controls/Rows/RowColumns.cs + Theme/RoomyRows.axaml. -->
     <rows:RoomyPage Grid.IsSharedSizeScope="True">
 
-        <!-- HERO: title, one-line pitch, and the master enable as a pill. -->
-        <rows:RoomyRows rows:RoomyPage.Place="Title">
-        <Border MinHeight="62" CornerRadius="13" Background="{DynamicResource SurfaceBgBrush}"
-                BorderBrush="{StaticResource SectionHueStudioBorderBrush}" BorderThickness="1.6">
-            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
-                <Border x:Name="HeroArt" Grid.ColumnSpan="2" Grid.RowSpan="2" CornerRadius="0,13,13,0" Width="180" HorizontalAlignment="Right"
-                        Background="{StaticResource SectionHueStudioWashBrush}">
-                    <Border.OpacityMask>
-                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-                            <GradientStop Color="#00000000" Offset="0"/>
-                            <GradientStop Color="#E6000000" Offset="0.55"/>
-                        </LinearGradientBrush>
-                    </Border.OpacityMask>
-                </Border>
-                <!-- The name has the whole line, so a long one never runs into the switch. -->
-                <fx:IconLabel Grid.ColumnSpan="2" Key="section_flash_images" Margin="14,9,12,0" TextElement.FontSize="17" TextElement.FontWeight="Bold" TextElement.Foreground="{StaticResource TextLightBrush}"/>
-                <TextBlock Text="{loc:Str tooltip_flash_enable}" FontSize="11.5" TextWrapping="Wrap"
-                           Foreground="{StaticResource TextMutedBrush}" Margin="14,0,8,9" Grid.Row="1" VerticalAlignment="Center"/>
-                <Border Grid.Column="1" Grid.Row="1" VerticalAlignment="Center" Margin="0,2,10,9" CornerRadius="99"
-                        Background="#C4131320" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="12,4,7,4">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{loc:Str btn_enable}" FontSize="11.5" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <CheckBox x:Name="ChkEnable" sessionLock:SessionLock.Owned="True"
-                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Border>
-            </Grid>
-        </Border>
-        </rows:RoomyRows>
+        <!-- One big on and off button: dimmed and still while off, lit with the feature's scene while on. -->
+        <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="flash" sessionLock:SessionLock.Owned="True"
+                            Content="{loc:Str section_flash_images}" ToolTip.Tip="{loc:Str tooltip_flash_enable}"/>
 
         <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

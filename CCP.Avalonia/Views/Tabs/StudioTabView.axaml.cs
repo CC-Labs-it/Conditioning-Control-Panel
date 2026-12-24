@@ -83,19 +83,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             public string Key = string.Empty;
             public IconEntry Icon;
 
-            /// <summary>
-            /// Filename under <c>Resources/features/</c> for this module's feature art, or null
-            /// for the three modules that have never had any (Visuals, Scheduler, Ramp).
-            /// <para>ponytail: both halves of the lookup work now - the csproj links
-            /// <c>Assets/features/*.png</c> as <c>avares://CCP.Avalonia/Resources/features/</c>,
-            /// and <c>Helpers.ModArt.TryLoad</c> picks a mod's override over it. Nothing decodes
-            /// art here only because there is nowhere to put it (see <c>RefreshRackArt</c>). The
-            /// column is kept verbatim (case and all - the on-disk names really are mixed) because
-            /// it is what decides which rows get the 56px active TILE and which keep the plain
-            /// strip, and it is what <c>RefreshRackArt</c> will read.</para>
-            /// </summary>
-            public string? Art;
-
             /// <summary>English fallback fed to <c>MainWindow.ModAwareLabel</c>.</summary>
             public string English = string.Empty;
             public string LocKey = string.Empty;
@@ -150,22 +137,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             /// checked one AND it has a tile (<see cref="Tile"/> takes over).</summary>
             public Grid? Strip;
 
-            /// <summary>The checked visual for a module with feature art: a 56px full-bleed tile.
-            /// Null for the three art-less modules, whose checked state is the strip as before.
-            /// Both states are built once and swapped by IsVisible — see
-            /// <see cref="ApplyRowState"/>.</summary>
+            /// <summary>The checked visual: a 56px full-bleed tile with the module's scene in it. Both states are
+            /// built once and swapped by IsVisible, see <see cref="ApplyRowState"/>.</summary>
             public Grid? Tile;
             public TextBlock? TileLabel;
             public Ellipse? TileDot;
 
-            /// <summary>The tile's art layer, empty until <see cref="RefreshRackArt"/> resolves this
-            /// module's plate, then an ImageBrush of it. Null for the three art-less modules.</summary>
-            public Border? Plate;
-
-            /// <summary>True once the plate holds this module's art. WPF builds the tile only when
-            /// the art decodes (StudioTabView.xaml.cs:944-947), so until then, and for good when it
-            /// never does, the checked row stays the strip.</summary>
-            public bool TileArt;
+            /// <summary>The tile's moving scene, dim and still while the feature is off.</summary>
+            public Features.FeatureScene? Scene;
 
             /// <summary>The module's neon sign, on the resting strip and on the tile. Lit while the
             /// module is on (<see cref="RefreshDots"/>), and the same on every mod.</summary>
@@ -319,59 +298,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private bool _artLoaded;
         private bool _artEverLoaded;
 
-        /// <summary>Test seam: stands in for the rack's feature-art decode (a null answer = the art
-        /// would not load). Null in the app.</summary>
-        internal static Func<string, Bitmap?>? RackArtLoader;
-
-        // WPF StudioTabView.xaml.cs:204/:361/:760 decode at 256px.
-        private static Bitmap? DefaultRackArt(string name) => ModArt.TryLoad(name, 256);
         internal bool ArtLoaded => _artLoaded;
 
         private void EnsureRackArt()
         {
             if (_artLoaded) return;
-            RefreshRackArt();
             ApplyDoorIcon();
             _artLoaded = _artEverLoaded = true;
-        }
-
-        /// <summary>
-        /// Re-resolves every row's feature art and writes it into the brushes the rows are already
-        /// painted with. A null resolve KEEPS the current art: "the new mod ships no override and
-        /// the embedded file failed to decode this time" must cost nothing, and blanking the row
-        /// would turn a transient decode failure into a permanently empty rack.
-        /// <para>Only the checked row's plate wears mod art. The small chip is the module's neon sign
-        /// on every mod (owner, 2026-12-24: the painted thumbnails could not be read at that size).</para>
-        /// </summary>
-        private void RefreshRackArt()
-        {
-            foreach (var e in _entries)
-            {
-                if (e.Art == null) continue;                 // art-less module: nothing to resolve
-
-                Bitmap? bmp;
-                try { bmp = (RackArtLoader ?? DefaultRackArt)("features/" + e.Art); }
-                catch (Exception ex)
-                {
-                    Log.Debug(ex, "[Studio] feature art {Art} would not load", e.Art);
-                    continue;
-                }
-                if (bmp == null) continue;                   // keep what is already painted
-
-                // UniformToFill + right alignment: the tile is 56px tall and much wider, and the
-                // fade mask eats the left edge, so the interesting half of a feature plate is the
-                // right one.
-                if (e.Plate != null)
-                {
-                    e.Plate.Background = new ImageBrush(bmp)
-                    {
-                        Stretch = Stretch.UniformToFill,
-                        AlignmentX = AlignmentX.Right,
-                    };
-                    // The tile exists from here on, as WPF's does once its art decoded.
-                    if (!e.TileArt) { e.TileArt = true; ApplyRowState(e); }
-                }
-            }
         }
 
         /// <summary>
@@ -477,21 +410,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void BuildRack()
         {
             _layout.Add("st4_studio_group_effects");
-            Add("flash", I(IconKind.Flash), "flash.png", "Flash Images", "section_flash_images", HostFlash, PanelFlash, "Flash",
+            Add("flash", I(IconKind.Flash), "Flash Images", "section_flash_images", HostFlash, PanelFlash, "Flash",
                 () => CoreSettings.Current.FlashEnabled);
-            Add("video", I(IconKind.Video), "mandatory_videos.png", "Mandatory Video", "section_mandatory_video", HostVideo, PanelVideo, "Video",
+            Add("video", I(IconKind.Video), "Mandatory Video", "section_mandatory_video", HostVideo, PanelVideo, "Video",
                 () => CoreSettings.Current.MandatoryVideosEnabled);
-            Add("subliminal", I(IconKind.Comment), "subliminal.png", "Subliminals", "section_subliminals_2", HostSubliminal, PanelSubliminal, "Subliminal",
+            Add("subliminal", I(IconKind.Comment), "Subliminals", "section_subliminals_2", HostSubliminal, PanelSubliminal, "Subliminal",
                 () => CoreSettings.Current.SubliminalEnabled);
-            Add("spiral", new IconEntry(IconKind.Circle, IconVariant.Regular, null, IconBrand.Spiral), "spiral_overlay.png", "Spiral Overlay", "label_spiral_overlay", HostSpiral, PanelSpiral, "Spiral",
+            Add("spiral", new IconEntry(IconKind.Circle, IconVariant.Regular, null, IconBrand.Spiral), "Spiral Overlay", "label_spiral_overlay", HostSpiral, PanelSpiral, "Spiral",
                 () => CoreSettings.Current.SpiralEnabled);
-            Add("pinkfilter", new IconEntry(IconKind.Heart, IconVariant.Filled, IconBrushes.Heart), "Pink_filter.png", "Pink Filter", "label_pink_filter", HostPinkFilter, PanelPinkFilter, "PinkFilter",
+            Add("pinkfilter", new IconEntry(IconKind.Heart, IconVariant.Filled, IconBrushes.Heart), "Pink Filter", "label_pink_filter", HostPinkFilter, PanelPinkFilter, "PinkFilter",
                 () => CoreSettings.Current.PinkFilterEnabled);
             // WPF StudioTabView.xaml.cs:502-513. Listed when this head opens the door (App.axaml.cs seeds
             // WallpaperDoorAvailableProvider true since lane h5, 2026-12-09; an unset provider counts as closed here).
             // OFF-ONLY on right-click: with Run with CCP on, switching it on would put a wallpaper up at once.
             if (ConditioningControlPanel.Services.SettingsPaletteIndex.WallpaperDoorAvailableProvider?.Invoke() == true)
-                Add("wallpaper", I(IconKind.Image), "wallpaper.png", "Wallpaper", "set2_section_wallpaper", HostWallpaper, PanelWallpaper, null,
+                Add("wallpaper", I(IconKind.Image), "Wallpaper", "set2_section_wallpaper", HostWallpaper, PanelWallpaper, null,
                     () => CoreSettings.Current.CollageWallpaperEnabled,
                     toggle: () =>
                     {
@@ -502,24 +435,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     });
             // Visuals has no single master toggle - the dashboard card is deliberately neutral too.
             // A dot that cannot be wired honestly is omitted, and with it the right-click gesture.
-            Add("visuals", I(IconKind.Eye), null, "Visuals", "section_visuals", HostVisuals, PanelVisuals, "Visuals", null);
+            Add("visuals", I(IconKind.Eye), "Visuals", "section_visuals", HostVisuals, PanelVisuals, "Visuals", null);
 
             _layout.Add("st4_studio_group_games");
-            Add("bubbles", I(IconKind.BubbleMultiple), "Bubble_pop.png", "Bubble Pop", "label_bubble_pop", HostBubblePop, PanelBubblePop, "BubblePop",
+            Add("bubbles", I(IconKind.BubbleMultiple), "Bubble Pop", "label_bubble_pop", HostBubblePop, PanelBubblePop, "BubblePop",
                 () => CoreSettings.Current.BubblesEnabled);
-            Add("bubblecount", I(IconKind.NumberSymbol), "Bubble_count.png", "Bubble Count", "label_bubble_count", HostBubbleCount, PanelBubbleCount, "BubbleCount",
+            Add("bubblecount", I(IconKind.NumberSymbol), "Bubble Count", "label_bubble_count", HostBubbleCount, PanelBubbleCount, "BubbleCount",
                 () => CoreSettings.Current.BubbleCountEnabled);
-            Add("lockcard", I(IconKind.Keyboard), "Phrase_Lock.png", "Lock Card", "label_lock_card", HostLockCard, PanelLockCard, "LockCard",
+            Add("lockcard", I(IconKind.Keyboard), "Lock Card", "label_lock_card", HostLockCard, PanelLockCard, "LockCard",
                 () => CoreSettings.Current.LockCardEnabled);
-            Add("bouncingtext", I(IconKind.Tv), "bouncing_text.png", "Bouncing Text", "label_bouncing_text", HostBouncingText, PanelBouncingText, "BouncingText",
+            Add("bouncingtext", I(IconKind.Tv), "Bouncing Text", "label_bouncing_text", HostBouncingText, PanelBouncingText, "BouncingText",
                 () => CoreSettings.Current.BouncingTextEnabled);
 
             _layout.Add("st4_studio_group_immersion");
-            Add("mindwipe", I(IconKind.BrainCircuit), "Mind_Wipers.png", "Mind Wipe", "label_mind_wipe", HostMindWipe, PanelMindWipe, "MindWipe",
+            Add("mindwipe", I(IconKind.BrainCircuit), "Mind Wipe", "label_mind_wipe", HostMindWipe, PanelMindWipe, "MindWipe",
                 () => CoreSettings.Current.MindWipeEnabled);
             // "BrainDrain" is a NEW feature_eq value; all three built-in mods carry a matching
             // feat_braindrain FeatureOpened rule.
-            Add("braindrain", I(IconKind.Drop), "brain_drain.png", "Brain Drain", "section_brain_drain", HostBrainDrain, PanelBrainDrain, "BrainDrain",
+            Add("braindrain", I(IconKind.Drop), "Brain Drain", "section_brain_drain", HostBrainDrain, PanelBrainDrain, "BrainDrain",
                 () => CoreSettings.Current.BrainDrainEnabled);
             // Haptics: no FeatureOpened key. ShowTab("haptics") still fires
             // NotifyTabNavigated("haptics"), which is what its 3 rules per mod match on. Panel is
@@ -528,7 +461,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // The dot reads a nested settings object with no INPC of its own, so it repaints on
             // every Studio show and every selection rather than live - exactly as on WPF.
             // Tier 1: the rack's one paid module, same bar as the premium rail's chip.
-            Add("haptics", I(IconKind.PhoneVibrate), "vibe.png", "Haptics", "tab_haptics", PanelHaptics, null, null,
+            Add("haptics", I(IconKind.PhoneVibrate), "Haptics", "tab_haptics", PanelHaptics, null, null,
                 () => CoreSettings.Current.Haptics?.Enabled,
                 // No wall key: the enable lives on the nested Haptics settings object. As WPF
                 // (StudioTabView.xaml.cs:532), flip the page's own master box so its handler runs
@@ -541,7 +474,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // Neither is a wall tile and neither drives a service directly (the scheduler tick and
             // the session ramp read the flags), so the honest quick-toggle is the panel's own
             // enable box - it writes the flag and Saves in one place.
-            Add("scheduler", I(IconKind.Calendar), null, "Scheduler", "section_scheduler", HostScheduler, PanelScheduler, "SchedulerRamp",
+            Add("scheduler", I(IconKind.Calendar), "Scheduler", "section_scheduler", HostScheduler, PanelScheduler, "SchedulerRamp",
                 () => CoreSettings.Current.SchedulerEnabled,
                 toggle: () =>
                 {
@@ -550,7 +483,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     else
                         SelectEntry("scheduler", announce: true, animate: true);
                 });
-            Add("ramp", I(IconKind.ArrowTrending), null, "Intensity Ramp", "section_intensity_ramp", HostRamp, PanelRamp, "SchedulerRamp",
+            Add("ramp", I(IconKind.ArrowTrending), "Intensity Ramp", "section_intensity_ramp", HostRamp, PanelRamp, "SchedulerRamp",
                 () => CoreSettings.Current.IntensityRampEnabled,
                 toggle: () => FlipMasterCheckBox(PanelRamp?.Inner.FindControl<CheckBox>("ChkEnabled")));
 
@@ -560,7 +493,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             static IconEntry I(IconKind kind) => new(kind, IconVariant.Regular);
 
-            void Add(string key, IconEntry icon, string? art, string english, string locKey, Control? host,
+            void Add(string key, IconEntry icon, string english, string locKey, Control? host,
                      UserControl? panel, string? bark, Func<bool?>? dot, bool ownHeader = true,
                      Action? toggle = null, int tier = 0)
             {
@@ -568,7 +501,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 {
                     Key = key,
                     Icon = icon,
-                    Art = art,
                     English = english,
                     LocKey = locKey,
                     Host = host,
@@ -692,8 +624,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 e.Strip = BuildRestingStrip(e);
                 content.Children.Add(e.Strip);
 
-                e.Tile = BuildArtTile(e);              // null when this module has no feature art
-                if (e.Tile != null) content.Children.Add(e.Tile);
+                e.Tile = BuildSceneTile(e);
+                content.Children.Add(e.Tile);
 
                 e.Row = new RadioButton
                 {
@@ -955,25 +887,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>
-        /// The checked visual for a module with feature art: a 56px full-bleed tile. The plate is
-        /// masked away toward the left with a scrim gradient over it, so the caption sits on flat
-        /// panel colour and the plate is the thing your eye lands on.
-        ///
-        /// <para>Returns null when the module has no art — those rows keep the strip when checked
-        /// and only get the RackEntryStyle fill, exactly as before.</para>
+        /// The checked visual: a 56px full-bleed tile whose ground is the module's own moving scene
+        /// (owner 2026-12-24: no pictures around the buttons, an animation inside them instead).
         ///
         /// <para>NEGATIVE MARGIN IS DELIBERATE. RackEntryStyle's ContentPresenter is inset
         /// 8,0,6,0; "full-bleed" means undoing that. The left inset is undone to 3 rather than 0
         /// so the template's 3px pink RowBar still shows beside the tile instead of being painted
-        /// over by it (the ContentPresenter renders ON TOP of RowBar), which is also why the left
-        /// corners are 3 and the right corners 8.</para>
+        /// over by it (the ContentPresenter renders ON TOP of RowBar).</para>
         /// </summary>
-        private Grid? BuildArtTile(StudioRackEntry e)
+        private Grid BuildSceneTile(StudioRackEntry e)
         {
-            if (e.Art == null) return null;
-
-            var corners = new CornerRadius(3, 8, 8, 3);
-
             // Height is EXPLICIT, not inherited from the row. RackEntryStyle's ContentPresenter is
             // VerticalAlignment=Center, so content is measured to its own desired size and then
             // centred - a stretch-height tile would collapse to the height of its caption.
@@ -984,21 +907,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 IsVisible = false,
             };
 
-            // Painted as a Border BACKGROUND, not an Image child: a Border clips its own background
-            // to CornerRadius, but does not clip child elements to it.
-            // Empty until RefreshRackArt decodes the module's art; the tile shows only after that.
-            var plate = new Border
+            tile.Children.Add(e.Scene = new Features.FeatureScene(e.Key, ActiveTileCornerRadius, row: true)
             {
-                CornerRadius = corners,
-                OpacityMask = TileArtFadeMask,
-            };
-            e.Plate = plate;
-            tile.Children.Add(plate);
-
-            tile.Children.Add(new Border
-            {
-                CornerRadius = corners,
-                Background = TileScrimBrush,
+                Lit = e.Dot == null,   // Visuals has no switch: it is simply lit
             });
 
             // The same door label as the resting strip, so a row reads the same picked or not
@@ -1051,8 +962,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// </summary>
         private static void ApplyRowState(StudioRackEntry e)
         {
-            // Art-less rows, and rows whose art has not decoded (WPF builds no tile then): nothing to swap.
-            if (e.Row == null || e.Tile == null || !e.TileArt) return;
+            if (e.Row == null || e.Tile == null) return;
 
             bool on = e.Row.IsChecked == true;
             e.Tile.IsVisible = on;
@@ -1074,7 +984,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// outline).</summary>
         private static void SetTileComet(StudioRackEntry e, bool on)
         {
-            if (!on || e.Tile == null || !e.TileArt || !AmbientFxCanvas.Env.AllowTransitions)
+            if (!on || e.Tile == null || !AmbientFxCanvas.Env.AllowTransitions)
             {
                 PerimeterCometAdorner.Detach(e.Comet);
                 e.Comet = null;
@@ -1100,35 +1010,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             foreach (var entry in _entries)
                 SetTileComet(entry, entry.Row?.IsChecked == true);
         }
-
-        /// <summary>
-        /// Fades the active tile's plate out toward the left so it dissolves into the panel instead
-        /// of ending on a hard edge under the caption. Alpha is all that matters in an OpacityMask;
-        /// the black is arbitrary.
-        /// </summary>
-        private static readonly IBrush TileArtFadeMask = new ImmutableLinearGradientBrush(
-            new[]
-            {
-                new ImmutableGradientStop(0.00, Color.FromArgb(0x00, 0, 0, 0)),
-                new ImmutableGradientStop(0.40, Color.FromArgb(0x8C, 0, 0, 0)),
-                new ImmutableGradientStop(0.75, Color.FromArgb(0xFF, 0, 0, 0)),
-            },
-            startPoint: new RelativePoint(0, 0.5, RelativeUnit.Relative),
-            endPoint: new RelativePoint(1, 0.5, RelativeUnit.Relative));
-
-        /// <summary>
-        /// Readability scrim over the tile: near-solid panel colour under the sign and most of
-        /// the caption, easing off so the art shows at the right.
-        /// </summary>
-        private static readonly IBrush TileScrimBrush = new ImmutableLinearGradientBrush(
-            new[]
-            {
-                new ImmutableGradientStop(0.00, Color.FromArgb(0xF2, 0x1E, 0x1E, 0x38)),
-                new ImmutableGradientStop(0.52, Color.FromArgb(0xF2, 0x1E, 0x1E, 0x38)),
-                new ImmutableGradientStop(1.00, Color.FromArgb(0x30, 0x1E, 0x1E, 0x38)),
-            },
-            startPoint: new RelativePoint(0, 0.5, RelativeUnit.Relative),
-            endPoint: new RelativePoint(1, 0.5, RelativeUnit.Relative));
 
         /// <summary>Two-stop gradient in relative coordinates. Avalonia points are ABSOLUTE unless
         /// declared relative, which is the quiet way a ported WPF gradient ends up painting one
@@ -1422,6 +1303,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (e.TileLabel != null) e.TileLabel.Opacity = strength;
                 if (e.Sign != null) e.Sign.Lit = lit;
                 if (e.TileSign != null) e.TileSign.Lit = lit;
+                if (e.Scene != null) e.Scene.Lit = lit;
 
                 // Same sentence on the whole row for the rows the right-click gesture can flip: the
                 // dot is 7px of hover target, and after a quick-toggle the row the cursor is

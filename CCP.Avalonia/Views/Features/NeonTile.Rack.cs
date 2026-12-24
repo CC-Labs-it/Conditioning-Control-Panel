@@ -48,9 +48,20 @@ internal sealed partial class NeonTile
     internal static (Bitmap Image, Color Light) Chip(string key)
     {
         if (Chips.TryGetValue(key, out var cached)) return cached;
-        const int side = 96;
-        var design = DashboardDesign(key) ?? StreetDesign(key) ?? RackDesign(key)
-            ?? throw new ArgumentException($"No sign for {key}", nameof(key));
+        var design = SignOf(key);
+        return Chips[key] = (Square(design, 96), Color.Parse(design.Light[1]));
+    }
+
+    private static readonly Dictionary<string, Bitmap> Bigs = new();
+
+    /// <summary>The same picture, large enough for a page's big button on a scaled screen.</summary>
+    internal static Bitmap Big(string key) => Bigs.TryGetValue(key, out var made) ? made : Bigs[key] = Square(SignOf(key), 240);
+
+    private static Design SignOf(string key) => DashboardDesign(key) ?? StreetDesign(key) ?? RackDesign(key)
+        ?? throw new ArgumentException($"No sign for {key}", nameof(key));
+
+    private static Bitmap Square(Design design, int side)
+    {
         var ink = SKRect.Empty;
         foreach (var (_, tubes) in design.Parts)
         foreach (var tube in tubes)
@@ -63,12 +74,12 @@ internal sealed partial class NeonTile
         using var bitmap = new SKBitmap(side, side, SKColorType.Bgra8888, SKAlphaType.Premul);
         using var canvas = new SKCanvas(bitmap);
         canvas.Clear(SKColors.Transparent);
-        float k = Math.Min((side - 6) / ink.Width, (side - 6) / ink.Height);
+        float edge = side / 16f, k = Math.Min((side - edge) / ink.Width, (side - edge) / ink.Height);
         canvas.Translate(side / 2f, side / 2f);
         canvas.Scale(k);
         canvas.Translate(-ink.MidX, -ink.MidY);
         foreach (var (_, tubes) in design.Parts) Ink(canvas, design.Light, tubes);
-        return Chips[key] = (Freeze(bitmap), Color.Parse(design.Light[1]));
+        return Freeze(bitmap);
     }
 }
 

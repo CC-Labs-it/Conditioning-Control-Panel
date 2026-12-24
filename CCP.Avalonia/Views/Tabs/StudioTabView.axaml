@@ -183,7 +183,7 @@
                      BouncingText, Spiral - clip silently with no scrollbar at all. -->
                 <Grid x:Name="DetailHost" Grid.Row="1">
 
-                    <!-- Flash scrolls its own options (rows:RoomyPage), so its preview stays in view. -->
+                    <!-- Every page scrolls its own options (rows:RoomyPage), so its preview stays in view. -->
                     <ScrollViewer x:Name="HostFlash" IsVisible="False"
                                   VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
@@ -191,74 +191,74 @@
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostWallpaper" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <studio:WallpaperFeatureControl x:Name="PanelWallpaper"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostVisuals" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:VisualsFeatureControl x:Name="PanelVisuals"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostVideo" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:VideoFeatureControl x:Name="PanelVideo"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostSubliminal" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:SubliminalFeatureControl x:Name="PanelSubliminal"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostSpiral" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:SpiralFeatureControl x:Name="PanelSpiral"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostPinkFilter" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:PinkFilterFeatureControl x:Name="PanelPinkFilter"/>
                     </ScrollViewer>
 
                     <!-- TxtTriggerEggHint travels with this panel. -->
                     <ScrollViewer x:Name="HostBubblePop" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:BubblePopFeatureControl x:Name="PanelBubblePop"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostLockCard" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:LockCardFeatureControl x:Name="PanelLockCard"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostBubbleCount" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:BubbleCountFeatureControl x:Name="PanelBubbleCount"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostBouncingText" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:BouncingTextFeatureControl x:Name="PanelBouncingText"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostMindWipe" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:MindWipeFeatureControl x:Name="PanelMindWipe"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostBrainDrain" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <studio:BrainDrainFeatureControl x:Name="PanelBrainDrain"/>
                     </ScrollViewer>
@@ -276,13 +276,13 @@
                          Features/IntensityRampFeatureControl. Both fire the popup's single
                          "SchedulerRamp" bark key. -->
                     <ScrollViewer x:Name="HostScheduler" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <studio:SchedulerRackPanel x:Name="PanelScheduler"/>
                     </ScrollViewer>
 
                     <ScrollViewer x:Name="HostRamp" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <studio:RampRackPanel x:Name="PanelRamp"/>
                     </ScrollViewer>
