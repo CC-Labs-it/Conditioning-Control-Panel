@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -35,6 +32,7 @@ public partial class MainShellWindow
     private DateTime _suggestionDate;
     private DispatcherTimer? _discoveryClock;
     private DateTime _payAsked;
+    private bool _payAnswered;
 
     private void StartDiscoveryGuide(object? sender, EventArgs e)
     {
@@ -100,13 +98,11 @@ public partial class MainShellWindow
             {
                 EndDiscovery();
                 _freshSigns.Clear();
-                var file = id.Length==0 ? "local" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
                 _exploreIdentity = id;
-                _discoveries = DiscoveryBook.Load(RenderProof.Rendering || !CoreSettings.HasProvider ? "" :
-                    Path.Combine(CorePaths.UserData,"discoveries",file+".json"));
-                _payAsked = default;
+                _discoveries = DiscoveryBook.Load(RenderProof.Rendering || !CoreSettings.HasProvider ? "" : DiscoveryBook.PathFor(id));
+                (_payAsked,_payAnswered) = (default,false);
                 if (CoreSettings.HasProvider && !RenderProof.Rendering && id.Length > 0)
-                    _discoveries.TakeOver(DiscoveryBook.Load(Path.Combine(CorePaths.UserData,"discoveries","local.json")));
+                    _discoveries.TakeOver(DiscoveryBook.Load(DiscoveryBook.PathFor(null)));
                 if (CoreSettings.HasProvider)
                     _discoveries.OnFirstVisit(() => DiscoveryPlan.Recognize(_discoveries, CoreSettings.Current));
             }
@@ -137,16 +133,20 @@ public partial class MainShellWindow
         }
     }
 
-    // Once per start and account, then again only while something is still owed: which steps are paid, and pays the rest.
+    // Which steps are paid, and pays the rest. Once per start and account, again in a while with something still owed,
+    // and soon when nobody answered.
     private async void AskDiscoveryPay(DiscoveryBook book, string id)
     {
-        if (id.Length==0 || DiscoveryRewards.Offline || RenderProof.Rendering || !CoreSettings.HasProvider) return;
-        if (_payAsked != default && (book.Owed.Length==0 || DateTime.UtcNow - _payAsked < TimeSpan.FromMinutes(10))) return;
+        if (DiscoveryRewards.Offline || RenderProof.Rendering || !CoreSettings.HasProvider) return;
+        var wait = !_payAnswered ? TimeSpan.FromMinutes(1) : id.Length>0 && book.Owed.Length>0 ? TimeSpan.FromMinutes(10) : TimeSpan.MaxValue;
+        if (_payAsked != default && DateTime.UtcNow - _payAsked < wait) return;
         _payAsked = DateTime.UtcNow;
         int Shown() => Enumerable.Range(0,30).Sum(i=>DiscoveryRewards.Pending(book,i));
         int before = Shown();
-        await DiscoveryRewards.SettleAsync(book,id);
-        if (ReferenceEquals(book,_discoveries) && _exploreHome!=null && Shown()!=before && _guide==null && _openBook==null &&
+        bool answered = (await DiscoveryRewards.SettleAsync(book,id)).Answered;
+        if (!ReferenceEquals(book,_discoveries)) return;
+        _payAnswered = answered;
+        if ( _exploreHome!=null && Shown()!=before && _guide==null && _openBook==null &&
             CurrentTab=="settings" && _street?.Busy!=true) RefreshDiscoveries();
     }
 
@@ -219,7 +219,7 @@ public partial class MainShellWindow
         void Street() { _freshSigns.Clear(); Home(); ShowDiscoveryBook(); }
         var guide = new StreetStep(_exploreStep,shellRoot,book,item,slot,
             new(()=>Follow(true),Home,()=>Follow(false),_=>Street(),Street,liked=>book.RememberPreference(slot,liked),
-                BeginDiscovery,stop=>StreetPlan.Name(plan.At(stop))),follows);
+                BeginDiscovery,stop=>StreetPlan.Name(plan.At(plan.StartSlot(stop)))),follows);
         _guide = guide;
         void Tried(Func<bool>? undo)
         {

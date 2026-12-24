@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Newtonsoft.Json.Linq;
 using Xunit;
@@ -30,16 +31,20 @@ public sealed class DiscoveryClaimTests : IDisposable
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = JObject.Parse(await request.Content!.ReadAsStringAsync(ct));
-            lock (Asked) Asked.Add($"{request.RequestUri!.AbsolutePath} {body["unified_id"]} [{string.Join(",",body["slots"]!)}] {request.Headers.GetValues("X-Auth-Token").Single()}");
+            string token = request.Headers.TryGetValues("X-Auth-Token",out var sent) ? sent.Single() : "-";
+            lock (Asked) Asked.Add($"{request.RequestUri!.AbsolutePath} {body["unified_id"]} [{string.Join(",",body["slots"]!)}] {token}");
             if (Before.Count > 0 && Before.Dequeue()() is { } first) return first;
             if (!On) return Json("{\"ok\":false,\"reason\":\"disabled\"}");
+            if (body["unified_id"] == null) return Json("{\"ok\":false,\"reason\":\"signin\"}");
             var credits = new JArray();
             foreach (int slot in body["slots"]!.Values<int>().Order())
                 if (Claimed.Add(slot))
                 {
                     int amount = 30 + 20 * (slot / 6);
-                    Sparkles += amount;
-                    credits.Add(new JObject { ["slot"]=slot, ["amount"]=amount, ["credited"]=amount });
+                    int credited = Math.Min(amount,SparklePoints.Cap-Sparkles);
+                    if (credited == 0) { Claimed.Remove(slot); continue; }
+                    Sparkles += credited;
+                    credits.Add(new JObject { ["slot"]=slot, ["amount"]=amount, ["credited"]=credited });
                 }
             if (Landing != null) await Landing();
             return Json(new JObject { ["ok"]=true, ["credits"]=credits, ["claimed"]=new JArray(Claimed.Order()), ["sparkles"]=Sparkles }.ToString());
@@ -104,7 +109,7 @@ public sealed class DiscoveryClaimTests : IDisposable
         var book = Book();
         // The payment lands, the answer does not.
         _server.Before.Enqueue(() => { _server.Claimed.Add(0); _server.Sparkles += 30; return Server.Json("{}",HttpStatusCode.BadGateway); });
-        await DiscoveryRewards.EarnAsync(book,"u_me",0);
+        Assert.Equal(30,await DiscoveryRewards.EarnAsync(book,"u_me",0));
         Assert.Equal(2,_server.Asked.Count);
         Assert.Equal(130,Wallet);
         Assert.Empty(book.Owed);
@@ -148,11 +153,24 @@ public sealed class DiscoveryClaimTests : IDisposable
         CoreAccount.UnifiedUserId = null;
         _who = null;
         var local = Book("local");
-        Assert.Equal(30,DiscoveryRewards.Pending(local,0));
+        // Nothing is promised until the server said that it pays, and the question carries no name.
+        Assert.Equal(0,DiscoveryRewards.Pending(local,0));
+        _server.On = false;
+        Assert.True((await DiscoveryRewards.SettleAsync(local,"")).Answered);
+        Assert.Equal((0,false),(DiscoveryRewards.Pending(local,0),DiscoveryRewards.PaysAtSignIn(local)));
+        _server.On = true;
+        await DiscoveryRewards.SettleAsync(local,"");
+        Assert.All(_server.Asked,x => Assert.Equal("/v2/user/discoveries/claim  [] -",x));
+        Assert.Equal((30,true),(DiscoveryRewards.Pending(local,0),DiscoveryRewards.PaysAtSignIn(local)));
+        CoreSettings.Current.OfflineMode = true;
+        Assert.Equal((0,false),(DiscoveryRewards.Pending(local,0),DiscoveryRewards.PaysAtSignIn(local)));
+        Assert.False((await DiscoveryRewards.SettleAsync(local,"")).Answered);
+        CoreSettings.Current.OfflineMode = false;
+        Assert.Equal(2,_server.Asked.Count);
         local.Complete(0);
         Assert.Equal(30,await DiscoveryRewards.EarnAsync(local,"",0));
         Assert.Equal((30,100),(DiscoveryRewards.Balance(local),Wallet)); // kept for the sign-in, not in the wallet
-        Assert.Empty(_server.Asked);
+        Assert.Equal(2,_server.Asked.Count);
 
         CoreAccount.UnifiedUserId = "u_me";
         _who = ("u_me","token");
@@ -166,6 +184,13 @@ public sealed class DiscoveryClaimTests : IDisposable
         other.TakeOver(Book("local"));
         Assert.Empty(other.Owed);
         Assert.False(other.IsComplete(0));
+
+        // Signed out again, the same step is not offered or kept a second time.
+        CoreAccount.UnifiedUserId = null;
+        local = Book("local");
+        Assert.Equal(0,DiscoveryRewards.Pending(local,0));
+        Assert.Equal(0,await DiscoveryRewards.EarnAsync(local,"",0));
+        Assert.Empty(local.Owed);
     }
 
     [Fact]
@@ -189,10 +214,104 @@ public sealed class DiscoveryClaimTests : IDisposable
         CoreSettings.Current.SkillPoints = 500; // points the server has not booked yet
         Assert.Equal(30,await DiscoveryRewards.EarnAsync(book,"u_me",0));
         Assert.Equal(500,Wallet);
-        await Task.WhenAll(DiscoveryRewards.EarnAsync(book,"u_me",1),DiscoveryRewards.EarnAsync(book,"u_me",2));
+        int[] both = await Task.WhenAll(DiscoveryRewards.EarnAsync(book,"u_me",1),DiscoveryRewards.EarnAsync(book,"u_me",2));
+        Assert.Equal([30,30],both);
         Assert.Equal([0,1,2],_server.Claimed.Order());
         Assert.Equal(190,_server.Sparkles);
         Assert.Empty(book.Owed);
+    }
+
+    [Fact]
+    public async Task OnlyWhatTheStepsBroughtIsCelebrated()
+    {
+        var news = new List<int>();
+        void Heard(object? _, SparklePointAward award) => news.Add(award.Amount);
+        SparklePointRewards.Awarded += Heard;
+        try
+        {
+            var book = Book();
+            _server.Sparkles = 4000; // earned elsewhere
+            Assert.True((await DiscoveryRewards.SettleAsync(book,"u_me")).Answered);
+            Assert.Equal(4000,Wallet);
+            Assert.Empty(news);
+            _server.Sparkles = 5000;
+            await DiscoveryRewards.EarnAsync(book,"u_me",29);
+            Assert.Equal(5110,Wallet);
+            Assert.Equal([110],news);
+        }
+        finally { SparklePointRewards.Awarded -= Heard; }
+    }
+
+    [Fact]
+    public async Task AFullWalletKeepsTheStepForLater()
+    {
+        var book = Book();
+        _server.Sparkles = CoreSettings.Current.SkillPoints = SparklePoints.Cap - 10;
+        book.Settle([]);
+        Assert.Equal(10,DiscoveryRewards.Pending(book,0));
+        Assert.Equal(10,await DiscoveryRewards.EarnAsync(book,"u_me",0));
+        Assert.Equal(0,await DiscoveryRewards.EarnAsync(book,"u_me",1));
+        Assert.Equal([1],book.Owed);
+        Assert.Equal(SparklePoints.Cap,Wallet);
+    }
+
+    [Fact]
+    public async Task WithoutAUsableSignInNothingIsPromisedAndTheStepWaits()
+    {
+        var book = Book();
+        book.Settle([]);
+        _who = null; // the id is there, the token ran out
+        Assert.Equal(0,DiscoveryRewards.Pending(book,0));
+        Assert.Equal(0,await DiscoveryRewards.EarnAsync(book,"u_me",0));
+        Assert.False((await DiscoveryRewards.SettleAsync(book,"u_me")).Answered);
+        Assert.Equal([0],book.Owed);
+        _who = ("u_me","token");
+        _server.Before.Enqueue(() => Server.Json("{\"error\":\"no\"}",HttpStatusCode.Unauthorized));
+        Assert.Equal((0,false),await DiscoveryRewards.SettleAsync(book,"u_me"));
+        await DiscoveryRewards.SettleAsync(book,"u_me");
+        Assert.Equal(130,Wallet);
+    }
+
+    [Fact]
+    public async Task APaymentThatVanishedFromTheServerIsAskedForAgain()
+    {
+        var book = Book();
+        await DiscoveryRewards.EarnAsync(book,"u_me",0);
+        _server.Claimed.Clear(); // an older copy of the account was written back
+        _server.Sparkles = 100;
+        await DiscoveryRewards.SettleAsync(book,"u_me");
+        Assert.Equal([0],book.Owed);
+        await DiscoveryRewards.SettleAsync(book,"u_me");
+        Assert.Equal((130,130),(Wallet,_server.Sparkles));
+        Assert.Empty(book.Owed);
+    }
+
+    [Fact]
+    public void AMergedAccountKeepsItsStepsAndAnInterruptedSignInHasOneHeir()
+    {
+        string a = "u_"+Guid.NewGuid().ToString("N")[..12], b = "u_"+Guid.NewGuid().ToString("N")[..12];
+        var old = DiscoveryBook.Load(DiscoveryBook.PathFor(a));
+        old.Complete(3); old.Owe(3); old.Complete(4); old.Settle([4]);
+        var kept = DiscoveryBook.Load(DiscoveryBook.PathFor(b));
+        kept.Complete(9); kept.Owe(4);
+        DiscoveryBook.Merge(a,b);
+        var merged = DiscoveryBook.Load(DiscoveryBook.PathFor(b));
+        Assert.Equal((true,true,true),(merged.IsComplete(3),merged.IsComplete(4),merged.IsComplete(9)));
+        Assert.Equal([3],merged.Owed);
+        Assert.True(merged.IsClaimed(4));
+
+        // The app died after the name was written: only that account gets them.
+        var local = Book("local");
+        local.Complete(0); local.Owe(0);
+        string path = Path.Combine(_dir.FullName,"local.json");
+        File.WriteAllText(path,File.ReadAllText(path).Replace("\"Heir\":null","\"Heir\":\"me.json\""));
+        var other = Book("other");
+        other.TakeOver(Book("local"));
+        Assert.Empty(other.Owed);
+        var mine = Book();
+        mine.TakeOver(Book("local"));
+        Assert.Equal([0],mine.Owed);
+        Assert.Empty(Book("local").Owed);
     }
 
     [Theory]

@@ -22,13 +22,17 @@ internal static class DiscoveryRewards
     internal static int Amount(int slot) => 30 + 20 * (slot / 6);
     internal static bool SignedOut => !Offline && string.IsNullOrEmpty(CoreAccount.UnifiedUserId);
 
+    /// <summary>Signed out, but the server pays whoever signs in.</summary>
+    internal static bool PaysAtSignIn(DiscoveryBook book) => SignedOut && book.Paying && !CoreSettings.Current.OfflineMode;
+
     /// <summary>What finishing this step pays now. 0 where nothing can be paid, so no number is shown.</summary>
     internal static int Pending(DiscoveryBook book, int slot)
     {
         if (Offline) return Available(CoreSettings.Current,slot,true);
-        if (slot is <0 or >=30 || RenderProof.Rendering || book.IsClaimed(slot) || book.IsOwed(slot)) return 0;
-        if (SignedOut) return Amount(slot);
-        return book.Paying ? Math.Clamp(SparklePoints.Cap - CoreSettings.Current.SkillPoints,0,Amount(slot)) : 0;
+        if (slot is <0 or >=30 || RenderProof.Rendering || !book.Paying || book.IsClaimed(slot) || book.IsOwed(slot)) return 0;
+        if (SignedOut) return PaysAtSignIn(book) ? Amount(slot) : 0;
+        // Without a usable sign-in (offline mode, a token that ran out) the step waits, and nothing is promised.
+        return Api.Account == CoreAccount.UnifiedUserId ? Math.Clamp(SparklePoints.Cap - CoreSettings.Current.SkillPoints,0,Amount(slot)) : 0;
     }
 
     /// <summary>The number beside the star: the wallet, or what waits for the sign-in.</summary>
@@ -42,41 +46,56 @@ internal static class DiscoveryRewards
         int promised = Pending(book,slot);
         book.Owe(slot);
         if (SignedOut) return promised;
-        return book.IsOwed(slot) ? await SettleAsync(book,account,slot) : 0;
+        return book.IsOwed(slot) ? (await SettleAsync(book,account,slot)).Arrived : 0;
     }
 
-    /// <summary>Sends what is owed and takes over what the server has paid. With nothing owed it only reads.</summary>
-    internal static async Task<int> SettleAsync(DiscoveryBook book, string account, int slot = -1)
+    /// <summary>Sends what is owed and takes over what the server has paid. With nothing owed it only reads; signed out
+    /// it only asks whether the server pays. Answered is false when it is worth asking again soon.</summary>
+    internal static async Task<(int Arrived, bool Answered)> SettleAsync(DiscoveryBook book, string account, int slot = -1)
     {
-        if (Offline || RenderProof.Rendering || account.Length == 0) return 0;
+        if (Offline || RenderProof.Rendering) return (0,true);
         await OneClaim.WaitAsync();
         try
         {
             var api = Api;
-            if (api.Account != account) return 0;
+            if (account.Length == 0)
+            {
+                if (!SignedOut) return (0,false);
+                if (await Task.Run(() => api.OpenAsync()) is not { } open) return (0,false);
+                book.SetPaying(open);
+                return (0,true);
+            }
+            if (api.Account != account) return (0,false);
+            // A call that was already on its way took this step along.
+            if (book.IsClaimed(slot)) return (Amount(slot),true);
             var owed = book.Owed;
             var reply = await Task.Run(() => api.ClaimAsync(account,owed));
             // Somebody else may be signed in by the time the answer lands.
-            if (api.Account != account) return 0;
+            if (api.Account != account) return (0,false);
             if (!reply.Ok)
             {
-                if (reply.Reason == "disabled") book.StopPaying();
+                bool off = reply.Reason == "disabled";
+                if (off) book.SetPaying(false);
                 Serilog.Log.Debug("Discovery claim refused: {Reason}",reply.Reason);
-                return 0;
+                return (0,off);
             }
             var profile = CoreSettings.Current;
-            int before = profile.SkillPoints;
+            int before = profile.SkillPoints, credited = reply.Credits.Values.Sum(), next = before;
             // Only ever upward: a sync may have brought the same payment already.
-            if (V2WalletAdoption.Decide(true,false,reply.Sparkles!.Value,before,out int next))
+            if (V2WalletAdoption.Decide(true,false,reply.Sparkles!.Value,before,out int balance))
             {
-                SparklesLedger.Write(profile,next,slot >= 0 ? SparkleSource.Discovery : SparkleSource.Synced);
+                next = balance;
+                SparklesLedger.Write(profile,next,credited > 0 ? SparkleSource.Discovery : SparkleSource.Synced);
                 CoreSettings.Save();
-                SparklePointRewards.PublishCredit(before,next,SparklePointSource.Discovery);
+                // Only what the steps brought is news. The rest is a balance this PC did not know yet.
+                if (credited > 0) SparklePointRewards.PublishCredit(Math.Max(before,next-credited),next,SparklePointSource.Discovery);
             }
             book.Settle(reply.Claimed);
-            return reply.Credits.TryGetValue(slot,out int arrived) ? arrived : 0;
+            if (reply.Credits.TryGetValue(slot,out int arrived)) return (arrived,true);
+            // Paid by the first try, whose answer was lost.
+            return (book.IsClaimed(slot) ? Math.Min(Amount(slot),next-before) : 0,true);
         }
-        catch (Exception ex) { Serilog.Log.Warning(ex,"Could not settle the discovery Sparkles"); return 0; }
+        catch (Exception ex) { Serilog.Log.Warning(ex,"Could not settle the discovery Sparkles"); return (0,false); }
         finally { OneClaim.Release(); }
     }
 

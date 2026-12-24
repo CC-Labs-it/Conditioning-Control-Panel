@@ -36,7 +36,7 @@ internal sealed class StreetStep : IDisposable
     private Func<bool>? _undo;
     private Control? _undoButton;
     private double _sent;
-    private bool _over, _going, _onScreen;
+    private bool _over, _going, _onScreen, _seated;
     private FeatureButton? _switch;
 
     internal StreetBar Bar { get; }
@@ -66,6 +66,7 @@ internal sealed class StreetStep : IDisposable
             var tap = Bar.Stops[j];
             var name = doors.NameOf(stop);
             AutomationProperties.SetName(tap, name);
+            AutomationProperties.SetItemStatus(tap, stop == slot ? "selected" : book.IsComplete(stop) ? ExploreArt.T("done") : "");
             ToolTip.SetTip(tap, name);
             tap.Click += (_, _) =>
             {
@@ -118,26 +119,33 @@ internal sealed class StreetStep : IDisposable
     internal void Aim(Control target, ScrollViewer? host, EffectPreview? preview)
     {
         if (_over || Finished) return;
-        // A start time or a ramp has nothing to show on the screen by itself.
-        _onScreen = (target as EffectPreview ?? preview) is { PageWideEnough: true } && _item.Rack is not ("ramp" or "scheduler");
+        // A start time, a ramp or a sound has nothing to show on the screen by itself.
+        _onScreen = (target as EffectPreview ?? preview) is { PageWideEnough: true } && _item.Rack is not ("ramp" or "scheduler" or "mindwipe") && _item.Key != "sound";
         Stage.Aim(target, host, preview, _onScreen ? ExploreArt.T("screen_preview") : null);
         if (_onScreen)
         {
             _switch = _root.GetVisualDescendants().OfType<FeatureButton>().FirstOrDefault(x => x.Feature == _item.Rack && x.IsEffectivelyVisible);
             if (_switch != null) _switch.IsCheckedChanged += Switched;
-            Bar.Explain(_item.Title + "\n" + Say("look_preview"));
+            EngineChanged();
         }
         Stage.Emi.React("up", "o_o", 800);
     }
 
     private static string Say(string key) => ExploreArt.T(key).Replace("{0}", Loc.Get("label_start"));
-    private void Switched(object? sender, RoutedEventArgs e) { if (Finished) Bar.Explain(After()); }
+    private void Switched(object? sender, RoutedEventArgs e) => EngineChanged();
+
+    /// <summary>START or the page's own switch was pressed: only what is still missing stays on the bar.</summary>
+    internal void EngineChanged()
+    {
+        if (_over || (Finished ? !_seated : !_onScreen)) return;
+        Bar.Explain(Finished ? After() : CoreSession.IsEngineRunning ? _item.Title : _item.Title + "\n" + Say("look_preview"));
+    }
 
     // The effect is only on the preview so far: what is still missing before it is on the real screen.
     private string After() => string.Join("\n", new[]
     {
-        _onScreen ? Say(_switch?.IsChecked == false ? "then_switch" : "then_start") : null,
-        DiscoveryRewards.SignedOut ? ExploreArt.T("sign_in") : null
+        _onScreen && !CoreSession.IsEngineRunning ? Say(_switch?.IsChecked == false ? "then_switch" : "then_start") : null,
+        DiscoveryRewards.PaysAtSignIn(_book) ? ExploreArt.T("sign_in") : null
     }.Where(line => line != null));
 
     /// <summary>How far the player's own move has gone, 0 to 1. The sign follows in six steps.</summary>
@@ -205,6 +213,13 @@ internal sealed class StreetStep : IDisposable
         if (!pay.IsCompleted) await Task.WhenAny(pay, Task.Delay(3000));
         if (_over) return;
         int earned = pay.IsCompletedSuccessfully ? pay.Result : 0;
+        if (!pay.IsCompleted) StreetClock.Play(async () =>
+        {
+            // A slow line: the number still moves when the answer comes.
+            if (await pay <= 0 || _over) return;
+            Score();
+            Bar.BumpScore();
+        });
         if (earned > 0 && Stage.Middle(Bar.Sign) is { } from && Stage.Middle(Bar.Counter, .2) is { } to)
         {
             int before = Math.Max(0, DiscoveryRewards.Balance(_book) - earned), n = StreetClock.Calm ? 1 : Math.Min(9, 5 + _slot / 6), hit = 0;
@@ -235,6 +250,7 @@ internal sealed class StreetStep : IDisposable
 
     private void SeatDone(bool fresh)
     {
+        _seated = true;
         Bar.Explain(After());
         bool gate = fresh && _book.IsChapterComplete(_slot / 6);
         var text = gate ? ExploreArt.T("open_gate") : Coming is { } name ? ExploreArt.T("next_up").Replace("{0}", name) : ExploreArt.T("see_street");
@@ -253,7 +269,7 @@ internal sealed class StreetStep : IDisposable
                 else _doors.Street();
             });
         });
-        main.MaxWidth = 330;
+        main.MaxWidth = 296;
         StreetButton like = null!, nope = null!;
         void Rate(bool liked)
         {

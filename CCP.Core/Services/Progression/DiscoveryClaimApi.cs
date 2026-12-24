@@ -56,6 +56,15 @@ public sealed class DiscoveryClaimApi
 
     private static int? Whole(JToken? t) => t is JValue { Type: JTokenType.Integer } v && v.Value is long n && n is >= int.MinValue and <= int.MaxValue ? (int)n : null;
 
+    /// <summary>Signed out: does the server pay at all? The route says "disabled" before it looks at who asks, so
+    /// nothing about the player is sent. Null when there was no clear answer, and offline mode never asks.</summary>
+    public async Task<bool?> OpenAsync(CancellationToken ct = default)
+    {
+        if (CoreSettings.Current.OfflineMode) return null;
+        var reply = await SendAsync(null, [], ct).ConfigureAwait(false);
+        return reply.Reason switch { "signin" => true, "disabled" => false, _ => null };
+    }
+
     /// <summary>One retry on a busy lock or a lost reply: the same steps can never be paid twice.</summary>
     public async Task<DiscoveryClaimReply> ClaimAsync(string account, IReadOnlyCollection<int> slots, CancellationToken ct = default)
     {
@@ -72,20 +81,20 @@ public sealed class DiscoveryClaimApi
         return answer;
     }
 
-    private async Task<DiscoveryClaimReply> SendAsync((string UnifiedId, string Token) id, IReadOnlyCollection<int> slots, CancellationToken ct)
+    private async Task<DiscoveryClaimReply> SendAsync((string UnifiedId, string Token)? id, IReadOnlyCollection<int> slots, CancellationToken ct)
     {
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(Timeout);
             using var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + "/v2/user/discoveries/claim");
-            request.Headers.TryAddWithoutValidation("X-Auth-Token", id.Token);
-            request.Content = new StringContent(JsonConvert.SerializeObject(new { unified_id = id.UnifiedId, slots }), Encoding.UTF8, "application/json");
+            if (id is { } who) request.Headers.TryAddWithoutValidation("X-Auth-Token", who.Token);
+            request.Content = new StringContent(id is { } me ? JsonConvert.SerializeObject(new { unified_id = me.UnifiedId, slots }) : "{\"slots\":[]}", Encoding.UTF8, "application/json");
             using var response = await _http.SendAsync(request, limit.Token).ConfigureAwait(false);
             int status = (int)response.StatusCode;
             // An older server does not know the route: the same as switched off.
             if (status is 404 or 405) return DiscoveryClaimReply.Refused("disabled");
-            if (status is 401 or 403) return DiscoveryClaimReply.Refused("signin");
+            if (status is 401 or 403) return DiscoveryClaimReply.Refused("token");
             if (status == 409) return DiscoveryClaimReply.Refused("merged");
             if (status >= 500) return DiscoveryClaimReply.Refused("unreachable");
             return Parse(JObject.Parse(await response.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false)));

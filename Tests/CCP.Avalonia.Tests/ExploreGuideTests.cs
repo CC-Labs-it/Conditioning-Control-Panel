@@ -428,25 +428,40 @@ public sealed class ExploreGuideTests
     });
 
     [Fact]
-    public Task TheHintsFitTheBarInEveryLanguage() => Ceremony(_ =>
+    public Task TheHintsFitTheBarInEveryLanguage() => Ceremony(async owner =>
     {
         var over=new System.Collections.Generic.List<string>();
         int Lines(string text, double width)
         {
-            var block=new TextBlock { FontFamily=StreetText.Face, FontSize=15, LineHeight=18, FontWeight=FontWeight.Medium, TextWrapping=TextWrapping.Wrap, Text=text };
+            var block=new TextBlock { FontFamily=StreetText.Face, FontSize=15, LineHeight=17, FontWeight=FontWeight.Medium, TextWrapping=TextWrapping.Wrap, Text=text };
             block.Measure(new Size(width,1000));
-            return (int)Math.Round(block.DesiredSize.Height/18);
+            return (int)Math.Round(block.DesiredSize.Height/17);
         }
         foreach (var language in new[] { "de","en","es","fr","it","ja","ko","pt-BR","ru","zh-CN" })
         {
             LocalizationManager.Instance.SetLanguage(language);
             string Say(string key) => ExploreArt.T(key).Replace("{0}",Loc.Get("label_start"));
+            // The real bar with its real buttons, and behind the main one the longest name there is.
+            var seat=new Border();
+            var root=new Panel { Children={ seat } };
+            owner.Content=root;
+            using var step=new StreetStep(seat,root,DiscoveryBook.Load(""),Free.At(1),1,
+                new(()=>{},()=>{},()=>{},_=>{},()=>{},_=>{},_=>{},j=>StreetPlan.Name(Free.At(j))),true);
+            step.Bar.Explain("x");
+            HeadlessFrame.Publish(owner);
+            double width=step.Bar.HintLine.Bounds.Width;
             foreach (var item in Enumerable.Range(0,30).Select(Free.At).Where(x=>x.IsStudio))
-                if (Lines(item.Title+"\n"+Say("look_preview"),500)>3) over.Add(language+" "+item.Key);
-            foreach (var key in new[] { "then_start","then_switch" }) if (Lines(Say(key)+"\n"+Say("sign_in"),225)>3) over.Add(language+" "+key);
+                if (Lines(item.Title+"\n"+Say("look_preview"),width)>3) over.Add($"{language} {item.Key} {width}");
+            step.Coming=Enumerable.Range(0,30).Select(j=>StreetPlan.Name(Free.At(j))).MaxBy(x=>x.Length);
+            step.Finish(false,Task.FromResult(0),()=>true);
+            await Play(step.Clock,3);
+            step.Bar.Explain("x");
+            HeadlessFrame.Publish(owner);
+            Assert.Equal(5,step.Bar.Buttons.Count);
+            width=step.Bar.HintLine.Bounds.Width;
+            foreach (var key in new[] { "then_start","then_switch" }) if (Lines(Say(key)+"\n"+Say("sign_in"),width)>3) over.Add($"{language} {key} {width}");
         }
-        Assert.Empty(over);
-        return Task.CompletedTask;
+        Assert.True(over.Count==0,string.Join("\n",over));
     });
 
     // Moves one surface's own clock by hand, so every frame is the same on every machine.
@@ -532,7 +547,7 @@ public sealed class ExploreGuideTests
             Assert.Equal(1,bar.Sign.Lit,3);
             Assert.Contains(asked,x=>x.StartsWith("faucet_charge",StringComparison.Ordinal));
             Assert.Contains("chaos/reveal_chime.mp3",asked);
-            var home=seat.GetVisualDescendants().OfType<Button>().Last();
+            var home=bar.Buttons[^1].GetVisualDescendants().OfType<Button>().Last();
             home.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             HeadlessFrame.Publish(shell);
             Assert.True(strip.Busy); // the finished sign lights up here first

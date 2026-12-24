@@ -368,6 +368,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // pause-button / session-label / RefreshSessionFeatureLock steps that follow it there.
             try { ApplyStartHeroState(); }
             catch (System.Exception ex) { Serilog.Log.Debug(ex, "[Shell] start hero state"); }
+            try { _guide?.EngineChanged(); }
+            catch (System.Exception ex) { Serilog.Log.Debug(ex, "[Shell] tutorial hint"); }
         }
 
         /// <summary>The Start button's icon and label as WPF builds them each time (StartStop.cs:1010-1019, 1029-1038,

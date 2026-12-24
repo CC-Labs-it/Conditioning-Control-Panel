@@ -33,10 +33,11 @@ internal sealed class StreetBar : Viewbox
     /// <summary>One click area over each small tube: any sign of the chapter can be opened again from here.</summary>
     internal IReadOnlyList<Button> Stops => _stops;
     internal string Hint => _hint.Text ?? "";
+    internal TextBlock HintLine => _hint;
     private readonly Button[] _stops = new Button[6];
     private readonly TextBlock _hint = new()
     {
-        FontFamily = StreetText.Face, FontSize = 15, LineHeight = 18, FontWeight = FontWeight.Medium, Foreground = StreetGlass.Ink("#F1EBFF"),
+        FontFamily = StreetText.Face, FontSize = 15, LineHeight = 17, FontWeight = FontWeight.Medium, Foreground = StreetGlass.Ink("#F1EBFF"),
         TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false
     };
     internal Control Counter => _score;
@@ -62,8 +63,10 @@ internal sealed class StreetBar : Viewbox
         Grid.SetColumn(middle, 1);
         Grid.SetColumn(_buttons, 2);
         row.Children.Add(Sign);
-        row.Children.Add(middle);
+        // The main buttons come first under Tab, the small tubes after them.
         row.Children.Add(_buttons);
+        row.Children.Add(middle);
+        AutomationProperties.SetLiveSetting(_hint, AutomationLiveSetting.Polite);
         var plate = new Border
         {
             Height = H, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new CornerRadius(28), BorderThickness = new Thickness(3),

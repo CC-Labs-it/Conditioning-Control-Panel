@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Serilog;
 
@@ -28,6 +30,7 @@ public sealed class DiscoveryBook
         public int Owed { get; set; }
         public int Claimed { get; set; }
         public bool Paying { get; set; }
+        public string? Heir { get; set; }
     }
 
     private DiscoveryBook(string path)
@@ -128,19 +131,20 @@ public sealed class DiscoveryBook
         {
             int mask = claimed.Where(Valid).Aggregate(0, (all, slot) => all | 1 << slot);
             if (_state.Paying && _state.Claimed == mask && (_state.Owed & mask) == 0) return;
+            // Paid once and gone from the list: an older copy of the account was written back over it. Ask again.
+            _state.Owed = (_state.Owed | _state.Claimed) & ~mask;
             (_state.Paying, _state.Claimed) = (true, mask);
-            _state.Owed &= ~mask;
             Save();
         }
     }
 
-    /// <summary>The server does not pay now. What is owed stays owed.</summary>
-    public void StopPaying()
+    /// <summary>Whether the server pays now. What is owed stays owed.</summary>
+    public void SetPaying(bool paying)
     {
         lock (_gate)
         {
-            if (!_state.Paying) return;
-            _state.Paying = false;
+            if (_state.Paying == paying) return;
+            _state.Paying = paying;
             Save();
         }
     }
@@ -148,13 +152,45 @@ public sealed class DiscoveryBook
     /// <summary>Steps done while signed out go to the first account that signs in, once.</summary>
     public void TakeOver(DiscoveryBook signedOut)
     {
-        var slots = signedOut.Owed;
-        if (slots.Length == 0) return;
-        foreach (int slot in slots) { Complete(slot); Owe(slot); }
         lock (signedOut._gate)
         {
-            signedOut._state.Owed = 0;
+            var from = signedOut._state;
+            string heir = Path.GetFileName(_path);
+            if (from.Owed == 0 || (from.Heir ?? heir) != heir) return;
+            // The name is on disk before anything is copied, so a crash in between cannot hand them to a second account.
+            from.Heir = heir;
+            if (!signedOut.Save()) return;
+            foreach (int slot in signedOut.Owed) { Complete(slot); Owe(slot); }
+            from.Claimed |= from.Owed;
+            (from.Owed, from.Heir) = (0, null);
             signedOut.Save();
+        }
+    }
+
+    /// <summary>One file per account under <see cref="CorePaths.UserData"/>; signed out has its own.</summary>
+    public static string PathFor(string? account) => Path.Combine(CorePaths.UserData, "discoveries",
+        (string.IsNullOrEmpty(account) ? "local" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(account)))) + ".json");
+
+    /// <summary>The account was merged into another: what was done and is still to be paid goes along.</summary>
+    public static void Merge(string? from, string into)
+    {
+        if (string.IsNullOrEmpty(from) || from == into || !File.Exists(PathFor(from))) return;
+        DiscoveryBook old = Load(PathFor(from)), book = Load(PathFor(into));
+        lock (old._gate)
+        lock (book._gate)
+        {
+            for (int i = 0; i < Slots; i++)
+            {
+                book._state.Done[i] |= old._state.Done[i];
+                if (book._state.Preferences[i] == 0) book._state.Preferences[i] = old._state.Preferences[i];
+            }
+            book._state.Gates |= old._state.Gates;
+            book._state.Recognized |= old._state.Recognized;
+            book._state.Hidden |= old._state.Hidden;
+            book._state.Paying |= old._state.Paying;
+            book._state.Claimed |= old._state.Claimed;
+            book._state.Owed = (book._state.Owed | old._state.Owed) & ~book._state.Claimed;
+            book.Save();
         }
     }
 
@@ -231,9 +267,9 @@ public sealed class DiscoveryBook
         return null;
     }
 
-    private void Save()
+    private bool Save()
     {
-        if (string.IsNullOrWhiteSpace(_path)) return;
+        if (string.IsNullOrWhiteSpace(_path)) return true;
         try
         {
             var json = JsonSerializer.Serialize(_state);
@@ -245,7 +281,8 @@ public sealed class DiscoveryBook
                 LocalFileSafety.Replace(path, temp => File.WriteAllText(temp, json));
                 _unreadable.Remove(path);
             }
+            return true;
         }
-        catch (Exception ex) { Log.Warning(ex, "Unable to save discovery progress"); }
+        catch (Exception ex) { Log.Warning(ex, "Unable to save discovery progress"); return false; }
     }
 }
