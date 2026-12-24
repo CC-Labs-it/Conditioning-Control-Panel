@@ -80,8 +80,52 @@ internal sealed class FirstShowCapture
 
     private void RunOnce()
     {
-        if (OperatingSystem.IsWindows()) { RunOnceWin32(); return; }
+        if (OperatingSystem.IsWindows())
+        {
+            var hdrInfo = HdrDisplayProbe.ForMonitor(_bounds);
+            if (hdrInfo.IsHdrActive && RunOnceWin32Hdr(hdrInfo.SdrWhiteLevelNits)) return;
+            RunOnceWin32();
+            return;
+        }
         if (IsX11Session()) RunOnceX11();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private bool RunOnceWin32Hdr(float sdrWhiteLevelNits)
+    {
+        bool gotAnyFrame = false;
+        try
+        {
+            using var dxgi = new DxgiHdrCapture(_bounds);
+            using var tile = _melt ? MakeNoise() : null;
+            var clock = Stopwatch.StartNew();
+            while (!_stop)
+            {
+                long start = clock.ElapsedMilliseconds;
+                using var frame = dxgi.Capture(4, sdrWhiteLevelNits);
+                if (frame == null)
+                {
+                    if (!gotAnyFrame) return false;
+                }
+                else
+                {
+                    gotAnyFrame = true;
+                    using var raw = SKImage.FromPixelCopy(
+                        new SKImageInfo(frame.Width, frame.Height, SKColorType.Rgb888x, SKAlphaType.Opaque),
+                        frame.Pixels, checked(frame.Width * 4));
+                    if (raw != null)
+                    {
+                        var png = RenderFrame(raw, tile, (float)clock.Elapsed.TotalSeconds);
+                        if (!_stop && png != null) Interlocked.Exchange(ref _pending, png);
+                    }
+                }
+                int wait = (int)Math.Clamp(40 - (clock.ElapsedMilliseconds - start), 0, 40);
+                if (wait > 0) Thread.Sleep(wait);
+            }
+            return true;
+        }
+        catch (Exception ex) { Serilog.Log.Debug(ex, "First show DXGI HDR capture unavailable; falling back to GDI"); return gotAnyFrame; }
+        finally { Interlocked.Exchange(ref _pending, null); }
     }
 
     internal static SKImage? GrabX11(PixelRect bounds)
