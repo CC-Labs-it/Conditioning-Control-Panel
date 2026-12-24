@@ -54,7 +54,7 @@ public sealed class FlashRoomyPageTests
     private static Rect In(Visual part, Visual page) => new Rect(part.Bounds.Size).TransformToAABB(part.TransformToVisual(page)!.Value);
 
     [Fact]
-    public Task The_preview_is_a_landscape_and_stays_while_the_options_scroll() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task The_preview_fills_its_side_and_stays_while_the_options_scroll() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var page = Show(1178, 532, out var window);
         try
@@ -63,8 +63,12 @@ public sealed class FlashRoomyPageTests
             Assert.True(Assert.IsType<EffectPreview>(card.Child).WholeDesktop);
             var scroll = page.FindControl<ScrollViewer>("OptionsScroll")!;
             var before = In(card, page);
-            Assert.Equal(16 / 9d, before.Width / before.Height, 2);
-            Assert.True(before.Width > 400 && before.Bottom < 532, before.ToString());
+            // It reaches down to the end of the options (owner, 2026-12-24), from a 16:9 screen up to a square one.
+            Assert.InRange(before.Width / before.Height, 1, 16 / 9d + .01);
+            Assert.True(before.Width > 480 && before.Bottom is > 528 and <= 533, before.ToString());
+            Assert.Equal(400 * 9 / 16d, RoomyPage.PreviewHeight(400, 100));
+            Assert.Equal(300, RoomyPage.PreviewHeight(400, 300));
+            Assert.Equal(400, RoomyPage.PreviewHeight(400, 900));
             Assert.True(scroll.Extent.Height > scroll.Viewport.Height + 100);
             scroll.Offset = new Vector(0, 9999);
             HeadlessFrame.Publish(window);

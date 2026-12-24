@@ -197,6 +197,34 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
     }
 
     /// <summary>
+    /// The preview of a roomy page. Its child is laid out <see cref="DesignWidth"/> wide and as tall as the room it gets,
+    /// then drawn at the real width, so icons and pictures keep their proportions while the desktop grows taller.
+    /// </summary>
+    public class RoomyPreview : Decorator
+    {
+        public const double DesignWidth = 576;
+        private readonly ScaleTransform _scale = new();
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double k = availableSize.Width / DesignWidth;
+            if (Child != null) Child.Measure(k > 0 ? new Size(DesignWidth, availableSize.Height / k) : default);
+            return default;
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (Child == null) return finalSize;
+            double k = finalSize.Width / DesignWidth;
+            _scale.ScaleX = _scale.ScaleY = k;
+            Child.RenderTransformOrigin = RelativePoint.TopLeft;
+            Child.RenderTransform = _scale;
+            Child.Arrange(k > 0 ? new Rect(0, 0, DesignWidth, finalSize.Height / k) : default);
+            return finalSize;
+        }
+    }
+
+    /// <summary>
     /// A Studio page in the roomy look: the options scroll on the left, the title card and a landscape preview
     /// stand still on the right. Under <see cref="PreviewFrom"/> the preview goes and the title sits on top
     /// (the pages' own 700 rule). Any other child, such as the session lock banner a running session inserts
@@ -208,7 +236,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
 
         /// <summary>Same rule as EffectPreview.HideBelowPageWidth.</summary>
         public const double PreviewFrom = 700;
-        private const double Gap = 12, Side = 0.365, SideMost = 560;
+        private const double Gap = 12, Side = 0.42, SideMost = 660;
 
         public static readonly AttachedProperty<Slot> PlaceProperty =
             AvaloniaProperty.RegisterAttached<RoomyPage, Control, Slot>("Place");
@@ -243,6 +271,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
                 }
         }
 
+        /// <summary>Down to the end of the options, from a 16:9 screen up to a square one.</summary>
+        public static double PreviewHeight(double side, double room) =>
+            double.IsInfinity(room) ? side * 9 / 16 : Math.Clamp(room, side * 9 / 16, side);
+
         private double Walk(Size size, bool measure)
         {
             bool wide = size.Width >= PreviewFrom;
@@ -265,7 +297,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
             foreach (var child in Children)
                 if (GetPlace(child) == Slot.Title && child.IsVisible) y += Tall(child, left, y, side) + 10;
             foreach (var child in Children)
-                if (GetPlace(child) == Slot.Preview) Put(child, left, y, wide ? side : 0, wide ? side * 9 / 16 : 0);
+                if (GetPlace(child) == Slot.Preview) Put(child, left, y, wide ? side : 0, wide ? PreviewHeight(side, size.Height - y) : 0);
             double from = wide ? top : y;
             foreach (var child in Children)
                 if (GetPlace(child) == Slot.Options) Put(child, 0, from, wide ? left - Gap : size.Width, Math.Max(0, size.Height - from));

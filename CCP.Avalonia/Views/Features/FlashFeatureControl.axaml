@@ -340,15 +340,15 @@
         </ScrollViewer>
 
         <!-- LIVE PREVIEW (owner 2026-11-24; landscape and never scrolling since 2026-12-24): a small whole desktop where
-             Flash Images plays with fake pictures. Laid out at 576x324 and drawn at the width it gets, so the windows,
-             icons and pictures keep their proportions. The mod art is not painted here. Gone under 700, as before. -->
-        <Viewbox rows:RoomyPage.Place="Preview" VerticalAlignment="Top">
-            <Border x:Name="SideArt" Width="576" Height="324" CornerRadius="14"
+             Flash Images plays with fake pictures. It reaches down to the end of the options, and the windows,
+             icons and pictures keep their proportions (RoomyPreview). The mod art is not painted here. Gone under 700, as before. -->
+        <rows:RoomyPreview rows:RoomyPage.Place="Preview">
+            <Border x:Name="SideArt" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
                     Background="#06050D">
                 <pv:EffectPreview Scene="flash" WholeDesktop="True"/>
             </Border>
-        </Viewbox>
+        </rows:RoomyPreview>
 
     </rows:RoomyPage>
 </UserControl>
