@@ -189,7 +189,7 @@
             <Setter Property="CornerRadius" Value="4,18,18,18"/>
         </Style>
         <Style Selector="Border.phraserow.off">
-            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
         </Style>
         <Style Selector="TextBlock.say">
             <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>

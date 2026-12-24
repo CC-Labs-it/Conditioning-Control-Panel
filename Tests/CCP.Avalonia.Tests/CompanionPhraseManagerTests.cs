@@ -513,6 +513,23 @@ public sealed class CompanionPhraseManagerTests
         finally { dialog.Close(); }
     });
 
+    [Fact]
+    public void Without_a_running_app_the_window_draws_its_sample() => AvaloniaTestDispatcher.Run(() =>
+    {
+        FullPhrases.Setup();
+        var old = FullPhrases.Remember();
+        CompanionPhraseEditorDialog? dialog = null;
+        try
+        {
+            CoreSettings.ServiceProvider = null;
+            dialog = new CompanionPhraseEditorDialog();
+            dialog.Show();
+            HeadlessFrame.Publish(dialog);
+            Assert.Equal(6, Rows(dialog).Length);
+        }
+        finally { dialog?.Close(); FullPhrases.Restore(old); }
+    });
+
     // ---------------------------------------------------------------- pictures
 
     [Fact]
@@ -828,6 +845,14 @@ internal static class ProofShots
             dialog.FindControl<Button>("BtnSelect")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             foreach (var row in list.Items.OfType<PhraseRow>().Take(3)) row.Phrase.IsSelected = true;
             Shot("select");
+            dialog.FindControl<Button>("BtnRemoveSelected")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            foreach (var asked in dialog.OwnedWindows.OfType<MessageDialog>().ToList())
+            {
+                HeadlessFrame.Publish(asked);
+                asked.CaptureRenderedFrame()?.Save(Path.Combine(dir, $"{name}-remove-question.png"));
+                asked.Close();
+            }
             dialog.FindControl<Button>("BtnPickDone")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         finally { dialog.Close(); }
