@@ -58,6 +58,7 @@ public sealed class BrainDrainOledAndWaylandBlurTests
             Window? owner = null;
             try
             {
+                HdrDisplayProbe.SetTestOverride(bounds => MonitorHdrInfo.Sdr(bounds, "Test-SDR"));
                 DesktopFrames.Reset();
                 DesktopFrames.OnWindows = () => false;
                 DesktopFrames.GetEnv = name => name == "XDG_SESSION_TYPE" ? "wayland" : null;
@@ -152,6 +153,7 @@ public sealed class BrainDrainOledAndWaylandBlurTests
             }
             finally
             {
+                HdrDisplayProbe.ResetForTests();
                 BrainDrainOverlay.CloseAll();
                 owner?.Close();
                 DesktopFrames.Reset();
@@ -237,6 +239,7 @@ public sealed class BrainDrainOledAndWaylandBlurTests
             Window? owner = null;
             try
             {
+                HdrDisplayProbe.SetTestOverride(bounds => MonitorHdrInfo.Sdr(bounds, "Test-SDR"));
                 BrainDrainOverlay.Prepare = _ => true;
                 BrainDrainOverlay.Capture = (_, _) => true;
                 BrainDrainOverlay.Alpha = (_, _) => { };
@@ -287,6 +290,7 @@ public sealed class BrainDrainOledAndWaylandBlurTests
             }
             finally
             {
+                HdrDisplayProbe.ResetForTests();
                 BubblePayloadHost.Stop();
                 BrainDrainOverlay.CloseAll();
                 owner?.Close();

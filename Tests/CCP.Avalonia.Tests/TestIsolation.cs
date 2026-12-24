@@ -92,6 +92,7 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             // A shell an earlier test closed ran StopDesktopOverlays(final: true), which refuses every later
             // flash burst in the process; the real app exits there, a test host does not.
             ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlay.ResetClosedForTests();
+            ConditioningControlPanel.Avalonia.Platform.HdrDisplayProbe.ResetForTests();
         });
     internal static void EnsureInter()
     {
@@ -121,6 +122,8 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("test-isolation");
             // Featured match poll is process-static (WPF PbpFeaturedFeed); clear timer, match and seams.
             ConditioningControlPanel.Avalonia.BillboardServices.PbpFeaturedFeed.ResetForTests();
+            // Clear any per-test HDR display probe override or cached probe state.
+            ConditioningControlPanel.Avalonia.Platform.HdrDisplayProbe.ResetForTests();
             // The shell paints the section ink into the app resources (PaintSectionInk); drop the
             // overrides so the next test sees the authored (Home) ink (P02).
             if (global::Avalonia.Application.Current?.Resources is { } res)

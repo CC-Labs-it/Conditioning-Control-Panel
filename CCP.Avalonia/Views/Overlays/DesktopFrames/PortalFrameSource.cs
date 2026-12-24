@@ -128,6 +128,10 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
         }
     };
 
+    /// <summary>True when a fullscreen mandatory video covers <paramref name="monitor"/> above the drain host
+    /// (so ScreenCast sees video pixels, not our blended drain: unblending there would invert the video).</summary>
+    internal static Func<PixelRect, bool> OccludedByVideo = BrainDrainOverlay.IsCoveredByFullscreenVideo;
+
     private sealed class Session
     {
         internal DBusConnection Bus = null!;
@@ -196,6 +200,10 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
             }
         }
         if (session == null) return null;
+        // Skip ScreenCast unblending while a fullscreen mandatory video sits over the drain host:
+        // ScreenCast sees the video (not our overlay), so subtracting our overlay would corrupt colors
+        // and waste capture/blur CPU behind an occluded host.
+        if (OccludedByVideo(monitor)) return null;
         int i = Match(session, monitor);
         if (i < 0 || session.Streams[i].Stream.Failed) return null;
         var (w, h) = DesktopFrameRules.SmallSize(monitor.Width, monitor.Height, downscale);
@@ -212,19 +220,30 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
             return new BrainDrainCapturePump.Frame(w, h, pixels, pool);
         }
         session.LastStreamFrame[monitor] = seq;
-        // Take our host back out of the picture using damped unblending so PipeWire lag or fractional
-        // scaling cannot trigger positive-feedback RGB oscillation.
+        // Take our host back out of the picture using HDR- and Melt-safe damped unblending so PipeWire lag,
+        // HDR linear-light compositing, or melt displacement cannot trigger RGB-only feedback oscillation.
         session.Shown.TryGetValue(monitor, out var shown);
         session.LastDesktop.TryGetValue(monitor, out var last);
         (double, double, double)? lens = Lens() is { } l ? ((l.X - monitor.X) / downscale, (l.Y - monitor.Y) / downscale, l.R / downscale) : null;
-        var exact = new byte[len];
-        Buffer.BlockCopy(pixels, 0, exact, 0, exact.Length);
-        if (shown != null && shown.Length == exact.Length
-            && !DesktopFrameRules.UnblendDamped(exact, shown, last, BrainDrainOverlay.ShownAlpha, w, h, lens)
-            && last != null && last.Length == exact.Length)
-            exact = last;   // the host covers the desktop completely (a slam pulse): keep the last desktop we saw
-        session.LastDesktop[monitor] = exact;
-        Buffer.BlockCopy(exact, 0, pixels, 0, exact.Length);
+        bool hdr = HdrDisplayProbe.IsMonitorHdr(monitor);
+        bool melting = BrainDrainOverlay.RunMelt == true;
+        if (shown != null && shown.Length == len
+            && !DesktopFrameRules.UnblendDamped(pixels, shown, last, BrainDrainOverlay.ShownAlpha, w, h, lens, hdr, melting)
+            && last != null && last.Length == len)
+        {
+            // The host covers the desktop completely (a slam pulse): keep the last desktop we saw.
+            Buffer.BlockCopy(last, 0, pixels, 0, len);
+        }
+        else
+        {
+            // Reuse the per-monitor LastDesktop buffer instead of allocating a new byte[] every frame.
+            if (last == null || last.Length != len)
+            {
+                last = new byte[len];
+                session.LastDesktop[monitor] = last;
+            }
+            Buffer.BlockCopy(pixels, 0, last, 0, len);
+        }
         return new BrainDrainCapturePump.Frame(w, h, pixels, pool);
     }
 

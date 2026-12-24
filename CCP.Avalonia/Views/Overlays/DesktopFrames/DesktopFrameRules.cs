@@ -155,6 +155,26 @@ internal static class DesktopFrameRules
 
     internal static bool UnblendDamped(byte[] screen, byte[]? overlay, byte[]? lastDesktop, double alpha,
         int width, int height, (double X, double Y, double R)? clear)
+        => UnblendDamped(screen, overlay, lastDesktop, alpha, width, height, clear, hdrLinearBlend: false, melting: false);
+
+    private static readonly float[] InvAlpha255Lut = BuildInvAlpha255Lut();
+    private static float[] BuildInvAlpha255Lut()
+    {
+        var lut = new float[256];
+        for (int i = 1; i < 256; i++) lut[i] = 255f / i;
+        return lut;
+    }
+
+    /// <summary>
+    /// HDR- and Melt-aware damped unblending. When <paramref name="hdrLinearBlend"/> is true (Wayland HDR
+    /// compositors blend XWayland SDR surfaces in linear light with tone-mapping) or <paramref name="melting"/>
+    /// is true (Melt displaces overlay pixels spatially), unblending runs in linear light via LUTs, attenuates
+    /// unblend weight whenever the captured pixel diverges from the expected blend (HDR curve mismatch, melt
+    /// shift, or sudden video motion), and bounds output chroma to the input hull so RGB-only clipping and
+    /// recursive warp runaway cannot occur.
+    /// </summary>
+    internal static bool UnblendDamped(byte[] screen, byte[]? overlay, byte[]? lastDesktop, double alpha,
+        int width, int height, (double X, double Y, double R)? clear, bool hdrLinearBlend, bool melting)
     {
         if (overlay == null || alpha <= 0.001) return true;
         if (alpha >= 0.97) return false;
@@ -163,26 +183,176 @@ internal static class DesktopFrameRules
         var prevBuf = lastDesktop != null && lastDesktop.Length >= len ? lastDesktop : screen;
         bool hasLens = clear is { } c && c.R > 0;
         double lx = clear?.X ?? 0, ly = clear?.Y ?? 0, r2 = hasLens ? clear!.Value.R * clear.Value.R : 0;
-        for (int y = 0; y < height; y++)
+
+        if (!hdrLinearBlend && !melting)
         {
-            for (int x = 0; x < width; x++)
+            for (int y = 0; y < height; y++)
             {
-                if (hasLens)
+                for (int x = 0; x < width; x++)
                 {
-                    double dx = x + .5 - lx, dy = y + .5 - ly;
-                    if (dx * dx + dy * dy <= r2) continue;
+                    if (hasLens)
+                    {
+                        double dx = x + .5 - lx, dy = y + .5 - ly;
+                        if (dx * dx + dy * dy <= r2) continue;
+                    }
+                    int i = (y * width + x) * 4;
+                    double k = overlay[i + 3] / 255.0;
+                    double ak = alpha * k;
+                    if (ak <= 0.001) continue;
+                    double w = Math.Min(ak, MaxStableUnblendWeight);
+                    double cScale = ak <= MaxStableUnblendWeight ? alpha : MaxStableUnblendWeight / k;
+                    for (int ch = 0; ch < 3; ch++)
+                    {
+                        double prev = prevBuf[i + ch];
+                        double residual = (screen[i + ch] - cScale * overlay[i + ch]) - (1.0 - w) * prev;
+                        screen[i + ch] = (byte)Math.Clamp((int)Math.Round(prev + UnblendRelaxation * residual), 0, 255);
+                    }
+                    screen[i + 3] = 255;
                 }
-                int i = (y * width + x) * 4;
-                double k = overlay[i + 3] / 255.0;
-                double ak = alpha * k;
-                if (ak <= 0.001) continue;
-                double w = Math.Min(ak, MaxStableUnblendWeight);
-                double cScale = ak <= MaxStableUnblendWeight ? alpha : MaxStableUnblendWeight / k;
-                for (int ch = 0; ch < 3; ch++)
+            }
+            return true;
+        }
+
+        // HDR linear-light or Melt-active path: LUT-based, zero-allocation, hue- and chroma-bounded.
+        float alphaF = (float)alpha;
+        float wMax = melting ? 0.35f : 0.45f;
+        float[] s2l = Platform.HdrToneMap.SrgbToLinearLut;
+        byte[] l2s = Platform.HdrToneMap.LinearToSrgbLut;
+        float[] inv255Lut = InvAlpha255Lut;
+        int l2sMax = l2s.Length - 1;
+
+        for (int y = 0, i = 0; y < height; y++)
+        {
+            double dy2 = 0;
+            bool rowMayHitLens = false;
+            if (hasLens)
+            {
+                double dy = y + .5 - ly;
+                dy2 = dy * dy;
+                rowMayHitLens = dy2 <= r2;
+            }
+            for (int x = 0; x < width; x++, i += 4)
+            {
+                if (rowMayHitLens)
                 {
-                    double prev = prevBuf[i + ch];
-                    double residual = (screen[i + ch] - cScale * overlay[i + ch]) - (1.0 - w) * prev;
-                    screen[i + ch] = (byte)Math.Clamp((int)Math.Round(prev + UnblendRelaxation * residual), 0, 255);
+                    double dx = x + .5 - lx;
+                    if (dx * dx + dy2 <= r2) continue;
+                }
+                byte oa = overlay[i + 3];
+                float k = oa * (1f / 255f);
+                float ak = alphaF * k;
+                if (ak <= 0.001f) continue;
+
+                float sb, sg, sr, pb, pg, pr, ob, og, or_;
+                if (hdrLinearBlend)
+                {
+                    sb = s2l[screen[i]]; sg = s2l[screen[i + 1]]; sr = s2l[screen[i + 2]];
+                    pb = s2l[prevBuf[i]]; pg = s2l[prevBuf[i + 1]]; pr = s2l[prevBuf[i + 2]];
+                    // Overlay pixels are premultiplied sRGB: unpremultiply to straight sRGB, then linearize.
+                    if (oa == 255)
+                    {
+                        ob = s2l[overlay[i]];
+                        og = s2l[overlay[i + 1]];
+                        or_ = s2l[overlay[i + 2]];
+                    }
+                    else
+                    {
+                        float invK = inv255Lut[oa];
+                        int bi = (int)(overlay[i] * invK + 0.5f);
+                        int gi = (int)(overlay[i + 1] * invK + 0.5f);
+                        int ri = (int)(overlay[i + 2] * invK + 0.5f);
+                        ob = s2l[bi > 255 ? 255 : bi];
+                        og = s2l[gi > 255 ? 255 : gi];
+                        or_ = s2l[ri > 255 ? 255 : ri];
+                    }
+                }
+                else
+                {
+                    const float inv255 = 1f / 255f;
+                    sb = screen[i] * inv255; sg = screen[i + 1] * inv255; sr = screen[i + 2] * inv255;
+                    pb = prevBuf[i] * inv255; pg = prevBuf[i + 1] * inv255; pr = prevBuf[i + 2] * inv255;
+                    float invK = 1f / oa;
+                    ob = MathF.Min(1f, overlay[i] * invK);
+                    og = MathF.Min(1f, overlay[i + 1] * invK);
+                    or_ = MathF.Min(1f, overlay[i + 2] * invK);
+                }
+
+                // Compare captured screen pixel against expected compositor blend; large mismatch means
+                // HDR tone-map shift, melt displacement, or sudden moving video -> damp unblend weight.
+                float oneMinusAk = 1f - ak;
+                float dr = sr - (ak * or_ + oneMinusAk * pr); if (dr < 0f) dr = -dr;
+                float dg = sg - (ak * og + oneMinusAk * pg); if (dg < 0f) dg = -dg;
+                float db = sb - (ak * ob + oneMinusAk * pb); if (db < 0f) db = -db;
+                float err = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+                float trust = err <= 0.06f ? 1f : 1f - (err - 0.06f) * (1f / 0.18f);
+                if (trust < 0f) trust = 0f;
+
+                float w = (ak < wMax ? ak : wMax) * trust;
+                float oneMinusW = 1f - w;
+                float nr = pr + 0.5f * ((sr - w * or_) - oneMinusW * pr);
+                float ng = pg + 0.5f * ((sg - w * og) - oneMinusW * pg);
+                float nb = pb + 0.5f * ((sb - w * ob) - oneMinusW * pb);
+
+                // Hue-preserving negative clamp (desaturate toward luminance instead of clipping single channels to 0).
+                float minC = nr < ng ? (nr < nb ? nr : nb) : (ng < nb ? ng : nb);
+                if (minC < 0f)
+                {
+                    float luma = 0.2126f * nr + 0.7152f * ng + 0.0722f * nb;
+                    if (luma < 0f) luma = 0f; else if (luma > 1f) luma = 1f;
+                    float denom = luma - minC;
+                    if (denom > 1e-5f)
+                    {
+                        float t = luma / denom;
+                        nr = luma + (nr - luma) * t;
+                        ng = luma + (ng - luma) * t;
+                        nb = luma + (nb - luma) * t;
+                    }
+                    else { nr = ng = nb = luma; }
+                }
+
+                // Hue-preserving ceiling scale.
+                float maxC = nr > ng ? (nr > nb ? nr : nb) : (ng > nb ? ng : nb);
+                if (maxC > 1f)
+                {
+                    float s = 1f / maxC;
+                    nr *= s; ng *= s; nb *= s;
+                }
+
+                // Bound output chroma to the hull of the observed screen and previous desktop estimate so
+                // multi-frame feedback can never amplify saturation into RGB-only blotches.
+                float sMax = sr > sg ? (sr > sb ? sr : sb) : (sg > sb ? sg : sb);
+                float sMin = sr < sg ? (sr < sb ? sr : sb) : (sg < sb ? sg : sb);
+                float pMax = pr > pg ? (pr > pb ? pr : pb) : (pg > pb ? pg : pb);
+                float pMin = pr < pg ? (pr < pb ? pr : pb) : (pg < pb ? pg : pb);
+                float sChroma = sMax - sMin;
+                float pChroma = pMax - pMin;
+                float maxChroma = sChroma > pChroma ? sChroma : pChroma;
+                float oMax = nr > ng ? (nr > nb ? nr : nb) : (ng > nb ? ng : nb);
+                float oMin = nr < ng ? (nr < nb ? nr : nb) : (ng < nb ? ng : nb);
+                float oChroma = oMax - oMin;
+                if (oChroma > maxChroma + 0.004f)
+                {
+                    float luma = 0.2126f * nr + 0.7152f * ng + 0.0722f * nb;
+                    float scale = maxChroma / oChroma;
+                    nr = luma + (nr - luma) * scale;
+                    ng = luma + (ng - luma) * scale;
+                    nb = luma + (nb - luma) * scale;
+                }
+
+                if (hdrLinearBlend)
+                {
+                    int ib = (int)(nb * l2sMax + 0.5f);
+                    int ig = (int)(ng * l2sMax + 0.5f);
+                    int ir = (int)(nr * l2sMax + 0.5f);
+                    screen[i] = (uint)ib <= (uint)l2sMax ? l2s[ib] : (nb >= 1f ? (byte)255 : (byte)0);
+                    screen[i + 1] = (uint)ig <= (uint)l2sMax ? l2s[ig] : (ng >= 1f ? (byte)255 : (byte)0);
+                    screen[i + 2] = (uint)ir <= (uint)l2sMax ? l2s[ir] : (nr >= 1f ? (byte)255 : (byte)0);
+                }
+                else
+                {
+                    screen[i] = (byte)Math.Clamp((int)(nb * 255f + 0.5f), 0, 255);
+                    screen[i + 1] = (byte)Math.Clamp((int)(ng * 255f + 0.5f), 0, 255);
+                    screen[i + 2] = (byte)Math.Clamp((int)(nr * 255f + 0.5f), 0, 255);
                 }
                 screen[i + 3] = 255;
             }

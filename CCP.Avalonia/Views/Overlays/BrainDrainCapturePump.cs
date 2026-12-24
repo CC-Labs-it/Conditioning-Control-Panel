@@ -48,9 +48,14 @@ internal sealed class BrainDrainCapturePump
         _meltAmplitude = BrainDrainLook.MeltAmplitude(Math.Clamp(meltStrength, 1, 200), Downscale);
     }
 
+    private readonly PixelRect _windowsBounds;
+    private readonly bool _useWindowsCapture;
+
     internal BrainDrainCapturePump(PixelRect bounds, TimeSpan interval, int downscale = 4, bool melt = false, int noiseShortEdge = 0)
         : this(null, interval, downscale, melt, noiseShortEdge)
     {
+        _windowsBounds = bounds;
+        _useWindowsCapture = true;
         _capture = () => CaptureDesktop(bounds, Downscale);
         Start();
     }
@@ -109,31 +114,62 @@ internal sealed class BrainDrainCapturePump
         var phase = System.Diagnostics.Stopwatch.StartNew();
         var fx = new BrainDrainFrameFx();
         var tick = new System.Diagnostics.Stopwatch();
-        while (!ReferenceEquals(Volatile.Read(ref _frame), Stopped))
+        IDisposable? hdrSession = null;
+        Func<Frame?> captureFn = _capture;
+
+        if (_useWindowsCapture && OperatingSystem.IsWindows())
         {
-            tick.Restart();
-            Frame? frame = null;
-            try
+            var hdrInfo = Platform.HdrDisplayProbe.ForMonitor(_windowsBounds);
+            if (hdrInfo.IsHdrActive)
             {
-                frame = _capture();
-                if (frame != null)
-                    fx.Apply(frame.Pixels, frame.Width, frame.Height, _sigma, Melt, _meltAmplitude,
-                             (float)phase.Elapsed.TotalSeconds, Downscale, NoiseShortEdge);
+                var dxgi = new Platform.DxgiHdrCapture(_windowsBounds);
+                hdrSession = dxgi;
+                float whiteNits = hdrInfo.SdrWhiteLevelNits;
+                captureFn = () => (OperatingSystem.IsWindows() ? dxgi.Capture(Downscale, whiteNits) : null)
+                    ?? CaptureDesktopHdrFallback(_windowsBounds, Downscale);
             }
-            catch (Exception ex) { Serilog.Log.Debug(ex, "Brain Drain capture failed"); }
-            if (frame != null)
-            {
-                while (true)
-                {
-                    var old = Volatile.Read(ref _frame);
-                    if (ReferenceEquals(old, Stopped)) { frame.Dispose(); return; }
-                    if (ReferenceEquals(Interlocked.CompareExchange(ref _frame, frame, old), old))
-                    { old?.Dispose(); break; }
-                }
-            }
-            if (ReferenceEquals(Volatile.Read(ref _frame), Stopped)) return;
-            _wake.Wait(NextWait(_interval, tick.Elapsed));
         }
+
+        try
+        {
+            while (!ReferenceEquals(Volatile.Read(ref _frame), Stopped))
+            {
+                tick.Restart();
+                Frame? frame = null;
+                try
+                {
+                    frame = captureFn();
+                    if (frame != null)
+                        fx.Apply(frame.Pixels, frame.Width, frame.Height, _sigma, Melt, _meltAmplitude,
+                                 (float)phase.Elapsed.TotalSeconds, Downscale, NoiseShortEdge);
+                }
+                catch (Exception ex) { Serilog.Log.Debug(ex, "Brain Drain capture failed"); }
+                if (frame != null)
+                {
+                    while (true)
+                    {
+                        var old = Volatile.Read(ref _frame);
+                        if (ReferenceEquals(old, Stopped)) { frame.Dispose(); return; }
+                        if (ReferenceEquals(Interlocked.CompareExchange(ref _frame, frame, old), old))
+                        { old?.Dispose(); break; }
+                    }
+                }
+                if (ReferenceEquals(Volatile.Read(ref _frame), Stopped)) return;
+                _wake.Wait(NextWait(_interval, tick.Elapsed));
+            }
+        }
+        finally
+        {
+            hdrSession?.Dispose();
+        }
+    }
+
+    private static Frame? CaptureDesktopHdrFallback(PixelRect bounds, int downscale)
+    {
+        var frame = CaptureDesktop(bounds, downscale);
+        if (frame != null)
+            Platform.HdrToneMap.SoftRolloffSrgbBgra(frame.Pixels, checked(frame.Width * frame.Height * 4));
+        return frame;
     }
 
     // WPF OverlayService.cs:2674-2726: shrink the physical monitor bounds while copying.
