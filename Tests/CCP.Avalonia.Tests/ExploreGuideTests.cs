@@ -411,6 +411,18 @@ public sealed class ExploreGuideTests
         for (double t=0;t<seconds;t+=1/30d) { clock.Advance(1/30d); await Task.Yield(); Dispatcher.UIThread.RunJobs(); }
     }
 
+    private static async Task Strip(Window window, StreetClock clock, string name, int frames, double step)
+    {
+        for (int i=0;i<frames;i++)
+        {
+            await Play(clock,step);
+            HeadlessFrame.Publish(window);
+            if (Environment.GetEnvironmentVariable("CCP_ROWS_DUMP") is not { Length: >0 } dir) continue;
+            using var live=global::Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window);
+            live?.Save(Path.Combine(dir,$"{name}-{i:00}.png"),PngBitmapEncoderOptions.Default);
+        }
+    }
+
     [Fact]
     public Task TheStreetMovesAndCanBeLeftAtAnyMoment() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
@@ -424,6 +436,7 @@ public sealed class ExploreGuideTests
         var language=LocalizationManager.Instance.CurrentLanguage;
         LocalizationManager.Instance.SetLanguage("en");
         StreetClock.CalmForTests=false;
+        StreetClock.ByHandForTests=true;
         var shell=new MainShellWindow();
         var asked=new System.Collections.Generic.List<string>();
         void Heard(string file) => asked.Add(file);
@@ -468,57 +481,95 @@ public sealed class ExploreGuideTests
             home.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             HeadlessFrame.Publish(shell);
             Assert.True(strip.Busy); // the finished sign lights up here first
-            await Play(strip.Clock,.75);
-            Proof(shell,"m-arrive");
-            await Play(strip.Clock,3);
+            await Strip(shell,strip.Clock,"arrive",10,.25);
+            await Play(strip.Clock,1.2);
             Assert.False(strip.Busy);
-
-            // The gate: closed halfway it stays unopened, and plays again next time.
-            var book=DiscoveryBook.Load("");
-            for (int i=0;i<9;i++) book.Complete(i);
-            StreetMap Open(int gate) { var m=new StreetMap(book,Free,9,false,gate); m.Show(shell); HeadlessFrame.Publish(m); return m; }
-            var map=Open(-1);
-            await Play(map.Clock,1.2);
-            Proof(map,"m-map");
-            map.Leave();
-            await Play(map.Clock,.3);
-            Assert.False(map.IsVisible);
-            map=Open(book.NextGate());
-            await Play(map.Clock,1);
-            Assert.True(map.Busy);
-            map.Leave();
-            await Play(map.Clock,.3);
-            Assert.False(map.IsVisible);
-            Assert.Equal(0,book.NextGate());
-            map=Open(book.NextGate());
-            await Play(map.Clock,3.25);
-            Proof(map,"m-gate");
-            await Play(map.Clock,1.9);
-            Proof(map,"m-dressed");
-            await Play(map.Clock,3);
-            Assert.False(map.Busy);
-            Assert.Equal("varsity",map.Emi.Outfit);
-            Assert.Equal(9,map.Scene.Selected);
-            Assert.Equal(-1,book.NextGate());
-            map.Leave();
-            await Play(map.Clock,.3);
-            for (int i=0;i<30;i++) book.Complete(i);
-            for (int i=0;i<4;i++) book.OpenGate(i);
-            map=Open(book.NextGate());
-            await Play(map.Clock,9.6);
-            Proof(map,"m-finale");
-            Assert.False(map.Busy);
-            map.Leave();
-            await Play(map.Clock,.3);
         }
         finally
         {
             StreetSfx.Asked-=Heard;
+            StreetClock.ByHandForTests=false;
             StreetClock.CalmForTests=null;
             (profile.SkillPoints,profile.SandboxDiscoveryClaims,profile.BubblesFrequency)=(points,claims,rate);
             shell.Close();
             LocalizationManager.Instance.SetLanguage(language);
         }
+    });
+
+    // Both ceremonies on a bare owner window, moved by hand.
+    private static Task Ceremony(Func<Window,Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        _ = CorePaths.UserData;
+        var language=LocalizationManager.Instance.CurrentLanguage;
+        LocalizationManager.Instance.SetLanguage("en");
+        StreetClock.CalmForTests=false;
+        StreetClock.ByHandForTests=true;
+        var owner=new Window { Width=1480, Height=960 };
+        try { owner.Show(); await body(owner); }
+        finally
+        {
+            StreetClock.ByHandForTests=false;
+            StreetClock.CalmForTests=null;
+            owner.Close();
+            LocalizationManager.Instance.SetLanguage(language);
+        }
+    });
+
+    private static StreetMap OpenMap(Window owner, DiscoveryBook book, int gate)
+    {
+        var map=new StreetMap(book,Free,9,false,gate);
+        map.Show(owner);
+        HeadlessFrame.Publish(map);
+        Dispatcher.UIThread.RunJobs();
+        return map;
+    }
+
+    [Fact]
+    public Task AGatePlaysWholeAndWaitsWhenItWasLeftEarly() => Ceremony(async owner =>
+    {
+        var book=DiscoveryBook.Load("");
+        for (int i=0;i<9;i++) book.Complete(i);
+        var map=OpenMap(owner,book,-1);
+        await Play(map.Clock,1.2);
+        Proof(map,"m-map");
+        map.Leave();
+        await Play(map.Clock,.3);
+        Assert.False(map.IsVisible);
+        map=OpenMap(owner,book,book.NextGate());
+        await Play(map.Clock,1);
+        Assert.True(map.Busy);
+        map.Leave();
+        await Play(map.Clock,.3);
+        Assert.False(map.IsVisible);
+        Assert.Equal(0,book.NextGate());
+        map=OpenMap(owner,book,book.NextGate());
+        await Strip(map,map.Clock,"gate",14,.5);
+        await Play(map.Clock,1.2);
+        Assert.False(map.Busy);
+        Assert.Equal("varsity",map.Emi.Outfit);
+        Assert.Equal(9,map.Scene.Selected);
+        Assert.Equal(-1,book.NextGate());
+        map.Leave();
+        await Play(map.Clock,.3);
+    });
+
+    [Fact]
+    public Task TheLastGateEndsInTheGoldenStreet() => Ceremony(async owner =>
+    {
+        var book=DiscoveryBook.Load("");
+        for (int i=0;i<30;i++) book.Complete(i);
+        for (int i=0;i<4;i++) book.OpenGate(i);
+        var map=OpenMap(owner,book,book.NextGate());
+        await Strip(map,map.Clock,"finale",14,.8);
+        Assert.False(map.Busy);
+        Assert.Equal(-1,book.NextGate());
+        map.Leave();
+        await Play(map.Clock,.3);
+        Assert.False(map.IsVisible);
     });
 
     private static void CheckLitSign(NeonTile tile)

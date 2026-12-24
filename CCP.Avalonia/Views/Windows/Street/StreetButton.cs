@@ -46,6 +46,8 @@ internal sealed class StreetButton : Button
         HorizontalContentAlignment = HorizontalAlignment.Center;
         VerticalContentAlignment = VerticalAlignment.Center;
         Padding = look == Look.Quiet ? new Thickness(14, 8) : new Thickness(22, 8);
+        // The round letters sit high in their line.
+        if (content is string && look != Look.Quiet) Padding = new Thickness(22, 8 + size * .26, 22, 8);
         RenderTransform = _swell;
         AutomationProperties.SetName(this, name);
         ToolTip.SetTip(this, name);
@@ -59,14 +61,15 @@ internal sealed class StreetButton : Button
         };
         Template = new FuncControlTemplate<StreetButton>((b, _) =>
         {
-            _face.Child = new ContentPresenter
+            var words = new ContentPresenter
             {
+                Margin = _face.Margin, RenderTransform = _down,
                 [!ContentPresenter.ContentProperty] = b[!ContentProperty], [!ContentPresenter.PaddingProperty] = b[!PaddingProperty],
                 [!ContentPresenter.ForegroundProperty] = b[!ForegroundProperty],
                 [!ContentPresenter.HorizontalContentAlignmentProperty] = b[!HorizontalContentAlignmentProperty],
                 [!ContentPresenter.VerticalContentAlignmentProperty] = b[!VerticalContentAlignmentProperty]
             };
-            return new Panel { Background = Brushes.Transparent, Children = { _lip, _face } };
+            return new Panel { Background = Brushes.Transparent, Children = { _lip, _face, words } };
         });
         Click += (_, _) => click();
     }

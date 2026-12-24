@@ -71,7 +71,7 @@ internal sealed class StreetStrip : Viewbox
         _fx = new StreetFx(_clock) { Width = W, Height = H };
         _emi = new StreetEmi(_clock, 62);
         _title = new StreetText(_clock, 23) { Width = 232, Height = 34 };
-        _go = new StreetButton(ExploreArt.T("show"), ExploreArt.T("go"), StreetButton.Look.Main, Start, 22) { Padding = new Thickness(12, 4), MinWidth = 84, Height = 47 };
+        _go = new StreetButton(ExploreArt.T("show"), ExploreArt.T("go"), StreetButton.Look.Main, Start, 22) { Padding = new Thickness(12, 4 + 22 * .26, 12, 4), MinWidth = 84, Height = 47 };
         _map = Icon(IconKind.Map, ExploreArt.T("street"), () => Map?.Invoke(_pick < 0 ? null : _pick));
         _swap = Icon(IconKind.ArrowShuffle, ExploreArt.T("swap"), () => { if (!_busy) Swap?.Invoke(); });
         _posts = new Post[6];
@@ -126,7 +126,8 @@ internal sealed class StreetStrip : Viewbox
     internal void Show(DiscoveryBook book, DiscoveryPlan plan, int pick, IReadOnlyCollection<int> fresh, bool walk = false)
     {
         bool same = _book == book && !_won && pick >= 0 && _pick >= 0 && fresh.Count == 0;
-        if (_busy && !walk && fresh.Count == 0 && same && pick == _pick) return;
+        // A page change refreshes twice. What is playing already ends on the right sign.
+        if (_busy && !walk && fresh.Count == 0 && _book == book) return;
         _clock.Cancel();
         _busy = _tapping = false;
         _book = book;

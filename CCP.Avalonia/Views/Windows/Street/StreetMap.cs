@@ -145,8 +145,7 @@ internal sealed class StreetMap : Window
         _scene.PointerReleased += Release;
         _scene.PointerWheelChanged += Wheel;
         _clock.Frame += Tick;
-        AttachedToVisualTree += (_, _) => _clock.Open();
-        Opened += (_, _) => Dispatcher.UIThread.Post(() => { Cover(); StreetClock.Play(Enter); }, DispatcherPriority.Loaded);
+        Opened += (_, _) => { _clock.Open(); Dispatcher.UIThread.Post(() => { Cover(); StreetClock.Play(Enter); }, DispatcherPriority.Loaded); };
         Closed += (_, _) => { _clock.Dispose(); StreetSfx.StopAll(); };
     }
 

@@ -17,6 +17,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.Street;
 internal sealed class StreetClock : IDisposable
 {
     internal static bool? CalmForTests;
+    internal static bool ByHandForTests;
     internal static bool Calm => CalmForTests ?? !DiscoveryMotion.Allowed;
 
     private sealed class Run(double ms, Action<double>? step, TaskCompletionSource done)
@@ -85,6 +86,7 @@ internal sealed class StreetClock : IDisposable
 
     private void Step()
     {
+        if (ByHandForTests) return;
         double at = _time.Elapsed.TotalSeconds, dt = Math.Clamp(at - _last, 0, .05);
         _last = at;
         Advance(dt);
