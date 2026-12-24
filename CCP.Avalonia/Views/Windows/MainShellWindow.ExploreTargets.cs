@@ -8,7 +8,6 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
-using ConditioningControlPanel.Avalonia.Controls.Super;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Controls.Studio;
 using ConditioningControlPanel.Avalonia.Views.Features;
@@ -16,7 +15,6 @@ using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Controls.Preview;
 using ConditioningControlPanel.Controls.Preview.Scenes;
 using ConditioningControlPanel.Services.Safety;
-using ConditioningControlPanel.Services.Super;
 using ConditioningControlPanel.Services.UI;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows;
@@ -39,9 +37,7 @@ public partial class MainShellWindow
             "speed"     => ("bubbles", "SliderSpeed", () => settings.BubbleSpeedBoost),
             "sound"     => ("bubbles", "SliderVolume", () => settings.BubblesVolume),
             "triggers"  => ("bubbles", "ChkTriggers", () => settings.BubbleTriggersEnabled ? 1 : 0),
-            "froth"     => ("bubbles", "SuperBoxMain", null),
             "center"    => ("flash", "ChkFlashAvoidCenter", () => settings.FlashAvoidCenter ? 1 : 0),
-            "deck"      => ("flash", "SuperBoxMain", null),
             "flash"     => ("flash", "SliderFrequency", () => settings.FlashFrequency),
             "bounce"    => ("bouncingtext", "SliderSpeed", () => settings.BouncingTextSpeed),
             "sub"       => ("subliminal", "SliderPerMin", () => settings.SubliminalFrequency),
@@ -65,7 +61,6 @@ public partial class MainShellWindow
         var target = page.FindControl<Control>(name);
         if (target == null || !target.IsEffectivelyEnabled) return null;
         if (target is Border { Child: EffectPreview preview }) target = preview;
-        if (target is SuperBox box && !SuperAccess.IsUnlocked(box.Kind)) return null;
         var expanded = false;
         foreach (var ancestor in target.GetVisualAncestors())
         {
@@ -124,27 +119,6 @@ public partial class MainShellWindow
                 toggle.Click += Toggled;
                 watch.Unhook = () => toggle.Click -= Toggled;
                 break;
-            case SuperBox extra:
-                var rows = extra.GetLogicalDescendants().OfType<SuperOptionRows>().FirstOrDefault();
-                void Adjusted()
-                {
-                    if (SuperAccess.IsSelected(extra.Kind)) Done();
-                }
-                void Switched(object? sender, RoutedEventArgs e)
-                {
-                    if (SuperAccess.IsUnlocked(extra.Kind) && SuperAccess.IsShownOn(extra.Kind))
-                        Done();
-                }
-                extra.Star.Click += Switched;
-                extra.V2Toggle.Click += Switched;
-                if (rows != null) rows.SliderEdited += Adjusted;
-                watch.Unhook = () =>
-                {
-                    extra.Star.Click -= Switched;
-                    extra.V2Toggle.Click -= Switched;
-                    if (rows != null) rows.SliderEdited -= Adjusted;
-                };
-                break;
             case TextBox time:
                 var start = settings.SchedulerStartTime;
                 void Committed(object? sender, RoutedEventArgs e)
@@ -163,8 +137,8 @@ public partial class MainShellWindow
         {
             if (watch.HintFinished || !Available()) return;
             // With room under it: EMI stands on the bar, right below the page.
-            if (target is not EffectPreview && (target is SuperBox super ? super.V2Toggle : target) is { } row)
-                row.BringIntoView(new global::Avalonia.Rect(0,-24,row.Bounds.Width,row.Bounds.Height+24+140));
+            if (target is not EffectPreview)
+                target.BringIntoView(new global::Avalonia.Rect(0,-24,target.Bounds.Width,target.Bounds.Height+24+140));
             aim?.Invoke(target, host, page.GetVisualDescendants().OfType<EffectPreview>().FirstOrDefault(p => p.IsEffectivelyVisible));
         }
         if (expanded)

@@ -30,8 +30,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private const double Thick = 5.0;
         private const double LiftPercent = 2.0;
 
-        private static readonly IBrush PinkBrush = new SolidColorBrush(Pink).ToImmutable();
-        private static readonly IPen PinkPen = new ImmutablePen(new SolidColorBrush(Pink).ToImmutable(), Thick,
+        internal static readonly IBrush PinkBrush = new SolidColorBrush(Pink).ToImmutable();
+        internal static readonly IPen PinkPen = new ImmutablePen(new SolidColorBrush(Pink).ToImmutable(), Thick,
             lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
         // The bundled Noto Sans Mono first, then the WPF system fallback chain.

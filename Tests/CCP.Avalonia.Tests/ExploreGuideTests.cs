@@ -29,32 +29,28 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class ExploreGuideTests
 {
-    private static DiscoveryPlan Free => new(false,false,true,true,false,true,false,false,false,false);
+    private static DiscoveryPlan Free => new(true,false,true,false);
 
     [Fact]
     public void ThirtySlotsAdaptToAvailableDoorsAndRetainCredit()
     {
-        var basic=Free with { Basic=true, Dtrh=true };
-        var prime=basic with { Prime=true, Race=true, Arcade=true, SeveralDisplays=true };
+        var other=Free with { SeveralDisplays=true, Pop=false, Games=false, HasPreset=true };
         Assert.Equal("speed",Free.At(17).Key);
-        Assert.Equal("deck",basic.At(17).Key);
-        Assert.Equal("froth",basic.At(27).Key);
-        Assert.Equal("rabbit",basic.At(23).Key);
-        Assert.Equal("arcade",prime.At(18).Key);
-        Assert.Equal("race",prime.At(23).Key);
-        Assert.Equal("monitor",prime.At(26).Key);
-        Assert.NotEqual("deck",(prime with { ClickablePictures=false }).At(17).Key);
+        Assert.Equal("game",Free.At(18).Key);
+        Assert.Equal("another",Free.At(23).Key);
+        Assert.Equal("look",Free.At(27).Key);
+        Assert.Equal("monitor",other.At(26).Key);
         Assert.NotEqual("pop",(Free with { Pop=false }).At(0).Key);
         var book=DiscoveryBook.Load("");
         var date=new DateTime(2026,12,20);
         for (int i=0; i<30; i++)
         {
-            var route = i%2==0 ? Free : prime;
+            var route = i%2==0 ? Free : other;
             var slot=route.Suggest(book,date);
             Assert.InRange(slot,0,29);
             Assert.True(book.Complete(slot));
         }
-        Assert.Equal(-1,basic.Suggest(book,date));
+        Assert.Equal(-1,Free.Suggest(book,date));
         Assert.All(Enumerable.Range(0,5), i=>Assert.True(book.IsChapterComplete(i)));
     }
 
@@ -145,12 +141,15 @@ public sealed class ExploreGuideTests
     [Fact]
     public void EveryStopHasASignAndAName()
     {
-        var plans = new[] { true, false }.SelectMany(a => new[] { true, false }.Select(b => (a, b)))
-            .SelectMany(x => new[] { true, false }.Select(c => new DiscoveryPlan(x.a,x.a,x.b,true,c,x.b,x.a && c,x.a && c,x.a,c)));
+        bool[] both=[true,false];
+        var plans=both.SelectMany(pop=>both.SelectMany(games=>both.SelectMany(screens=>both.Select(preset=>new DiscoveryPlan(pop,screens,games,preset)))));
+        // Nothing on the map needs a subscription (owner, 2026-12-24).
+        string[] paid=["froth","deck","arcade","race","rabbit"];
         foreach (var item in plans.SelectMany(p => Enumerable.Range(0,30).Select(p.At)).DistinctBy(i => i.Key))
         {
             Assert.True(NeonTile.HasStreet(StreetPlan.Sign(item)),$"{item.Key} has no sign");
             Assert.NotEqual("explore_go_"+item.Key,StreetPlan.Name(item));
+            Assert.DoesNotContain(item.Key,paid);
         }
         Assert.All(StreetPlan.Chapters,c=>Assert.True(NeonTile.HasStreet(c.Sign)));
         Assert.True(NeonTile.HasStreet("trophy") && NeonTile.HasStreet("finale"));
@@ -618,6 +617,63 @@ public sealed class ExploreGuideTests
         return map;
     }
 
+    private static async Task PutAway(StreetMap map)
+    {
+        Assert.IsType<StreetButton>(map.FocusManager!.GetFocusedElement());
+        map.KeyPress(Key.Enter,RawInputModifiers.None,PhysicalKey.Enter,null);
+        map.KeyRelease(Key.Enter,RawInputModifiers.None,PhysicalKey.Enter,null);
+        await Play(map.Clock,.1);
+    }
+
+    [Fact]
+    public Task GoldenEmiKeepsTheScreenOfHerMainSkin() => Ceremony(_ =>
+    {
+        SKColor[] Read(string outfit)
+        {
+            using var bytes=new MemoryStream();
+            StreetEmi.Load("up",outfit,false)!.Save(bytes,PngBitmapEncoderOptions.Default);
+            bytes.Position=0;
+            using var made=SKBitmap.Decode(bytes);
+            var spots=new[] { (.42,.4),(.55,.5),(.68,.6),(.55,.72),(.4,.7) };
+            return spots.Select(s=>made.GetPixel((int)(made.Width*s.Item1),(int)(made.Height*s.Item2))).ToArray();
+        }
+        var plain=Read("plain");
+        var gold=Read("gold");
+        for (int i=0;i<3;i++) Assert.InRange(Math.Abs(plain[i].Red-gold[i].Red)+Math.Abs(plain[i].Green-gold[i].Green)+Math.Abs(plain[i].Blue-gold[i].Blue),0,30);
+        for (int i=3;i<5;i++) Assert.True(gold[i].Red>150 && gold[i].Blue<90,$"The case is not gold: {gold[i]}");
+        return Task.CompletedTask;
+    });
+
+    // Every chapter in every language: names on the cards, the sentence with its button, and a prize up close.
+    [Fact]
+    public Task TheMapHoldsItsWordsInEveryLanguage() => Ceremony(async owner =>
+    {
+        foreach (var language in new[] { "de","en","es","fr","it","ja","ko","pt-BR","ru","zh-CN" })
+        {
+            LocalizationManager.Instance.SetLanguage(language);
+            var book=DiscoveryBook.Load("");
+            for (int i=0;i<3;i++) book.Complete(i);
+            var map=OpenMap(owner,book,-1);
+            await Play(map.Clock,1);
+            for (int c=0;c<5;c++)
+            {
+                map.PickStop(c*6+3).ContinueWith(_=>{},TaskScheduler.Default);
+                await Play(map.Clock,2.4);
+                Assert.Equal(c*6+3,map.Scene.Selected);
+                Proof(map,$"map-{language}-{c+1}");
+            }
+            var look=map.Look(2);
+            await Play(map.Clock,2);
+            Assert.Equal("swim",map.Showing);
+            Proof(map,$"map-{language}-prize");
+            await PutAway(map);
+            await Play(map.Clock,.5);
+            Assert.Null(map.Showing);
+            map.Leave();
+            await Play(map.Clock,.3);
+        }
+    });
+
     [Fact]
     public Task AGatePlaysWholeAndWaitsWhenItWasLeftEarly() => Ceremony(async owner =>
     {
@@ -637,9 +693,12 @@ public sealed class ExploreGuideTests
         Assert.False(map.IsVisible);
         Assert.Equal(0,book.NextGate());
         map=OpenMap(owner,book,book.NextGate());
-        await Strip(map,map.Clock,"gate",14,.5);
-        await Play(map.Clock,1.2);
+        await Strip(map,map.Clock,"gate",11,.5);
+        Assert.Equal("varsity",map.Showing);
+        await PutAway(map);
+        await Play(map.Clock,6);
         Assert.False(map.Busy);
+        Assert.Null(map.Showing);
         Assert.Equal("varsity",map.Emi.Outfit);
         Assert.Equal(9,map.Scene.Selected);
         Assert.Equal(-1,book.NextGate());
@@ -690,8 +749,13 @@ public sealed class ExploreGuideTests
         for (int i=0;i<30;i++) book.Complete(i);
         for (int i=0;i<4;i++) book.OpenGate(i);
         var map=OpenMap(owner,book,book.NextGate());
-        await Strip(map,map.Clock,"finale",14,.8);
+        await Strip(map,map.Clock,"finale",7,.8);
+        Assert.Equal("gold",map.Showing);
+        await PutAway(map);
+        await Play(map.Clock,6);
         Assert.False(map.Busy);
+        Assert.Equal("gold",map.Emi.Outfit);
+        Proof(map,"finale-after");
         Assert.Equal(-1,book.NextGate());
         map.Leave();
         await Play(map.Clock,.3);

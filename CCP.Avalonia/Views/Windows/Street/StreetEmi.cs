@@ -13,9 +13,13 @@ using SkiaSharp;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows.Street;
 
-/// <summary>EMI on the street: her shipped bodies, her shipped face and the four shipped outfits.</summary>
+/// <summary>EMI on the street: her shipped bodies, her shipped face and the four shipped outfits. "gold" is her plain
+/// self cast in gold, with the screen of her main skin (owner, 2026-12-24).</summary>
 internal sealed class StreetEmi : Panel
 {
+    private const int Wide = 400;
+    // Where the glass sits in every frame of her art, as EmiDeskWindow has it.
+    internal static readonly Rect Glass = new(.3446, .2946, .4168, .3763);
     private static readonly Dictionary<string, Bitmap?> Art = new();
     private static readonly string[] Rest = ["idle", "sway1", "sway2", "sway3", "sway4", "idle", "idle", "idle"];
 
@@ -62,8 +66,7 @@ internal sealed class StreetEmi : Panel
     {
         _body.Arrange(new Rect(final));
         _over.Arrange(new Rect(final));
-        // The same glass rectangle EmiDeskWindow uses.
-        _face.Arrange(new Rect(final.Width * .3446, final.Height * .2946, final.Width * .4168, final.Height * .3763));
+        _face.Arrange(new Rect(final.Width * Glass.X, final.Height * Glass.Y, final.Width * Glass.Width, final.Height * Glass.Height));
         return final;
     }
 
@@ -81,7 +84,7 @@ internal sealed class StreetEmi : Panel
         if (_pose == pose) return;
         _pose = pose;
         _body.Source = Load(pose, _outfit, false);
-        _over.Source = _outfit == "plain" ? null : Load(pose, _outfit, true);
+        _over.Source = _outfit is "plain" or "gold" ? null : Load(pose, _outfit, true);
     }
 
     internal void Feel(string face) { _mood = face; _face.Face = face; }
@@ -147,6 +150,7 @@ internal sealed class StreetEmi : Panel
     /// <summary>One frame of her art, small enough to keep. Missing art leaves her in the standard sheet.</summary>
     internal static Bitmap? Load(string pose, string outfit, bool over)
     {
+        bool gold = outfit == "gold", plain = gold || outfit == "plain";
         var id = $"{outfit}/{pose}/{over}";
         if (Art.TryGetValue(id, out var cached)) return cached;
         Bitmap? art = null;
@@ -155,12 +159,13 @@ internal sealed class StreetEmi : Panel
             var folder = Path.Combine(AppContext.BaseDirectory, "Resources", "web", "arcademy", "art", "emi");
             string? path;
             if (pose == "up")
-                path = outfit == "plain" ? Path.Combine(folder, "body.png") : Path.Combine(folder, outfit, over ? "over-body.png" : "body.png");
-            else path = over ? EmiChains.OverPath(outfit, pose) : EmiChains.BodyPath(pose, outfit == "plain" ? null : outfit);
-            if (path != null && File.Exists(path))
+                path = plain ? Path.Combine(folder, "body.png") : Path.Combine(folder, outfit, over ? "over-body.png" : "body.png");
+            else path = over ? EmiChains.OverPath(outfit, pose) : EmiChains.BodyPath(pose, plain ? null : outfit);
+            if (path != null && File.Exists(path) && gold) art = over ? null : Gild(path);
+            else if (path != null && File.Exists(path))
             {
                 using var stream = File.OpenRead(path);
-                art = Bitmap.DecodeToWidth(stream, 320, BitmapInterpolationMode.HighQuality);
+                art = Bitmap.DecodeToWidth(stream, Wide, BitmapInterpolationMode.HighQuality);
             }
             else if (!over) art = ExploreArt.Sticker.Value;
         }
@@ -168,55 +173,80 @@ internal sealed class StreetEmi : Panel
         return Art[id] = art;
     }
 
-    /// <summary>Her shape with her arms up: all dark behind a shutter, or cast in gold at the end of the street.</summary>
-    internal static Bitmap? Cast(string outfit, bool gold)
+    /// <summary>The picture of a prize for a small round window: the garment itself, or golden EMI.</summary>
+    internal static Bitmap? Prize(string prize)
     {
-        var id = $"cast/{outfit}/{gold}";
+        var id = "prize/" + prize;
         if (Art.TryGetValue(id, out var cached)) return cached;
         Bitmap? art = null;
         try
         {
-            var folder = Path.Combine(AppContext.BaseDirectory, "Resources", "web", "arcademy", "art", "emi");
-            if (outfit != "plain") folder = Path.Combine(folder, outfit);
-            using var sheet = new SKBitmap(360, 364, SKColorType.Bgra8888, SKAlphaType.Premul);
-            using var canvas = new SKCanvas(sheet);
-            canvas.Clear(SKColors.Transparent);
-            using var ink = new SKPaint { FilterQuality = SKFilterQuality.High };
-            ink.ColorFilter = gold
-                ? SKColorFilter.CreateCompose(Gold(), SKColorFilter.CreateColorMatrix([.3f, .59f, .11f, 0, 0, .3f, .59f, .11f, 0, 0, .3f, .59f, .11f, 0, 0, 0, 0, 0, 1, 0]))
-                : SKColorFilter.CreateBlendMode(new SKColor(0xFF07060D), SKBlendMode.SrcIn);
-            foreach (var file in new[] { "body.png", "over-body.png" })
+            if (prize == "gold")
             {
-                var path = Path.Combine(folder, file);
-                if (!File.Exists(path)) continue;
-                using var part = SKBitmap.Decode(path);
-                canvas.DrawBitmap(part, new SKRect(0, 0, 360, 364), ink);
+                // With her face on it, which the art itself does not carry.
+                var whole = new RenderTargetBitmap(new PixelSize(200, 202), new Vector(96, 96));
+                using (var dc = whole.CreateDrawingContext())
+                using (dc.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
+                    Draw(dc, "gold", new Rect(0, 0, 200, 202), "^_^");
+                return Art[id] = whole;
             }
-            canvas.Flush();
-            art = new Bitmap(global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Premul, sheet.GetPixels(),
-                new PixelSize(360, 364), new Vector(96, 96), sheet.RowBytes);
+            var path = Path.Combine(AppContext.BaseDirectory, "Resources", "web", "arcademy", "art", "prizes", $"emi_{prize}.png");
+            if (File.Exists(path)) art = new Bitmap(path);
         }
-        catch (Exception ex) { Log.Debug(ex, "No EMI shape for {Outfit}", outfit); }
+        catch (Exception ex) { Log.Debug(ex, "No picture for {Prize}", prize); }
         return Art[id] = art;
     }
 
-    // Her body is nearly black, so gold is a ramp over her shading and not a tint.
-    private static SKColorFilter Gold()
+    /// <summary>Draws her standing still with her arms up, for a surface that paints itself.</summary>
+    internal static void Draw(DrawingContext dc, string outfit, Rect place, string face)
+    {
+        if (Load("up", outfit, false) is { } body) dc.DrawImage(body, place);
+        var (shape, _, spot, _) = EmiFace.Layout(face, false, false);
+        if (shape != null)
+            using (dc.PushTransform(spot * Matrix.CreateScale(place.Width * Glass.Width / EmiFace.VirtualWidth, place.Height * Glass.Height / EmiFace.VirtualHeight)
+                * Matrix.CreateTranslation(place.X + place.Width * Glass.X, place.Y + place.Height * Glass.Y)))
+                dc.DrawGeometry(EmiFace.PinkBrush, EmiFace.PinkPen, shape);
+        if (outfit is not ("plain" or "gold") && Load("up", outfit, true) is { } over) dc.DrawImage(over, place);
+    }
+
+    // Her body is nearly black, so gold is a ramp over her shading and not a tint. Her screen keeps its own colours.
+    private static Bitmap Gild(string path)
+    {
+        using var raw = SKBitmap.Decode(path);
+        int wide = raw.Width, high = raw.Height;
+        int left = (int)(wide * Glass.X), right = (int)(wide * Glass.Right), top = (int)(high * Glass.Y), bottom = (int)(high * Glass.Bottom);
+        var gold = Ramp();
+        var ink = raw.Pixels;
+        for (int y = 0, i = 0; y < high; y++)
+        for (int x = 0; x < wide; x++, i++)
+        {
+            var c = ink[i];
+            if (c.Alpha == 0) continue;
+            // The dark frame cuts the corners of the glass. It is part of the case.
+            if (x >= left && x <= right && y >= top && y <= bottom && (c.Red >= 30 || c.Green >= 30)) continue;
+            ink[i] = gold[Math.Min(255, (int)Math.Round(.3 * c.Red + .59 * c.Green + .11 * c.Blue))].WithAlpha(c.Alpha);
+        }
+        using var full = new SKBitmap(wide, high, SKColorType.Bgra8888, SKAlphaType.Premul) { Pixels = ink };
+        using var small = full.Resize(new SKImageInfo(Wide, Wide * high / wide, SKColorType.Bgra8888, SKAlphaType.Premul), SKFilterQuality.High);
+        return new Bitmap(global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Premul, small.GetPixels(),
+            new PixelSize(small.Width, small.Height), new Vector(96, 96), small.RowBytes);
+    }
+
+    private static SKColor[] Ramp()
     {
         (int At, byte R, byte G, byte B)[] ramp =
         [
             (0, 100, 51, 7), (18, 139, 77, 8), (28, 170, 100, 11), (35, 202, 126, 15), (43, 232, 157, 25), (51, 239, 168, 33), (59, 252, 191, 49),
             (80, 255, 215, 95), (112, 255, 229, 133), (144, 255, 237, 161), (190, 255, 238, 170), (220, 255, 250, 212), (255, 255, 252, 226)
         ];
-        byte[] same = new byte[256], r = new byte[256], g = new byte[256], b = new byte[256];
+        var made = new SKColor[256];
         for (int i = 0, k = 0; i < 256; i++)
         {
             while (k < ramp.Length - 2 && i > ramp[k + 1].At) k++;
             var (from, to) = (ramp[k], ramp[k + 1]);
             double t = (i - from.At) / (double)(to.At - from.At);
-            same[i] = (byte)i;
-            (r[i], g[i], b[i]) = ((byte)Ease.Mix(from.R, to.R, t), (byte)Ease.Mix(from.G, to.G, t), (byte)Ease.Mix(from.B, to.B, t));
+            made[i] = new SKColor((byte)Ease.Mix(from.R, to.R, t), (byte)Ease.Mix(from.G, to.G, t), (byte)Ease.Mix(from.B, to.B, t));
         }
-        return SKColorFilter.CreateTable(same, r, g, b);
+        return made;
     }
 }

@@ -219,6 +219,26 @@ internal sealed class StreetText : Control
     internal static FormattedText Ink(string text, double size, FontWeight weight, IBrush brush) =>
         new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(Face, FontStyle.Normal, weight), size, brush);
 
+    private static readonly Dictionary<(string, double, double, double, FontWeight), double> Fits = new();
+
+    /// <summary>The largest size at which a text fits a box without breaking a word, never under 12.</summary>
+    internal static double Fit(string text, double size, double wide, double high, FontWeight weight)
+    {
+        var id = (text, size, wide, high, weight);
+        if (Fits.TryGetValue(id, out var known)) return known;
+        double s = size;
+        for (; s > 12; s--)
+        {
+            var all = Ink(text, s, weight, Brushes.White);
+            all.MaxTextWidth = wide;
+            all.LineHeight = s * 1.16;
+            // Japanese and Chinese break anywhere, everything else only between words.
+            if (all.Height <= high && System.Linq.Enumerable.All(text.Split(' '), w => w.Length == 0 || w[0] is > '\u2E7F' and < '\uAC00' ||
+                Ink(w, s, weight, Brushes.White).Width <= wide)) break;
+        }
+        return Fits[id] = s;
+    }
+
     internal void Say(string text, IBrush? ink = null, bool drop = true)
     {
         _text = text;

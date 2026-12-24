@@ -127,6 +127,8 @@ internal sealed class StreetSign : Control
     internal string Key { get; private set; }
     internal double Lit { get; private set; }
     internal bool Dance { get; set; }
+    /// <summary>How much colour the sign shows before it is lit.</summary>
+    internal double Rest { get; init; }
 
     internal StreetSign(StreetClock clock, string key, double size)
     {
@@ -156,8 +158,11 @@ internal sealed class StreetSign : Control
         if (_sway > .01 || was > .01) InvalidateVisual();
     }
 
-    public override void Render(DrawingContext dc) =>
+    public override void Render(DrawingContext dc)
+    {
         NeonTile.DrawStreet(dc, Key, Bounds.Width / 2, Bounds.Height / 2, Bounds.Height, Lit, _clock.Now, _sway);
+        if (Rest > 0 && Lit < 1) NeonTile.DrawStreet(dc, Key, Bounds.Width / 2, Bounds.Height / 2, Bounds.Height, 1, _clock.Now, _sway, Rest * (1 - Lit));
+    }
 }
 
 /// <summary>A star and a number.</summary>

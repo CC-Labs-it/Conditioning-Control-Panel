@@ -23,8 +23,8 @@ internal sealed record Discovery(string Key, string Page, string? Rack = null, s
     internal bool SavePreset => Key is "save" or "second";
 }
 
-internal sealed record DiscoveryPlan(bool Basic, bool Prime, bool Pop, bool ClickablePictures,
-    bool SeveralDisplays, bool Games, bool Dtrh, bool Race, bool Arcade, bool HasPreset, bool Busy=false)
+// Every step is free for everybody: nothing that needs a subscription belongs on the map (owner, 2026-12-24).
+internal sealed record DiscoveryPlan(bool Pop, bool SeveralDisplays, bool Games, bool HasPreset, bool Busy=false)
 {
     internal bool Available(int slot) => !Busy || At(slot).Rack == null;
     internal int StartSlot(int slot) => slot == 11 && !HasPreset ? 5 : slot;
@@ -49,21 +49,18 @@ internal sealed record DiscoveryPlan(bool Basic, bool Prime, bool Pop, bool Clic
         14 => Studio("drain","braindrain"),
         15 => Presets("session","SessionRackPanel"),
         16 => Studio("sound","bubbles"),
-        17 => Basic && ClickablePictures ? Studio("deck","flash") : Studio("speed","bubbles"),
-        18 => !Games ? new("skills","enhancements") :
-            new(Prime && Arcade ? "arcade" : "game","play"),
+        17 => Studio("speed","bubbles"),
+        18 => Games ? new("game","play") : new("skills","enhancements"),
         19 => new("meet","companion"),
         20 => new("style","personality"),
         21 => new("quests","quests"),
         22 => Games ? new("shop","settings",Anchor:"HeaderSparkleWallet") : new("progress","achievements"),
-        23 => !Games ? new("profile","discord") :
-            new(Prime && Race ? "race" : Dtrh ? "rabbit" : "another","play"),
+        23 => Games ? new("another","play") : new("profile","discord"),
         24 => Studio("ramp","ramp"),
         25 => Studio("scheduler","scheduler"),
         26 => SeveralDisplays ? new("monitor","appsettings") :
             HasPreset ? Presets("favorite") : new("library","assets", Anchor:"AssetTreeView"),
-        27 => Basic ? Studio("froth","bubbles") : Pop ? Studio("look","bubbles") :
-            new("folders","folders", Anchor:"BtnPickAssetsFolder"),
+        27 => Pop ? Studio("look","bubbles") : new("folders","folders", Anchor:"BtnPickAssetsFolder"),
         28 => Presets("create","BtnCreateSession"),
         29 => Presets("finale"),
         _ => throw new ArgumentOutOfRangeException(nameof(slot))

@@ -79,13 +79,8 @@ public partial class MainShellWindow
     {
         var s = CoreSettings.Current;
         bool games = !LeashBlocksGames && !PanelDoorLink.RefusedNow("play");
-        bool prime = CoreEntitlement.HasLab, basic = prime || CoreEntitlement.HasPremium;
-        bool Available(string id) => games && CoreAccount.IsLoggedIn && LauncherWindow.CanStartGame(id)
-            && LauncherWindow.Destinations.TryGetValue(id, out var game) && !game.Locked();
-        return new(basic, prime, s.BubblesClickable && !CoreSession.IsEngineRunning,
-            s.FlashClickable, Screens.All.Count>1, games,
-            (basic || CoreEntitlement.IsFreeToday("dtrh")) && Available("dtrh"),
-            prime && Available("race"),prime && Available("arcademy"),s.UserPresets.Count>0,CoreSession.IsEngineRunning);
+        return new(s.BubblesClickable && !CoreSession.IsEngineRunning, Screens.All.Count>1, games,
+            s.UserPresets.Count>0, CoreSession.IsEngineRunning);
     }
 
     private void RefreshDiscoveries(bool swap=false)
