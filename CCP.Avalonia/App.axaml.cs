@@ -2136,6 +2136,7 @@ namespace ConditioningControlPanel.Avalonia
                 // init (then its own 500 ms), not after the first frame; this is the first point with a shell to own it.
                 _ = Platform.AppUpdater.StartupAsync(shell);
                 Platform.AfterFirstFrame.Schedule(shell, StartRichPresence);
+                Platform.AfterFirstFrame.Schedule(shell, shell.BuildStudioWhenResting);
                 // Windows: the 7.4.7 T&C save, read once in the background 20 s after the first frame (TcLegacySaveReader).
                 Platform.AfterFirstFrame.Schedule(shell, Platform.TcLegacySaveReader.ScheduleAfterStart);
                 CoreEngine.StartedHook = shell.OnEngineStarted;

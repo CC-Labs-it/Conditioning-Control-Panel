@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -341,6 +342,48 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         internal bool WatchesPressure { get; private set; }
         internal void WatchIdlePressure() => HookWindowActivity(pressureOnly: true);
 
+        private bool _behind, _eases;
+
+        /// <summary>Another program is in front and the pointer is not on this window either (tests).</summary>
+        internal bool IsBehind => _behind;
+
+        /// <summary>While the player works in another program every loop of this window keeps moving, at 15 pictures a
+        /// second instead of 30: a panel left open beside other work took most of a processor core (2026-12-24). Nothing
+        /// stops or skips (the full stop of wave 3 froze entrances half way). The pointer on the window, or the window in
+        /// front, brings the full rate back at once.</summary>
+        internal void EaseBehindOtherPrograms()
+        {
+            // Opened comes again after every stay in the tray.
+            if (_closed || _eases || !_top.TryGetTarget(out var top) || top is not Window win) return;
+            _eases = true;
+            Window? watched = null;
+            void Weigh()
+            {
+                // One of our own windows in front (the avatar, a dialog) is not another program; it tells when it is left.
+                var front = win.IsActive ? win : (Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?
+                    .Windows.FirstOrDefault(w => w.IsActive);
+                if (watched != null) watched.Deactivated -= Later;
+                watched = front == win ? null : front;
+                if (watched != null) watched.Deactivated += Later;
+                SetBehind(front == null && !win.IsPointerOver);
+            }
+            // The next window is active only after this one has been told that it no longer is.
+            void Later(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Weigh, DispatcherPriority.Background);
+            win.Activated += (_, _) => SetBehind(false);
+            win.PointerEntered += (_, _) => SetBehind(false);
+            win.Deactivated += Later;
+            win.PointerExited += Later;
+        }
+
+        internal void SetBehind(bool behind)
+        {
+            if (_closed || _behind == behind) return;
+            _behind = behind;
+            if (behind || !_inCalmIdle) return;
+            _inCalmIdle = false;
+            if (!_windowInactive && _subs.Count > 0 && _parkedOn != null) Request();
+        }
+
         private void HookWindowActivity(bool pressureOnly)
         {
             if (_closed || _cadenceEnabled || WatchesPressure) return;
@@ -383,7 +426,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         internal bool IsCadenceControlEnabled => _cadenceEnabled;
         internal bool IsUnfocusedPaused => _windowInactive;
-        internal bool IsCalmIdle =>
+        internal bool IsCalmIdle => _behind || IsResting;
+        private bool IsResting =>
             _cadenceEnabled
             && !_windowInactive
             && CalmIdleAfter >= TimeSpan.Zero

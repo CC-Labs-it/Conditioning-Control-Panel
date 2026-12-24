@@ -101,6 +101,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return tab;
         }
 
+        /// <summary>Builds the Studio page, hidden, once the player leaves the mouse alone for a moment. Built on demand it
+        /// held up the first tutorial stop, and the first click on Studio, for about half a second.</summary>
+        internal void BuildStudioWhenResting()
+        {
+            long opened = Environment.TickCount64, touched = opened;
+            void Touched(object? s, global::Avalonia.Input.PointerEventArgs e) => touched = Environment.TickCount64;
+            AddHandler(PointerMovedEvent, Touched, global::Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+            var wait = new global::Avalonia.Threading.DispatcherTimer(global::Avalonia.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+            wait.Tick += (_, _) =>
+            {
+                long now = Environment.TickCount64;
+                bool done = _windowClosed || StudioRackIfCreated != null;
+                if (!done && (now - opened < 4000 || now - touched < 1200 || CoreSession.IsEngineRunning)) return;
+                wait.Stop();
+                RemoveHandler(PointerMovedEvent, Touched);
+                if (done) return;
+                try { MaterializeLazyTab("StudioTab"); }
+                catch (Exception ex) { Log.Warning(ex, "Could not build Studio ahead"); }
+            };
+            wait.Start();
+        }
+
         private void OnTabMaterialized(string name, Control tab)
         {
             try

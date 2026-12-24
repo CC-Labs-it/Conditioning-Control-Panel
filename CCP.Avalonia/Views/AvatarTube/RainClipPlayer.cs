@@ -19,6 +19,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         private SKCodec? _codec;
         private SKData? _data;
         private SKBitmap? _strip;
+        // The next frame is unpacked beside the window's own work: 3 to 4 ms a frame on the thread that also moves the
+        // mouse made hovering stutter (2026-12-24). The canvas holds the newest unpacked frame; the picture on screen gets a copy.
+        private SKBitmap? _canvas;
+        private Task<bool>? _ahead;
+        private int _canvasFrame = -1;
         private SKImageInfo _info;
         private int[] _durations = Array.Empty<int>(), _required = Array.Empty<int>();
         private long _frameStartMs; private long? _pausedAtMs;
@@ -124,12 +129,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
             using (var fb = bmp.Lock())
             using (var pm = d.Canvas.PeekPixels())
                 pm.ReadPixels(_info, fb.Address, fb.RowBytes);
-            d.Canvas.Dispose(); Show();
+            _canvas = d.Canvas; _canvasFrame = 0; Show();
             IsReady = true; IsComplete = false;
             if (!ManualClock && _pausedAtMs == null && (!Loop || _durations.Length > 1)) _timer.Start();
+            UnpackNext();
         }
         public void Tick(long nowMs) {
             if (!IsReady || IsComplete || _pausedAtMs != null || (_codec == null && _strip == null)) return;
+            if (_ahead is { IsCompleted: false }) return;   // a busy PC: she waits one beat, the mouse never does
             bool moved = false;
             if (Loop && _durations.Length > 1) { // skip whole cycles after a long gap (sleep): WPF shows the next frame, never replays missed ones
                 long cycle = 0; for (int i = 0; i < _durations.Length; i++) cycle += FrameMs(i);
@@ -153,7 +160,38 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
                 if (!DecodeInto(_index)) { Finish(moved); return; }
                 moved = true;
             }
-            if (moved) Show();
+            if (moved) { Show(); UnpackNext(); }
+        }
+
+        /// <summary>Starts on the coming frame, so that it is ready when its time comes.</summary>
+        private void UnpackNext()
+        {
+            if (ManualClock || _codec is not { } codec || _canvas is not { } canvas || _ahead != null || IsComplete) return;
+            int next = _index + 1;
+            if (next >= _durations.Length) { if (!Loop) return; next = 0; }
+            if (next == _index) return;
+            var (info, required) = (_info, _required);
+            _canvasFrame = next;
+            _ahead = Task.Run(() => Unpack(codec, info, canvas, required, next));
+        }
+
+        /// <summary>Waits for a frame that is still being unpacked: the codec and the canvas have one user at a time.</summary>
+        private bool Settle()
+        {
+            if (_ahead is not { } running) return true;
+            // Forgotten only once it is done: a window message that arrives during the wait may stop this player.
+            try { return running.GetAwaiter().GetResult(); }
+            catch (Exception ex) { Serilog.Log.Debug("[RainClip] {E}", ex.Message); return false; }
+            finally { if (ReferenceEquals(_ahead, running)) _ahead = null; }
+        }
+
+        private static bool Unpack(SKCodec codec, SKImageInfo info, SKBitmap canvas, int[] required, int frame, bool afresh = false)
+        {
+            int req = frame < required.Length ? required[frame] : -1;
+            int prior = !afresh && req >= 0 && req == frame - 1 ? req : -1;
+            if (req < 0) canvas.Erase(SKColors.Transparent);
+            var result = codec.GetPixels(info, canvas.GetPixels(), canvas.RowBytes, new SKCodecOptions(frame, prior));
+            return result == SKCodecResult.Success || result == SKCodecResult.IncompleteInput;
         }
         private void Finish(bool moved) {
             IsComplete = true; _timer.Stop();
@@ -162,14 +200,17 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         private bool DecodeInto(int frame) {
             Decodes++;
             if (_strip != null) return CopyStripFrame(frame);
-            if (_codec == null || _bitmap == null) return false;
-            int req = frame < _required.Length ? _required[frame] : -1;
-            int prior = req >= 0 && req == frame - 1 ? req : -1;
+            bool whole = Settle();
+            if (_codec == null || _bitmap == null || _canvas == null) return false;
+            if (!whole || _canvasFrame != frame)
+            {
+                _canvasFrame = -1;
+                if (!Unpack(_codec, _info, _canvas, _required, frame, afresh: !whole)) return false;
+                _canvasFrame = frame;
+            }
             using var fb = _bitmap.Lock();
-            if (req < 0)
-                using (var pm = new SKPixmap(_info, fb.Address, fb.RowBytes)) pm.Erase(SKColors.Transparent);
-            var result = _codec.GetPixels(_info, fb.Address, fb.RowBytes, new SKCodecOptions(frame, prior));
-            return result == SKCodecResult.Success || result == SKCodecResult.IncompleteInput;
+            using var pixels = _canvas.PeekPixels();
+            return pixels.ReadPixels(_info, fb.Address, fb.RowBytes);
         }
         private bool CopyStripFrame(int frame) {
             if (_strip == null || _bitmap == null) return false;
@@ -220,6 +261,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
             _bitmap?.Dispose(); _bitmap = null;
         }
         private void ReleaseCodec() {
+            Settle(); _canvas?.Dispose(); _canvas = null; _canvasFrame = -1;
             _codec?.Dispose(); _codec = null; _data?.Dispose(); _data = null;
             _strip?.Dispose(); _strip = null;
             _durations = _required = Array.Empty<int>();

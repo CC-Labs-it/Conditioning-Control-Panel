@@ -119,6 +119,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Closed += (_, _) => Platform.FriendsLanding.Stop(); // WPF Services/Friends/FriendsLanding.cs:75-82: ownerless notices must not hold exit.
             Closed += (_, _) => _directoryPillView.Dispose();
             Opened += (_, _) => StartChatHotkey();
+            global::ConditioningControlPanel.Avalonia.Controls.ShellTips.Hook();
             InitializeLanguageSelector();
             InitializeQuestStamps(); // WPF header quest roster; releases service events on Closed.
 
@@ -129,7 +130,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookWindowChromeState();
             if (OperatingSystem.IsLinux())
                 Opened += (_, _) => global::ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.For(this).WatchIdlePressure();
-            // No window cadence control here (lane h8, WPF 7.4.5 parity): WPF never slows the panel's motion when the
+            Opened += (_, _) => global::ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.For(this).EaseBehindOtherPrograms();
+            // No other window cadence control here (lane h8, WPF 7.4.5 parity): WPF never slows the panel's motion when the
             // mouse rests, and it stops only the loops that ask IsActive themselves (ChromeFx, BannerFx, DeeperFx,
             // AmbientFxCanvas and the rest, each ported with that gate); one-shots, the Home marquee and the other
             // loops keep moving on a visible panel that lost focus. Minimised or hidden still parks every clock
