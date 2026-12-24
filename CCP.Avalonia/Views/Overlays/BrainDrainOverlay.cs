@@ -85,11 +85,65 @@ internal static class BrainDrainOverlay
         }
         catch { return false; }
     };
-    /// <summary>Prefer KWin's native compositor blur for a plain Wayland blur.
-    /// Wayland ScreenCast cannot exclude our own overlay window, so unblending introduces RGB halos on ICC/OLED
-    /// displays and with overlays above the drain; KWin's native blur avoids that whenever Melt and Undertow are off.</summary>
+    /// <summary>Prefer KWin's native compositor blur on Wayland when neither Melt nor Undertow needs frames,
+    /// OR whenever HDR is active: KWin's native blur runs inside KWin's own linear HDR compositor with true HDR
+    /// color fidelity, zero ScreenCast unblend feedback, and zero capture CPU cost.</summary>
     internal static bool PreferKwinBlur(FrameSession session, bool melt, Func<bool> nativeAvailable, Func<bool> undertowNeedsFrames)
-        => session == FrameSession.Wayland && !melt && nativeAvailable() && !undertowNeedsFrames();
+        => PreferKwinBlur(session, melt, nativeAvailable, undertowNeedsFrames, hdrActive: false);
+
+    internal static bool PreferKwinBlur(FrameSession session, bool melt, Func<bool> nativeAvailable, Func<bool> undertowNeedsFrames, bool hdrActive)
+        => session == FrameSession.Wayland && nativeAvailable() && (hdrActive || (!melt && !undertowNeedsFrames()));
+
+    /// <summary>True when a fullscreen mandatory video covers <paramref name="monitor"/> above the drain host
+    /// (Updated on the UI thread by <see cref="FollowStage"/> and read atomically by the capture pump).</summary>
+    private static volatile PixelRect[] _videoCoveredMonitors = Array.Empty<PixelRect>();
+
+    internal static bool IsCoveredByFullscreenVideo(PixelRect monitor)
+    {
+        var covered = _videoCoveredMonitors;
+        for (int i = 0; i < covered.Length; i++)
+            if (covered[i] == monitor || covered[i].Intersects(monitor)) return true;
+        return false;
+    }
+
+    private static void UpdateVideoOcclusion()
+    {
+        if (SharedOverlayHost.DeeperOverlayBandActive)
+        {
+            _videoCoveredMonitors = Array.Empty<PixelRect>();
+            return;
+        }
+        var videos = SharedOverlayHost.Anchors();
+        if (videos.Count == 0 || Hosts.Count == 0)
+        {
+            _videoCoveredMonitors = Array.Empty<PixelRect>();
+            return;
+        }
+        List<PixelRect>? covered = null;
+        foreach (var h in Hosts)
+        {
+            var mb = TargetBounds(h);
+            if (mb.Width <= 0 || mb.Height <= 0) continue;
+            foreach (var v in videos)
+            {
+                if (!v.IsVisible) continue;
+                var scale = v.RenderScaling > 0 ? v.RenderScaling : 1.0;
+                int vw = (int)Math.Round(v.Bounds.Width * scale);
+                int vh = (int)Math.Round(v.Bounds.Height * scale);
+                // Fullscreen / near-fullscreen video (>= 80% of monitor in both dimensions) occludes the drain.
+                if (vw >= mb.Width * 0.8 && vh >= mb.Height * 0.8)
+                {
+                    var vr = new PixelRect(v.Position.X, v.Position.Y, vw, vh);
+                    if (vr.Intersects(mb))
+                    {
+                        (covered ??= new()).Add(mb);
+                        break;
+                    }
+                }
+            }
+        }
+        _videoCoveredMonitors = covered == null ? Array.Empty<PixelRect>() : covered.ToArray();
+    }
     private static bool? _runUseFrames;
     private static bool ActiveUseFrames(Window w) => (_runUseFrames ?? FramesAvailable()) && !PortalFallbacks.ContainsKey(TargetBounds(w));
     private static Window? _owner;
@@ -520,7 +574,7 @@ internal static class BrainDrainOverlay
         // WPF BrainDrainLayer.cs:128-134 and PerformanceProfile.cs:111-126: capture rate and downscale per tier.
         var (interval, look) = RunLook(s);
         bool preferKwin = !_nativeBlurFailed && ReferenceEquals(FramesAvailable, DefaultFramesAvailable)
-            && PreferKwinBlur(DesktopFrames.Session, look.Melt, NativeAvailable, UndertowNeedsFrames);
+            && PreferKwinBlur(DesktopFrames.Session, look.Melt, NativeAvailable, UndertowNeedsFrames, HdrDisplayProbe.IsAnyHdrActive);
         bool useFrames = !preferKwin && FramesAvailable();
         var source = useFrames && DesktopFrames.Session == FrameSession.Wayland ? DesktopFrames.Source : null;
         if (!ReferenceEquals(_portalSource, source)) { StopPortal(); _portalSource = source; }
@@ -533,6 +587,7 @@ internal static class BrainDrainOverlay
             if (targets.Length == 0) { if (Hosts.Count > 0) TearDownHosts(); return; }
         }
         // WPF OverlayService.cs:2985-3023: retain full physical bounds and scaling.
+        if (topologyChanged) HdrDisplayProbe.InvalidateCache();
         if (topologyChanged || Hosts.Count != targets.Length || _runUseFrames != useFrames || Hosts.Where((w, i) => i < targets.Length && (!Equals(w.Tag, targets[i]) || w.Position != targets[i].Bounds.Position)).Any())
         {
             TearDownHosts(); _retryAfterUtc = utcNow.AddSeconds(_retrySeconds); _retrySeconds = Math.Min(_retrySeconds * 2, 60); // WPF :3803-3810,3858-3872.
@@ -609,6 +664,7 @@ internal static class BrainDrainOverlay
         if (_clear != s.BrainDrainKeepPicturesClear)
             foreach (var w in Hosts) Raise(w);
         _clear = s.BrainDrainKeepPicturesClear;
+        UpdateVideoOcclusion();
         SinkKeepClear();
     }
     internal static bool IsShowing => Hosts.Count > 0;
@@ -727,6 +783,7 @@ internal static class BrainDrainOverlay
             try { if (underVideo) UnderVideo(w, videos); else Raise(w); }
             catch (Exception ex) { Serilog.Log.Debug(ex, "Brain Drain: following the stage failed"); }
         }
+        UpdateVideoOcclusion();
         SinkKeepClear();
     }
 
@@ -854,6 +911,7 @@ internal static class BrainDrainOverlay
         UndertowOverlay.Stop(); // WPF BrainDrainLayer.ReleaseCaptures -> StopUndertow
         foreach (var w in Hosts) w.Close();
         Hosts.Clear(); _clear = null;
+        _videoCoveredMonitors = Array.Empty<PixelRect>();
         AnnounceShowing();
     }
     private static bool _recreating;
