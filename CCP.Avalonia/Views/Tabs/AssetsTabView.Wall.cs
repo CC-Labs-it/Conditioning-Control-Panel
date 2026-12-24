@@ -481,7 +481,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         public string Title { get; private set; } = "";
         public string CountText { get; private set; } = "";
-        /// <summary>Any file on, as the folder's check box has always meant.</summary>
+        /// <summary>Any file on, as the folder's check box has always meant; an empty folder keeps what was last chosen.</summary>
         public bool IsOn { get; private set; }
         public bool IsOff => !IsOn;
         public double Share { get; private set; }
@@ -494,7 +494,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var (on, all) = AssetsTabView.Totals(Node);
             Title = AssetsTabView.TitleOf(Node);
             CountText = all == 0 ? Loc.Get("lib2_card_empty") : Loc.GetF("st4_studio_group_count", on, all);
-            IsOn = on > 0;
+            IsOn = all == 0 ? Node.IsChecked : on > 0;
             Share = all == 0 ? 0 : (double)on / all;
             Kind = Node.IsPackRoot || Node.IsPackFolder && Node.PackFileType == null ? IconKind.Box
                 : Node.PackFileType == ContentPackStore.VideoType || Node is { IsPackFolder: false, Parent: null, Name: "videos" } ? IconKind.Video

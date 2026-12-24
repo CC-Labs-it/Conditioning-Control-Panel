@@ -376,7 +376,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             UpdateFileCheckState(file);
         }
 
-        private void UpdateFileCheckState(AssetThumbnailViewModel file)
+        internal void UpdateFileCheckState(AssetThumbnailViewModel file)
         {
             if (file.IsChecked)
             {
