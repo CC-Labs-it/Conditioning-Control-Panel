@@ -173,7 +173,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         /// barks follow under their own heading.</summary>
         private static readonly (string Heading, string Hue, (string Key, IconKind Icon)[] Categories)[] Groups =
         {
-            ("phr_head_hello", "SectionHueGeneralBrush", new[]
+            ("phr_head_hello", "PinkBrush", new[]
             {
                 ("Greeting", IconKind.HandRight), ("StartupGreeting", IconKind.Rocket), ("Idle", IconKind.WeatherMoon),
                 ("RandomFloating", IconKind.ArrowShuffle), ("Generic", IconKind.Comment),

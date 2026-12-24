@@ -13,6 +13,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
@@ -688,6 +689,13 @@ internal static class FullPhrases
             .Select((v, i) => new BarkLineInfo($"Bark:{r["id"]}:{i}", (string)r["id"]!, (string)r["trigger"]!, (string)v["text"]!, (string?)v["audio"], own))).ToList();
     }
 
+    internal static ModManifest Manifest(string mod) => mod switch
+    {
+        "builtin-bambisleep" => BuiltInMods.BambiSleep,
+        "builtin-locked" => BuiltInMods.Locked,
+        _ => BuiltInMods.CCPDefault,
+    };
+
     internal static void With(string mod, Action<Func<CompanionPhraseEditorDialog>> test, Action<AppSettings>? seed = null) => AvaloniaTestDispatcher.Run(() =>
     {
         Setup();
@@ -697,12 +705,7 @@ internal static class FullPhrases
         {
             CoreSettings.ServiceProvider = () => service;
             Clear(service.Current);
-            var manifest = mod switch
-            {
-                "builtin-bambisleep" => BuiltInMods.BambiSleep,
-                "builtin-locked" => BuiltInMods.Locked,
-                _ => BuiltInMods.CCPDefault,
-            };
+            var manifest = Manifest(mod);
             CoreMods.ActiveModIdProvider = () => mod;
             CoreMods.ActiveModPackageProvider = () => null;
             CoreMods.PhrasesProvider = category => manifest.Phrases?.GetValueOrDefault(category);
@@ -742,10 +745,40 @@ internal static class ProofShots
                 foreach (var (width, height) in sizes)
                 {
                     LocalizationManager.Instance.SetLanguage(lang);
-                    FullPhrases.With(mod, open => Series(open, dir, $"{mod.Replace("builtin-", "")}-{lang}-{width}", width, height), Seed);
+                    FullPhrases.With(mod, open =>
+                    {
+                        var undo = Paint(FullPhrases.Manifest(mod).Theme!);
+                        try { Series(open, dir, $"{mod.Replace("builtin-", "")}-{lang}-{width}", width, height); }
+                        finally { undo(); }
+                    }, Seed);
                 }
         }
         finally { LocalizationManager.Instance.SetLanguage(language); }
+    }
+
+    /// <summary>The mod's colours as MainShellWindow.RefreshThemeAwareElements puts them on the app.</summary>
+    private static Action Paint(ModTheme theme)
+    {
+        var app = Application.Current!.Resources;
+        var before = app.ToDictionary(p => p.Key, p => p.Value);
+        static Color Lighten(Color c, double t) => Color.FromRgb((byte)(c.R + (255 - c.R) * t), (byte)(c.G + (255 - c.G) * t), (byte)(c.B + (255 - c.B) * t));
+        void Put(string key, Color c) { app[key] = c; app[key + "Brush"] = new SolidColorBrush(c); }
+        var (accent, panel) = (Color.Parse(theme.AccentColor!), Color.Parse(theme.PanelColor!));
+        Put("DarkerBg", Color.Parse(theme.BackgroundColor!));
+        Put("PanelBg", panel);
+        Put("SurfaceBg", Color.Parse(theme.SurfaceColor!));
+        Put("PanelAccent", Lighten(panel, 0.15));
+        Put("PanelAccentHover", Lighten(panel, 0.25));
+        Put("DarkPink", Color.Parse(theme.AccentDarkColor!));
+        foreach (var (key, alpha) in new[] { ("TransparentPink20", 0x20), ("TransparentPink40", 0x40), ("TransparentPink50", 0x50) })
+            Put(key, Color.FromArgb((byte)alpha, accent.R, accent.G, accent.B));
+        app["PinkColor"] = accent;
+        app["PinkBrush"] = new SolidColorBrush(accent);
+        return () =>
+        {
+            foreach (var key in app.Keys.ToList()) if (!before.ContainsKey(key)) app.Remove(key);
+            foreach (var (key, value) in before) app[key] = value;
+        };
     }
 
     private static void Seed(AppSettings s)

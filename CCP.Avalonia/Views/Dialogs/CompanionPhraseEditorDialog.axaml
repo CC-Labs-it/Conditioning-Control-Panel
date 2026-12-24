@@ -181,9 +181,9 @@
             <Setter Property="FontSize" Value="15"/>
         </Style>
 
-        <!-- The bubble. -->
+        <!-- The bubble, in the panel colour the active mod sets. -->
         <Style Selector="Border.phraserow">
-            <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource PanelBgBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1.5"/>
             <Setter Property="CornerRadius" Value="4,18,18,18"/>
