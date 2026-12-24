@@ -7640,6 +7640,7 @@
   "tooltip_trigger_bubbles": "Alcune bolle fanno scattare qualcosa quando le scoppi: un flash, un video, un overlay.",
   "label_trigger_bubbles_egg_hint": "occhio, {0} le adora…",
   "setting_duration_filter": "Durata video",
+  "setting_video_shortest": "Durata minima video",
   "tooltip_duration_filter": "Sinistra: i video più corti vengono saltati. Destra: un video più lungo viene tagliato a questa durata, anche web e fluttuanti. 0 significa nessun limite.",
   "setting_video_cut_random_start": "Avvia i video tagliati da un punto casuale",
   "tooltip_video_cut_random_start": "Un clip più lungo del limite parte da un punto casuale invece che dall'inizio.",

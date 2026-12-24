@@ -243,7 +243,7 @@ public sealed class SuperOptionRows : StackPanel
         box.HorizontalAlignment = HorizontalAlignment.Right;
         var row = Row(key, tip, box, null, into, out var label);
         if (owned) SessionLock.SetOwned(box, true);
-        label.Margin = new Thickness(0, 0, 12, 0);
+        if (!Cells) label.Margin = new Thickness(0, 0, 12, 0);   // a cell keeps its own gap
         WireSwitch(box, get, set);
         _refresh.Add(() => label.IsOn = box.IsChecked == true);
         return row;

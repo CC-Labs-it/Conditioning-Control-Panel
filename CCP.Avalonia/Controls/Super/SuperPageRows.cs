@@ -143,9 +143,12 @@ public static class SuperPageRows
     }
 
     /// <summary>Afterglow on the subliminal page (WPF SubliminalFeatureControl.Afterglow.cs).</summary>
-    public static SuperOptionRows Afterglow()
+    public static SuperOptionRows Afterglow() => Afterglow(cells: false);
+
+    /// <summary>The same rows; <paramref name="cells"/> lays them in the roomy two columns.</summary>
+    public static SuperOptionRows Afterglow(bool cells)
     {
-        var r = new SuperOptionRows(SuperEffect.Afterglow, "AfterglowRows");
+        var r = new SuperOptionRows(SuperEffect.Afterglow, "AfterglowRows") { Cells = cells };
         r.Toggle("super_afterglow_also_base", s => s.AfterglowAlsoBase, (s, v) => s.AfterglowAlsoBase = v);
         r.Slider("super_afterglow_words", AfterglowLineOptions.WordsMin, AfterglowLineOptions.WordsMax, 1,
             s => s.AfterglowLineWords, (s, v) => s.AfterglowLineWords = AfterglowLineOptions.ClampWords(R(v)), s => s.AfterglowLineWords.ToString());
@@ -180,9 +183,12 @@ public static class SuperPageRows
 
     /// <summary>Lights Down on the video page (WPF VideoFeatureControl.LightsDown.cs). Folded until its host
     /// registers in <see cref="SuperBox.HostedOnThisHead"/>.</summary>
-    public static SuperOptionRows LightsDown()
+    public static SuperOptionRows LightsDown() => LightsDown(cells: false);
+
+    /// <summary>The same rows; <paramref name="cells"/> lays them in the roomy two columns.</summary>
+    public static SuperOptionRows LightsDown(bool cells)
     {
-        var r = new SuperOptionRows(SuperEffect.LightsDown, "LightsDownRows");
+        var r = new SuperOptionRows(SuperEffect.LightsDown, "LightsDownRows") { Cells = cells };
         r.Slider("super_lights_darkness", LightsDownOptions.DarknessMin, LightsDownOptions.DarknessMax, 5,
             s => s.LightsDownDarkness, (s, v) => s.LightsDownDarkness = LightsDownOptions.ClampDarkness(LightsDownOptions.Snap(v)), s => Pct(s.LightsDownDarkness), owned: true, smooth: true);
         r.Slider("super_lights_dim_speed", LightsDownOptions.DimSpeedMin, LightsDownOptions.DimSpeedMax, 5,
@@ -195,9 +201,12 @@ public static class SuperPageRows
 
     /// <summary>Undertow on the Brain Drain page (WPF BrainDrainFeatureControl.Undertow.cs). Owner call
     /// 2026-11-25: Undertow is not hosted on this head, so these stay folded behind "coming soon".</summary>
-    public static SuperOptionRows Undertow()
+    public static SuperOptionRows Undertow() => Undertow(cells: false);
+
+    /// <summary>The same rows; <paramref name="cells"/> lays them in the roomy two columns.</summary>
+    public static SuperOptionRows Undertow(bool cells)
     {
-        var r = new SuperOptionRows(SuperEffect.Undertow, "UndertowRows") { SliderSide = 10 };
+        var r = new SuperOptionRows(SuperEffect.Undertow, "UndertowRows") { SliderSide = 10, Cells = cells };
         r.Slider("super_undertow_size", UndertowOptions.SizeMin, UndertowOptions.SizeMax, 5,
             s => s.UndertowLensSize, (s, v) => s.UndertowLensSize = UndertowOptions.ClampSize(UndertowOptions.Snap(v)), s => Pct(s.UndertowLensSize), owned: true, smooth: true);
         r.Slider("super_undertow_shrink", UndertowOptions.ShrinkMin, UndertowOptions.ShrinkMax, 5,

@@ -15,6 +15,7 @@ using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Haptics.Core;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -379,9 +380,8 @@ public sealed class HapticsHeadTests
         });
     });
 
-    /// <summary>WPF HapticsTabView.xaml:901 + Features/AdaptiveSideArt.cs: the Tier-1 vibe.png plate sits
-    /// beside the 780-capped settings column on a wide page, folds to zero (lifting the cap) below
-    /// 1000px, and only comes back past the #1321 hysteresis margin.</summary>
+    /// <summary>Roomy page (owner 2026-12-24): the preview stands beside the options on a wide page; under
+    /// RoomyPage.PreviewFrom it goes and the options take the width.</summary>
     [Fact]
     public void Tier1SideArtShowsWideAndFoldsBelowTheThreshold()
     {
@@ -396,32 +396,19 @@ public sealed class HapticsHeadTests
                 void Layout() { for (var i = 0; i < 3; i++) { host.UpdateLayout(); Dispatcher.UIThread.RunJobs(); } }
                 try
                 {
-                    // The page's outer StackPanel is centred (as on WPF), so the region is as wide as its
-                    // content, not the window: size the Grid the rule watches directly.
-                    var grid = tab.HapticsTier1Grid;
-                    grid.Width = 1200;
-                    Layout();
                     Assert.True(tab.HapticsSideArt.IsVisible);
-                    Assert.True(tab.HapticsSideArt.Bounds.Width > 300, $"plate {tab.HapticsSideArt.Bounds.Width}");
-                    Assert.IsType<global::Avalonia.Media.ImageBrush>(tab.HapticsSideArt.Tag);   // vibe.png parked (WPF 7.4.5: the card hosts the Live Preview)
-                    Assert.Equal(780, grid.ColumnDefinitions[0].MaxWidth);
+                    Assert.True(tab.HapticsSideArt.Bounds.Width > 300, $"preview {tab.HapticsSideArt.Bounds.Width}");
 
-                    grid.Width = 900;
+                    host.Width = 690;
                     Layout();
-                    Assert.False(tab.HapticsSideArt.IsVisible);
-                    Assert.Equal(0, grid.ColumnDefinitions[1].Width.Value);
-                    Assert.True(double.IsPositiveInfinity(grid.ColumnDefinitions[0].MaxWidth));   // settings retake the width
-                    Assert.True(tab.HapticsConnectionBox.Bounds.Width > 860, $"settings {tab.HapticsConnectionBox.Bounds.Width}");
+                    Assert.Equal(0, tab.HapticsSideArt.GetVisualAncestors().OfType<RoomyPreview>().Single().Bounds.Width);
+                    var box = tab.HapticsConnectionBox;
+                    var width = new Rect(box.Bounds.Size).TransformToAABB(box.TransformToVisual(tab)!.Value).Width;
+                    Assert.True(width > 600, $"settings {width}");
 
-                    grid.Width = 1020;   // past the threshold but inside the #1321 margin: hold
+                    host.Width = 1400;
                     Layout();
-                    Assert.False(tab.HapticsSideArt.IsVisible);
-
-                    grid.Width = 1200;
-                    Layout();
-                    Assert.True(tab.HapticsSideArt.IsVisible);
-                    Assert.Equal(new GridLength(2, GridUnitType.Star), grid.ColumnDefinitions[1].Width);
-                    Assert.Equal(780, grid.ColumnDefinitions[0].MaxWidth);
+                    Assert.True(tab.HapticsSideArt.Bounds.Width > 300 && tab.HapticsSideArt.GetVisualAncestors().OfType<RoomyPreview>().Single().Bounds.Width > 300);
                 }
                 finally { host.Close(); }
             });

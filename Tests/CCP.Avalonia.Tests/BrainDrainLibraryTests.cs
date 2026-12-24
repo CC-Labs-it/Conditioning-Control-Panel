@@ -70,34 +70,6 @@ public class BrainDrainLibraryTests
         return Task.CompletedTask;
     });
 
-    [Fact]
-    public Task ArtLoadsAndFollowsModSwitchWhileAttached() => AvaloniaTestDispatcher.RunAsync(() =>
-    {
-        Setup();
-        Window? host = null;
-        try
-        {
-            var card = new BrainDrainFeatureControl();
-            host = new Window { Content = card }; host.Show();
-            var hero = card.FindControl<Border>("HeroArt")!;
-            var side = card.FindControl<Border>("SideArtPlate")!;
-            Assert.IsType<ImageBrush>(hero.Background);
-            Assert.IsType<ImageBrush>(side.Background);
-            var before = hero.Background;
-            CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
-            Dispatcher.UIThread.RunJobs();
-            Assert.NotSame(before, hero.Background);
-            Assert.Same(((ImageBrush)hero.Background!).Source, ((ImageBrush)side.Background!).Source);
-            host.Content = null;
-            before = hero.Background;
-            CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
-            Dispatcher.UIThread.RunJobs();
-            Assert.Same(before, hero.Background);
-        }
-        finally { host?.Close(); }
-        return Task.CompletedTask;
-    });
-
     private static void Setup()
     {
         if (Application.Current is null)

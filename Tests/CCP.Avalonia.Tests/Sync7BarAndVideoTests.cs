@@ -282,25 +282,18 @@ public sealed class Sync7BarAndVideoTests
                 Assert.Equal(40, size.Value);
                 Assert.True(control.FindControl<Grid>("FloatingSizeRow")!.IsVisible);
                 var row = control.FindControl<Grid>("FloatingSizeRow")!;
-                // Readable Rows (WPF 7.4.5 VideoFeatureControl.xaml:199-211): an OptionRow (MinHeight 46), the
-                // shared label column, a RowLabel with the Big emblem and a RowValue in the section hue.
+                // A roomy cell (owner 2026-12-24): a RowLabel with the Big emblem and its number on one line, the
+                // slider under them, all in the section hue.
+                Assert.IsType<RowCell>(row);
                 Assert.Equal(46, row.MinHeight);
-                Assert.Equal(3, row.ColumnDefinitions.Count);
-                Assert.Equal(120, row.ColumnDefinitions[0].MinWidth);
-                Assert.Equal("RowLabel", row.ColumnDefinitions[0].SharedSizeGroup);
-                Assert.Equal(56, row.ColumnDefinitions[2].MinWidth);
-                Assert.Equal(1, Grid.GetColumn(size));
-                Assert.Equal(new Thickness(14, 0), size.Margin);
                 Assert.NotNull(ToolTip.GetTip(row));
                 var label = Assert.IsType<RowLabel>(row.Children[0]);
                 Assert.Equal(ConditioningControlPanel.Emblems.EmblemKind.Big, label.Emblem);
-                Assert.Equal(new Thickness(14, 0, 0, 0), label.Margin);
                 // Same "How it shows" OptionSection as Strict, so the same section hue (WPF 7.4.5 Theme="Look").
                 var referenceLabel = (RowLabel)((Grid)control.FindControl<CheckBox>("ChkStrict")!.Parent!).Children[0];
                 Assert.Equal(referenceLabel.EffectiveHue, label.EffectiveHue);
                 var value = control.FindControl<RowValue>("TxtFloatingSize")!;
-                Assert.Equal(2, Grid.GetColumn(value));
-                Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Right, value.HorizontalAlignment);
+                Assert.True(value.Bounds.Left >= label.Bounds.Left && size.Bounds.Top >= label.Bounds.Center.Y);
                 Assert.Equal(label.EffectiveHue, value.EffectiveHue);
                 Assert.Equal(label.Bounds.Center.Y, value.Bounds.Center.Y, 1);
                 Assert.True(row.Bounds.Height >= 46);

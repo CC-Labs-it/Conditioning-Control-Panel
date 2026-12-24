@@ -45,9 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // InitializeComponent, not AvaloniaXamlLoader.Load: only the generated one assigns the
             // x:Name fields, and everything below reads them.
             InitializeComponent();
-            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.LightsDown();   // the gold box's own rows (WPF SuperRows)
-            _heroWash = VideoHeroArt.Background;
-            _sideWash = VideoSideArtPlate.Background; // 7.4.5: art parked in the preview card's Tag
+            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.LightsDown(cells: true);   // the gold box's own rows (WPF SuperRows)
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             CmbMonitor.DropDownOpened += (_, _) => PopulateMonitors();
@@ -142,8 +140,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             base.OnAttachedToVisualTree(e);
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
             LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
-            CoreMods.ModChanged += OnModChanged;
-            ApplyFeatureArt();
             RebindToCurrentSettings();
         }
 
@@ -151,47 +147,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnCurrentReplaced;
             LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
-            CoreMods.ModChanged -= OnModChanged;
-            ClearFeatureArt();
             Unhook();
             base.OnDetachedFromVisualTree(e);
-        }
-
-        private Bitmap? _heroArt, _sideArt;
-        private readonly IBrush? _heroWash, _sideWash; // the authored plates, restored on detach
-
-        private void OnModChanged(object? sender, ModPackage mod) => Dispatcher.UIThread.Post(() =>
-        {
-            if (_hooked != null) ApplyFeatureArt();
-        });
-
-        private void ApplyFeatureArt()
-        {
-            // WPF Features/VideoFeatureControl.xaml.cs:563-586, .xaml:18/403: decode, paint, mod repaint.
-            Paint(VideoHeroArt, ref _heroArt, 480, true);
-            Paint(VideoSideArtPlate, ref _sideArt, 800, false);
-        }
-
-        private static void Paint(Border plate, ref Bitmap? previous, int width, bool hero)
-        {
-            var art = Helpers.ModArt.TryLoad("features/mandatory_videos.png", width);
-            if (art == null) return; // WPF null resolve keeps the authored plate standing.
-            plate.Background = new ImageBrush(art)
-            {
-                Stretch = Stretch.UniformToFill,
-                AlignmentX = hero ? AlignmentX.Right : AlignmentX.Center,
-                Opacity = hero ? 0.9 : 1,
-            };
-            previous?.Dispose();
-            previous = art;
-        }
-
-        private void ClearFeatureArt()
-        {
-            VideoHeroArt.Background = _heroWash;
-            VideoSideArtPlate.Background = _sideWash;
-            _heroArt?.Dispose(); _sideArt?.Dispose();
-            _heroArt = _sideArt = null;
         }
 
         private void OnCurrentReplaced() => Dispatcher.UIThread.Post(RebindToCurrentSettings);

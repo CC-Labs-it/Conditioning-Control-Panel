@@ -8039,6 +8039,7 @@
   "tooltip_trigger_bubbles": "Some bubbles set something off when you pop them: a flash, a video, an overlay.",
   "label_trigger_bubbles_egg_hint": "careful, {0} loves these…",
   "setting_duration_filter": "Video length",
+  "setting_video_shortest": "Shortest video",
   "tooltip_duration_filter": "Left: shorter videos are skipped. Right: a longer video is cut at this length, web and floating ones too. 0 means no limit.",
   "setting_video_cut_random_start": "Start cut videos anywhere",
   "tooltip_video_cut_random_start": "A clip longer than the limit starts at a random point instead of the beginning.",

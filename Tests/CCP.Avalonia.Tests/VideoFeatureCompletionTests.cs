@@ -87,64 +87,6 @@ public sealed class VideoFeatureCompletionTests
         });
     }
 
-    [Fact]
-    public async Task Art_loads_both_plates_repaints_on_mod_switch_and_unhooks()
-    {
-        await AvaloniaTestDispatcher.RunAsync(() =>
-        {
-            Setup();
-            var card = new VideoFeatureControl();
-            var hero = card.FindControl<Border>("VideoHeroArt")!;
-            var side = card.FindControl<Border>("VideoSideArtPlate")!;
-            Assert.NotNull(hero);
-            Assert.NotNull(side);
-            var heroWash = hero.Background;
-            var sideWash = side.Background;
-            Assert.IsNotType<ImageBrush>(heroWash); // painted on attach, not in the constructor
-            Assert.NotNull(heroWash);
-            var host = new Window { Content = card };
-            host.Show();
-            try
-            {
-                var first = Assert.IsType<ImageBrush>(hero.Background);
-                Assert.Equal(480, Assert.IsType<global::Avalonia.Media.Imaging.Bitmap>(first.Source).PixelSize.Width);
-                Assert.Equal(AlignmentX.Right, first.AlignmentX);
-                Assert.Equal(0.9, first.Opacity);
-                Assert.Equal(Stretch.UniformToFill, first.Stretch);
-                Assert.Equal(800, Assert.IsType<global::Avalonia.Media.Imaging.Bitmap>(Assert.IsType<ImageBrush>(side.Background).Source).PixelSize.Width);
-                var previousResolver = CoreModArt.OverridePathProvider;
-                var requested = new System.Collections.Generic.List<string>();
-                try
-                {
-                    CoreModArt.OverridePathProvider = path => { requested.Add(path); return null; };
-                    CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
-                    Dispatcher.UIThread.RunJobs();
-                    Assert.Equal(new[] { "features/mandatory_videos.png", "features/mandatory_videos.png" }, requested);
-                    Assert.NotSame(first, hero.Background);
-                }
-                finally { CoreModArt.OverridePathProvider = previousResolver; }
-                // A queued mod notification must not repaint a detached card.
-                CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
-                host.Close();
-                Dispatcher.UIThread.RunJobs();
-                Assert.Same(heroWash, hero.Background); // detach puts the authored wash back
-                Assert.Same(sideWash, side.Background);
-                var afterDetach = 0;
-                try
-                {
-                    CoreModArt.OverridePathProvider = _ => { afterDetach++; return null; };
-                    CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
-                    Dispatcher.UIThread.RunJobs();
-                }
-                finally { CoreModArt.OverridePathProvider = previousResolver; }
-                Assert.Equal(0, afterDetach); // unhooked: a mod switch no longer resolves art
-                Assert.Same(heroWash, hero.Background);
-            }
-            finally { host.Close(); }
-            return Task.CompletedTask;
-        });
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

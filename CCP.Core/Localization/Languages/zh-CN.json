@@ -7919,6 +7919,7 @@
   "tooltip_trigger_bubbles": "有些气泡戳破时会触发点什么：一张闪图、一段视频、一层覆盖。",
   "label_trigger_bubbles_egg_hint": "小心，{0} 最喜欢这个了…",
   "setting_duration_filter": "视频时长",
+  "setting_video_shortest": "最短视频",
   "tooltip_duration_filter": "左侧：更短的视频会被跳过。右侧：更长的视频播到这个时长就停，网页视频和悬浮视频也一样。0 表示不限。",
   "setting_video_cut_random_start": "从随机位置播放截短的视频",
   "tooltip_video_cut_random_start": "超过时长限制的视频会从随机位置开始播放，而不是从头开始。",
