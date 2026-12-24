@@ -257,6 +257,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// <summary>WPF FxOnChosen: settle the chosen pill's lift, ring it once and throw sparks in the hue.</summary>
         private void FxOnChosen(NavTab tab)
         {
+            if (_pills.Count == 1) return;   // a lone chip leaves with the click; its ring would stay behind
             try
             {
                 var level = Level;

@@ -57,7 +57,7 @@ public partial class ConversationPage : UserControl
         double side = width >= 1000 ? 380 : width >= 900 ? 340 : width >= 760 ? 280 : 240;
         Halves.ColumnDefinitions[0].Width = new GridLength(side);
         // What the switches and the seven doors leave free goes to the portrait.
-        Portrait.Height = Math.Clamp(height - 520, 112, 228);
+        Portrait.Height = Math.Clamp(height - 520, 88, 228);
         DoorsTitle.IsVisible = height >= 640;
         bool row = width - side < 560;
         Starters.Columns = row ? 1 : 3;

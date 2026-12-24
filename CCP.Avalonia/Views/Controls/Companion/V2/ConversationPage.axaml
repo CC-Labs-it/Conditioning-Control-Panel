@@ -128,12 +128,12 @@
     <Border Classes="panel" ClipToBounds="True" Margin="0,0,14,0">
       <ScrollViewer x:Name="SideScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="14">
-          <Grid x:Name="Head" ColumnDefinitions="124,*" MinHeight="112">
+          <Grid x:Name="Head" ColumnDefinitions="124,*" MinHeight="88">
             <Ellipse Margin="-14,-6" Fill="{DynamicResource PinkBrush}" Opacity="0.5" IsHitTestVisible="False">
               <Ellipse.OpacityMask><RadialGradientBrush><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#59FFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/></RadialGradientBrush></Ellipse.OpacityMask>
             </Ellipse>
             <fx:AmbientFxCanvas x:Name="StageDust" IsHitTestVisible="False"/>
-            <Image x:Name="Portrait" Source="{Binding Hero.Portrait}" Height="112" Stretch="Uniform" IsHitTestVisible="False" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+            <Image x:Name="Portrait" Source="{Binding Hero.Portrait}" Height="88" Stretch="Uniform" IsHitTestVisible="False" RenderOptions.BitmapInterpolationMode="HighQuality"/>
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
               <TextBlock Text="{Binding Name}" FontFamily="Fredoka, Segoe UI" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <TextBlock Text="{Binding Flavor}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0"/>
@@ -150,7 +150,7 @@
             <v2:SignButton x:Name="PopOutSwitch" Classes="tall switch" Margin="4" Kind="Open" Hue="{DynamicResource PinkBrush}" Label="{loc:Str companion_v2_popout}" Line="{Binding PoppedWord}" Lit="{Binding PoppedOut}" Command="{Binding Hero.DetachCommand}" Click="PopOut_Click"/>
           </UniformGrid>
           <TextBlock x:Name="DoorsTitle" Text="{loc:Str comp2_doors}" FontFamily="Fredoka, Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PinkBrush}" Margin="2,8,0,8"/>
-          <StackPanel x:Name="Doors" Spacing="5">
+          <StackPanel x:Name="Doors" Spacing="4">
             <v2:SignButton Classes="door" x:Name="SettingsButton" Tag="who" Click="Sheet_Click" Kind="Emoji" Hue="#FF7FD0" Label="{loc:Str nav_tab_personality}" Line="{loc:Str comp2_door_personality}"/>
             <v2:SignButton Classes="door" Tag="permissions" Click="Sheet_Click" Kind="Shield" Hue="#5FB4FF" Label="{loc:Str nav_tab_permissions}" Line="{loc:Str comp2_door_permissions}"/>
             <v2:SignButton Classes="door" Tag="companionlinks" Click="Sheet_Click" Kind="Link" Hue="#5EE6A8" Label="{loc:Str nav_tab_companionlinks}" Line="{loc:Str comp2_door_links}"/>
