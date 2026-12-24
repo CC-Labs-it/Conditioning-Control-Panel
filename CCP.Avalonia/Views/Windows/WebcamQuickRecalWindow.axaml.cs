@@ -116,26 +116,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private double? ItsPoints()
         {
             if (Tracker.Calibration?.MonitorBounds is not { DeviceName: not null, DpiScale: > 0 } on || Screens.ScreenFromWindow(this) is not { } screen) return 1;   // a very old one does not say
+            if (screen.Bounds.Position != new PixelPoint(on.X, on.Y)) return null;
+            // On some desktops a window's size and scale do not add up to its screen. The calibration's did not either then.
+            if (Math.Abs(on.Width - Bounds.Width) < 2 && Math.Abs(on.Height - Bounds.Height) < 2 && Math.Abs(on.DpiScale - RenderScaling) < .01) return 1;
             bool Like(double its, double now) => Math.Abs(its - now) < now * .1;   // a panel may have taken some of the calibration's window
-            return screen.Bounds.Position == new PixelPoint(on.X, on.Y) && Like(on.Width * on.DpiScale, screen.Bounds.Width) && Like(on.Height * on.DpiScale, screen.Bounds.Height)
-                ? RenderScaling / on.DpiScale : null;
+            return Like(on.Width * on.DpiScale, screen.Bounds.Width) && Like(on.Height * on.DpiScale, screen.Bounds.Height) ? RenderScaling / on.DpiScale : null;
         }
 
         private async Task RunSequenceAsync()
         {
             if (ItsPoints() == null) await Task.Delay(TimeSpan.FromMilliseconds(SettleMs), WebcamCalibrationWindow.Time);   // some desktops move a window after they have shown it
             if (Over) return;
-            if (ItsPoints() is not { } points)
+            double points = 0;
+            bool seen = ItsPoints() != null && await Stage.RunAsync((w, h) =>   // else nobody has to read about bubbles
+            {
+                // Asked once more: the scale of a window that has just come up can change while its words are read.
+                if (ItsPoints() is not { } now) return Array.Empty<(double, double)>();
+                Stage.Points = points = now;
+                // Where a panel took some of the calibration's window, its points end earlier than this one's.
+                var on = Tracker.Calibration?.MonitorBounds;
+                double Inside(double mine, int? its) => its > 0 ? Math.Min(mine, its.Value / points) : mine;
+                return CalibrationBubbles.Few(Inside(w, on?.Width), Inside(h, on?.Height));
+            });
+            if (Over) return;
+            if (points == 0)
             {
                 ShowError(OtherScreen);
                 return;
             }
-            Stage.Points = points;
-            // Where a panel took some of the calibration's window, its points end earlier than this one's.
-            var on = Tracker.Calibration?.MonitorBounds;
-            double Inside(double mine, int? its) => its > 0 ? Math.Min(mine, its.Value / points) : mine;
-            bool seen = await Stage.RunAsync((w, h) => CalibrationBubbles.Few(Inside(w, on?.Width), Inside(h, on?.Height)));
-            if (Over) return;
             bool its = Tracker.Remembers;                          // which dot there is to put right
             if (!seen || its && Stage.Looks.Count < RememberedGaze.FewThere)
             {

@@ -16,6 +16,7 @@ using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Webcam;
 using Xunit;
@@ -269,17 +270,18 @@ public sealed partial class WebcamCalibrationTests
         AssertBothWaysFindTheBubbles(win, tracker, eyes);
     });
 
-    /// <summary>The eyes were on another bubble every time. That is asked before anything changes. Whoever has a
-    /// calibration keeps it, and the dot they had, unless they do it again; the question says so. Without one this one is
-    /// better than nothing, as in WPF. What is remembered then stays as it was, and waits behind it: somebody who only was
-    /// not looking pops the first bubbles with that one, and has their dot back.</summary>
+    /// <summary>The eyes were on another bubble every time. That is asked before anything changes. The last calibration may
+    /// have been a better one, or somebody else's, so whoever sits here says which of them it is to be. What is remembered
+    /// stays as it was in any case. With the new one it waits behind: somebody who only was not looking pops the first
+    /// bubbles with it, and has their dot back.</summary>
     [Theory]
-    [InlineData(true, true, true)]
-    [InlineData(true, true, false)]
-    [InlineData(false, true, false)]   // made with an older CCP: no eyes are remembered yet
-    [InlineData(true, false, false)]
-    [InlineData(false, false, false)]
-    public void ACalibrationThatMakesNoSense_IsAskedAbout_AndSpoilsNothing(bool known, bool had, bool again) => WithEyes((tracker, eyes) =>
+    [InlineData(true, true, "Try again")]
+    [InlineData(true, true, "Keep the last one")]
+    [InlineData(true, true, "Use this one")]
+    [InlineData(false, true, "Use this one")]   // the last one was made with an older CCP: no eyes are remembered yet
+    [InlineData(false, false, "Use this one")]
+    [InlineData(false, false, null)]            // Cancel, for whoever has no last one
+    public void ACalibrationThatMakesNoSense_IsAskedAbout_AndSpoilsNothing(bool known, bool had, string? answer) => WithEyes((tracker, eyes) =>
     {
         if (known)
         {
@@ -296,16 +298,19 @@ public sealed partial class WebcamCalibrationTests
         Calibrate(win, tracker, eyes, () => Question() != null, at: (bubble, _) => (bubble + 5) % 13);
         Assert.Same(before, tracker.Calibration);
         Assert.Equal(known ? 13 : 0, Known(tracker).Count);
-        Assert.Equal(had, Question()!.FindControl<TextBlock>("TxtMessage")!.Text!.EndsWith("Try the calibration again? If not, your last one stays."));
-        Question()!.FindControl<Button>(again ? "BtnOk" : "BtnCancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var says = new[] { "BtnOk", "BtnNo", "BtnCancel" }.Select(b => Question()!.FindControl<Button>(b)!).ToList();
+        Assert.All(says, b => Assert.True(b.IsVisible));
+        Assert.Equal(new[] { "Try again", "Use this one", had ? "Keep the last one" : null }, says.Select(b => (b.Content as TextBlock)?.Text).Select(t => t == Loc.Get("btn_cancel") ? null : t));
+        says[answer == "Try again" ? 0 : answer == "Use this one" ? 1 : 2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        bool kept = answer == "Use this one";
         Assert.True(Gaze(win.Stage, () => LastPage(win) || !win.IsVisible, 5000));
-        Assert.Equal(again, win.WantsRecalibrate);
-        Assert.Equal(had, !win.IsVisible);
-        Assert.Equal(had, ReferenceEquals(before, tracker.Calibration));
-        Assert.InRange(Known(tracker).Count, known ? 13 : had ? 0 : 9, had && !known ? 0 : 13);
-        Assert.Equal(known && had, tracker.Remembers);
-        if (known && had) Assert.InRange(Point.Distance(Dot(tracker, eyes, .3, .6), new Point(.3, .6)), 0, .08);
-        if (known && !had)
+        Assert.Equal(answer == "Try again", win.WantsRecalibrate);
+        Assert.Equal(kept, win.IsVisible);
+        Assert.Equal(!kept, ReferenceEquals(before, tracker.Calibration));
+        Assert.InRange(Known(tracker).Count, known ? 13 : kept ? 9 : 0, known || kept ? 13 : 0);
+        Assert.Equal(known && !kept, tracker.Remembers);
+        if (known && !kept) Assert.InRange(Point.Distance(Dot(tracker, eyes, .3, .6), new Point(.3, .6)), 0, .08);
+        if (known && kept)
         {
             Assert.InRange(PopAll(win, tracker, () => tracker.Remembers, at => tracker.Remembered.Seen(eyes.Look(at.X / 1280 * MadeUpEyes.Width, at.Y / 720 * MadeUpEyes.Height, WebcamTracker.Seconds,
                 old: (tracker.Remembered.Screen!.Width - at.X, tracker.Remembered.Screen.Height - at.Y))), at => new Point(1280 - at.X, 720 - at.Y)), 1, 4);
@@ -481,6 +486,8 @@ public sealed partial class WebcamCalibrationTests
     [InlineData("a little off")]
     [InlineData("well off")]          // the webcam was pushed: everything moves
     [InlineData("other scale")]       // Windows shows things bigger or smaller since: the same places in other numbers
+    [InlineData("scale comes late")]  // some desktops tell a window its scale only after it has come up
+    [InlineData("odd size")]          // and some give a window, the calibration's too, a size and a scale that do not make up the screen
     [InlineData("a panel")]           // took some of the calibration's window
     [InlineData("other monitor")]     // the bubbles of this window are not on the calibrated one: nothing can be learned from them
     [InlineData("other size")]        // the same monitor, at another resolution since
@@ -490,14 +497,15 @@ public sealed partial class WebcamCalibrationTests
     public void QuickRecal_WithTheDotThatRemembers_TeachesIt_AndKeepsTheOldOffset(string how) => WithEyes((tracker, eyes) =>
     {
         var screen = new Window().Screens.All[0].Bounds;
-        double scale = how == "other scale" ? 1.25 : 1;
+        double scale = how is "other scale" or "scale comes late" ? 1.25 : 1;
+        int less = how == "other size" ? 240 : how == "odd size" ? screen.Width / 5 : 0;
         tracker.SetCalibrationLive(new WebcamCalibrationData
         {
             RuntimeOffset = new RuntimeOffsetData { Dx = 5, Dy = 7 },
             MonitorBounds = new MonitorBoundsRecord
             {
                 DeviceName = "test", DpiScale = scale, X = screen.X + (how == "other monitor" ? screen.Width : 0), Y = screen.Y,
-                Width = (int)((screen.Width - (how == "other size" ? 240 : 0)) / scale), Height = (int)((screen.Height - (how == "a panel" ? 48 : 0)) / scale),
+                Width = (int)((screen.Width - less) / scale), Height = (int)((screen.Height - (how == "a panel" ? 48 : how == "odd size" ? screen.Height / 5 : 0)) / scale),
             },
         });
         eyes.Teach(tracker.Remembered, tracker.Remembered.Screen);
@@ -507,29 +515,49 @@ public sealed partial class WebcamCalibrationTests
         var win = new WebcamQuickRecalWindow();
         win.Stage.Order = SameOrder;
         win.Show();
+        if (how == "odd size") (win.Width, win.Height) = (tracker.Calibration!.MonitorBounds!.Width, tracker.Calibration.MonitorBounds.Height);
+        bool late = how == "scale comes late";
         string? last = null;
         var who = how == "somebody else" ? new MadeUpEyes(2) : eyes;
-        Assert.True(Gaze(win.Stage, () => { last = win.Stage.Words ?? last; return !win.IsVisible || Error(win) != null; }, 60000,
+        bool Done()
+        {
+            last = win.Stage.Words ?? last;
+            if (late && last != null)
+            {
+                late = false;
+                Scale(win, 1.25);
+                (win.Width, win.Height) = (screen.Width / 1.25, screen.Height / 1.25);
+            }
+            return !win.IsVisible || Error(win) != null;
+        }
+        Assert.True(Gaze(win.Stage, Done, 60000,
             how == "eyes not seen" ? (_, _) => -1 : null, 30, at => { if (how != "hardly seen" || win.Stage.Active < 2) See(tracker, who, new Point(at.X - off * win.Bounds.Width, at.Y), win.Bounds.Size); }));
         Assert.Equal((5.0, 7.0), (tracker.Calibration!.RuntimeOffset!.Dx, tracker.Calibration.RuntimeOffset.Dy));
-        bool learned = how is "a little off" or "well off" or "other scale" or "a panel";
+        bool learned = how is "a little off" or "well off" or "other scale" or "scale comes late" or "odd size" or "a panel";
         Assert.Equal(learned, !win.IsVisible);
         Assert.Equal(learned ? 21 : 16, Known(tracker).Count);
         if (learned)
         {
             Assert.Equal("Done.", last);
+            Assert.Equal(how == "other scale" ? .8 : 1, win.Stage.Points, 6);
             Assert.InRange(Clock.GetTimestamp() - from, 8000, 12000);
         }
         else
         {
-            Assert.Equal(how.StartsWith("other") ? WebcamQuickRecalWindow.OtherScreen : how == "somebody else" ? WebcamQuickRecalWindow.NotInLine : WebcamCalibrationWindow.EyesNotSeen, Error(win));
-            Assert.Equal(how.StartsWith("other") ? 0 : 5, win.Stage.Places.Length);   // nobody has to look at bubbles for nothing,
-            Assert.Equal(how.StartsWith("other"), last == null);   // or read about them
+            Assert.Equal(how is "other monitor" or "other size" ? WebcamQuickRecalWindow.OtherScreen : how == "somebody else" ? WebcamQuickRecalWindow.NotInLine : WebcamCalibrationWindow.EyesNotSeen, Error(win));
+            Assert.Equal(how is "other monitor" or "other size" ? 0 : 5, win.Stage.Places.Length);   // nobody has to look at bubbles for nothing,
+            Assert.Equal(how is "other monitor" or "other size", last == null);   // or read about them
         }
         win.Close();
         Assert.False(tracker.Remembered.Collecting);
         Assert.InRange(Dot(tracker, eyes, .35, .3).X, .35 + off - .07, .35 + off + .07);   // also where nobody looked
     });
+
+    private static void Scale(Window win, double scale)
+    {
+        var impl = win.PlatformImpl!;
+        impl.GetType().GetInterface("IHeadlessWindow")!.GetMethod("SetRenderScaling")!.Invoke(impl, new object[] { scale });
+    }
 
     /// <summary>The dot that remembers broke down in this camera session, so the calibrated way is the one shown, and the
     /// one to put right.</summary>

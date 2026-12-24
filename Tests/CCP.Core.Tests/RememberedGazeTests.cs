@@ -270,9 +270,28 @@ public sealed class RememberedGazeTests : IDisposable
         await _gaze.Calibrated(await _gaze.Judge(new List<RememberedGaze.Taken>()));
         Assert.True(_gaze.Trusted);
         Assert.Equal(13, Known());
-        await _gaze.Calibrated(await _gaze.Judge(new[] { new MadeUpEyes(2).Take(_gaze, 900, 500) }));   // one of somebody's, and nobody can say whose
-        Assert.False(_gaze.Trusted);
-        Assert.Equal(13, Known());
+    }
+
+    /// <summary>Hair over an eye, or its glasses in the light: there are looks for a few bubbles only, while the calibrated way
+    /// has enough of all. Those few tell whether these are the eyes that are remembered; by how much everything is off they do not.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(3, true)]
+    [InlineData(1, false)]
+    [InlineData(3, false)]
+    public async System.Threading.Tasks.Task ACalibrationWithAFewLooks_TellsWhetherTheseAreTheKnownEyes(int looks, bool known)
+    {
+        _gaze.UseScreen(MadeUpEyes.Screen());
+        _gaze.Collecting = true;
+        await _gaze.Calibrated(await _gaze.Judge(Bubbles(_eyes)));
+        var before = _gaze.Seen(_eyes.Look(900, 500, 3000));
+        var who = known ? _eyes : new MadeUpEyes(2);
+        var few = await _gaze.Judge(new[] { (300.0, 300.0), (1500.0, 800.0), (900.0, 200.0) }.Take(looks).Select(p => who.Take(_gaze, p.Item1, p.Item2)).ToList());
+        Assert.Equal((known, null), (few.Known, few.Good));
+        await _gaze.Calibrated(few);
+        Assert.Equal(known, _gaze.Trusted);
+        Assert.Equal(known ? 13 + looks : 13, Known());
+        if (known) Assert.InRange(Math.Abs(_gaze.Seen(_eyes.Look(900, 500, 4000))!.Value.X - before!.Value.X), 0, 40);
     }
 
     /// <summary>The eyes stayed on the bubble before: two looks that are alike, for two places. Which of them is wrong cannot
@@ -290,6 +309,17 @@ public sealed class RememberedGazeTests : IDisposable
             looks[missed].Stayed = true;
             Assert.Equal(looks.Where((_, i) => i != missed), (await _gaze.Judge(looks)).There);
         }
+    }
+
+    /// <summary>A webcam in the dark: the irises hardly tell two bubbles apart, and seem to have stayed. The looks fit all the same.</summary>
+    [Fact]
+    public async System.Threading.Tasks.Task ABubbleTheEyesDidComeTo_IsNotLeftOut_BecauseTheIrisesSaySo()
+    {
+        _gaze.UseScreen(MadeUpEyes.Screen());
+        _gaze.Collecting = true;
+        var looks = Bubbles(_eyes);
+        for (int i = 0; i < looks.Count; i += 2) looks[i].Stayed = true;
+        Assert.Equal(looks, (await _gaze.Judge(looks)).There);
     }
 
     /// <summary>Restless eyes, or a poor webcam: every look is 4.5 degrees off in some direction. On a small screen as well

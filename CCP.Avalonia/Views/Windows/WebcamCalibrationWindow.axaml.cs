@@ -178,14 +178,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!(verdict.Good ?? !fit.TooInaccurate))
             {
                 // WPF WebcamCalibrationWindow.xaml.cs:389-397: a Yes/No MessageBox, and No keeps this one whatever there was.
-                bool had = Tracker.Calibration != null;
-                var asked = Dialogs.MessageDialog.AskYesNoAsync(this, InaccurateTitle, had ? InaccurateText + " " + LastOneStays : InaccurateText, Dialogs.MessageIcon.Warning);   // :392 YesNo + Warning
-                // "ESC cancels at any time", and a Yes/No box takes none by itself.
+                // That may have been a better one, or somebody else's, or one for another screen: only who sits here knows.
+                var asked = Dialogs.MessageDialog.AskYesNoCancelAsync(this, InaccurateTitle, InaccurateText, Dialogs.MessageIcon.Warning,   // :392 Warning
+                    TryAgain, UseThis, Tracker.Calibration != null ? KeepLast : null);
+                // "ESC cancels at any time", and this box takes none by itself.
                 foreach (var box in OwnedWindows.OfType<Dialogs.MessageDialog>()) box.KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(false); };
-                bool redo = await asked;
+                bool? again = await asked;
                 if (Over) return;
-                if (redo) WantsRecalibrate = true;
-                if (redo || had) { Close(false); return; }
+                WantsRecalibrate = again == true;
+                if (again != false) { Close(false); return; }
                 Log.Information("WebcamCalibration: user kept low-quality calibration");
             }
 
@@ -220,7 +221,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             "This calibration came out very inaccurate: the bubbles didn't line up, so eye tracking would be unreliable.\n\n" +
             "For a better result: good, even lighting; avoid glare on glasses (or try without them); and look right at each bubble until it pops.\n\n" +
             "Try the calibration again?";
-        internal const string LastOneStays = "If not, your last one stays.";
+        internal const string TryAgain = "Try again", UseThis = "Use this one", KeepLast = "Keep the last one";
 
         /// <summary>Shows the dialog, re-opening while the user asks to recalibrate; true when a
         /// calibration was accepted. Opens on the calibrated monitor (WPF ApplyCalibrationScreenPlacement).</summary>

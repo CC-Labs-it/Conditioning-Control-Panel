@@ -301,9 +301,9 @@ namespace ConditioningControlPanel.Services.Webcam
         /// <summary>Looks at a finished calibration, and changes nothing yet.</summary>
         public Task<Verdict> Judge(IReadOnlyList<Taken> looked) => Ask(new Verdict(null, looked), () =>
         {
-            if (_learned is not { } screen || looked.Count < Few) return new Verdict(null, looked);
+            if (_learned is not { } screen || looked.Count == 0) return new Verdict(null, looked);
             double narrow = Narrow(looked.Select(t => t.Look).ToArray());
-            if (_model is { } model && There(model, looked) is var (on, off) && off <= SomebodyElse * narrow + Restless)
+            if (_model is { } model && There(model, looked, looked.Count >= Few) is var (on, off) && off <= SomebodyElse * narrow + Restless)
             {
                 Log.Information("[Webcam] calibration: {There} of {All} looks fit what is remembered, usually to {Off:0.0} degrees", on.Count, looked.Count, off);
                 return new Verdict(looked.Count < FirstLooks ? null : looked.Count - on.Count <= MostStray, on) { Known = true };
@@ -317,7 +317,11 @@ namespace ConditioningControlPanel.Services.Webcam
             for (var among = new GazeModel.Among(looks, screen.WidthCm); looks.Count - there.Count < MostStray;)
             {
                 var each = among.Off(there);
-                double Without(int i) => looked[there[i]].Stayed ? 0 : among.Off(there.Where(o => o != there[i]).ToList()).Sum() / (each.Sum() - each[i]);
+                double Without(int i)
+                {
+                    double others = among.Off(there.Where(o => o != there[i]).ToList()).Sum() / (each.Sum() - each[i]);
+                    return looked[there[i]].Stayed && others <= 1 ? others - 1 : others;
+                }
                 var worst = Enumerable.Range(0, there.Count).Where(i => each[i] > Alone * narrow).Select(i => (At: i, Spoils: Without(i))).DefaultIfEmpty((At: -1, Spoils: 1)).MinBy(w => w.Spoils);
                 if (!(worst.Spoils <= Spoilt)) break;
                 there.RemoveAt(worst.At);
@@ -344,7 +348,7 @@ namespace ConditioningControlPanel.Services.Webcam
             }
             if (_model is { } model)
             {
-                if (verdict.Known) Move(verdict.There.Select(t => Missed(model, t.Look)).ToList());
+                if (verdict.Known) { if (verdict.There.Count >= FewThere) Move(verdict.There.Select(t => Missed(model, t.Look)).ToList()); }
                 else if (sure) _looks.Clear();
                 else { Trust(); return false; }
             }
@@ -354,11 +358,12 @@ namespace ConditioningControlPanel.Services.Webcam
         });
 
         /// <summary>Which of these looks had the eyes on their place, going by what is remembered, and how far all of them
-        /// usually are from where they belong, in degrees: beside what all are off alike.</summary>
-        private (List<Taken> On, double Usual) There(GazeModel model, IReadOnlyList<Taken> looked)
+        /// usually are from where they belong, in degrees.</summary>
+        /// <param name="alike">Beside what all are off alike. One or two looks do not tell what that is.</param>
+        private (List<Taken> On, double Usual) There(GazeModel model, IReadOnlyList<Taken> looked, bool alike = true)
         {
             var off = looked.Select(t => model.Off(t.Look)).ToList();
-            double side = Dense.Median(off.Select(o => o.Side)), up = Dense.Median(off.Select(o => o.Up)), most = Stray * Narrow(looked.Select(t => t.Look).ToArray());
+            double side = alike ? Dense.Median(off.Select(o => o.Side)) : 0, up = alike ? Dense.Median(off.Select(o => o.Up)) : 0, most = Stray * Narrow(looked.Select(t => t.Look).ToArray());
             var beside = off.Select(o => Distance(o.Side - side, o.Up - up)).ToList();
             return (looked.Where((_, i) => beside[i] <= most).ToList(), Dense.Median(beside));
         }
