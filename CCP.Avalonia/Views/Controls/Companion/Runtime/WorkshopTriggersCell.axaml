@@ -60,7 +60,7 @@
                 <rows:RowValue x:Name="TxtTriggerIntervalCompanion" Text="{Binding LocIntervalValue}"
                                HorizontalAlignment="Right" VerticalAlignment="Center"/>
             </Grid>
-            <Slider x:Name="SliderTriggerIntervalCompanion" Theme="{DynamicResource PinkSlider}"
+            <Slider x:Name="SliderTriggerIntervalCompanion" Theme="{StaticResource RoomySlider}"
                     Minimum="10" Maximum="600" Value="60" Margin="0,4,0,6"/>
             <Button x:Name="BtnEditTriggersCompanion"
                     Theme="{StaticResource CmpCellButtonStyle}" HorizontalAlignment="Stretch">

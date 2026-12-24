@@ -133,17 +133,17 @@
                                             Command="{Binding PinCommand}"
                                             ToolTip.Tip="{loc:Str companion_memory_pin_tip}"
                                             AutomationProperties.Name="{loc:Str companion_memory_pin_tip}">
-                                        <fx:IconGlyph Kind="Pin" Size="11"/>
+                                        <fx:IconGlyph Kind="Pin" Size="16"/>
                                     </Button>
                                     <Button Theme="{StaticResource CmpFactActionStyle}" Command="{Binding EditCommand}"
                                             ToolTip.Tip="{loc:Str companion_memory_edit_tip}"
                                             AutomationProperties.Name="{loc:Str companion_memory_edit_tip}">
-                                        <fx:IconGlyph Kind="Edit" Size="11" Foreground="{StaticResource CmpDimBrush}"/>
+                                        <fx:IconGlyph Kind="Edit" Size="16" Foreground="{StaticResource CmpDimBrush}"/>
                                     </Button>
                                     <Button Theme="{StaticResource CmpFactActionStyle}" Command="{Binding ForgetCommand}"
                                             ToolTip.Tip="{loc:Str companion_memory_forget_tip}"
                                             AutomationProperties.Name="{loc:Str companion_memory_forget_tip}">
-                                        <fx:IconGlyph Kind="Delete" Size="11"/>
+                                        <fx:IconGlyph Kind="Delete" Size="16"/>
                                     </Button>
                                 </StackPanel>
                             </Grid>
