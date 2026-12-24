@@ -309,7 +309,7 @@ public class JackpotRemixFlowTests
             var card = new FlashFeatureControl();
             shell = new Window { Content = card }; shell.Show();
             var row = card.FindControl<Grid>("RowJackpotRemix")!;
-            var rows = (StackPanel)row.Parent!;
+            var rows = (Panel)row.Parent!;
             Assert.True(rows.Children.IndexOf(card.FindControl<Grid>("RowShatter")!) < rows.Children.IndexOf(row));
             Assert.False(row.IsVisible);
             feed.Apply(account, account, new PrizesBlock { Revision = 1, Grants = new() { PrizeOwnership.JackpotRemix } }, "profile");

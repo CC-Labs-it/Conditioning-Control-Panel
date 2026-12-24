@@ -105,7 +105,8 @@ public sealed class FlashRoomyPageTests
 
     [Theory]
     [InlineData(900, true, 1)]
-    [InlineData(690, false, 2)]
+    [InlineData(701, true, 1)]
+    [InlineData(699, false, 2)]
     [InlineData(520, false, 1)]
     public Task A_narrow_page_drops_the_preview_then_the_second_column(double width, bool preview, int columns) => AvaloniaTestDispatcher.RunAsync(() =>
     {
