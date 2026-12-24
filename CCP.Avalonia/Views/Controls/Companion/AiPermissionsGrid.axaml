@@ -212,7 +212,7 @@
                                             <rows:RowValue x:Name="TxtMaxHapticIntensity" Text="60%"
                                                            HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                         </Grid>
-                                        <Slider x:Name="SliderMaxHapticIntensity" Theme="{StaticResource RoomySlider}"
+                                        <Slider x:Name="SliderMaxHapticIntensity" Theme="{DynamicResource RoomySlider}"
                                                 Minimum="0" Maximum="1" Value="0.6" Margin="44,0,0,0"
                                                 ValueChanged="SliderMaxHapticIntensity_ValueChanged"/>
                                     </StackPanel>

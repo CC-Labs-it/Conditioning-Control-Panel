@@ -47,7 +47,7 @@
                 <rows:RowValue x:Name="TxtIdleIntervalCompanion" Text="120s"
                                HorizontalAlignment="Right" VerticalAlignment="Center"/>
             </Grid>
-            <Slider x:Name="SliderIdleIntervalCompanion" Theme="{StaticResource RoomySlider}"
+            <Slider x:Name="SliderIdleIntervalCompanion" Theme="{DynamicResource RoomySlider}"
                     Minimum="20" Maximum="300" Value="120" Margin="0,4,0,2"/>
             <!-- Design §6: the caption the Proactivity trait will own once Train 3 lands. Muted and
                  honest until then — it describes where the value comes from today. -->
@@ -61,7 +61,7 @@
                 <rows:RowValue x:Name="TxtBubbleDurationCompanion" Text="2s"
                                HorizontalAlignment="Right" VerticalAlignment="Center"/>
             </Grid>
-            <Slider x:Name="SliderBubbleDurationCompanion" Theme="{StaticResource RoomySlider}"
+            <Slider x:Name="SliderBubbleDurationCompanion" Theme="{DynamicResource RoomySlider}"
                     Minimum="1" Maximum="10" Value="2" Margin="0,4,0,9"
                     IsSnapToTickEnabled="True" TickFrequency="1"
                     ToolTip.Tip="{loc:Str tooltip_bubble_duration}"/>
@@ -74,7 +74,7 @@
                 <rows:RowValue x:Name="TxtVoiceLevelCompanion" Text="80"
                                HorizontalAlignment="Right" VerticalAlignment="Center"/>
             </Grid>
-            <Slider x:Name="SliderVoiceLevelCompanion" Theme="{StaticResource RoomySlider}"
+            <Slider x:Name="SliderVoiceLevelCompanion" Theme="{DynamicResource RoomySlider}"
                     Minimum="0" Maximum="100" Value="80" Margin="0,4,0,2"
                     IsSnapToTickEnabled="True" TickFrequency="1"/>
             <TextBlock Text="{loc:Str label_companion_voice_level_hint}" Theme="{StaticResource CmpCellHintStyle}"
