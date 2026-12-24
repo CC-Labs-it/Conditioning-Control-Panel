@@ -30,7 +30,8 @@ public sealed class DiscoveryBook
         public int Owed { get; set; }
         public int Claimed { get; set; }
         public bool Paying { get; set; }
-        public string? Heir { get; set; }
+        /// <summary>Signed-out steps on their way to an account, by its file name.</summary>
+        public Dictionary<string, int>? Heirs { get; set; }
     }
 
     private DiscoveryBook(string path)
@@ -156,13 +157,21 @@ public sealed class DiscoveryBook
         {
             var from = signedOut._state;
             string heir = Path.GetFileName(_path);
-            if (from.Owed == 0 || (from.Heir ?? heir) != heir) return;
+            var heirs = from.Heirs ??= [];
+            int mine = from.Owed & ~heirs.Where(x => x.Key != heir).Aggregate(0, (all, x) => all | x.Value);
+            if (mine == 0) return;
             // The name is on disk before anything is copied, so a crash in between cannot hand them to a second account.
-            from.Heir = heir;
+            heirs[heir] = mine;
             if (!signedOut.Save()) return;
-            foreach (int slot in signedOut.Owed) { Complete(slot); Owe(slot); }
-            from.Claimed |= from.Owed;
-            (from.Owed, from.Heir) = (0, null);
+            lock (_gate)
+            {
+                for (int i = 0; i < Slots; i++) _state.Done[i] |= (mine & (1 << i)) != 0;
+                _state.Owed |= mine & ~_state.Claimed;
+                if (!Save()) return; // still under this name, so the next start tries again
+            }
+            from.Claimed |= mine;
+            from.Owed &= ~mine;
+            heirs.Remove(heir);
             signedOut.Save();
         }
     }

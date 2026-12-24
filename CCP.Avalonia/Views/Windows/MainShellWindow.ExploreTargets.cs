@@ -162,7 +162,9 @@ public partial class MainShellWindow
         void Reveal()
         {
             if (watch.HintFinished || !Available()) return;
-            if (target is not EffectPreview) (target is SuperBox super ? super.V2Toggle : target).BringIntoView();
+            // With room under it: EMI stands on the bar, right below the page.
+            if (target is not EffectPreview && (target is SuperBox super ? super.V2Toggle : target) is { } row)
+                row.BringIntoView(new global::Avalonia.Rect(0,-24,row.Bounds.Width,row.Bounds.Height+24+140));
             aim?.Invoke(target, host, page.GetVisualDescendants().OfType<EffectPreview>().FirstOrDefault(p => p.IsEffectivelyVisible));
         }
         if (expanded)

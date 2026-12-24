@@ -74,7 +74,7 @@ public sealed class DiscoveryClaimApi
             if (attempt > 0) await Task.Delay(_retry, CancellationToken.None).ConfigureAwait(false);
             (string UnifiedId, string Token)? id;
             try { id = _identity(); } catch { id = null; }
-            if (id is not { } who || who.UnifiedId != account) return DiscoveryClaimReply.Refused("signin");
+            if (id is not { } who || who.UnifiedId != account) return DiscoveryClaimReply.Refused("token");
             answer = await SendAsync(who, slots, ct).ConfigureAwait(false);
             if (answer.Reason is not ("busy" or "unreachable")) return answer;
         }

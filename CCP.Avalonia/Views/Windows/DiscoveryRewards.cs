@@ -62,6 +62,8 @@ internal static class DiscoveryRewards
             {
                 if (!SignedOut) return (0,false);
                 if (await Task.Run(() => api.OpenAsync()) is not { } open) return (0,false);
+                // Signed in meanwhile: this copy of the book is old, and saving it would bring back what was handed over.
+                if (!SignedOut) return (0,false);
                 book.SetPaying(open);
                 return (0,true);
             }
@@ -74,10 +76,9 @@ internal static class DiscoveryRewards
             if (api.Account != account) return (0,false);
             if (!reply.Ok)
             {
-                bool off = reply.Reason == "disabled";
-                if (off) book.SetPaying(false);
+                if (reply.Reason == "disabled") book.SetPaying(false);
                 Serilog.Log.Debug("Discovery claim refused: {Reason}",reply.Reason);
-                return (0,off);
+                return (0,reply.Reason is "disabled" or "bad_slots" or "signin");
             }
             var profile = CoreSettings.Current;
             int before = profile.SkillPoints, credited = reply.Credits.Values.Sum(), next = before;
@@ -85,10 +86,12 @@ internal static class DiscoveryRewards
             if (V2WalletAdoption.Decide(true,false,reply.Sparkles!.Value,before,out int balance))
             {
                 next = balance;
-                SparklesLedger.Write(profile,next,credited > 0 ? SparkleSource.Discovery : SparkleSource.Synced);
-                CoreSettings.Save();
                 // Only what the steps brought is news. The rest is a balance this PC did not know yet.
-                if (credited > 0) SparklePointRewards.PublishCredit(Math.Max(before,next-credited),next,SparklePointSource.Discovery);
+                int known = Math.Max(before,next-credited);
+                if (known > before) SparklesLedger.Write(profile,known,SparkleSource.Synced);
+                if (next > known) SparklesLedger.Write(profile,next,SparkleSource.Discovery);
+                CoreSettings.Save();
+                if (next > known) SparklePointRewards.PublishCredit(known,next,SparklePointSource.Discovery);
             }
             book.Settle(reply.Claimed);
             if (reply.Credits.TryGetValue(slot,out int arrived)) return (arrived,true);

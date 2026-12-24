@@ -11,6 +11,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Prizes;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -194,6 +195,25 @@ public sealed class DiscoveryClaimTests : IDisposable
     }
 
     [Fact]
+    public async Task ASignInWhileTheQuestionIsOnItsWayBringsNothingBack()
+    {
+        CoreAccount.UnifiedUserId = null;
+        _who = null;
+        var local = Book("local");
+        local.Complete(0); local.Owe(0);
+        _server.Before.Enqueue(() =>
+        {
+            CoreAccount.UnifiedUserId = "u_me";
+            Book().TakeOver(Book("local"));
+            return Server.Json("{\"ok\":false,\"reason\":\"signin\"}");
+        });
+        await DiscoveryRewards.SettleAsync(local,"");
+        Assert.Equal([0],Book().Owed);
+        Assert.Empty(Book("local").Owed);
+        Assert.True(Book("local").IsClaimed(0));
+    }
+
+    [Fact]
     public async Task AnAnswerForSomebodyElseIsDropped()
     {
         var book = Book();
@@ -226,7 +246,10 @@ public sealed class DiscoveryClaimTests : IDisposable
     {
         var news = new List<int>();
         void Heard(object? _, SparklePointAward award) => news.Add(award.Amount);
+        var flights = new List<string>();
+        void Moved(object? _, SparkleChange c) => flights.Add($"{c.Before}>{c.Balance} {c.Source}");
         SparklePointRewards.Awarded += Heard;
+        SparklesLedger.Changed += Moved;
         try
         {
             var book = Book();
@@ -238,8 +261,9 @@ public sealed class DiscoveryClaimTests : IDisposable
             await DiscoveryRewards.EarnAsync(book,"u_me",29);
             Assert.Equal(5110,Wallet);
             Assert.Equal([110],news);
+            Assert.Equal(["100>4000 Synced","4000>5000 Synced","5000>5110 Discovery"],flights);
         }
-        finally { SparklePointRewards.Awarded -= Heard; }
+        finally { SparklePointRewards.Awarded -= Heard; SparklesLedger.Changed -= Moved; }
     }
 
     [Fact]
@@ -304,10 +328,12 @@ public sealed class DiscoveryClaimTests : IDisposable
         var local = Book("local");
         local.Complete(0); local.Owe(0);
         string path = Path.Combine(_dir.FullName,"local.json");
-        File.WriteAllText(path,File.ReadAllText(path).Replace("\"Heir\":null","\"Heir\":\"me.json\""));
+        File.WriteAllText(path,File.ReadAllText(path).Replace("\"Heirs\":null","\"Heirs\":{\"me.json\":1}"));
+        local = Book("local");
+        local.Complete(1); local.Owe(1); // done later, so free for whoever comes
         var other = Book("other");
         other.TakeOver(Book("local"));
-        Assert.Empty(other.Owed);
+        Assert.Equal([1],other.Owed);
         var mine = Book();
         mine.TakeOver(Book("local"));
         Assert.Equal([0],mine.Owed);

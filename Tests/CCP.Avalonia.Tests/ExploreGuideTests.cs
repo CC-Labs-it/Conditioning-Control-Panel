@@ -452,9 +452,18 @@ public sealed class ExploreGuideTests
             double width=step.Bar.HintLine.Bounds.Width;
             foreach (var item in Enumerable.Range(0,30).Select(Free.At).Where(x=>x.IsStudio))
                 if (Lines(item.Title+"\n"+Say("look_preview"),width)>3) over.Add($"{language} {item.Key} {width}");
-            step.Coming=Enumerable.Range(0,30).Select(j=>StreetPlan.Name(Free.At(j))).MaxBy(x=>x.Length);
+            double Wide(string text) { var b=new TextBlock { FontFamily=StreetText.Face, FontSize=17, FontWeight=FontWeight.SemiBold, Text=text }; b.Measure(Size.Infinity); return b.DesiredSize.Width; }
+            step.Coming=Enumerable.Range(0,30).Select(j=>StreetPlan.Name(Free.At(j))).MaxBy(Wide)!;
             step.Finish(false,Task.FromResult(0),()=>true);
             await Play(step.Clock,3);
+            var main=step.Bar.Buttons[0].GetVisualDescendants().OfType<StreetButton>().Single();
+            HeadlessFrame.Publish(owner);
+            foreach (var words in main.GetVisualDescendants().OfType<TextBlock>())
+            {
+                if (words.TextLayout.TextLines.Any(x=>x.HasCollapsed || x.HasOverflowed)) over.Add($"{language} button {words.Text}");
+                if (words.Bounds.Height>48 || words.Bounds.Width>main.Bounds.Width) over.Add($"{language} button size {words.Bounds}");
+            }
+            if (language=="es") Proof(owner,"m-longnext");
             step.Bar.Explain("x");
             HeadlessFrame.Publish(owner);
             Assert.Equal(5,step.Bar.Buttons.Count);

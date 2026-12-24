@@ -270,6 +270,16 @@ internal sealed class StreetStep : IDisposable
             });
         });
         main.MaxWidth = 296;
+        // A long name goes on two lines. The button has room for that, not for a wider bar.
+        var label = new TextBlock { Text = text, FontFamily = StreetText.Face, FontSize = 21, FontWeight = FontWeight.SemiBold };
+        label.Measure(Size.Infinity);
+        if (label.DesiredSize.Width > main.MaxWidth - 44)
+        {
+            (label.FontSize, label.LineHeight, label.MaxLines) = (17, 19, 2);
+            (label.TextWrapping, label.TextTrimming, label.TextAlignment) = (TextWrapping.Wrap, TextTrimming.CharacterEllipsis, TextAlignment.Center);
+            main.Content = label;
+            main.Padding = new Thickness(18, 10, 18, 6);
+        }
         StreetButton like = null!, nope = null!;
         void Rate(bool liked)
         {
