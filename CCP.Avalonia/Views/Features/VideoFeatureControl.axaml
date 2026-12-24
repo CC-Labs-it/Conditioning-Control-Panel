@@ -30,7 +30,7 @@
     <rows:RoomyPage Grid.IsSharedSizeScope="True">
 
         <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="video" sessionLock:SessionLock.Owned="True"
-                            Content="{loc:Str section_mandatory_video}" ToolTip.Tip="{loc:Str tooltip_turn_mandatory_videos_on_or_off}"/>
+                            Content="{loc:StrBare section_mandatory_video}" ToolTip.Tip="{loc:Str tooltip_turn_mandatory_videos_on_or_off}"/>
 
         <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

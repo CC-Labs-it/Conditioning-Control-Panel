@@ -29,7 +29,7 @@
     <rows:RoomyPage Grid.IsSharedSizeScope="True">
 
         <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="mindwipe" sessionLock:SessionLock.Owned="True"
-                            Content="{loc:Str label_mind_wipe}" ToolTip.Tip="{loc:Str tooltip_random_mind_wipe_audio_effects_escalates_in_f}"/>
+                            Content="{loc:StrBare label_mind_wipe}" ToolTip.Tip="{loc:Str tooltip_random_mind_wipe_audio_effects_escalates_in_f}"/>
 
         <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

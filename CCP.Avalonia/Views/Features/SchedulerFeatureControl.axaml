@@ -19,7 +19,7 @@
     <rows:RoomyPage Grid.IsSharedSizeScope="True">
 
         <feat:FeatureButton x:Name="ChkEnabled" rows:RoomyPage.Place="Title" Feature="scheduler"
-                            Content="{loc:Str section_scheduler}" ToolTip.Tip="{loc:Str st4_scheduler_hint}"/>
+                            Content="{loc:StrBare section_scheduler}" ToolTip.Tip="{loc:Str st4_scheduler_hint}"/>
 
         <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

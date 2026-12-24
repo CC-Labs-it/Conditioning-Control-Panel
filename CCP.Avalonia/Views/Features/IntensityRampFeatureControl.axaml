@@ -22,7 +22,7 @@
     <rows:RoomyPage x:Name="Page" Grid.IsSharedSizeScope="True">
 
         <feat:FeatureButton x:Name="ChkEnabled" rows:RoomyPage.Place="Title" Feature="ramp"
-                            Content="{loc:Str section_intensity_ramp}" ToolTip.Tip="{loc:Str st4_ramp_hint}"/>
+                            Content="{loc:StrBare section_intensity_ramp}" ToolTip.Tip="{loc:Str st4_ramp_hint}"/>
 
         <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

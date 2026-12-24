@@ -30,7 +30,7 @@
 
         <!-- One big on and off button: dimmed and still while off, lit with the feature's scene while on. -->
         <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="bubbles" sessionLock:SessionLock.Owned="True"
-                            Content="{loc:Str label_bubble_pop}" ToolTip.Tip="{loc:Str tooltip_pop_bubbles_to_earn_xp}"/>
+                            Content="{loc:StrBare label_bubble_pop}" ToolTip.Tip="{loc:Str tooltip_pop_bubbles_to_earn_xp}"/>
 
         <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

@@ -32,7 +32,7 @@
     <rows:RoomyPage Grid.IsSharedSizeScope="True">
 
         <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="braindrain" sessionLock:SessionLock.Owned="True"
-                            Content="{loc:Str section_brain_drain}" ToolTip.Tip="{loc:Str st4_braindrain_enable_hint}"/>
+                            Content="{loc:StrBare section_brain_drain}" ToolTip.Tip="{loc:Str st4_braindrain_enable_hint}"/>
 
         <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

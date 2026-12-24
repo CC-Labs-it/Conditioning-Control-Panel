@@ -27,7 +27,7 @@
 
         <!-- One big on and off button: dimmed and still while off, lit with the feature's scene while on. -->
         <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="pinkfilter" sessionLock:SessionLock.Owned="True"
-                            Content="{loc:Str label_pink_filter}" ToolTip.Tip="{loc:Str tooltip_apply_pink_color_filter_to_all_monitors}"/>
+                            Content="{loc:StrBare label_pink_filter}" ToolTip.Tip="{loc:Str tooltip_apply_pink_color_filter_to_all_monitors}"/>
 
         <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

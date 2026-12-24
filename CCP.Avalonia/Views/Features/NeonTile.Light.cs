@@ -14,8 +14,8 @@ internal sealed partial class NeonTile
     {
         StartPoint = RelativePoint.TopLeft, EndPoint = RelativePoint.BottomRight,
         GradientStops = { new(Color.Parse("#201932"),0), new(Color.Parse("#0C0C1C"),.55), new(Color.Parse("#141129"),1) }
-    };
-    private static readonly Pen Glint = new(Brushes.White,1.3);
+    }.ToImmutable();
+    private static readonly IPen Glint = new Pen(Brushes.White,1.3).ToImmutable();
     private LinearGradientBrush? _edge;
     private RadialGradientBrush? _pool;
     private double _phase;
@@ -100,10 +100,10 @@ internal sealed partial class NeonTile
         }
     }
 
-    private static readonly RadialGradientBrush Shade = new()
+    private static readonly IBrush Shade = new RadialGradientBrush
     {
         Center=RelativePoint.Center, GradientOrigin=RelativePoint.Center,
         RadiusX=new RelativeScalar(.5,RelativeUnit.Relative), RadiusY=new RelativeScalar(.5,RelativeUnit.Relative),
         GradientStops={ new(Colors.Black,0), new(Colors.Black,.58), new(Color.FromArgb(0,0,0,0),1) }
-    };
+    }.ToImmutable();
 }

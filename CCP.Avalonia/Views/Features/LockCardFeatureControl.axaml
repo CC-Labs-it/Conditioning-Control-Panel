@@ -26,7 +26,7 @@
 
         <!-- One big on and off button: dimmed and still while off, lit with the feature's scene while on. -->
         <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="lockcard" sessionLock:SessionLock.Owned="True"
-                            Content="{loc:Str label_lock_card}" ToolTip.Tip="{loc:Str tooltip_show_lock_cards_that_require_typing_to_dismis}"/>
+                            Content="{loc:StrBare label_lock_card}" ToolTip.Tip="{loc:Str tooltip_show_lock_cards_that_require_typing_to_dismis}"/>
 
         <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

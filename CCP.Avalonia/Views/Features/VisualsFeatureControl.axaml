@@ -26,7 +26,7 @@
     <rows:RoomyPage Grid.IsSharedSizeScope="True">
 
         <!-- No on and off here: Visuals is the one module with no master toggle at all. Always lit, never a button. -->
-        <feat:FeatureTitle rows:RoomyPage.Place="Title" Feature="visuals" Text="{loc:Str section_visuals}"/>
+        <feat:FeatureTitle rows:RoomyPage.Place="Title" Feature="visuals" Text="{loc:StrBare section_visuals}"/>
 
         <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

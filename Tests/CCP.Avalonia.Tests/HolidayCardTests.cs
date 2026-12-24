@@ -100,6 +100,21 @@ public sealed class HolidayCardTests
         Assert.True(string.IsNullOrEmpty(CoreSettings.Current.DismissedAnnouncementId));
     });
 
+    /// <summary>Seen on 24 Dec 2026: the panel closed for good with this card up, and the app stayed on behind it.</summary>
+    [Fact]
+    public Task TheCardsGoWithThePanel() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        using var scope = new Scope();
+        PromoCardWindow.ShowHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => null, Snow = false });
+        Dispatcher.UIThread.RunJobs();
+        var card = Assert.Single(PromoCardWindow.OpenForTests);
+        global::ConditioningControlPanel.Avalonia.App.CloseCardsWithShell();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(PromoCardWindow.OpenForTests);
+        Assert.False(card.IsVisible);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task NoGiftIsTheThanksCardAndEscapeClosesItAtOnce() => AvaloniaTestDispatcher.RunAsync(() =>
     {
