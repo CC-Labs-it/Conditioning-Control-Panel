@@ -15,16 +15,17 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// frame; it draws the shape on the CPU, uploads it as a small texture and keeps that texture for a reuse that never
     /// comes. Skia counts a few KB for each, so its own limit (RenderBudget.GpuResourceCacheBytes) is never reached, while
     /// the graphics driver spends several hundred KB on every one: 94 MB a second on Studio, Haptics, and 34 GB after two
-    /// hours (measured 2026-12-24). Only textures without an owner go; pictures stay on the card, so no page uploads twice.
+    /// hours (measured 2026-12-24). Everything that no frame used for half a second goes. Clearing only the textures without an
+    /// owner was not enough: a finished shape stays the owner of its texture until .NET collects it, and Home piled up some
+    /// 800 of those (1.3 to 2 GB, against 1.2 GB with this). What is on screen is used by every frame, so it stays.
     /// </summary>
     internal static class GpuSweep
     {
         internal const long EveryMs = 1000;
-        /// <summary>New pieces since the last sweep that make another one worth it.</summary>
-        internal const int Slack = 48;
+        /// <summary>How long a piece may go unused before it is cleared.</summary>
+        internal const long UnusedMs = 500;
 
         private static long _last;
-        private static int _kept;
 
         /// <summary>Called from every custom drawing on the render thread. Null (software drawing, tests) does nothing.</summary>
         internal static void Tick(GRContext? gpu)
@@ -35,15 +36,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _last = now;
             try
             {
-                gpu.GetResourceCacheUsage(out int held, out _);
-                if (!Due(held, _kept)) { _kept = Math.Min(_kept, held); return; }
-                gpu.PurgeUnlockedResources(true);
-                gpu.GetResourceCacheUsage(out _kept, out _);
+                gpu.PurgeUnusedResources(UnusedMs);
             }
             catch (Exception ex) { Serilog.Log.Debug("[GpuSweep] {E}", ex.Message); }
         }
-
-        internal static bool Due(int held, int kept) => held - kept >= Slack;
     }
 
     /// <summary>One transparent pixel in the main window that keeps <see cref="GpuSweep"/> going where nothing else draws by itself.</summary>
