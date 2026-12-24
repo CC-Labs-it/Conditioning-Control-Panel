@@ -7417,6 +7417,7 @@
   "tooltip_trigger_bubbles": "일부 버블은 터뜨리면 뭔가를 발동시킵니다. 플래시, 영상, 오버레이 같은 것들입니다.",
   "label_trigger_bubbles_egg_hint": "조심하세요, {0}가 이걸 참 좋아합니다…",
   "setting_duration_filter": "영상 길이",
+  "setting_video_shortest": "영상 최소 길이",
   "tooltip_duration_filter": "왼쪽: 더 짧은 영상은 건너뜁니다. 오른쪽: 더 긴 영상은 이 길이에서 끊습니다. 웹 영상과 떠 있는 영상도 같습니다. 0은 제한 없음입니다.",
   "setting_video_cut_random_start": "잘린 영상을 임의의 지점에서 시작",
   "tooltip_video_cut_random_start": "제한 시간보다 긴 영상은 처음 대신 임의의 지점에서 시작합니다.",

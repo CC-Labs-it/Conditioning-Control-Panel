@@ -7417,6 +7417,7 @@
   "tooltip_trigger_bubbles": "Certaines bulles déclenchent quelque chose quand tu les éclates : un flash, une vidéo, un calque.",
   "label_trigger_bubbles_egg_hint": "attention, {0} adore ça…",
   "setting_duration_filter": "Durée des vidéos",
+  "setting_video_shortest": "Durée min d'une vidéo",
   "tooltip_duration_filter": "À gauche : les vidéos plus courtes sont ignorées. À droite : une vidéo plus longue est coupée à cette durée, vidéos web et flottantes comprises. 0 veut dire sans limite.",
   "setting_video_cut_random_start": "Démarrer les vidéos coupées à un point aléatoire",
   "tooltip_video_cut_random_start": "Un clip plus long que la limite démarre à un point aléatoire au lieu du début.",

@@ -7417,6 +7417,7 @@
   "tooltip_trigger_bubbles": "Algumas bolhas disparam alguma coisa quando você estoura: um flash, um vídeo, uma sobreposição.",
   "label_trigger_bubbles_egg_hint": "cuidado, {0} adora essas…",
   "setting_duration_filter": "Duração do vídeo",
+  "setting_video_shortest": "Vídeo mais curto",
   "tooltip_duration_filter": "Esquerda: vídeos mais curtos são pulados. Direita: um vídeo mais longo é cortado nessa duração, os da web e os flutuantes também. 0 quer dizer sem limite.",
   "setting_video_cut_random_start": "Iniciar vídeos cortados em qualquer ponto",
   "tooltip_video_cut_random_start": "Um clipe mais longo que o limite começa em um ponto aleatório em vez do início.",
