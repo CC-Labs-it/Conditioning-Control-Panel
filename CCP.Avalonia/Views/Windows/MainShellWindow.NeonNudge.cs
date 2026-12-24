@@ -81,7 +81,7 @@ public partial class MainShellWindow
         && CoreSettings.Current is { HasAcceptedAgeVerification: true, StrictLockEnabled: false } && !LockdownActive
         && !StartupLadder.IsQuiet && !StartupLadder.PassiveWindowUp()
         && _assetsNudgeCard == null && _exploreStep?.IsVisible != true && !Games.DressingRoomHost.IsOpen
-        && !OwnedWindows.OfType<WhatMovedCard>().Any(w => w.IsVisible);
+        && !OwnedWindows.Any(w => w.IsVisible && (w.IsDialog || w is WhatMovedCard));
 
     private static void SetNeonNudgeShown(bool shown)
     {

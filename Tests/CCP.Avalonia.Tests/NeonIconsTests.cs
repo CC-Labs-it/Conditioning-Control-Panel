@@ -275,6 +275,20 @@ public class NeonIconsTests
     });
 
     [Fact]
+    public Task ItWaitsUnderAnyDialog() => Shell(shell =>
+    {
+        var dialog = new Window { Width = 200, Height = 100 };
+        _ = dialog.ShowDialog(shell);
+        Settle(shell);
+        Offer(shell);
+        Assert.Null(shell.NeonNudgeCardOpen);
+        dialog.Close();
+        Settle(shell);
+        Offer(shell);
+        Assert.NotNull(shell.NeonNudgeCardOpen);
+    });
+
+    [Fact]
     public Task TheHintAndThePicturesCardTakeTurns() => Shell(shell =>
     {
         shell.ShowAssetsNudge();
