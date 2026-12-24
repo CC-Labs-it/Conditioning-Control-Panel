@@ -356,23 +356,21 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             // Opened comes again after every stay in the tray.
             if (_closed || _eases || !_top.TryGetTarget(out var top) || top is not Window win) return;
             _eases = true;
-            Window? watched = null;
-            void Weigh()
+            // One of our own windows in front (the avatar, a dialog) is not another program.
+            Window? front = win.IsActive ? win : (Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?
+                .Windows.FirstOrDefault(w => w.IsActive);
+            // Weighed a moment later: the next window is in front only after the last one has been told that it no longer is.
+            void Weigh() => Dispatcher.UIThread.Post(() => SetBehind(front == null && !win.IsPointerOver), DispatcherPriority.Background);
+            var watch = WindowBase.IsActiveProperty.Changed.AddClassHandler<Window>((w, _) =>
             {
-                // One of our own windows in front (the avatar, a dialog) is not another program; it tells when it is left.
-                var front = win.IsActive ? win : (Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?
-                    .Windows.FirstOrDefault(w => w.IsActive);
-                if (watched != null) watched.Deactivated -= Later;
-                watched = front == win ? null : front;
-                if (watched != null) watched.Deactivated += Later;
-                SetBehind(front == null && !win.IsPointerOver);
-            }
-            // The next window is active only after this one has been told that it no longer is.
-            void Later(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Weigh, DispatcherPriority.Background);
-            win.Activated += (_, _) => SetBehind(false);
+                if (w.IsActive) front = w;
+                else if (front == w) front = null;
+                if (front == win) SetBehind(false); else Weigh();
+            });
             win.PointerEntered += (_, _) => SetBehind(false);
-            win.Deactivated += Later;
-            win.PointerExited += Later;
+            win.PointerExited += (_, _) => Weigh();
+            win.Closed += (_, _) => watch.Dispose();
+            Weigh();   // it may have opened behind another program
         }
 
         internal void SetBehind(bool behind)

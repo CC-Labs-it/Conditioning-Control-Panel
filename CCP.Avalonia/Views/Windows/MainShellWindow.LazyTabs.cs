@@ -103,7 +103,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>Builds the Studio page, hidden, in the first short pause of the mouse, such as reading one tile. Built on demand it
         /// held up the first tutorial stop, and the first click on Studio, for about half a second.</summary>
-        internal void BuildStudioWhenResting()
+        /// <remarks>Only while the panel itself is on screen and none of our other windows is in front: in the tray, the
+        /// launcher or a game nobody waits for Studio, and building it would be a hitch in what they are doing.</remarks>
+        internal void BuildStudioWhenResting() => BuildStudioWhenResting(2500, 350);
+
+        internal void BuildStudioWhenResting(int settleMs, int restMs)
         {
             long opened = Environment.TickCount64, touched = opened;
             void Touched(object? s, global::Avalonia.Input.PointerEventArgs e) => touched = Environment.TickCount64;
@@ -113,19 +117,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 long now = Environment.TickCount64;
                 bool done = _windowClosed || StudioRackIfCreated != null;
-                if (!done && (now - opened < 2500 || now - touched < 350 || CoreSession.IsEngineRunning)) return;
+                if (!done && (!IsVisible || WindowState == WindowState.Minimized || OtherWindowInFront())) { opened = now; return; }
+                if (!done && (now - opened < settleMs || now - touched < restMs || CoreSession.IsEngineRunning)) return;
                 wait.Stop();
                 RemoveHandler(PointerMovedEvent, Touched);
                 if (done) return;
                 try
                 {
                     MaterializeLazyTab("StudioTab");
-                    Log.Information("[Studio] built ahead in {Ms} ms, {After} ms after the first frame", Environment.TickCount64 - now, now - opened);
+                    Log.Information("[Studio] built ahead in {Ms} ms, {After} ms after the panel came up", Environment.TickCount64 - now, now - opened);
                 }
                 catch (Exception ex) { Log.Warning(ex, "Could not build Studio ahead"); }
             };
             wait.Start();
         }
+
+        private bool OtherWindowInFront() =>
+            (global::Avalonia.Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?
+                .Windows.Any(w => w != this && w.IsActive) == true;
 
         private void OnTabMaterialized(string name, Control tab)
         {
