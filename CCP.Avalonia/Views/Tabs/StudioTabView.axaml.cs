@@ -717,7 +717,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 // driven from SelectEntry so the swap can never drift out of step with IsChecked -
                 // the RadioButton group also unchecks the outgoing row by itself.
                 var entry = e;
-                e.Row.IsCheckedChanged += (_, _) => ApplyRowState(entry);
+                e.Row.IsCheckedChanged += (_, _) =>
+                {
+                    ApplyRowState(entry);
+                    // A screen reader picks a row without a click. Its page opens too; after a real
+                    // click it is open already and this does nothing.
+                    if (entry.Row?.IsChecked == true && _selected != entry.Key)
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (entry.Row?.IsChecked == true && _selected != entry.Key)
+                                SelectEntry(entry.Key, announce: true, animate: true);
+                        });
+                };
                 ApplyRowState(e);
 
                 RackList.Children.Add(e.Row);
@@ -934,6 +945,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Grid.SetColumn(e.DotShape, grid.ColumnDefinitions.Count - 1);
                 grid.Children.Add(e.DotShape);
             }
+
+            // A resting row has no plate of its own, so winter snow would settle on the letters.
+            // It rests on the sign.
+            foreach (var part in grid.Children)
+                if (part != e.Sign) Overlays.SnowEdges.SetPlate(part, true);
 
             return grid;
         }

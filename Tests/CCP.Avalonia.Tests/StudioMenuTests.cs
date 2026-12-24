@@ -143,6 +143,27 @@ public sealed class StudioMenuTests
         if (lang is "de" or "fr") Proof(shell, "narrow-strip-" + lang);
     });
 
+    [Fact]
+    public Task Snow_rests_on_the_sign_and_a_screen_reader_pick_opens_the_page() => Run(BuiltInMods.CCPDefaultId, 1131, (shell, rack) =>
+    {
+        rack.OnTabShown();
+        rack.FocusRackEntry("flash");
+        Settle(shell);
+        var row = rack.GetVisualDescendants().OfType<RadioButton>().Single(r => r.Tag as string == "bubbles");
+        var ground = ConditioningControlPanel.Avalonia.Views.Overlays.SnowSilhouette.Measure(row);
+        Assert.NotNull(ground);
+        var sign = rack.SignsFor("bubbles").Strip!;
+        double end = sign.TranslatePoint(new Point(sign.Bounds.Width, 0), row)!.Value.X;
+        Assert.Contains(ground!, y => !float.IsNaN(y));
+        Assert.All(ground!.Skip((int)Math.Ceiling(end) + 2), y => Assert.True(float.IsNaN(y)));
+
+        var peer = global::Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(row);
+        ((global::Avalonia.Automation.Provider.ISelectionItemProvider)peer).Select();
+        Settle(shell);
+        Assert.True(row.IsChecked);
+        Assert.Equal("bubbles", typeof(StudioTabView).GetField("_selected", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(rack));
+    });
+
     [Theory]
     [InlineData(BuiltInMods.CCPDefaultId, "default")]
     [InlineData(BuiltInMods.SissyHypnoId, "sissy")]
