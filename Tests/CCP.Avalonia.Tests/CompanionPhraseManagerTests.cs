@@ -267,7 +267,7 @@ public sealed class CompanionPhraseManagerTests
         {
             Click(dialog, "BtnAddPhrase");
             dialog.SetNewSound(clip);
-            Assert.True(dialog.FindControl<StackPanel>("NewSoundChip")!.IsVisible);
+            Assert.Equal(Path.GetFileName(clip), Text(dialog, "TxtNewSound"));
             Assert.Equal("VoiceLine", ((ComboBoxItem)dialog.FindControl<ComboBox>("CmbWhen")!.SelectedItem!).Tag);
             dialog.FindControl<TextBox>("TxtNewPhrase")!.Text = "phr test clip";
             Click(dialog, "BtnAdd");
@@ -275,7 +275,7 @@ public sealed class CompanionPhraseManagerTests
             made.Add(added.AudioFileName!);
             Assert.Equal("VoiceLine", added.Category);
             Assert.True(File.Exists(Path.Combine(CompanionPhrase.DefaultAudioFolder, added.AudioFileName!)));
-            Assert.False(dialog.FindControl<StackPanel>("NewSoundChip")!.IsVisible);
+            Assert.Equal(Loc.Get("phr_sound_add"), Text(dialog, "TxtNewSound"));
             Assert.True(Row(dialog, added.Id).HasSound);
 
             // A built-in phrase keeps its sound in the overrides, as before.
@@ -503,7 +503,9 @@ public sealed class CompanionPhraseManagerTests
             dialog.Open("Bark");
             HeadlessFrame.Publish(dialog);
             var barks = clock.ElapsedMilliseconds;
-            TestContext.Current.TestOutputHelper?.WriteLine($"{mod}: {total} phrases, open {opened} ms, slowest letter {worst} ms, barks {barks} ms");
+            if (Environment.GetEnvironmentVariable("CCP_PROOF_SHOTS") is { Length: > 0 } shots)
+                File.AppendAllText(Path.Combine(Directory.CreateDirectory(shots).FullName, "times.txt"),
+                    $"{mod}: {total} phrases, open {opened} ms, slowest letter {worst} ms, barks {barks} ms\n");
             Assert.InRange(list.GetVisualDescendants().OfType<ListBoxItem>().Count(), 5, 40);
             Assert.True(opened < 6000 && worst < 1500 && barks < 1500, $"open {opened} ms, slowest letter {worst} ms, barks {barks} ms");
         }

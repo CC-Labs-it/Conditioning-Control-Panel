@@ -97,7 +97,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             RailList.ItemsSource = _rail;
             CmbWhen.ItemsSource = AuthorableCategories()
                 .Select(cat => new ComboBoxItem { Content = CategoryName(cat), Tag = cat }).ToList();
-            PickWhen(ChatterCategory);
+            SetNewSound(null);
 
             // With no head attached (headless render, tests) CoreSettings hands out one shared default instance and
             // CoreMods answers nothing, so the pool would be empty; the sample set draws the window instead.
@@ -418,7 +418,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             }
 
             // One press on All would silence everything the companion says: that one goes through Select.
-            ChkWhole.IsVisible = !Searching && _open != _all && _open.Total > 0;
+            ChkWhole.IsVisible = !Searching && !_picking && _open != _all && _open.Total > 0;
             ChkWhole.IsChecked = _open.On == _open.Total ? true : _open.On == 0 ? false : null;
             AddCard.IsVisible = !Searching && !_picking && _open == _own;
             BtnSelect.IsVisible = !_picking && ShownRows.Any();
@@ -971,9 +971,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         internal void SetNewSound(string? path)
         {
             _newSound = path;
-            NewSoundChip.IsVisible = path != null;
-            TxtNewSound.Text = path is null ? "" : Path.GetFileName(path);
-            ToolTip.SetTip(BtnNewSound, Loc.Get(path is null ? "phr_sound_add" : "phr_sound_change"));
+            BtnNewSoundClear.IsVisible = path != null;
+            TxtNewSound.Text = path is null ? Loc.Get("phr_sound_add") : Path.GetFileName(path);
+            ToolTip.SetTip(BtnNewSound, path is null ? null : Loc.Get("phr_sound_change"));
             if (!_whenTouched) PickWhen(path is null ? ChatterCategory : VoiceLineCategory);
         }
 

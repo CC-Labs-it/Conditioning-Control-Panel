@@ -59,9 +59,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
 
         public int On => _on;
         public int Total => Rows.Count;
-        public string CountText => Loc.GetF("phr_count", _on, Rows.Count);
+        /// <summary>"12 of 14 on"; nothing to count reads as nothing (Your own, before the first phrase).</summary>
+        public string CountText => Rows.Count == 0 ? "" : Loc.GetF("phr_count", _on, Rows.Count);
         public bool IsSilent => Rows.Count > 0 && _on == 0;
-        public string Spoken => IsHeading ? Name : $"{Name}, {CountText}";
+        public string Spoken => Rows.Count == 0 ? Name : $"{Name}, {CountText}";
 
         internal void Recount()
         {
