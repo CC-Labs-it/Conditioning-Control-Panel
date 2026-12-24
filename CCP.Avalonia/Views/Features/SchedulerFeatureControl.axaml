@@ -62,6 +62,9 @@
                         </WrapPanel>
                     </rows:RowCell>
 
+                    <TextBlock x:Name="TxtHint" Text="{loc:Str st4_scheduler_hint}" TextWrapping="Wrap" FontSize="13"
+                               Foreground="{StaticResource TextMutedBrush}" Margin="0,6,0,4"/>
+
                 </StackPanel>
             </Grid>
         </Border>

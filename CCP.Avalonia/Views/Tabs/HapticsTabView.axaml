@@ -1271,7 +1271,7 @@
             </rows:RoomyPage>
 
             <!-- The help mark on the button's corner, as on the Scheduler and Ramp pages. -->
-            <Button x:Name="HelpBtnHaptics" Theme="{StaticResource HelpButtonStyle}" Tag="Haptics"
+            <Button x:Name="HelpBtnHaptics" TabIndex="0" Theme="{StaticResource HelpButtonStyle}" Tag="Haptics"
                     HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,14,0"/>
         </Grid>
 

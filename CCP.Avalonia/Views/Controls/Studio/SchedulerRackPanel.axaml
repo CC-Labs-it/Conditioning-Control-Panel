@@ -33,7 +33,7 @@
     <Grid x:Name="StudioSchedulerPanel" RowDefinitions="Auto,*">
         <!-- The live control, verbatim. Its own handlers write App.Settings and Save() on every edit. -->
         <feat:SchedulerFeatureControl x:Name="SchedulerHost" Grid.Row="1"/>
-        <Button x:Name="HelpBtnStudioScheduler" Grid.Row="1" Theme="{StaticResource HelpButtonStyle}" Tag="Scheduler"
+        <Button x:Name="HelpBtnStudioScheduler" TabIndex="0" Grid.Row="1" Theme="{StaticResource HelpButtonStyle}" Tag="Scheduler"
                 HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,14,0"/>
     </Grid>
 </UserControl>

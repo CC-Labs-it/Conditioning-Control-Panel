@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Windows.Street;
 using Xunit;
@@ -69,7 +70,7 @@ public sealed class FeatureButtonTests
     });
 
     [Fact]
-    public Task A_page_that_turns_it_back_gets_no_burst_and_calm_never_moves() => Run(calm: true, () =>
+    public Task Calm_never_moves() => Run(calm: true, () =>
     {
         var button = new FeatureButton { Feature = "spiral", Content = "Spiral", IsChecked = true, Width = 500 };
         var window = new Window { Width = 560, Height = 200, Content = button };
@@ -79,6 +80,60 @@ public sealed class FeatureButtonTests
             HeadlessFrame.Publish(window);
             Assert.False(button.Scene!.IsMoving);
             Assert.True(button.Scene.Lit);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task A_page_that_refuses_the_click_gets_no_burst() => Run(calm: false, () =>
+    {
+        var button = new FeatureButton { Feature = "spiral", Content = "Spiral", Width = 500 };
+        var asked = 0;
+        button.IsCheckedChanged += (_, _) => { if (button.IsChecked == true) { asked++; button.IsChecked = false; } };
+        var window = new Window { Width = 560, Height = 200, Content = button };
+        try
+        {
+            window.Show();
+            HeadlessFrame.Publish(window);
+            button.Focus();
+            window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None); window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            Assert.Equal(1, asked);
+            Assert.False(button.IsChecked);
+            button.Scene!.Clock.Advance(1);
+            Assert.False(button.Scene.IsMoving);
+            Assert.False(button.Scene.Lit);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public Task A_click_on_the_name_flips_the_switch_and_a_locked_one_stays() => Run(calm: true, () =>
+    {
+        var toggle = new CheckBox { Width = 50 };
+        var label = new RowLabel { Text = "Auto-connect" };
+        var row = new RowCell { Width = 400, Background = Brushes.Transparent, Children = { label, toggle } };
+        var window = new Window { Width = 440, Height = 200, Content = row };
+        try
+        {
+            window.Show();
+            HeadlessFrame.Publish(window);
+            var clicks = 0;
+            toggle.Click += (_, _) => clicks++;
+            void Tap(Control c)
+            {
+                var at = c.TranslatePoint(new Point(12, c.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(at, MouseButton.Left); window.MouseUp(at, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Tap(label);
+            Assert.True(toggle.IsChecked);
+            Assert.Equal(1, clicks);
+            Tap(toggle);   // the switch itself still flips once
+            Assert.False(toggle.IsChecked);
+            Assert.Equal(2, clicks);
+            toggle.IsEnabled = false;
+            Tap(label);
+            Assert.False(toggle.IsChecked);
         }
         finally { window.Close(); }
     });

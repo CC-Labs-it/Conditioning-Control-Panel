@@ -81,6 +81,7 @@ public sealed class OpenPageRelabelTests
         var englishTips = strip.PillKeys.Select(k => ToolTip.GetTip(strip.PillFor(k)!)?.ToString()).ToArray();
         Assert.Contains(Loc.Get("nav_door_studio"), englishTitle);
         Assert.StartsWith(Loc.Get("nav_door_studio"), englishCrumb);
+        var opening = strip.CrumbFadeCompletion;   // the page's own fade, which may still run on a busy PC
 
         foreach (var lang in new[] { "de", "ja" })
         {
@@ -93,7 +94,7 @@ public sealed class OpenPageRelabelTests
             Assert.Contains(presetsLabel, shell.Title!);
             Assert.StartsWith(studioLabel, strip.CrumbText);
             Assert.Contains(presetsLabel, strip.CrumbText);
-            Assert.True(strip.CrumbFadeCompletion.IsCompleted, "Language relabel should not crossfade the crumb.");
+            Assert.True(ReferenceEquals(opening, strip.CrumbFadeCompletion), "Language relabel should not crossfade the crumb.");
 
             var relabeledPills = strip.PillKeys.Select(k => strip.Part(k)!.Label.Text).ToArray();
             var relabeledTips = strip.PillKeys.Select(k => ToolTip.GetTip(strip.PillFor(k)!)?.ToString()).ToArray();

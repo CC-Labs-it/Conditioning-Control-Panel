@@ -1,12 +1,15 @@
 using System;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using ConditioningControlPanel.Emblems;
 
 namespace ConditioningControlPanel.Avalonia.Controls.Rows
@@ -83,6 +86,15 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
             new FuncValueConverter<string?, string?>(text => LeadingEmoji.Strip(text));
 
         private Rect _labelAt, _valueAt, _controlAt;
+
+        /// <summary>A click on a switch's name flips the switch, as it did while the name was the switch's own content.
+        /// It goes through the switch's own click, so its handlers run and a locked switch stays put.</summary>
+        public RowCell() => AddHandler(TappedEvent, (_, e) =>
+        {
+            if (e.Handled || Parts() is not ({ } label, _, ToggleButton { IsEffectivelyEnabled: true, IsHitTestVisible: true } toggle)) return;
+            if (e.Source is not Visual hit || (hit != label && !label.IsVisualAncestorOf(hit))) return;
+            if (ControlAutomationPeer.CreatePeerForElement(toggle) is IToggleProvider click) { click.Toggle(); e.Handled = true; }
+        });
 
         private (RowLabel? Label, RowValue? Value, Control? Control) Parts()
         {
