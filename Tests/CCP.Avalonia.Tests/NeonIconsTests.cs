@@ -191,6 +191,14 @@ public class NeonIconsTests
         Offer(shell);
         Assert.Same(shell, shell.NeonNudgeCardOpen!.Owner);
         AssertPointsAt(shell, shell.NeonNudgeCardOpen!, shell.Named<Button>("DoorSettings")!);
+
+        Next(shell.NeonNudgeCardOpen!);   // the switch was shown: hidden now, it stays away
+        Settle(shell);
+        shell.NeonNudgeCardOpen!.Hide();
+        Settle(shell);
+        Assert.Null(shell.NeonNudgeCardOpen);
+        Assert.True(CoreSettings.Current.NeonIconsNudgeShown);
+        Assert.False(shell.NeonNudgeWaiting);
     });
 
     [Fact]

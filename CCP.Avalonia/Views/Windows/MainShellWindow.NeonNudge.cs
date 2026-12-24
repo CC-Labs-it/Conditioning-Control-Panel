@@ -114,9 +114,11 @@ public partial class MainShellWindow
             { Title = Loc.Get("neonnudge_title") };
             void StepAside() => LeaveNeonNudge(card);
             Games.DressingRoomHost.Opened += StepAside;
-            card.WentHidden += () =>   // to the tray, back to the launcher, under the shop sheet: not read yet
+            card.WentHidden += () =>   // to the tray, back to the launcher, under the shop sheet
             {
+                bool unread = card.Index == 0;
                 card.Close();
+                if (!unread) return;   // the switch was shown: nothing is owed
                 SetNeonNudgeShown(false);
                 WatchForNeonNudge();
             };
