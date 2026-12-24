@@ -66,7 +66,8 @@ public sealed class FlashRoomyPageTests
             // It reaches down to the end of the options (owner, 2026-12-24), from a 16:9 screen up to a square one.
             Assert.InRange(before.Width / before.Height, 1, 16 / 9d + .01);
             Assert.True(before.Width > 480 && before.Bottom is > 528 and <= 533, before.ToString());
-            Assert.Equal(400 * 9 / 16d, RoomyPage.PreviewHeight(400, 100));
+            Assert.Equal(400 / 3d, RoomyPage.PreviewHeight(400, 100));
+            Assert.Equal(180, RoomyPage.PreviewHeight(400, 180));
             Assert.Equal(300, RoomyPage.PreviewHeight(400, 300));
             Assert.Equal(400, RoomyPage.PreviewHeight(400, 900));
             Assert.True(scroll.Extent.Height > scroll.Viewport.Height + 100);

@@ -244,6 +244,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
         public static Slot GetPlace(AvaloniaObject d) => d.GetValue(PlaceProperty);
         public static void SetPlace(AvaloniaObject d, Slot value) => d.SetValue(PlaceProperty, value);
 
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            if (Parent is UserControl page) page.ClipToBounds = false;   // the big button's glow falls past its edge
+        }
+
         protected override Size MeasureOverride(Size availableSize)
         {
             double width = double.IsInfinity(availableSize.Width) ? 1100 : availableSize.Width;
@@ -271,9 +277,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
                 }
         }
 
-        /// <summary>Down to the end of the options, from a 16:9 screen up to a square one.</summary>
+        /// <summary>Down to the end of the options: at most square, and never past the page while a third of its width is left.</summary>
         public static double PreviewHeight(double side, double room) =>
-            double.IsInfinity(room) ? side * 9 / 16 : Math.Clamp(room, side * 9 / 16, side);
+            double.IsInfinity(room) ? side * 9 / 16 : Math.Clamp(room, side / 3, side);
 
         private double Walk(Size size, bool measure)
         {
