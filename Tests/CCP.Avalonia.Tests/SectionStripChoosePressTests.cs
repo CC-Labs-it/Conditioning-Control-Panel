@@ -64,9 +64,9 @@ public sealed class SectionStripChoosePressTests : IDisposable
                 strip.MotionOverride = level;
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
-                var pill = strip.PillFor("folders")!;
+                var pill = strip.PillFor("catalogue")!;
                 pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal("folders", w.CurrentTab);
+                Assert.Equal("catalogue", w.CurrentTab);
                 var layer = AdornerLayer.GetAdornerLayer(pill)!;
                 var rings = layer.Children.OfType<NavGlowRing>().Where(r => AdornerLayer.GetAdornedElement(r) == pill).ToArray();
                 Assert.Equal(level == MotionLevel.Off ? 0 : 1, rings.Length);
@@ -84,7 +84,7 @@ public sealed class SectionStripChoosePressTests : IDisposable
                         Dispatcher.UIThread.RunJobs();
                         using var frame = w.CaptureRenderedFrame()!;
                         Directory.CreateDirectory(dir);
-                        frame.Save(Path.Combine(dir, "section-strip-folders-choose.png"));
+                        frame.Save(Path.Combine(dir, "section-strip-catalogue-choose.png"));
                     }
                 }
                 w.ShowTab("studio");
@@ -113,7 +113,7 @@ public sealed class SectionStripChoosePressTests : IDisposable
                 strip.MotionOverride = level;
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
-                var p = strip.Part("folders")!;
+                var p = strip.Part("catalogue")!;
                 var at = p.Pill.TranslatePoint(new Point(p.Pill.Bounds.Width / 2, p.Pill.Bounds.Height / 2), w)!.Value;
                 w.MouseMove(at);
                 w.MouseDown(at, MouseButton.Left);
@@ -121,7 +121,7 @@ public sealed class SectionStripChoosePressTests : IDisposable
                 var pressTransitions = p.PressScale.Transitions;
                 w.MouseUp(at, MouseButton.Left);
                 Dispatcher.UIThread.RunJobs();
-                Assert.Equal("folders", w.CurrentTab);
+                Assert.Equal("catalogue", w.CurrentTab);
                 // One click squishes three times (release, Click, capture loss); a new Transitions
                 // collection each time would cancel the running 80 ms release ease.
                 Assert.Same(pressTransitions, p.PressScale.Transitions);
@@ -159,7 +159,7 @@ public sealed class SectionStripChoosePressTests : IDisposable
                 strip.MotionOverride = MotionLevel.Off;
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
-                var p = strip.Part("folders")!;
+                var p = strip.Part("catalogue")!;
                 var at = p.Pill.TranslatePoint(new Point(p.Pill.Bounds.Width / 2, p.Pill.Bounds.Height / 2), w)!.Value;
                 w.MouseMove(at);
                 w.MouseDown(at, MouseButton.Left);
@@ -190,7 +190,7 @@ public sealed class SectionStripChoosePressTests : IDisposable
                 w.Show();
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
-                var p = strip.Part("folders")!;
+                var p = strip.Part("catalogue")!;
                 var at = p.Pill.TranslatePoint(new Point(p.Pill.Bounds.Width / 2, p.Pill.Bounds.Height / 2), w)!.Value;
                 w.MouseDown(at, MouseButton.Right);
                 var scale = ((TransformGroup)p.Ring.RenderTransform!).Children.OfType<ScaleTransform>().First();
