@@ -58,14 +58,14 @@
             <Border x:Name="Wash" CornerRadius="14" Background="{TemplateBinding Hue}" Opacity="0.05"/>
             <Border x:Name="Rim" CornerRadius="14" BorderThickness="1.5" BorderBrush="{TemplateBinding Hue}" Opacity="0.35"/>
             <Grid ColumnDefinitions="Auto,*,Auto" Margin="9,8,12,8">
-              <Panel Width="44" Height="44" VerticalAlignment="Center">
+              <Panel x:Name="Coin" Width="44" Height="44" VerticalAlignment="Center">
                 <Border CornerRadius="12" Background="{DynamicResource DarkerBgBrush}"/>
                 <Border CornerRadius="12" Background="{TemplateBinding Hue}" Opacity="0.14"/>
                 <Border CornerRadius="12" BorderThickness="2" BorderBrush="{TemplateBinding Hue}"/>
                 <fx:IconGlyph Kind="{TemplateBinding Kind}" Brand="{TemplateBinding Brand}" Size="25" Foreground="{TemplateBinding Hue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Panel>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
-                <TextBlock Text="{TemplateBinding Label}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" Foreground="{DynamicResource TextLightBrush}"/>
+                <TextBlock x:Name="LabelText" Text="{TemplateBinding Label}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" Foreground="{DynamicResource TextLightBrush}"/>
                 <TextBlock x:Name="LineText" Text="{TemplateBinding Line}" FontSize="13" TextWrapping="Wrap" Margin="0,1,0,0" IsVisible="False" Foreground="{DynamicResource TextSecondaryBrush}"/>
               </StackPanel>
               <Border x:Name="Tier" Grid.Column="2" Width="52" Height="24" CornerRadius="7" Margin="8,0,0,0" IsVisible="False" VerticalAlignment="Center" Background="{DynamicResource DarkerBgBrush}">
@@ -134,10 +134,10 @@
             <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" VerticalAlignment="Center" Margin="0,1,8,0"/>
             <TextBlock x:Name="StatusText" Grid.Column="1" MaxWidth="260" Text="{Binding Status}" Foreground="{Binding StatusColor}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
           </Grid>
-          <UniformGrid Columns="3" Margin="-4,14,-4,0">
-            <v2:SignButton x:Name="ShownSwitch" Classes="tall switch" Margin="4,0" Kind="Person" Hue="{DynamicResource PinkBrush}" Label="{loc:Str comp2_on_screen}" Line="{Binding ShownWord}" Lit="{Binding CompanionShown}" Command="{Binding Hero.ToggleShownCommand}" ToolTip.Tip="{Binding ShownTip}"/>
-            <v2:SignButton x:Name="VoiceSwitch" Classes="tall switch" Margin="4,0" Kind="{Binding VoiceIcon}" Hue="{DynamicResource PinkBrush}" Label="{loc:Str comp2_voice}" Line="{Binding VoiceWord}" Lit="{Binding VoiceOn}" Command="{Binding Hero.ToggleMuteCommand}" ToolTip.Tip="{Binding VoiceLabel}"/>
-            <v2:SignButton x:Name="PopOutSwitch" Classes="tall switch" Margin="4,0" Kind="Open" Hue="{DynamicResource PinkBrush}" Label="{loc:Str companion_v2_popout}" Line="{Binding PoppedWord}" Lit="{Binding PoppedOut}" Command="{Binding Hero.DetachCommand}" Click="PopOut_Click"/>
+          <UniformGrid x:Name="Switches" Columns="3" Margin="-4,14,-4,0">
+            <v2:SignButton x:Name="ShownSwitch" Classes="tall switch" Margin="4" Kind="Person" Hue="{DynamicResource PinkBrush}" Label="{loc:Str comp2_on_screen}" Line="{Binding ShownWord}" Lit="{Binding CompanionShown}" Command="{Binding Hero.ToggleShownCommand}" ToolTip.Tip="{Binding ShownTip}"/>
+            <v2:SignButton x:Name="VoiceSwitch" Classes="tall switch" Margin="4" Kind="{Binding VoiceIcon}" Hue="{DynamicResource PinkBrush}" Label="{loc:Str comp2_voice}" Line="{Binding VoiceWord}" Lit="{Binding VoiceOn}" Command="{Binding Hero.ToggleMuteCommand}" ToolTip.Tip="{Binding VoiceLabel}"/>
+            <v2:SignButton x:Name="PopOutSwitch" Classes="tall switch" Margin="4" Kind="Open" Hue="{DynamicResource PinkBrush}" Label="{loc:Str companion_v2_popout}" Line="{Binding PoppedWord}" Lit="{Binding PoppedOut}" Command="{Binding Hero.DetachCommand}" Click="PopOut_Click"/>
           </UniformGrid>
           <TextBlock Text="{loc:Str comp2_doors}" FontFamily="Fredoka, Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PinkBrush}" Margin="2,20,0,8"/>
           <StackPanel x:Name="Doors" Spacing="8">
