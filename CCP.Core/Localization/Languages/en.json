@@ -1422,6 +1422,7 @@
   "tooltip_open_catalogue": "Browse community presets & sessions in the web catalogue",
   "label_catalogue_card_title": "Community Catalogue",
   "label_catalogue_card_sub": "Browse & import community presets and sessions",
+  "catpage_search": "Search by name, creator, tag...",
   "catpage_kind_videos": "Deeper videos",
   "catpage_sort_views": "Most viewed",
   "catpage_sort_newest": "Newest first",

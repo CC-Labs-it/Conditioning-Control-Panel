@@ -5080,6 +5080,7 @@
   "tooltip_open_catalogue": "Navegue por predefinições e sessões da comunidade no catálogo web",
   "label_catalogue_card_title": "Catálogo da Comunidade",
   "label_catalogue_card_sub": "Navegue e importe predefinições e sessões da comunidade",
+  "catpage_search": "Buscar por nome, autor, tag...",
   "catpage_kind_videos": "Vídeos Deeper",
   "catpage_sort_views": "Mais vistos",
   "catpage_sort_newest": "Mais recentes primeiro",

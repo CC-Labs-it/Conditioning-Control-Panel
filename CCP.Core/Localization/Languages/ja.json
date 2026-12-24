@@ -5080,6 +5080,7 @@
   "tooltip_open_catalogue": "Webカタログでコミュニティのプリセットとセッションを閲覧",
   "label_catalogue_card_title": "コミュニティカタログ",
   "label_catalogue_card_sub": "コミュニティのプリセットとセッションを閲覧・インポート",
+  "catpage_search": "名前、作者、タグで検索...",
   "catpage_kind_videos": "Deeper動画",
   "catpage_sort_views": "再生の多い順",
   "catpage_sort_newest": "新しい順",

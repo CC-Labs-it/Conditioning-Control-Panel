@@ -5953,6 +5953,7 @@
   "tooltip_open_catalogue": "在网页目录中浏览社区预设和疗程",
   "label_catalogue_card_title": "社区目录",
   "label_catalogue_card_sub": "浏览并导入社区预设和疗程",
+  "catpage_search": "按名称、创建者、标签搜索……",
   "catpage_kind_videos": "Deeper 视频",
   "catpage_sort_views": "观看最多",
   "catpage_sort_newest": "最新优先",

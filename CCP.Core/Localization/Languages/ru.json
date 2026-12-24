@@ -5080,6 +5080,7 @@
   "tooltip_open_catalogue": "Просмотреть пресеты и сессии сообщества в веб-каталоге",
   "label_catalogue_card_title": "Каталог сообщества",
   "label_catalogue_card_sub": "Смотри и импортируй пресеты и сессии сообщества",
+  "catpage_search": "Поиск по названию, автору, тегу...",
   "catpage_kind_videos": "Видео Deeper",
   "catpage_sort_views": "Больше всего просмотров",
   "catpage_sort_newest": "Сначала новые",

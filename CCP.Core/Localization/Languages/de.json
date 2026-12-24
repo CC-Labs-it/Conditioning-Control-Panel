@@ -5080,6 +5080,7 @@
   "tooltip_open_catalogue": "Stöbere im Web-Katalog nach Community-Vorlagen und -Sitzungen",
   "label_catalogue_card_title": "Community-Katalog",
   "label_catalogue_card_sub": "Community-Vorlagen und -Sitzungen durchstöbern & importieren",
+  "catpage_search": "Nach Name, Ersteller, Tag suchen...",
   "catpage_kind_videos": "Deeper-Videos",
   "catpage_sort_views": "Meistgesehen",
   "catpage_sort_newest": "Neueste zuerst",

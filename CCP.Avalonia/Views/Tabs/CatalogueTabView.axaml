@@ -59,7 +59,7 @@
                     <Grid>
                         <TextBox x:Name="TxtSearch" Theme="{StaticResource InputTextBoxTheme}" Height="46" FontSize="16" Padding="22,0"
                                  VerticalContentAlignment="Center" MaxLength="100" ov:SnowEdges.Ledge="False"
-                                 PlaceholderText="{loc:Str deeper_hub_search_placeholder}" AutomationProperties.Name="{loc:Str nav_search_label}"/>
+                                 PlaceholderText="{loc:Str catpage_search}" AutomationProperties.Name="{loc:Str nav_search_label}"/>
                         <fx:IconGlyph Kind="Search" Size="19" Margin="15,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
                                       IsHitTestVisible="False" Foreground="{DynamicResource TextMutedBrush}"/>
                         <Button x:Name="BtnClearSearch" IsVisible="False" Width="34" Height="34" Margin="0,0,6,0" Padding="0"
@@ -90,7 +90,7 @@
                 <cat:CatalogueWall x:Name="Wall" Margin="0,8,0,0"/>
 
                 <!-- One place for everything that is not a card: waiting, nothing found, no answer. -->
-                <Border x:Name="StateBox" IsVisible="False" Margin="0,8,0,0" Padding="24,20,24,24" CornerRadius="16"
+                <Border x:Name="StateBox" IsVisible="False" Margin="0,14,0,0" Padding="24,20,24,24" CornerRadius="16"
                         Background="{DynamicResource SurfaceBgBrush}" BorderThickness="1" BorderBrush="{DynamicResource GlassBorderBrush}">
                     <StackPanel HorizontalAlignment="Center" Spacing="10">
                         <ContentControl x:Name="StateSign" Width="88" Height="88" HorizontalAlignment="Center"/>

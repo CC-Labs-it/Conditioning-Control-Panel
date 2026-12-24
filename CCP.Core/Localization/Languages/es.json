@@ -5080,6 +5080,7 @@
   "tooltip_open_catalogue": "Explora presets y sesiones de la comunidad en el catálogo web",
   "label_catalogue_card_title": "Catálogo de la Comunidad",
   "label_catalogue_card_sub": "Explora e importa presets y sesiones de la comunidad",
+  "catpage_search": "Busca por nombre, autor, etiqueta...",
   "catpage_kind_videos": "Vídeos Deeper",
   "catpage_sort_views": "Más vistos",
   "catpage_sort_newest": "Más recientes primero",

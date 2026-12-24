@@ -78,6 +78,18 @@ public sealed class CatalogueLookupTests : IDisposable
         Assert.False(Directory.Exists(_lib));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.Gone, true)]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, false)]
+    public async Task AWithdrawnFileIsToldFromAFailedDownload(HttpStatusCode status, bool gone)
+    {
+        var f = new Fake { Respond = _ => new(status) };
+        Assert.Equal(gone, Assert.IsType<DownloadResult.NetworkError>(await Lookup(f).DownloadAndOpenAsync(Entry("https://x/e1"), CancellationToken.None)).Gone);
+        Assert.False(Directory.Exists(_lib));
+    }
+
     [Fact]
     public async Task DownloadSavesIntoTheLibraryWithACollisionSuffixAndOpensIt()
     {

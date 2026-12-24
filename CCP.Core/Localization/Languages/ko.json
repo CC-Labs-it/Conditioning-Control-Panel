@@ -5080,6 +5080,7 @@
   "tooltip_open_catalogue": "웹 카탈로그에서 커뮤니티 프리셋 & 세션 둘러보기",
   "label_catalogue_card_title": "커뮤니티 카탈로그",
   "label_catalogue_card_sub": "커뮤니티 프리셋과 세션을 둘러보고 가져오기",
+  "catpage_search": "이름, 만든 사람, 태그로 검색...",
   "catpage_kind_videos": "Deeper 동영상",
   "catpage_sort_views": "조회 많은 순",
   "catpage_sort_newest": "최신순",

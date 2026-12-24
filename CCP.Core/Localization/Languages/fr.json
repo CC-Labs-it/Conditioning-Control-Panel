@@ -5080,6 +5080,7 @@
   "tooltip_open_catalogue": "Parcourir les préréglages et sessions de la communauté dans le catalogue web",
   "label_catalogue_card_title": "Catalogue Communautaire",
   "label_catalogue_card_sub": "Parcours et importe les préréglages et sessions de la communauté",
+  "catpage_search": "Rechercher par nom, auteur, tag...",
   "catpage_kind_videos": "Vidéos Deeper",
   "catpage_sort_views": "Les plus vues",
   "catpage_sort_newest": "Les plus récents",

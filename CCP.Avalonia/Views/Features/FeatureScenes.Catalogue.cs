@@ -10,7 +10,7 @@ internal static partial class FeatureScenes
 {
     private static readonly Dictionary<string, Look> CatalogueLooks = new()
     {
-        ["cat.enhancements"] = new("video", "#1de9a9", "#0c3a35", "#14304a", CatVideo, ButtonLeft: .64f),
+        ["cat.enhancements"] = new("video", "#1de9a9", "#0c3a35", "#14304a", CatVideo, ButtonLeft: .67f),
         ["cat.presets"] = new("save", "#ff4fb8", "#4c1138", "#3b1450", CatPresets, ButtonLeft: .64f),
         ["cat.sessions"] = new("session", "#ffc531", "#46300b", "#4a1a16", CatSessions, ButtonLeft: .62f),
         ["cat.mods"] = new("style", "#a96bff", "#241056", "#4a1260", CatMods, ButtonLeft: .64f),

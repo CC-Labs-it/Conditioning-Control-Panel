@@ -1386,6 +1386,7 @@
   "tooltip_open_catalogue": "Sfoglia preset e sessioni della community nel catalogo web",
   "label_catalogue_card_title": "Catalogo della community",
   "label_catalogue_card_sub": "Sfoglia e importa preset e sessioni della community",
+  "catpage_search": "Cerca per nome, autore, tag...",
   "catpage_kind_videos": "Video Deeper",
   "catpage_sort_views": "I più visti",
   "catpage_sort_newest": "Prima i più recenti",
