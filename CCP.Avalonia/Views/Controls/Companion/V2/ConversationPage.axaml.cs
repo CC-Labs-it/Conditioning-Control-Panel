@@ -20,6 +20,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.V2;
 public partial class ConversationPage : UserControl
 {
     private bool _followBottom = true;
+    private global::Avalonia.Media.Color? _ink;
     internal ConversationPageVm Vm { get; }
     private CompanionRoomView? _room;
     /// <summary>Set by the tab constructor; the bindings start then, so Hero is never a null path.</summary>
@@ -39,7 +40,10 @@ public partial class ConversationPage : UserControl
         this.GetResourceObservable("PinkBrush").Subscribe(new global::Avalonia.Reactive.AnonymousObserver<object?>(brush =>
         {
             if (brush is not global::Avalonia.Media.ISolidColorBrush { Color: var c }) return;
-            Resources["CompInk"] = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(InkOn(c));
+            var ink = InkOn(c);
+            if (_ink == ink) return;   // writing the resource raises this very observable again
+            _ink = ink;
+            Resources["CompInk"] = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(ink);
         }));
         Composer.AddHandler(KeyDownEvent, Composer_KeyDown, RoutingStrategies.Tunnel);
         Transcript.ScrollChanged += (_, e) =>
