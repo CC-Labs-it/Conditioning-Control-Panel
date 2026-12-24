@@ -40,12 +40,12 @@ public sealed class SectionPaintShellTests
             {
                 w = new MainShellWindow();
                 w.Show();
-                w.ShowTab("presets");
+                w.ShowTab("quests");
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
                 Dispatcher.UIThread.RunJobs();
                 var strip = w.Named<SectionTabStrip>("SectionStrip")!;
-                var section = NavSections.SectionForTab("presets");
+                var section = NavSections.SectionForTab("quests");
                 var hue = NavStripRules.Accent(section);
                 var all = NavStripTable.Pills(section).Select(t => t.Key).ToList();
 
@@ -54,10 +54,10 @@ public sealed class SectionPaintShellTests
                 Assert.IsType<LinearGradientBrush>(strip.Track.BorderBrush);
 
                 // Every pill wears its own near-hue, indexed as WPF builds them.
-                var studio = strip.Part("studio")!;
-                var ramp = strip.Part("ramp")!;
-                Assert.Equal(NavStripRules.TabTint(section, all.IndexOf("studio"), all.Count), studio.Tint);
-                Assert.Equal(NavStripRules.TabTint(section, all.IndexOf("ramp"), all.Count), ramp.Tint);
+                var studio = strip.Part("achievements")!;
+                var ramp = strip.Part("enhancements")!;
+                Assert.Equal(NavStripRules.TabTint(section, all.IndexOf("achievements"), all.Count), studio.Tint);
+                Assert.Equal(NavStripRules.TabTint(section, all.IndexOf("enhancements"), all.Count), ramp.Tint);
                 Assert.NotEqual(studio.Tint, ramp.Tint);
 
                 // Declutter wave 1: a rest pill has no face (no plate, no rim; the 1.5 px border stays
@@ -67,12 +67,12 @@ public sealed class SectionPaintShellTests
                 Assert.Equal(1.5, studio.Face.BorderThickness.Top);
                 Assert.Equal(NavStripRules.RestTextOn(hue, studio.Tint), Solid(studio.Label.Foreground));
                 // Under the pointer the face comes back: the hover plate (lit top) inside the bevelled rim.
-                strip.FxHoverForTests("studio", true);
+                strip.FxHoverForTests("achievements", true);
                 var plate = Assert.IsType<LinearGradientBrush>(studio.Face.Background);
                 Assert.Equal(NavStripRules.WithAlpha(studio.Tint, NavStripRules.HoverFillAlpha + NavStripRules.PlateLift), plate.GradientStops[0].Color);
                 var rim = Assert.IsType<LinearGradientBrush>(studio.Face.BorderBrush);
                 Assert.Equal(4, rim.GradientStops.Count);
-                strip.FxHoverForTests("studio", false);
+                strip.FxHoverForTests("achievements", false);
                 Assert.Same(Brushes.Transparent, studio.Face.Background);
                 Assert.Same(Brushes.Transparent, studio.Face.BorderBrush);
 
@@ -84,23 +84,23 @@ public sealed class SectionPaintShellTests
                 var badgesBefore = NavStripTable.BadgeProvider;
                 try
                 {
-                    Assert.Null(strip.PillBadge("studio"));
+                    Assert.Null(strip.PillBadge("achievements"));
                     double pillHeight = studio.Pill.Bounds.Height;
-                    NavStripTable.BadgeProvider = k => k == "studio" ? "  5 on " : null;
+                    NavStripTable.BadgeProvider = k => k == "achievements" ? "  5 on " : null;
                     NavStripTable.NotifyBadgesChanged();   // the mounted strip repaints itself
                     w.UpdateLayout();
-                    Assert.Equal("5 on", strip.PillBadge("studio"));
-                    Assert.Null(strip.PillBadge("ramp"));
+                    Assert.Equal("5 on", strip.PillBadge("achievements"));
+                    Assert.Null(strip.PillBadge("enhancements"));
                     Assert.Equal(pillHeight, studio.Pill.Bounds.Height);
                     NavStripTable.BadgeProvider = _ => throw new System.InvalidOperationException("page gone");
                     strip.RefreshBadges();
-                    Assert.Null(strip.PillBadge("studio"));
+                    Assert.Null(strip.PillBadge("achievements"));
                 }
                 finally { NavStripTable.BadgeProvider = badgesBefore; strip.RefreshBadges(); w.UpdateLayout(); }
 
                 // The lit pill: the plate steps aside for the solid hue fill under it, a 2 px gloss
                 // ring whose extra half pixel comes out of the padding, ink chosen for contrast.
-                var presets = strip.Part("presets")!;
+                var presets = strip.Part("quests")!;
                 Assert.Same(Brushes.Transparent, presets.Face.Background);
                 Assert.Equal(2, presets.Face.BorderThickness.Top);
                 Assert.Equal(NavStripRules.PillPadding - 0.5, presets.Face.Padding.Left);
@@ -155,7 +155,7 @@ public sealed class SectionPaintShellTests
 
                 // Motion on: the lit pill glows in the section hue.
                 CoreSettings.Current.MotionLevel = MotionLevel.Full;
-                w.ShowTab("presets");
+                w.ShowTab("quests");
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
                 Assert.Equal(NavStripRules.WithAlpha(hue, NavStripRules.ActiveGlowOpacity), strip.ActiveFill.BoxShadow[0].Color);

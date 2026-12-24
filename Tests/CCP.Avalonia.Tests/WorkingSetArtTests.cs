@@ -59,8 +59,8 @@ public sealed class WorkingSetArtTests(ITestOutputHelper output)
                 Assert.Same(playArt[i], Art(play.FindControl<Border>(PlayPlates[i].Name)!));
             Report("return", shell, returnedRackArt, playArt);
 
-            // Each of the 12 rows shares ONE decode between its plate and resting chip.
-            Assert.Equal(24, rackArt.Length);
+            // One decode per row with art: the plate. The chip is a neon sign (2026-12-24).
+            Assert.Equal(12, rackArt.Length);
             Assert.Equal(12, rackArt.Distinct().Count());
             // Independent checks let one fail-proof mutation demonstrate all three caps.
             Assert.Multiple(

@@ -161,8 +161,8 @@ public class SectionTabStripTests
     [InlineData("gradedintake", "playsessions")]
     [InlineData("lockdown", "playsessions")]
     [InlineData("blinktrainer", "playeyes")]
-    [InlineData("haptics", "haptics")]
-    [InlineData("ramp", "ramp")]
+    [InlineData("haptics", "studio")]      // rows of the Effects Rack, no pill (2026-12-24)
+    [InlineData("ramp", "studio")]
     [InlineData("spiral", null)]
     [InlineData("settings", null)]
     [InlineData("premium", null)]          // polish 12 round 2: a hidden Home page, no pill

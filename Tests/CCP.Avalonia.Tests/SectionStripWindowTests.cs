@@ -59,9 +59,9 @@ public sealed class SectionStripWindowTests
             var strip = shell.PageStrip!;
             Assert.DoesNotContain("justdrop", strip.PillKeys);
             Assert.Equal(NavSections.Studio, NavSections.SectionForTab("justdrop"));
-            Click(strip.PillFor("ramp")!);
+            Click(strip.PillFor("studio")!);
             Assert.Null(strip.ConfirmingKey);
-            Assert.Equal("ramp", shell.CurrentTab);
+            Assert.Equal("studio", shell.CurrentTab);
         }
         finally
         {

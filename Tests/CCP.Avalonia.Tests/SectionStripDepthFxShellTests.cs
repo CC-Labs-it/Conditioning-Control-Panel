@@ -55,8 +55,8 @@ public sealed class SectionStripDepthFxShellTests
             MainShellWindow? w = null;
             try
             {
-                (w, var strip) = Open("presets");
-                var hue = NavStripRules.Accent(NavSections.SectionForTab("presets"));
+                (w, var strip) = Open("quests");
+                var hue = NavStripRules.Accent(NavSections.SectionForTab("quests"));
 
                 // Glyph (wave 3): every pill IconMap knows wears its Fluent icon, rest in its tint.
                 foreach (var key in strip.PillKeys)
@@ -67,8 +67,8 @@ public sealed class SectionStripDepthFxShellTests
                     Assert.Equal(icon.Value.Kind, p.Glyph!.Kind);
                     Assert.Equal(NavStripRules.GlyphSize, p.Glyph.Size);
                 }
-                var studio = strip.Part("studio")!;
-                var presets = strip.Part("presets")!;
+                var studio = strip.Part("achievements")!;
+                var presets = strip.Part("quests")!;
                 Assert.Equal(NavStripRules.RestGlyphOn(hue, studio.Tint), Solid(studio.Glyph!.Foreground));
                 Assert.Equal(NavStripRules.ActiveGlyphOn(hue, presets.Tint), Solid(presets.Glyph!.Foreground));
 
@@ -81,36 +81,36 @@ public sealed class SectionStripDepthFxShellTests
 
                 // Declutter wave 1: a rest pill has no face, so no drop band either; the pointer
                 // raises it on a hue-tinted drop (0x9E = ShadowAlpha).
-                Assert.Equal(0, strip.PillFaceTravel("studio"));
-                Assert.Equal(0, strip.PillDropLength("studio"));
-                strip.FxHoverForTests("studio", true);
-                Assert.Equal(DepthLaw.RaisedPx + DepthLaw.HoverLiftPx, strip.PillDropLength("studio"));
-                strip.FxHoverForTests("studio", false);
-                Assert.Equal(0, strip.PillDropLength("studio"));
-                var drop = Assert.IsType<LinearGradientBrush>(strip.PillDropBrush("studio"));
+                Assert.Equal(0, strip.PillFaceTravel("achievements"));
+                Assert.Equal(0, strip.PillDropLength("achievements"));
+                strip.FxHoverForTests("achievements", true);
+                Assert.Equal(DepthLaw.RaisedPx + DepthLaw.HoverLiftPx, strip.PillDropLength("achievements"));
+                strip.FxHoverForTests("achievements", false);
+                Assert.Equal(0, strip.PillDropLength("achievements"));
+                var drop = Assert.IsType<LinearGradientBrush>(strip.PillDropBrush("achievements"));
                 Assert.Equal(0x9E, drop.GradientStops[0].Color.A);
                 Assert.Equal(NavStripPaint.Mix(DepthLaw.NeutralShadowInk, hue.ToUInt32(), DepthLaw.ShadowHuePull) & 0xFFFFFF,
                     drop.GradientStops[0].Color.ToUInt32() & 0xFFFFFF);
 
                 // The lit pill is pressed in: face sunk, no drop, the fill sunk with the pressed bevel.
-                Assert.Equal(DepthLaw.ActiveSinkPx, strip.PillFaceTravel("presets"));
-                Assert.Equal(0, strip.PillDropLength("presets"));
+                Assert.Equal(DepthLaw.ActiveSinkPx, strip.PillFaceTravel("quests"));
+                Assert.Equal(0, strip.PillDropLength("quests"));
                 Assert.Equal(DepthLaw.ActiveSinkPx, strip.ActiveFillSink);
                 Assert.IsType<LinearGradientBrush>(strip.ActivePressLayer.BorderBrush);
 
                 // Pressing a rest pill drops it PressTravelPx and takes its drop band away.
-                strip.DepthPressForTests("studio", true);
-                Assert.Equal(DepthLaw.PressTravelPx, strip.PillFaceTravel("studio"));
-                Assert.Equal(0, strip.PillDropLength("studio"));
-                strip.DepthPressForTests("studio", false);
-                Assert.Equal(0, strip.PillFaceTravel("studio"));
+                strip.DepthPressForTests("achievements", true);
+                Assert.Equal(DepthLaw.PressTravelPx, strip.PillFaceTravel("achievements"));
+                Assert.Equal(0, strip.PillDropLength("achievements"));
+                strip.DepthPressForTests("achievements", false);
+                Assert.Equal(0, strip.PillFaceTravel("achievements"));
 
                 // Choosing moves the glyph colours and the sink with the lit pill.
                 studio.Pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(NavStripRules.ActiveGlyphOn(hue, studio.Tint), Solid(studio.Glyph!.Foreground));
                 Assert.Equal(NavStripRules.RestGlyphOn(hue, presets.Tint), Solid(presets.Glyph!.Foreground));
-                Assert.Equal(DepthLaw.ActiveSinkPx, strip.PillFaceTravel("studio"));
-                Assert.Equal(0, strip.PillDropLength("presets"));   // dark again: no face, no drop
+                Assert.Equal(DepthLaw.ActiveSinkPx, strip.PillFaceTravel("achievements"));
+                Assert.Equal(0, strip.PillDropLength("quests"));   // dark again: no face, no drop
             }
             finally { w?.Close(); }
             return Task.CompletedTask;
@@ -128,7 +128,7 @@ public sealed class SectionStripDepthFxShellTests
             MainShellWindow? w = null;
             try
             {
-                (w, var strip) = Open("presets");
+                (w, var strip) = Open("quests");
                 // Keep the real nine-second timer parked until its lifecycle is tested below.
                 strip.AmbientTierOverride = false;
                 strip.UpdateSheenClock();
@@ -136,52 +136,52 @@ public sealed class SectionStripDepthFxShellTests
                 // The real pointer path (P04): moving onto a rest pill lifts it, pressing drops
                 // its face, releasing springs it back and chooses it.
                 HeadlessInput.RenderLiveTree(w);
-                var ramp0 = strip.Part("ramp")!.Pill;
+                var ramp0 = strip.Part("enhancements")!.Pill;
                 var at = ramp0.TranslatePoint(new Point(ramp0.Bounds.Width / 2, ramp0.Bounds.Height / 2), w)!.Value;
                 w.MouseMove(at);
                 Dispatcher.UIThread.RunJobs();
-                Assert.Equal(-NavStripMotion.HoverLiftPx, strip.PillHover("ramp").Lift);
+                Assert.Equal(-NavStripMotion.HoverLiftPx, strip.PillHover("enhancements").Lift);
                 w.MouseMove(new Point(1, 1));
                 Dispatcher.UIThread.RunJobs();
-                Assert.Equal(0, strip.PillHover("ramp").Lift);
+                Assert.Equal(0, strip.PillHover("enhancements").Lift);
                 w.MouseMove(at);
                 Dispatcher.UIThread.RunJobs();
                 w.MouseDown(at, MouseButton.Left);
-                Assert.Equal(DepthLaw.PressTravelPx, strip.PillFaceTravel("ramp"));
+                Assert.Equal(DepthLaw.PressTravelPx, strip.PillFaceTravel("enhancements"));
                 w.MouseUp(at, MouseButton.Left);
                 Dispatcher.UIThread.RunJobs();
-                Assert.Equal("ramp", strip.ActivePillKey);
-                Assert.Equal(DepthLaw.ActiveSinkPx, strip.PillFaceTravel("ramp"));
+                Assert.Equal("enhancements", strip.ActivePillKey);
+                Assert.Equal(DepthLaw.ActiveSinkPx, strip.PillFaceTravel("enhancements"));
                 w.MouseMove(new Point(1, 1));
                 Dispatcher.UIThread.RunJobs();
-                strip.Part("presets")!.Pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                strip.FxHoverForTests("presets", false);
+                strip.Part("quests")!.Pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                strip.FxHoverForTests("quests", false);
                 w.UpdateLayout();
 
                 // Hover (wave 7): Full lifts and grows, Reduced lifts only, Off never moves; the
                 // lit pill rides the fill and keeps still. Hover lengthens the drop band.
-                strip.FxHoverForTests("studio", true);
-                Assert.Equal((-NavStripMotion.HoverLiftPx, NavStripMotion.HoverScale), strip.PillHover("studio"));
-                Assert.Equal(DepthLaw.RaisedPx + DepthLaw.HoverLiftPx, strip.PillDropLength("studio"));
-                strip.FxHoverForTests("studio", false);
-                Assert.Equal((0d, 1d), strip.PillHover("studio"));
-                strip.FxHoverForTests("presets", true);
-                Assert.Equal((0d, 1d), strip.PillHover("presets"));
+                strip.FxHoverForTests("achievements", true);
+                Assert.Equal((-NavStripMotion.HoverLiftPx, NavStripMotion.HoverScale), strip.PillHover("achievements"));
+                Assert.Equal(DepthLaw.RaisedPx + DepthLaw.HoverLiftPx, strip.PillDropLength("achievements"));
+                strip.FxHoverForTests("achievements", false);
+                Assert.Equal((0d, 1d), strip.PillHover("achievements"));
+                strip.FxHoverForTests("quests", true);
+                Assert.Equal((0d, 1d), strip.PillHover("quests"));
                 CoreSettings.Current.MotionLevel = MotionLevel.Reduced;
-                strip.FxHoverForTests("ramp", true);
-                Assert.Equal((-NavStripMotion.HoverLiftPx, 1d), strip.PillHover("ramp"));
+                strip.FxHoverForTests("enhancements", true);
+                Assert.Equal((-NavStripMotion.HoverLiftPx, 1d), strip.PillHover("enhancements"));
                 CoreSettings.Current.MotionLevel = MotionLevel.Off;
-                strip.FxHoverForTests("haptics", true);
-                Assert.Equal((0d, 1d), strip.PillHover("haptics"));
+                strip.FxHoverForTests("programs", true);
+                Assert.Equal((0d, 1d), strip.PillHover("programs"));
 
                 // Choose (wave 7): a burst in the hue at Full, none at Off.
                 int bursts = strip.BurstsFired;   // the pointer path above chose two pills at Full
                 Assert.Equal(2, bursts);
-                strip.Part("ramp")!.Pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                strip.Part("enhancements")!.Pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(bursts, strip.BurstsFired);
                 CoreSettings.Current.MotionLevel = MotionLevel.Full;
                 w.UpdateLayout();
-                strip.Part("studio")!.Pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                strip.Part("achievements")!.Pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(bursts + 1, strip.BurstsFired);
 
                 // Sheen (wave 7): one sweep across the lit pill; the clock runs only on Full with

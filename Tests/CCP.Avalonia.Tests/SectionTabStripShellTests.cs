@@ -201,26 +201,26 @@ public sealed class SectionTabStripShellTests
                 w.ShowTab("presets");
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(strip.IsVisible);
-                // Studio's pills in table order; Just Drop has no window on this head, so no pill.
-                Assert.Equal(new[] { "studio", "presets", "haptics", "ramp" }, strip.PillKeys);
+                // The rack and the big presets door; Haptics and Ramp are rows of the rack, so no pill (2026-12-24).
+                Assert.Equal(new[] { "studio", "presets" }, strip.PillKeys);
                 Assert.Equal("presets", strip.ActivePillKey);
-                Assert.Equal($"{Loc.Get("nav_door_studio")} {Loc.Get("nav_crumb_sep")} {Loc.Get("tab_presets")}", strip.CrumbText);
+                Assert.Equal($"{Loc.Get("nav_door_studio")} {Loc.Get("nav_crumb_sep")} {Loc.Get("sd_page_title")}", strip.CrumbText);
 
                 w.UpdateLayout();
-                var hapticsAt = strip.PillFor("haptics")!.TranslatePoint(new Point(0, 0), strip);
-                strip.PillFor("ramp")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var presetsAt = strip.PillFor("presets")!.TranslatePoint(new Point(0, 0), strip);
+                w.ShowTab("ramp");
                 Assert.Equal("ramp", w.CurrentTab);
-                Assert.Equal("ramp", strip.ActivePillKey);
+                Assert.Equal("studio", strip.ActivePillKey);
                 // The page word has one width per section (WPF FixCrumbWidth): pills never move.
                 w.UpdateLayout();
-                Assert.Equal(hapticsAt, strip.PillFor("haptics")!.TranslatePoint(new Point(0, 0), strip));
+                Assert.Equal(presetsAt, strip.PillFor("presets")!.TranslatePoint(new Point(0, 0), strip));
                 // One Tab stop for the strip: the active pill (WPF SetIsTabStop(p.Pill, on)).
-                Assert.Equal(new[] { "ramp" }, strip.PillKeys.Where(k => strip.PillFor(k)!.IsTabStop));
+                Assert.Equal(new[] { "studio" }, strip.PillKeys.Where(k => strip.PillFor(k)!.IsTabStop));
                 Assert.Equal("ramp", MainShellWindow.NavLastTabFor("studio"));
 
                 // Arrow keys wrap and activate pages: Right from the last pill lands on the first.
-                strip.PillFor("ramp")!.Focus();
-                strip.PillFor("ramp")!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+                strip.PillFor("presets")!.Focus();
+                strip.PillFor("presets")!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
                 Assert.Equal("studio", w.CurrentTab);
 
                 // Zone pages light their zone; the section word returns to the last tab.

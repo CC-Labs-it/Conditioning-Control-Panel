@@ -20,7 +20,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>
 /// Audit c33 item 1. WPF StudioTabView.xaml.cs:833-838 and :988-994: every rack row's caption, resting and checked,
-/// is a <see cref="DoorLabel"/> (16 Bold Nunito tinted with the Studio hue, wrapping so the row grows, never
+/// is a <see cref="DoorLabel"/> (up to 16 Bold Nunito tinted with the Studio hue, wrapping so the row grows, never
 /// trimmed). With CCP_TEST_EVIDENCE_DIR set, the rack is drawn in English and in German for the eye check.
 /// </summary>
 public sealed class StudioRackDoorLabelTests
@@ -59,7 +59,7 @@ public sealed class StudioRackDoorLabelTests
         {
             Still(shell, rack, "en");
             var ramp = Row(rack, "ramp");
-            Assert.Equal(38, ramp.Bounds.Height, 0.5);                 // one line stays inside 38
+            Assert.Equal(48, ramp.Bounds.Height, 0.5);                 // one line stays inside 48
 
             LocalizationManager.Instance.SetLanguage("de");
             rack.OnTabShown();
@@ -69,7 +69,7 @@ public sealed class StudioRackDoorLabelTests
             Assert.Equal(Loc.Get("section_intensity_ramp").TrimStart('⚡', ' '), label.Text);
             Assert.Equal(TextTrimming.None, label.TextTrimming);
             Assert.True(label.Bounds.Height > 30, $"the German caption should wrap onto two lines ({label.Bounds.Height})");
-            Assert.True(ramp.Bounds.Height > 38, $"the row should grow with its caption ({ramp.Bounds.Height})");
+            Assert.True(ramp.Bounds.Height > 48, $"the row should grow with its caption ({ramp.Bounds.Height})");
             Still(shell, rack, "de");
             Still(shell, rack, "de-ramp", ramp);
         }
@@ -84,8 +84,7 @@ public sealed class StudioRackDoorLabelTests
     private static void AssertDoorLabel(DoorLabel label, Color studio)
     {
         Assert.Equal(StudioRackRules.SelectedBarBrushKey, label.HueKey);
-        Assert.Equal(RowFonts.DoorSize, label.FontSize);
-        Assert.Equal(16, label.FontSize);
+        Assert.InRange(label.FontSize, OneLineCaption.SmallestWord, RowFonts.DoorSize);   // 16, less for a long name
         Assert.Equal(FontWeight.Bold, label.FontWeight);
         Assert.Equal(RowFonts.Nunito, label.FontFamily);
         Assert.Equal(TextWrapping.Wrap, label.TextWrapping);
