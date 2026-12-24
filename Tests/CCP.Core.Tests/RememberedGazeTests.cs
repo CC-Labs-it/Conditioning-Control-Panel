@@ -260,6 +260,59 @@ public sealed class RememberedGazeTests : IDisposable
         Assert.True(verdict.Good == true && !verdict.Known);
     }
 
+    /// <summary>The webcam showed the calibrated way enough, and this one nothing. That says nothing against what is remembered.</summary>
+    [Fact]
+    public async System.Threading.Tasks.Task ACalibrationWithoutASingleLook_LeavesTheDotAsItWas()
+    {
+        _gaze.UseScreen(MadeUpEyes.Screen());
+        _gaze.Collecting = true;
+        await _gaze.Calibrated(await _gaze.Judge(Bubbles(_eyes)));
+        await _gaze.Calibrated(await _gaze.Judge(new List<RememberedGaze.Taken>()));
+        Assert.True(_gaze.Trusted);
+        Assert.Equal(13, Known());
+        await _gaze.Calibrated(await _gaze.Judge(new[] { new MadeUpEyes(2).Take(_gaze, 900, 500) }));   // one of somebody's, and nobody can say whose
+        Assert.False(_gaze.Trusted);
+        Assert.Equal(13, Known());
+    }
+
+    /// <summary>The eyes stayed on the bubble before: two looks that are alike, for two places. Which of them is wrong cannot
+    /// be seen from the looks, whatever the place was; the irises say it.</summary>
+    [Fact]
+    public async System.Threading.Tasks.Task ABubbleTheEyesNeverCameTo_IsTheOneLeftOut()
+    {
+        MadeUpEyes eyes = new();
+        _gaze.UseScreen(MadeUpEyes.Screen());
+        _gaze.Collecting = true;
+        var places = CalibrationBubbles.Shuffled(CalibrationBubbles.All(MadeUpEyes.Width, MadeUpEyes.Height), MadeUpEyes.Width, MadeUpEyes.Height, new Random(1));
+        for (int missed = 1; missed < places.Length; missed += 2)
+        {
+            var looks = places.Select((p, i) => i == missed ? eyes.Take(_gaze, places[i - 1].X, places[i - 1].Y, said: p) : eyes.Take(_gaze, p.X, p.Y)).ToList();
+            looks[missed].Stayed = true;
+            Assert.Equal(looks.Where((_, i) => i != missed), (await _gaze.Judge(looks)).There);
+        }
+    }
+
+    /// <summary>Restless eyes, or a poor webcam: every look is 4.5 degrees off in some direction. On a small screen as well
+    /// as on a big one that is no reason to take them for somebody else's and forget everything.</summary>
+    [Theory]
+    [InlineData(.42)]
+    [InlineData(1)]
+    public async System.Threading.Tasks.Task RestlessEyes_AreStillThoseOfTheSamePerson(double size)
+    {
+        MadeUpEyes eyes = new(1, size);
+        _gaze.UseScreen(MadeUpEyes.Screen(size: size));
+        _gaze.Collecting = true;
+        await _gaze.Calibrated(await _gaze.Judge(Bubbles(eyes)));
+        double cm = 60 * Math.Tan(4.5 * Math.PI / 180) / size;     // of the big screen, in whose points the places are given
+        var r = new Random(8);
+        var restless = CalibrationBubbles.All(MadeUpEyes.Width, MadeUpEyes.Height).Select(p =>
+        {
+            double way = 2 * Math.PI * r.NextDouble();
+            return eyes.Take(_gaze, p.X + Math.Cos(way) * cm / MadeUpEyes.WidthCm * MadeUpEyes.Width, p.Y + Math.Sin(way) * cm / MadeUpEyes.HeightCm * MadeUpEyes.Height, said: p);
+        }).ToList();
+        Assert.True((await _gaze.Judge(restless)).Known);
+    }
+
     /// <summary>A bubble the eyes never came to is found out, by somebody new and by somebody known, wherever it was. No good
     /// one goes with it.</summary>
     [Theory]

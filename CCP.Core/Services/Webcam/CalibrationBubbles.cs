@@ -7,6 +7,9 @@ namespace ConditioningControlPanel.Services.Webcam
     /// <summary>Where the bubbles of both calibrations come up, as points of a w×h window.</summary>
     public static class CalibrationBubbles
     {
+        /// <summary>The first so many of <see cref="All"/> do for a calibration. The four between them make it better, and come last.</summary>
+        public const int Needed = 9;
+
         /// <summary>A whole calibration: three rows of three reaching the edges, and four between them. The gaze dot that
         /// remembers its person learns as much from these as from the sixteen dots of old (measured on a recording).</summary>
         public static (double X, double Y)[] All(double w, double h) => Corners(w, h)
@@ -20,15 +23,15 @@ namespace ConditioningControlPanel.Services.Webcam
         private const double Edge = WebcamCalibrationFit.EdgeMargin;
         private static IEnumerable<(double X, double Y)> Corners(double w, double h) => new[] { (Edge, Edge), (w - Edge, Edge), (Edge, h - Edge), (w - Edge, h - Edge) };
 
-        /// <summary>The same places in an order in which the eyes always have far to go, so that their arrival shows. They
-        /// start from the middle, where the words were.</summary>
+        /// <summary>The same places, the <see cref="Needed"/> ones first, in an order in which the eyes always have far to go,
+        /// so that their arrival shows. They start from the middle, where the words were.</summary>
         public static (double X, double Y)[] Shuffled(IReadOnlyList<(double X, double Y)> places, double w, double h, Random random)
         {
             var best = places.ToArray();
             double most = -1;
             for (int i = 0; i < 300 && best.Length > 1; i++)
             {
-                var order = places.OrderBy(_ => random.Next()).ToArray();
+                var order = places.Take(Needed).OrderBy(_ => random.Next()).Concat(places.Skip(Needed).OrderBy(_ => random.Next())).ToArray();
                 double least = Apart((w / 2, h / 2), order[0], h);
                 for (int k = 1; k < order.Length; k++) least = Math.Min(least, Apart(order[k - 1], order[k], h));
                 if (least > most) (best, most) = (order, least);

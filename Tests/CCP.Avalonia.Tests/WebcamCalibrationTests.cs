@@ -244,9 +244,9 @@ public sealed partial class WebcamCalibrationTests
     /// <summary>The bubbles in the same order every time, whichever bubble a test lets the eyes miss.</summary>
     private static (double X, double Y)[] SameOrder((double X, double Y)[] places, double w, double h) => CalibrationBubbles.Shuffled(places, w, h, new Random(1));
 
-    private static WebcamCalibrationWindow OpenAndContinue()
+    private static WebcamCalibrationWindow OpenAndContinue(double w = 1280, double h = 720)
     {
-        var win = new WebcamCalibrationWindow { WindowState = WindowState.Normal, Width = 1280, Height = 720 };
+        var win = new WebcamCalibrationWindow { WindowState = WindowState.Normal, Width = w, Height = h };
         win.Stage.Order = SameOrder;
         win.Show();
         Dispatcher.UIThread.RunJobs();
@@ -439,7 +439,8 @@ public sealed partial class WebcamCalibrationTests
             }
             Assert.True(Gaze(stage, () => { Note(); return done(); }, at: at));
         }
-        var win = OpenAndContinue();
+        var screen = new Window().Screens.All[0].Bounds;
+        var win = OpenAndContinue(screen.Width, screen.Height);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("Look at each bubble until it pops", win.Stage.Words);
         Watch(win.Stage, () => LastPage(win), (bubble, _) => bubble == 2 && read.Count < 2 ? -1 : bubble);   // away from the webcam during the third bubble

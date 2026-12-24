@@ -17,6 +17,7 @@ namespace ConditioningControlPanel.Services
     {
         public const int MinSamplesPerPoint = 12;          // iris samples to accept a dot (#382/#385)
         private const int FewestKept = 8;                  // a filter that would leave fewer of a dot's samples than this gives up
+        private static int Fewest(int samples) => Math.Min(FewestKept, samples - 3);   // a slow webcam gives seven in all: more than half of them
         public const int GridSize = 4;                     // 4×4 = 16 points (corners + interior)
         public const double EdgeMargin = 40;               // screen edge to corner dots (DIPs)
         public const double MaxFitResidualFraction = 0.20; // fit-quality gate (#335): rms above this share of the screen
@@ -108,7 +109,7 @@ namespace ConditioningControlPanel.Services
                 if (havePoseRef)
                 {
                     var f = s.Where(p => !p.HasPose || (Math.Abs(p.Yaw - meanYaw) <= tolYaw && Math.Abs(p.Pitch - meanPitch) <= tolPitch)).ToList();
-                    if (f.Count >= FewestKept) s = f;
+                    if (f.Count >= Fewest(s.Count)) s = f;
                 }
                 var (mx, my, spread, _) = RobustPerDotMean(s);
                 srcMeans[i] = new Point2d(mx, my);
@@ -198,7 +199,7 @@ namespace ConditioningControlPanel.Services
                 double thrX = MadCutoff * madX * MadToSigmaScale + 1e-9;
                 double thrY = MadCutoff * madY * MadToSigmaScale + 1e-9;
                 kept = trimmed.Where(p => Math.Abs(p.X - medX) <= thrX && Math.Abs(p.Y - medY) <= thrY).ToList();
-                if (kept.Count < FewestKept) kept = trimmed;   // never starve the fit
+                if (kept.Count < Fewest(trimmed.Count)) kept = trimmed;   // never starve the fit
             }
 
             double meanX = kept.Average(p => p.X), meanY = kept.Average(p => p.Y);

@@ -28,12 +28,14 @@ internal sealed class BubbleStage : Panel
     private const int SampleMs = 400, SliceMs = 50, CeilingMs = 4000;
     private const int Enough = WebcamCalibrationFit.MinSamplesPerPoint;
     private const int SlowMs = 600, Fewer = 7;                     // a webcam that has not given Enough by then is slow (#909), and so many have to do: thirteen bubbles shall not take half a minute
-    private const int LateMs = 700;                                // how much longer a bubble stays when the eyes came late to it
+    private const int LateMs = 700;                                // how much longer a bubble stays when the eyes came late to it, or blinked
+    private const int LongMs = 17500;                              // no more bubbles than needed after this: a whole try takes 20 seconds at most, also when much of that goes wrong
     private const int Tries = 2;
     private const double LandedS = .1;                             // a last small jump of the eyes
     private const double RestS = .5, RestSlowS = BubbleAccuracyTest.DwellNeededMs / 1000.0;   // how long they rested on a bubble popped by looking; a slow webcam gives too few frames in the shorter one
     private const int StrictMs = 2500, GoesMs = 8000, PauseMs = 250, MouseMs = 1000;
     private const double Reach = 1.8;                              // a dot that is this many times too far off may pop it too, after StrictMs: there it has most to learn
+    private const double Beside = 50, Away = 130;                  // DIPs: a dot this near to words may well be somebody reading them; how far from them the bubbles keep
 
     private readonly GazeBubbles _bubbles = new();
     private readonly StackPanel _words;
@@ -56,6 +58,8 @@ internal sealed class BubbleStage : Panel
     /// <summary>Where the bubbles come up, in their order, and which of them is up (-1 between two).</summary>
     internal Point[] Places { get; private set; } = Array.Empty<Point>();
     internal int Active { get; private set; } = -1;
+    /// <summary>How many points of the calibrated screen one of this window's is.</summary>
+    internal double Points { get; set; } = 1;
     /// <summary>The irises on each bubble, once they rested, and the head on all of them: what the calibrated way fits.</summary>
     internal List<List<(double X, double Y, double Yaw, double Pitch, bool HasPose)>> Samples { get; } = new();
     internal List<(double Yaw, double Pitch)> Poses { get; } = new();
@@ -84,14 +88,15 @@ internal sealed class BubbleStage : Panel
         _words.IsVisible = false;
     }
 
-    /// <summary>One bubble at each of the places for a window of this size, in an order of its own. False when the eyes
-    /// could not be seen on one of them, or it was cancelled.</summary>
+    /// <summary>One bubble at each of the places for a window of this size, in an order of its own. The last ones are left
+    /// out when it takes too long. False when the eyes could not be seen on one of them, or it was cancelled.</summary>
     internal async Task<bool> RunAsync(Func<double, double, (double X, double Y)[]> places)
     {
         _running = true;
         Tracker.OnRawIris += OnRawIris;
         Tracker.OnHeadPose += OnHeadPose;
         GazeDebugCursor.Quiet = true;                              // the eyes would follow it instead of resting on the bubble
+        long began = Time.GetTimestamp();
         try
         {
             await SayAsync("Look at each bubble until it pops", "Right at the little dot in the middle");
@@ -99,7 +104,16 @@ internal sealed class BubbleStage : Panel
             Places = Order(places(w, h), w, h).Select(p => new Point(p.X, p.Y)).ToArray();
             foreach (var _ in Places) Samples.Add(new());
             for (int i = 0; i < Places.Length; i++)
+            {
+                if (i >= CalibrationBubbles.Needed && Ms(began) > LongMs)
+                {
+                    Log.Information("[Webcam] {Ms:F0} ms for {I} bubbles, the other {N} are left out", Ms(began), i, Places.Length - i);
+                    Places = Places[..i];
+                    Samples.RemoveRange(i, Samples.Count - i);
+                    break;
+                }
                 if (_cancelled || !await LookAsync(i)) return false;
+            }
             return true;
         }
         finally { Quit(); }
@@ -118,7 +132,8 @@ internal sealed class BubbleStage : Panel
 
             double from = WebcamTracker.Seconds;
             long began = Time.GetTimestamp(), enough = 0;
-            int need = Enough;
+            int need = Enough, rest = 0;
+            RememberedGaze.Taken? look = null;
             _collecting = true;
             for (int wait = SampleMs; ; wait = SliceMs)
             {
@@ -131,21 +146,22 @@ internal sealed class BubbleStage : Panel
                     continue;
                 }
                 if (enough == 0) enough = Time.GetTimestamp();
-                if (seen.Count - WebcamCalibrationFit.RestFrom(seen, _restedOn) >= need || Ms(enough) >= LateMs) break;
+                rest = WebcamCalibrationFit.RestFrom(seen, _restedOn);
+                // Eyes that seem to be on the bubble before even now: they hardly look any different on this one, or they never
+                // came. The newest samples count; when they do not fit the other bubbles, this one is left out in the end.
+                double landed = rest == 0 ? from + LandedS : _at[rest < seen.Count ? rest : seen.Count - need];
+                var place = Places[i] * Points;
+                look = Tracker.Remembered.Take(landed, WebcamTracker.Seconds, _ => (place.X, place.Y));
+                if (seen.Count - rest >= need && (look != null || !Tracker.Remembered.Saw(from)) || Ms(enough) >= LateMs) break;
             }
             _collecting = false;
             Active = -1;
 
             if (seen.Count >= need)
             {
-                int rest = WebcamCalibrationFit.RestFrom(seen, _restedOn);
-                // Eyes that seem to be on the bubble before even now: they hardly look any different on this one, or they never
-                // came. The newest samples count; when they do not fit the other bubbles, this one is left out in the end.
-                double landed = rest == 0 ? from + LandedS : _at[rest < seen.Count ? rest : seen.Count - need];
+                if (look != null) { look.Stayed = rest == seen.Count; Looks.Add((i, look)); }
                 if (seen.Count - rest >= need) seen.RemoveRange(0, rest);
                 _restedOn = WebcamCalibrationFit.RestOf(seen);
-                var place = Places[i];
-                if (Tracker.Remembered.Take(landed, WebcamTracker.Seconds, _ => (place.X, place.Y)) is { } look) Looks.Add((i, look));
                 Pop(.35f);
                 return true;
             }
@@ -162,11 +178,12 @@ internal sealed class BubbleStage : Panel
     /// and eyes that are on it do not pop the nearest one.</param>
     internal async Task PlayAsync(params Rect[] words)
     {
-        var around = words.Select(r => r.Inflate(90)).ToArray();
+        var around = words.Select(r => r.Inflate(Away)).ToArray();
+        var near = words.Select(r => r.Inflate(Beside)).ToArray();
         var before = new List<(double X, double Y)>();
         var aimed = new List<((double X, double Y) Target, (double X, double Y) Measured)>();
         (double X, double Y)? OffWords((double X, double Y) p) =>
-            words.Any(r => r.Contains(new Point(p.X, p.Y))) || _mouseMoved is { } moved && Ms(moved) < MouseMs ? null : p;
+            near.Any(r => r.Contains(new Point(p.X, p.Y))) || _mouseMoved is { } moved && Ms(moved) < MouseMs ? null : p;
         _running = true;
         Tracker.OnGazeMove += OnGaze;
         try

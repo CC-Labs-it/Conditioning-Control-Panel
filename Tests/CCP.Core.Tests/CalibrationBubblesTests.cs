@@ -29,6 +29,7 @@ public class CalibrationBubblesTests
                 Assert.Equal(places.OrderBy(p => p), order.OrderBy(p => p));
                 Assert.True(Apart(order[0], (w / 2, h / 2)) > least * Math.Min(w, h), $"starts at {order[0]}");   // the words were in the middle
                 for (int i = 1; i < order.Length; i++) Assert.True(Apart(order[i - 1], order[i]) > least * Math.Min(w, h), $"{order[i - 1]} then {order[i]}");
+                Assert.All(order.Skip(CalibrationBubbles.Needed), p => { Assert.InRange(p.X, w * .2, w * .8); Assert.InRange(p.Y, h * .2, h * .8); });   // those come last that a slow webcam can do without
             }
         Assert.Empty(CalibrationBubbles.Shuffled(Array.Empty<(double, double)>(), w, h, new Random(1)));
     }

@@ -181,7 +181,7 @@ public sealed class DrawnFaceGazeTests : IDisposable
         double still = Off(here, 0, 1), moved = Off(new[] { 5.0, 8, 68 }, 5, 1), dark = Off(here, 0, .5);
         Assert.True(still < 3 && dark < 3.5 && moved < 5, $"cm off: sitting still {still:F2}, moved {moved:F2}, in the dark {dark:F2}");
 
-        Assert.NotNull(See(900, 500, here));
+        for (int i = 0; i < 9; i++) Assert.NotNull(See(900, 1000, here, open: .21));   // a webcam on top sees the lids of some people this low when they look at the bottom of the screen
         Assert.Null(See(900, 500, here, open: .1));
         Assert.Null(See(900, 500, here));                    // lids still on their way up
         Assert.Null(See(900, 500, here));

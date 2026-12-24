@@ -53,6 +53,18 @@ public sealed class CalibrationRestTests
         Assert.Equal(0, WebcamCalibrationFit.RestFrom(Irises(.005, (Here, 7)), Before));
     }
 
+    /// <summary>One glance away among the seven samples of a slow webcam does not pull the bubble's place along, as it does
+    /// not among twelve.</summary>
+    [Theory]
+    [InlineData(6)]
+    [InlineData(11)]
+    public void OneWrongIris_IsLeftOut_AlsoWhenThereAreFew(int right)
+    {
+        var (x, y, _, kept) = WebcamCalibrationFit.RobustPerDotMean(Irises(.004, (Here, right / 2), (Before, 1), (Here, right - right / 2)));
+        Assert.InRange(kept.Count, right - 2, right);
+        Assert.InRange(Math.Abs(x - Here.X) + Math.Abs(y - Here.Y), 0, .006);
+    }
+
     [Fact]
     public void TooFewToTell_CountAsResting() =>
         Assert.Equal(0, WebcamCalibrationFit.RestFrom(Irises(.005, (Before, 2), (Here, 3)), Before));

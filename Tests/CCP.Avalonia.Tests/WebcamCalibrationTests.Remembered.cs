@@ -186,19 +186,22 @@ public sealed partial class WebcamCalibrationTests
 
     /// <summary>The owner's limit: 20 seconds for a whole try. Thirteen bubbles at half a second to get there and less than
     /// that to rest, and two seconds to read what to do. A webcam that gives half or a third of the frames, as many do
-    /// in the evening, may not take all night, and teaches both ways as well.</summary>
+    /// in the evening, may not take all night, and teaches both ways as well. When time runs out all the same, those
+    /// bubbles stay away that matter least.</summary>
     [Theory]
-    [InlineData(30, 17000)]
-    [InlineData(70, 19000)]
-    [InlineData(100, 20000)]
-    public void AWholeCalibration_TakesLessThanTwentySeconds(int frameMs, int most) => WithEyes((tracker, eyes) =>
+    [InlineData(30, 17000, 13)]
+    [InlineData(70, 19000, 13)]
+    [InlineData(100, 20000, 13)]
+    [InlineData(200, 20000, 9)]
+    public void AWholeCalibration_TakesLessThanTwentySeconds(int frameMs, int most, int bubbles) => WithEyes((tracker, eyes) =>
     {
         long from = Clock.GetTimestamp();
         var win = OpenAndContinue();
         Calibrate(win, tracker, eyes, frameMs: frameMs);
         Assert.InRange(Clock.GetTimestamp() - from, 13000, most);
-        Assert.Equal(13, Known(tracker).Count);
+        Assert.Equal((bubbles, bubbles), (win.Stage.Places.Length, Known(tracker).Count));
         AssertBothWaysFindTheBubbles(win, tracker, eyes);
+        Assert.InRange(Point.Distance(Dot(tracker, eyes, .26, .73), new Point(.26, .73)), 0, bubbles == 13 ? .08 : .18);   // where one of those would have been
     });
 
     private static void AssertBothWaysFindTheBubbles(WebcamCalibrationWindow win, WebcamTracker tracker, MadeUpEyes eyes)
@@ -229,9 +232,31 @@ public sealed partial class WebcamCalibrationTests
     [InlineData(1050, 100)]   // a slow webcam, which needs longer than that for its samples anyway
     public void EyesThatComeLateToABubble_AreWaitedFor(int late, int frameMs) => WithEyes((tracker, eyes) =>
     {
+        long from = Clock.GetTimestamp();
         var win = OpenAndContinue();
         Calibrate(win, tracker, eyes, at: (bubble, ms) => bubble % 2 == 1 && ms < late ? bubble - 1 : bubble, frameMs: frameMs);
-        Assert.Equal(13, Known(tracker).Count);
+        Assert.InRange(Clock.GetTimestamp() - from, 13000, 20000);
+        Assert.InRange(win.Stage.Places.Length, frameMs == 30 ? 13 : 9, 13);
+        Assert.Equal(win.Stage.Places.Length, Known(tracker).Count);
+        AssertBothWaysFindTheBubbles(win, tracker, eyes);
+    });
+
+    /// <summary>Lids on their way leave a bubble with too few frames of open eyes for the dot that remembers, while the
+    /// calibrated way has enough. The bubble waits for both.</summary>
+    [Theory]
+    [InlineData(30)]
+    [InlineData(70)]
+    public void ABlinkOnEveryBubble_CostsNoLook(int frameMs) => WithEyes((tracker, eyes) =>
+    {
+        var win = OpenAndContinue();
+        int bubble = -1; long since = 0;
+        Assert.True(Gaze(win.Stage, () => LastPage(win) || Error(win) != null, frameMs: frameMs, also: at =>
+        {
+            if (win.Stage.Active != bubble) (bubble, since) = (win.Stage.Active, Clock.GetTimestamp());
+            if (Clock.GetTimestamp() - since is < 550 or > 850) See(tracker, eyes, at, win.Bounds.Size);
+        }));
+        Assert.Null(Error(win));
+        Assert.Equal((13, 13), (win.Stage.Places.Length, Known(tracker).Count));
         AssertBothWaysFindTheBubbles(win, tracker, eyes);
     });
 
@@ -239,19 +264,22 @@ public sealed partial class WebcamCalibrationTests
     public void ABubbleTheEyesNeverCameTo_IsLearnedByNeitherWay() => WithEyes((tracker, eyes) =>
     {
         var win = OpenAndContinue();
-        Calibrate(win, tracker, eyes, at: (bubble, _) => bubble == 6 ? 5 : bubble);
+        Calibrate(win, tracker, eyes, at: (bubble, _) => win.Stage.Places[bubble] == new Point(640, 360) ? bubble - 1 : bubble);
         Assert.Equal(12, Known(tracker).Count);
         AssertBothWaysFindTheBubbles(win, tracker, eyes);
     });
 
-    /// <summary>The eyes were on another bubble every time. That is asked before anything changes; who keeps it anyway
-    /// gets the calibrated way, as in WPF. What is remembered stays as it was, and waits behind it: somebody who only
-    /// was not looking pops the first bubbles with that one, and has their dot back.</summary>
+    /// <summary>The eyes were on another bubble every time. That is asked before anything changes. Whoever has a
+    /// calibration keeps it, and the dot they had, unless they do it again; the question says so. Without one this one is
+    /// better than nothing, as in WPF. What is remembered then stays as it was, and waits behind it: somebody who only was
+    /// not looking pops the first bubbles with that one, and has their dot back.</summary>
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    public void ACalibrationThatMakesNoSense_IsAskedAbout_AndSpoilsNothing(bool known, bool again) => WithEyes((tracker, eyes) =>
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]   // made with an older CCP: no eyes are remembered yet
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    public void ACalibrationThatMakesNoSense_IsAskedAbout_AndSpoilsNothing(bool known, bool had, bool again) => WithEyes((tracker, eyes) =>
     {
         if (known)
         {
@@ -260,6 +288,7 @@ public sealed partial class WebcamCalibrationTests
             Assert.Equal(13, Known(tracker).Count);
             first.Close();
         }
+        if (!had) tracker.Calibration = null;
         var before = tracker.Calibration;
 
         var win = OpenAndContinue();
@@ -267,14 +296,16 @@ public sealed partial class WebcamCalibrationTests
         Calibrate(win, tracker, eyes, () => Question() != null, at: (bubble, _) => (bubble + 5) % 13);
         Assert.Same(before, tracker.Calibration);
         Assert.Equal(known ? 13 : 0, Known(tracker).Count);
+        Assert.Equal(had, Question()!.FindControl<TextBlock>("TxtMessage")!.Text!.EndsWith("Try the calibration again? If not, your last one stays."));
         Question()!.FindControl<Button>(again ? "BtnOk" : "BtnCancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(Gaze(win.Stage, () => LastPage(win) || !win.IsVisible, 5000));
         Assert.Equal(again, win.WantsRecalibrate);
-        Assert.Equal(again, !win.IsVisible);
-        Assert.Equal(again, ReferenceEquals(before, tracker.Calibration));
-        Assert.InRange(Known(tracker).Count, known ? 13 : 9, 13);
-        Assert.Equal(known && again, tracker.Remembers);
-        if (known && !again)
+        Assert.Equal(had, !win.IsVisible);
+        Assert.Equal(had, ReferenceEquals(before, tracker.Calibration));
+        Assert.InRange(Known(tracker).Count, known ? 13 : had ? 0 : 9, had && !known ? 0 : 13);
+        Assert.Equal(known && had, tracker.Remembers);
+        if (known && had) Assert.InRange(Point.Distance(Dot(tracker, eyes, .3, .6), new Point(.3, .6)), 0, .08);
+        if (known && !had)
         {
             Assert.InRange(PopAll(win, tracker, () => tracker.Remembers, at => tracker.Remembered.Seen(eyes.Look(at.X / 1280 * MadeUpEyes.Width, at.Y / 720 * MadeUpEyes.Height, WebcamTracker.Seconds,
                 old: (tracker.Remembered.Screen!.Width - at.X, tracker.Remembered.Screen.Height - at.Y))), at => new Point(1280 - at.X, 720 - at.Y)), 1, 4);
@@ -304,20 +335,23 @@ public sealed partial class WebcamCalibrationTests
         return win.Stage.Pops - before;
     }
 
-    /// <summary>The question is open and the webcam goes off (panic, or the consent is taken back), or all windows close.
-    /// Nobody has said that the poor calibration is to be kept.</summary>
+    /// <summary>The question is open and the webcam goes off (panic, or the consent is taken back), all windows close, or
+    /// Escape, which "cancels at any time". Nobody has said that the poor calibration is to be kept.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AQuestionThatIsClosedByPanic_IsNoAnswer(bool webcamOff) => WithEyes((tracker, eyes) =>
+    [InlineData("the webcam goes off")]
+    [InlineData("panic")]
+    [InlineData("Escape")]
+    public void AQuestionThatIsClosedByPanic_IsNoAnswer(string how) => WithEyes((tracker, eyes) =>
     {
-        var before = tracker.Calibration;
+        tracker.Calibration = null;                                // else a No would change nothing either
         var win = OpenAndContinue();
         Calibrate(win, tracker, eyes, () => win.OwnedWindows.Count > 0, at: (bubble, _) => (bubble + 5) % 13);
-        if (webcamOff) tracker.Stop(); else WebcamCalibrationWindow.CloseAllForPanic();
+        if (how == "Escape") Assert.Single(win.OwnedWindows).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        else if (how == "panic") WebcamCalibrationWindow.CloseAllForPanic();
+        else tracker.Stop();
         Assert.True(Gaze(win.Stage, () => !win.IsVisible, 3000));
         Gaze(win.Stage, () => false, 3000);
-        Assert.Same(before, tracker.Calibration);
+        Assert.Null(tracker.Calibration);
         Assert.False(File.Exists(WebcamCalibrationData.FilePath));
         Assert.Empty(Known(tracker));
         Assert.False(win.WantsRecalibrate);
@@ -327,6 +361,7 @@ public sealed partial class WebcamCalibrationTests
     /// words, looks at no bubble, so none pops. A mouse that only lies there is in nobody's way.</summary>
     [Theory]
     [InlineData("on the button", 0)]
+    [InlineData("on the button, the dot a little beside it", 0)]
     [InlineData("beside it, the mouse moves", 0)]
     [InlineData("beside it, the mouse lies still", 1)]
     public void TheLastPage_EyesOnAButton_PopNothing(string how, int pops) => WithEyes((tracker, eyes) =>
@@ -341,14 +376,15 @@ public sealed partial class WebcamCalibrationTests
             Assert.True(Gaze(win.Stage, () => win.Stage.BubbleAt != null, 5000));
             var up = win.Stage.BubbleAt!.Value;
             // The nearest place on the panel, for a bubble that a gaze dot over there would pop.
-            var on = new Point(Math.Clamp(up.X, panel.Left + 8, panel.Right - 8), Math.Clamp(up.Y, panel.Top + 8, panel.Bottom - 8));
-            if (how == "on the button" && !(Math.Abs(on.X - up.X) < 110 && Math.Abs(on.Y - up.Y) < 170))
+            var there = how == "on the button" ? panel.Deflate(8) : panel.Inflate(40);
+            var on = new Point(Math.Clamp(up.X, there.Left, there.Right), Math.Clamp(up.Y, there.Top, there.Bottom));
+            if (how.StartsWith("on the button") && !(Math.Abs(on.X - up.X) < 130 && Math.Abs(on.Y - up.Y) < 250))
             {
                 Assert.Equal(1, PopAll(win, tracker, () => win.Stage.BubbleAt != up, _ => See(tracker, eyes, up, win.Bounds.Size), null, 9000));
                 continue;
             }
             near++;
-            if (how != "on the button") on = up;
+            if (!how.StartsWith("on the button")) on = up;
             popped += PopAll(win, tracker, () => win.Stage.BubbleAt != up, _ =>
             {
                 See(tracker, eyes, on, win.Bounds.Size);
@@ -444,18 +480,25 @@ public sealed partial class WebcamCalibrationTests
     [Theory]
     [InlineData("a little off")]
     [InlineData("well off")]          // the webcam was pushed: everything moves
+    [InlineData("other scale")]       // Windows shows things bigger or smaller since: the same places in other numbers
+    [InlineData("a panel")]           // took some of the calibration's window
     [InlineData("other monitor")]     // the bubbles of this window are not on the calibrated one: nothing can be learned from them
-    [InlineData("other size")]        // the same monitor, at another resolution or Windows scale since
+    [InlineData("other size")]        // the same monitor, at another resolution since
     [InlineData("eyes not seen")]
     [InlineData("hardly seen")]       // enough for the calibrated way on every bubble, for this one on two of them
     [InlineData("somebody else")]
     public void QuickRecal_WithTheDotThatRemembers_TeachesIt_AndKeepsTheOldOffset(string how) => WithEyes((tracker, eyes) =>
     {
         var screen = new Window().Screens.All[0].Bounds;
+        double scale = how == "other scale" ? 1.25 : 1;
         tracker.SetCalibrationLive(new WebcamCalibrationData
         {
             RuntimeOffset = new RuntimeOffsetData { Dx = 5, Dy = 7 },
-            MonitorBounds = new MonitorBoundsRecord { Width = screen.Width - (how == "other size" ? 200 : 0), Height = screen.Height, X = screen.X + (how == "other monitor" ? screen.Width : 0), Y = screen.Y },
+            MonitorBounds = new MonitorBoundsRecord
+            {
+                DeviceName = "test", DpiScale = scale, X = screen.X + (how == "other monitor" ? screen.Width : 0), Y = screen.Y,
+                Width = (int)((screen.Width - (how == "other size" ? 240 : 0)) / scale), Height = (int)((screen.Height - (how == "a panel" ? 48 : 0)) / scale),
+            },
         });
         eyes.Teach(tracker.Remembered, tracker.Remembered.Screen);
         Assert.Equal(16, Known(tracker).Count);
@@ -469,7 +512,7 @@ public sealed partial class WebcamCalibrationTests
         Assert.True(Gaze(win.Stage, () => { last = win.Stage.Words ?? last; return !win.IsVisible || Error(win) != null; }, 60000,
             how == "eyes not seen" ? (_, _) => -1 : null, 30, at => { if (how != "hardly seen" || win.Stage.Active < 2) See(tracker, who, new Point(at.X - off * win.Bounds.Width, at.Y), win.Bounds.Size); }));
         Assert.Equal((5.0, 7.0), (tracker.Calibration!.RuntimeOffset!.Dx, tracker.Calibration.RuntimeOffset.Dy));
-        bool learned = how is "a little off" or "well off";
+        bool learned = how is "a little off" or "well off" or "other scale" or "a panel";
         Assert.Equal(learned, !win.IsVisible);
         Assert.Equal(learned ? 21 : 16, Known(tracker).Count);
         if (learned)
@@ -479,8 +522,9 @@ public sealed partial class WebcamCalibrationTests
         }
         else
         {
-            Assert.Equal(how.StartsWith("other") ? WebcamQuickRecalWindow.NoCalibration : how == "eyes not seen" ? WebcamCalibrationWindow.EyesNotSeen : WebcamQuickRecalWindow.NotInLine, Error(win));
-            Assert.Equal(how.StartsWith("other") ? 0 : 5, win.Stage.Places.Length);   // nobody has to look at bubbles for nothing
+            Assert.Equal(how.StartsWith("other") ? WebcamQuickRecalWindow.OtherScreen : how == "somebody else" ? WebcamQuickRecalWindow.NotInLine : WebcamCalibrationWindow.EyesNotSeen, Error(win));
+            Assert.Equal(how.StartsWith("other") ? 0 : 5, win.Stage.Places.Length);   // nobody has to look at bubbles for nothing,
+            Assert.Equal(how.StartsWith("other"), last == null);   // or read about them
         }
         win.Close();
         Assert.False(tracker.Remembered.Collecting);
@@ -492,7 +536,8 @@ public sealed partial class WebcamCalibrationTests
     [Fact]
     public void QuickRecal_AfterTheDotThatRemembersFailed_CorrectsTheCalibratedWay() => WithEyes((tracker, eyes) =>
     {
-        var win = OpenAndContinue();
+        var screen = new Window().Screens.All[0].Bounds;
+        var win = OpenAndContinue(screen.Width, screen.Height);
         Calibrate(win, tracker, eyes);
         Assert.Equal(13, Known(tracker).Count);
         win.Close();
@@ -500,11 +545,56 @@ public sealed partial class WebcamCalibrationTests
         tracker.FailRememberedForTest();
         Assert.False(tracker.Remembers);
         Assert.True(tracker.Remembered.Trusted);
-        var quick = new WebcamQuickRecalWindow();
-        quick.Show();
-        Assert.True(Gaze(quick.Stage, () => !quick.IsVisible || Error(quick) != null), "it never ended");
-        Assert.Null(Error(quick));
-        Assert.NotNull(tracker.Calibration!.RuntimeOffset);
+        tracker.SetRuntimeOffset(new RuntimeOffsetData { Dx = 150, Dy = -90 }, persist: true);   // so far off it is
+        double Miss(double x, double y)
+        {
+            var (ix, iy) = Iris(x, y);
+            var dot = GazeEngine.Project(tracker.Calibration!, ix, iy)!.Value;
+            var off = tracker.Calibration!.RuntimeOffset;
+            return Point.Distance(new Point(dot.X + (off?.Dx ?? 0), dot.Y + (off?.Dy ?? 0)), new Point(x, y));
+        }
+        Assert.InRange(Miss(700, 500), 150, 200);
+        void Recal()
+        {
+            var quick = new WebcamQuickRecalWindow();
+            quick.Show();
+            Assert.True(Gaze(quick.Stage, () => !quick.IsVisible || Error(quick) != null), "it never ended");
+            Assert.Null(Error(quick));
+        }
+        Recal();
+        foreach (var (x, y) in new[] { (700.0, 500.0), (300.0, 1000.0), (1700.0, 200.0) }) Assert.InRange(Miss(x, y), 0, 15);
+
+        // Had it been made when Windows showed everything a quarter bigger, its numbers would be that much smaller, and the
+        // middle of the screen would be at 768, 432 to it.
+        var was = tracker.Calibration!.RuntimeOffset!;
+        var on = tracker.Calibration!.MonitorBounds!;
+        (on.DpiScale, on.Width, on.Height) = (1.25, (int)(on.Width / 1.25), (int)(on.Height / 1.25));
+        Recal();
+        Assert.InRange(tracker.Calibration!.RuntimeOffset!.Dx - was.Dx, 768 - 960 - 30, 768 - 960 + 30);
+        Assert.InRange(tracker.Calibration!.RuntimeOffset!.Dy - was.Dy, 432 - 540 - 30, 432 - 540 + 30);
+    });
+
+    /// <summary>Some Linux desktops move or shrink a window without a frame when it comes up, to make room for their panel.
+    /// The bubbles shall be where the calibration has them.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWindowMovedOrShrunkWhenItOpens_IsPutBackOnce(bool quick) => WithTracker(start: true, (_, _) =>
+    {
+        var screen = new Window().Screens.All[0];
+        Window win = quick ? new WebcamQuickRecalWindow() : new WebcamCalibrationWindow();
+        if (!quick) WebcamCalibrationWindow.PlaceOnCalibratedScreen(win);
+        win.Height -= 44;
+        win.Position = new PixelPoint(0, 44);
+        win.Show();
+        Dispatcher.UIThread.RunJobs();
+        win.UpdateLayout();
+        Assert.Equal(screen.Bounds.Position, win.Position);
+        Assert.Equal(screen.Bounds.Size.ToSize(1), win.Bounds.Size);
+        win.Height -= 100;                                         // later it is whoever does it
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(screen.Bounds.Height - 100, win.Height);
+        win.Close();
     });
 
     private sealed class Now : TimeProvider

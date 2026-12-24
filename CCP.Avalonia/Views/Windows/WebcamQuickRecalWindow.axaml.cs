@@ -25,7 +25,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// </summary>
     public partial class WebcamQuickRecalWindow : Window
     {
-        private const int LearnMs = 2000;
+        private const int LearnMs = 2000, SettleMs = 400;
 
         private bool _cancelled, _completedOk;
         private static readonly HashSet<WebcamQuickRecalWindow> Active = new();
@@ -106,43 +106,51 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Closed, or the webcam went off (panic, consent taken back) and the window is about to.</summary>
         private bool Over => _cancelled || !Tracker.IsRunning;
 
-        internal const string NoCalibration = "This screen isn't calibrated yet. Run Calibrate first: Quick Recal only corrects a calibration.";
+        internal const string NoCalibration = "No calibration yet. Run Calibrate first: Quick Recal only corrects a calibration.";
+        internal const string OtherScreen = "Your calibration is for another screen, or for another resolution of this one. Run Calibrate here first: Quick Recal only corrects a calibration.";
         internal const string NotInLine = "The bubbles didn't line up with your calibration. Put some light on your face and try again, or run Calibrate.";
+
+        /// <summary>How many of the calibration's points one of this window's is: Windows' scale may have changed since, or
+        /// differ between two monitors. Null when these bubbles would be elsewhere than the calibration has them: it was
+        /// made on another monitor, or at another resolution of this one.</summary>
+        private double? ItsPoints()
+        {
+            if (Tracker.Calibration?.MonitorBounds is not { DeviceName: not null, DpiScale: > 0 } on || Screens.ScreenFromWindow(this) is not { } screen) return 1;   // a very old one does not say
+            bool Like(double its, double now) => Math.Abs(its - now) < now * .1;   // a panel may have taken some of the calibration's window
+            return screen.Bounds.Position == new PixelPoint(on.X, on.Y) && Like(on.Width * on.DpiScale, screen.Bounds.Width) && Like(on.Height * on.DpiScale, screen.Bounds.Height)
+                ? RenderScaling / on.DpiScale : null;
+        }
 
         private async Task RunSequenceAsync()
         {
-            bool here = false;
-            bool seen = await Stage.RunAsync((w, h) =>
-            {
-                // Else these bubbles would be on another monitor than the calibration, or that one has another size by now.
-                here = Tracker.Calibration?.MonitorBounds is { } on && Screens.ScreenFromWindow(this)?.Bounds.Position == new PixelPoint(on.X, on.Y)
-                    && Math.Abs(on.Width - w) < 2 && Math.Abs(on.Height - h) < 2;
-                return Tracker.Remembers && !here ? Array.Empty<(double, double)>() : CalibrationBubbles.Few(w, h);
-            });
+            if (ItsPoints() == null) await Task.Delay(TimeSpan.FromMilliseconds(SettleMs), WebcamCalibrationWindow.Time);   // some desktops move a window after they have shown it
             if (Over) return;
-            if (!seen)
+            if (ItsPoints() is not { } points)
+            {
+                ShowError(OtherScreen);
+                return;
+            }
+            Stage.Points = points;
+            // Where a panel took some of the calibration's window, its points end earlier than this one's.
+            var on = Tracker.Calibration?.MonitorBounds;
+            double Inside(double mine, int? its) => its > 0 ? Math.Min(mine, its.Value / points) : mine;
+            bool seen = await Stage.RunAsync((w, h) => CalibrationBubbles.Few(Inside(w, on?.Width), Inside(h, on?.Height)));
+            if (Over) return;
+            bool its = Tracker.Remembers;                          // which dot there is to put right
+            if (!seen || its && Stage.Looks.Count < RememberedGaze.FewThere)
             {
                 ShowError(WebcamCalibrationWindow.EyesNotSeen);
                 return;
             }
 
-            bool its = Tracker.Remembers, fits = true;             // which dot there is to put right
-            if (its && !here || Stage.Places.Length == 0)
-            {
-                ShowError(NoCalibration);
-                return;
-            }
-            if (here)
-            {
-                var learned = Tracker.Remembered.PutRight(Stage.Looks.Select(l => l.Look).ToList());
-                await Task.WhenAny(learned, Task.Delay(TimeSpan.FromMilliseconds(LearnMs), WebcamCalibrationWindow.Time));
-                if (Over) return;
-                fits = !learned.IsCompleted || await learned;      // a no comes at once; what takes long is the learning
-            }
+            var learned = Tracker.Remembered.PutRight(Stage.Looks.Select(l => l.Look).ToList());
+            await Task.WhenAny(learned, Task.Delay(TimeSpan.FromMilliseconds(LearnMs), WebcamCalibrationWindow.Time));
+            if (Over) return;
+            bool fits = !learned.IsCompleted || await learned;     // a no comes at once; what takes long is the learning
             // While the dot comes from the remembered eyes, the calibrated way keeps the offset it had.
             if (!its)
             {
-                var offset = GazeEngine.OffsetFor(Tracker.Calibration, Stage.Samples.Select((s, i) => (WebcamCalibrationFit.RestOf(s), (Stage.Places[i].X, Stage.Places[i].Y))).ToList());
+                var offset = GazeEngine.OffsetFor(Tracker.Calibration, Stage.Samples.Select((s, i) => (WebcamCalibrationFit.RestOf(s), (Stage.Places[i].X * points, Stage.Places[i].Y * points))).ToList());
                 if (offset is var (dx, dy))
                 {
                     Tracker.SetRuntimeOffset(new RuntimeOffsetData { Dx = dx, Dy = dy, CapturedAt = DateTime.UtcNow }, persist: true);

@@ -39,7 +39,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly TextBlock _txtErrorDetail;
         private readonly TaskCompletionSource<bool> _introDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool _cancelled, _completedOk, _subscribed;
-        private (PixelRect Bounds, double Scaling)? _targetMonitor;
 
         /// <summary>True while a calibration window is on screen (the 6-blink gesture checks it).</summary>
         public static bool IsShowing { get; private set; }
@@ -84,17 +83,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void Window_Opened(object? sender, EventArgs e)
         {
-            // On Linux XWayland/KWin, a borderless dialog can be repositioned or shrunk on map.
-            // Re-assert the target monitor's DIP size and pixel origin once mapped, while leaving
-            // tests that set explicit Width/Height untouched.
-            if (_targetMonitor is { } target)
-            {
-                double dipW = target.Bounds.Width / target.Scaling;
-                double dipH = target.Bounds.Height / target.Scaling;
-                if (Position != target.Bounds.Position || ClientSize.Width < dipW - 2 || ClientSize.Height < dipH - 2)
-                    ApplyMonitorBounds(this, target.Bounds, target.Scaling);
-                return;
-            }
+            // Tests that set explicit Width/Height stay untouched.
             if (double.IsNaN(Width) || double.IsNaN(Height))
                 PlaceOnCalibratedScreen(this, Owner as Window);
         }
@@ -188,10 +177,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // nothing better to ask. Another round for nothing is what makes people give up.
             if (!(verdict.Good ?? !fit.TooInaccurate))
             {
-                // WPF WebcamCalibrationWindow.xaml.cs:389-397: a Yes/No MessageBox.
-                bool redo = await Dialogs.MessageDialog.AskYesNoAsync(this, InaccurateTitle, InaccurateText, Dialogs.MessageIcon.Warning);   // :392 YesNo + Warning
+                // WPF WebcamCalibrationWindow.xaml.cs:389-397: a Yes/No MessageBox, and No keeps this one whatever there was.
+                bool had = Tracker.Calibration != null;
+                var asked = Dialogs.MessageDialog.AskYesNoAsync(this, InaccurateTitle, had ? InaccurateText + " " + LastOneStays : InaccurateText, Dialogs.MessageIcon.Warning);   // :392 YesNo + Warning
+                // "ESC cancels at any time", and a Yes/No box takes none by itself.
+                foreach (var box in OwnedWindows.OfType<Dialogs.MessageDialog>()) box.KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(false); };
+                bool redo = await asked;
                 if (Over) return;
-                if (redo) { WantsRecalibrate = true; Close(false); return; }
+                if (redo) WantsRecalibrate = true;
+                if (redo || had) { Close(false); return; }
                 Log.Information("WebcamCalibration: user kept low-quality calibration");
             }
 
@@ -226,6 +220,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             "This calibration came out very inaccurate: the bubbles didn't line up, so eye tracking would be unreliable.\n\n" +
             "For a better result: good, even lighting; avoid glare on glasses (or try without them); and look right at each bubble until it pops.\n\n" +
             "Try the calibration again?";
+        internal const string LastOneStays = "If not, your last one stays.";
 
         /// <summary>Shows the dialog, re-opening while the user asks to recalibrate; true when a
         /// calibration was accepted. Opens on the calibrated monitor (WPF ApplyCalibrationScreenPlacement).</summary>
@@ -258,12 +253,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Platform.WebcamScreens.Place(window);
         }
 
-        /// <summary>Span the full target monitor in DIPs before Show so KWin/X11 and Windows both map full-screen.</summary>
+        /// <summary>Span the full target monitor in DIPs before Show so KWin/X11 and Windows both map full-screen. On Linux
+        /// XWayland/KWin a borderless window can be moved or shrunk all the same when it comes up; then it is put back once.</summary>
         internal static bool ApplyMonitorBounds(Window window, PixelRect bounds, double scaling)
         {
             if (bounds.Width <= 0 || bounds.Height <= 0) return false;
             double scale = scaling > 0 ? scaling : 1.0;
-            if (window is WebcamCalibrationWindow cal) cal._targetMonitor = (bounds, scale);
+            void Again(object? sender, EventArgs e)
+            {
+                window.Opened -= Again;
+                if (window.Position != bounds.Position || window.ClientSize.Width < bounds.Width / scale - 2 || window.ClientSize.Height < bounds.Height / scale - 2)
+                    ApplyMonitorBounds(window, bounds, scale);
+            }
+            if (!window.IsVisible) window.Opened += Again;
             window.WindowStartupLocation = WindowStartupLocation.Manual;
             window.WindowState = WindowState.Normal;
             window.Position = bounds.Position;

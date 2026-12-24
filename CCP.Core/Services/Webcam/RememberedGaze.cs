@@ -36,12 +36,12 @@ namespace ConditioningControlPanel.Services.Webcam
         private const int FewLooks = 40;
         private const double Jump = 3;            // cm the eyes must have come from to a place nobody asked them to look at,
         private const double CameFrom = .9, CameBy = .3;   // between these many seconds before the look
-        private const double SomebodyElse = 8;    // degrees the looks of a calibration are usually off, beside what all are off alike: other eyes
+        private const double SomebodyElse = 5, Restless = 3;   // degrees the looks of a calibration are usually off, beside what all are off alike: other eyes. The second part has nothing to do with the screen (measured on five sizes: his own up to 4, strangers from 17 on the big one down to 7 on the smallest)
         private const double Loose = 10;          // degrees each of them is usually off when only the others are known: the eyes were elsewhere on several (measured 4 to 8 when they never were)
         private const double Stray = 15;          // degrees one look is off, beside what all are off alike: the eyes were elsewhere
         private const double Alone = 12, Spoilt = .85;   // the same when nothing but the other looks is known: it is off by this, and without it the others are off by so much less
         private const int MostStray = 4;          // more than these missed: no good calibration
-        private const int Few = 5, FewThere = 4;  // Quick Recal's bubbles, and how many of them must count; somebody else's eyes or glances elsewhere hardly ever manage that (measured: at most 6 of 100 times)
+        internal const int Few = 5, FewThere = 4; // Quick Recal's bubbles, and how many of them must count; somebody else's eyes or glances elsewhere hardly ever manage that (measured: at most 6 of 100 times)
         private const double Alike = 3;           // three looks off in the same way within this: the world has changed, not the eyes
         private const double HalfScreen = 30;     // degrees from the middle to the edge of the screen all these limits are for: 32 inches on a desk (see Narrow)
         private const double PutAside = 1.5;      // cm the dot must usually be off when the person stops to put it right, before all moves
@@ -62,6 +62,8 @@ namespace ConditioningControlPanel.Services.Webcam
             internal Shot[] Before { get; }
             /// <summary>How far today's calibrated way was off, in cm. Null when it had no answer.</summary>
             internal double? OldMiss { get; }
+            /// <summary>The irises were where they had been on the bubble before.</summary>
+            internal bool Stayed { get; set; }
         }
 
         private readonly object _gate = new();
@@ -174,7 +176,7 @@ namespace ConditioningControlPanel.Services.Webcam
             if (_ears.Count > 6)
             {
                 var sorted = _ears.ToArray(); Array.Sort(sorted);
-                shut = open < .72 * sorted[(int)(.8 * (sorted.Length - 1))];
+                shut = open < .68 * sorted[(int)(.8 * (sorted.Length - 1))];
             }
             bool any = shut || _shutLast || _shutBefore;
             _shutBefore = _shutLast; _shutLast = shut;
@@ -210,6 +212,9 @@ namespace ConditioningControlPanel.Services.Webcam
                 (Dense.Median(old.Select(s => s.Old!.Value.Y)) - Dense.Median(old.Select(s => place(s.At).Y))) / screen.Height * screen.HeightCm);
             return new Taken(new GazeLook { Seen = frames, When = DateTime.UtcNow }, GazeModel.Spread(before.Length, 9).Select(i => before[i]).ToArray(), miss);
         }
+
+        /// <summary>Some frames since then had open eyes, so that a look with too few of them only needs more time.</summary>
+        internal bool Saw(double since) { lock (_gate) return _recent.Any(s => s.At >= since); }
 
         private static double Distance(double x, double y) => Math.Sqrt(x * x + y * y);
 
@@ -298,20 +303,21 @@ namespace ConditioningControlPanel.Services.Webcam
         {
             if (_learned is not { } screen || looked.Count < Few) return new Verdict(null, looked);
             double narrow = Narrow(looked.Select(t => t.Look).ToArray());
-            if (_model is { } model && There(model, looked) is var (on, off) && off <= SomebodyElse * narrow)
+            if (_model is { } model && There(model, looked) is var (on, off) && off <= SomebodyElse * narrow + Restless)
             {
                 Log.Information("[Webcam] calibration: {There} of {All} looks fit what is remembered, usually to {Off:0.0} degrees", on.Count, looked.Count, off);
                 return new Verdict(looked.Count < FirstLooks ? null : looked.Count - on.Count <= MostStray, on) { Known = true };
             }
             if (looked.Count < FirstLooks) return new Verdict(null, looked);
             // Nothing is known of these eyes, so the looks are asked of each other. A wrong one spoils the others around it,
-            // and a good one in a corner is often far off as well. What tells them apart is how the others do without it.
+            // and a good one in a corner is often far off as well. What tells them apart is how the others do without it. When
+            // the eyes stayed on the bubble before, there are two alike looks for two places, and the later one is wrong.
             var looks = looked.Select(t => t.Look).ToList();
             var there = Enumerable.Range(0, looks.Count).ToList();
             for (var among = new GazeModel.Among(looks, screen.WidthCm); looks.Count - there.Count < MostStray;)
             {
                 var each = among.Off(there);
-                double Without(int i) => among.Off(there.Where(o => o != there[i]).ToList()).Sum() / (each.Sum() - each[i]);
+                double Without(int i) => looked[there[i]].Stayed ? 0 : among.Off(there.Where(o => o != there[i]).ToList()).Sum() / (each.Sum() - each[i]);
                 var worst = Enumerable.Range(0, there.Count).Where(i => each[i] > Alone * narrow).Select(i => (At: i, Spoils: Without(i))).DefaultIfEmpty((At: -1, Spoils: 1)).MinBy(w => w.Spoils);
                 if (!(worst.Spoils <= Spoilt)) break;
                 there.RemoveAt(worst.At);
@@ -330,9 +336,9 @@ namespace ConditioningControlPanel.Services.Webcam
         {
             bool sure = verdict.Known || verdict.Good == true;
             _misses.Clear(); _waiting.Clear();
-            if (!sure)
+            if (!sure && verdict.There.Count > 0)                  // without a single look nothing was said about these eyes
             {
-                double most = Elsewhere * (verdict.There.Count > 0 ? Narrow(verdict.There.Select(t => t.Look).ToArray()) : 1);
+                double most = Elsewhere * Narrow(verdict.There.Select(t => t.Look).ToArray());
                 for (int i = 0; i < 3; i++) _misses.Enqueue((HeadStart * most, 0));
                 _unsaved = true;
             }
