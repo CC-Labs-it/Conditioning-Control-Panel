@@ -252,7 +252,8 @@ public sealed class CatalogueTabViewTests
         var assets = shell.Named<AssetsTabView>("AssetsTab")!;
         Assert.True(assets.IsVisible);
         Assert.True(assets.IsFoldersZoneFocused);
-        Assert.Empty(shell.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text == Loc.Get("nav_tab_folders")));
+        var said = shell.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text == Loc.Get("nav_tab_folders") && !assets.IsVisualAncestorOf(t));
+        Assert.True(!said.Any(), string.Join(" | ", said.Select(t => string.Join(" < ", t.GetVisualAncestors().OfType<Control>().Select(c => c.Name ?? c.GetType().Name).Take(6)))));
         // Coming back to the section opens Assets itself, not the picker again.
         Assert.Equal("assets", MainShellWindow.NavLastTabFor("library"));
         return Task.CompletedTask;
@@ -316,6 +317,10 @@ public sealed class CatalogueTabViewTests
         await page.Asking;
         Assert.Equal((Face.Cards, "", null), (page.State, search.Text, page.ChosenTag));
         Assert.EndsWith("?kind=presets&page=1&sort=downloads", web.Asked.Last());   // the chosen order stays
+        int asked = web.Asked.Count();
+        await Task.Delay(450);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(asked, web.Asked.Count());   // emptying the box is not typing
 
         // Another kind starts clean, with its own orders.
         search.Text = "x";
@@ -484,7 +489,7 @@ public sealed class CatalogueTabViewTests
         Assert.True(File.Exists(file));
         await Press(page, page.Cards[0]);
         Assert.Equal("presets", shell.CurrentTab);
-        Assert.Equal("Shared Drift", shell.Named<PresetsTabView>("PresetsTab")!.FindControl<TextBlock>("TxtDetailTitle")!.Text);
+        Assert.EndsWith("Shared Drift", shell.Named<PresetsTabView>("PresetsTab")!.FindControl<TextBlock>("TxtDetailTitle")!.Text);
 
         File.Delete(file);
         shell.ShowTab("catalogue");

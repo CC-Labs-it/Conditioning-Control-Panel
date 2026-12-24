@@ -57,8 +57,9 @@ public partial class CatalogueTabView : UserControl
         _typing = new DispatcherTimer { Interval = Typing };
         _typing.Tick += (_, _) => Ask();
         foreach (var (button, kind) in KindButtons) button.Click += (_, _) => Choose(kind);
-        TxtSearch.TextChanged += (_, _) =>
+        TxtSearch.PropertyChanged += (_, e) =>   // TextChanged comes later, after SetSearch has let go of _filling
         {
+            if (e.Property != TextBox.TextProperty) return;
             BtnClearSearch.IsVisible = !string.IsNullOrEmpty(TxtSearch.Text);
             if (_filling) return;
             _typing.Stop();
