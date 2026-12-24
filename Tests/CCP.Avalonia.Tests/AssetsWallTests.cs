@@ -360,6 +360,30 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
         Assert.Equal("Alle Bilder", p.Tab.FolderCards[0].Title);
     });
 
+    [Theory]
+    [InlineData(700)]
+    [InlineData(980)]
+    [InlineData(1500)]
+    public Task The_art_on_a_source_button_starts_behind_its_words(double width) => With(Library, async p =>
+    {
+        foreach (var language in new[] { "en", "de", "ru", "fr", "ja" })
+        {
+            LocalizationManager.Instance.SetLanguage(language);
+            p.Tab.RefreshRemoteMediaPicker();
+            p.Draw();
+            p.Draw();
+            var buttons = p.Tab.GetVisualDescendants().OfType<FeatureButton>().Where(b => b.IsEffectivelyVisible).ToList();
+            Assert.Equal(3, buttons.Count);
+            foreach (var button in buttons)
+                foreach (var text in button.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && !string.IsNullOrEmpty(t.Text)))
+                {
+                    double end = text.TranslatePoint(new Point(Math.Min(text.Bounds.Width, text.TextLayout.WidthIncludingTrailingWhitespace), 0), button)!.Value.X;
+                    Assert.True(button.Scene!.Words >= end - 2, $"{language} {width}: '{text.Text}' ends at {end:0}, the art starts at {button.Scene.Words:0}");
+                }
+        }
+        await Task.CompletedTask;
+    }, width);
+
     [Fact]
     public Task Arrow_keys_walk_the_wall_and_Enter_opens() => With(Library, async p =>
     {
@@ -376,6 +400,12 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
         p.Window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         Assert.Null(p.Tab.OpenedFolder);
         Assert.Equal("beach", Here()!.Title);        // back on the folder it came from
+
+        // Opened from its parent instead, Back returns to the parent.
+        p.Tab.OpenFolder(p.Card("All pictures").Node);
+        p.Tab.OpenFolder(p.Card("beach").Node);
+        p.Tab.BtnFolderBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("images", p.Tab.OpenedFolder!.Name);
         await Task.CompletedTask;
     });
 

@@ -45,6 +45,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private readonly LinkedList<AssetFolderCard> _keptCovers = new();
         private readonly Dictionary<string, double> _places = new(StringComparer.Ordinal);
 
+        /// <summary>The folder that was opened from home.</summary>
+        private string? _openedAtHome;
+
         /// <summary>The folder that is open; null at home.</summary>
         internal AssetTreeItem? OpenedFolder => _selectedFolder;
         internal IReadOnlyList<AssetFolderCard> FolderCards => FolderWall.Items.OfType<AssetFolderCard>().ToList();
@@ -63,7 +66,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Keep(_keptPictures, picture, KeepPictures, p => p.Drop());
             };
             PathBar.RenderTransform = _pathSlide;
-            BtnFolderBack.Click += (_, _) => OpenFolder(_selectedFolder?.Parent);
+            // Home shows the main folders' own folders too: Back from one opened there returns home, not to a folder never visited.
+            BtnFolderBack.Click += (_, _) => OpenFolder(_selectedFolder is { } open && KeyOf(open) != _openedAtHome ? open.Parent : null);
             PageScroll.ScrollChanged += (_, _) => HoldPathBar();
             AssetBrowserSection.SizeChanged += (_, _) => HoldPathBar();
             EmptyScene.Content = new Features.FeatureScene("media.own", 18) { Lit = true };
@@ -223,13 +227,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             bool keyboard = BtnFolderBack.IsKeyboardFocusWithin || PathCrumbs.IsKeyboardFocusWithin || FolderWall.IsKeyboardFocusWithin;
             var from = _selectedFolder;
+            bool back = from != null && (folder == null || Contains(folder, from));
+            if (folder != null && !back)
+                _openedAtHome = from == null ? KeyOf(folder) : _openedAtHome == KeyOf(folder) ? null : _openedAtHome;
             _places[from == null ? "" : KeyOf(from)] = PageScroll.Offset.Y;
             if (folder == null) GoHome();
             else SelectFolder(folder);
             if (TopLevel.GetTopLevel(this) is not { } top) return;
             top.UpdateLayout();
             // Going back returns to the same spot; going in shows the folder from its top.
-            bool back = from != null && (folder == null || Contains(folder, from));
             double head = PathBarTop();
             double to = back && _places.TryGetValue(folder == null ? "" : KeyOf(folder), out var before) ? before : Math.Min(PageScroll.Offset.Y, head);
             PageScroll.Offset = PageScroll.Offset.WithY(Math.Max(0, to));

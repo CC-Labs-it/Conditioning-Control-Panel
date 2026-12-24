@@ -830,10 +830,10 @@
                         <ContentControl x:Name="EmptyScene" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                         <Rectangle RadiusX="18" RadiusY="18" StrokeThickness="3" StrokeDashArray="4,3" Stroke="{DynamicResource PinkBrush}"
                                    Margin="1.5" IsHitTestVisible="False"/>
-                        <StackPanel Margin="44,30" MaxWidth="620" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <StackPanel Margin="44,20,44,24" MaxWidth="620" HorizontalAlignment="Left" VerticalAlignment="Top">
                             <TextBlock Text="{loc:Str lib2_empty_title}" FontFamily="{x:Static rows:RowFonts.Fredoka}" FontSize="32" FontWeight="SemiBold"
                                        Foreground="White" TextWrapping="Wrap"/>
-                            <TextBlock Text="{loc:Str lib2_empty_text}" FontSize="16" LineHeight="23" Foreground="#E0FFFFFF" TextWrapping="Wrap" Margin="0,8,0,20"/>
+                            <TextBlock Text="{loc:Str lib2_empty_text}" FontSize="16" LineHeight="23" Foreground="#E0FFFFFF" TextWrapping="Wrap" Margin="0,4,0,14"/>
                             <WrapPanel ItemSpacing="12" LineSpacing="10">
                                 <Button x:Name="BtnEmptyPick" Classes="strong" Theme="{StaticResource PinkButton}" Click="BtnPickAssetsFolder_Click">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
