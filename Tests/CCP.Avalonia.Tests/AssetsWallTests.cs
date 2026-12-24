@@ -337,8 +337,10 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
         Assert.Equal(new[] { "My own assets", "Scrolller", "Both" }, chips.Select(c => (string)c.Content!));
         string? Line(string key) => chips.Single(c => (string)c.Tag! == key).Line;
         Assert.Equal("13 images, 1 videos active", Line("local"));
+        p.Tab.OpenFolder(p.Card("All pictures").Node);
         p.Tab.BtnDeselectAllAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.Equal("0 images, 0 videos active", Line("local"));
+        p.Tab.OpenFolder(null);
+        Assert.Equal("0 images, 1 videos active", Line("local"));
 
         p.Settings.FypOnlineNiches = FlavourPresets.Resolve(FlavourPresets.ById("pink")!, FypOnlineCoordinator.Catalog).NicheIds.ToList();
         p.Settings.FypOnlineCustomSubs = FlavourPresets.Resolve(FlavourPresets.ById("pink")!, FypOnlineCoordinator.Catalog).CustomSubs.ToList();

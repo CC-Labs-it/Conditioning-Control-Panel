@@ -88,9 +88,9 @@ public sealed class SessionExportLocalPathTests
         var dir = Folder();
         try
         {
-            var file = Path.Combine(dir, "in.session.json");
-            File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(SessionDefinition.FromSession(WithCornerGif(path))));
-            var session = new SessionFileService().ImportSession(file)!;
+            // A saved session's own file keeps every path as it is, which is what a stranger could hand over.
+            var service = new SessionFileService(Path.Combine(dir, "custom"), Path.Combine(dir, "builtin"));
+            var session = service.ImportSession(service.SaveCustomSession(SessionDefinition.FromSession(WithCornerGif(path))))!;
             Assert.Equal(path, session.TimelineEvents[0].GetSetting("filePath", "?"));
             SessionFileService.DropNetworkPaths(session);
             Assert.Equal(dropped ? "" : path, session.Settings.CornerGifPath);
