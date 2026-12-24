@@ -180,14 +180,16 @@ public sealed class ThemeEvidenceTests
             var cell = personality.GetVisualDescendants().OfType<WorkshopCommunityCell>().Single();
             var button = cell.FindControl<Button>("BtnBrowsePrompts")!;
             var chrome = button.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Chrome");
-            Assert.Equal(11, button.FontSize);
-            Assert.Equal(new CornerRadius(6), chrome.CornerRadius);
-            Assert.Equal(Color.Parse("#FF1C1A2E"), ColorOf(chrome.Background));
+            // Roomy since 24 Dec 2026: readable text on the mod's own accent surface, and the pink edge answers the pointer.
+            Assert.Equal(15, button.FontSize);
+            Assert.Equal(new CornerRadius(10), chrome.CornerRadius);
+            Assert.Equal(button.FindResource("PanelAccentBrush"), chrome.Background);
+            Assert.NotEqual(button.FindResource("PinkBrush"), chrome.BorderBrush);
             Assert.Contains(button.GetVisualDescendants().OfType<TextBlock>(), t => !string.IsNullOrEmpty(t.Text));
             button.BringIntoView(); Dispatcher.UIThread.RunJobs();
             var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), w)!.Value;
             w.MouseMove(point); Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Color.Parse("#FF2A2440"), ColorOf(chrome.Background));
+            Assert.Equal(button.FindResource("PinkBrush"), chrome.BorderBrush);
             button.IsEnabled = false; Dispatcher.UIThread.RunJobs();
             Assert.Equal(0.45, button.Opacity);
         }
