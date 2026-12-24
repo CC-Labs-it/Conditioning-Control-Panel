@@ -85,8 +85,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             _btnSave = this.FindControl<Button>("BtnWpSave")!;
             _btnOpenSaved = this.FindControl<Button>("BtnWpOpenSaved")!;
 
-            ModArt.BindFeaturePlates(this, FeatureArtPath, this.FindControl<Border>("HeroArt"), null, 480);
-
             _enable.IsCheckedChanged += (_, _) => ChkEnable_Changed();
             _btnStatic.Click += (s, e) => _ = BtnWpMode_Click(s);
             _btnDynamic.Click += (s, e) => _ = BtnWpMode_Click(s);
