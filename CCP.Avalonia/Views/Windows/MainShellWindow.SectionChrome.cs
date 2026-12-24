@@ -469,7 +469,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Pills with a real route on this head, including the existing Just Drop window.
         /// Unknown page keys remain hidden.</summary>
         private static bool CanOpenNavTab(NavTab tab) => tab.Kind == NavTabKind.Launcher
-            ? tab.Key is "mods" or "catalogue" or "phrases" or "medialog"
+            ? tab.Key is "mods" or "phrases" or "medialog"
             : tab.Kind == NavTabKind.Window
                 ? NavSections.LauncherDoorFor(tab.Key) != null
                     || (tab.Key == "justdrop" && Services.JustDrop.JustDropService.DoorAvailable)
@@ -487,14 +487,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             finally { _playZoneFromPill = false; }
         }
 
-        /// <summary>WPF OpenLibraryLauncher (:274): the handlers the Library's rail rows call.</summary>
+        /// <summary>WPF OpenLibraryLauncher (:274): the handlers the Library's rail rows call. The Catalogue is a page now;
+        /// its Ctrl+K row and the favourites pinned from it still come in here.</summary>
         internal bool OpenLibraryLauncher(string key)
         {
             var e = new RoutedEventArgs();
             switch (key)
             {
                 case "mods": BtnManageMods_Click(this, e); return true;
-                case "catalogue": BtnCatalogue_Click(this, e); return true;
+                case "catalogue": OpenCataloguePage(); return true;
                 case "phrases": BtnManagePhrases_Click(this, e); return true;
                 case "medialog": BtnNavMediaLog_Click(this, e); return true;
                 default: return false;
@@ -505,7 +506,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// when it has no Ctrl+K row.</summary>
         internal static string? PinIdForPill(NavTab tab)
         {
-            var id = tab.Kind == NavTabKind.Launcher ? "launch." + tab.Key
+            var id = tab.Kind == NavTabKind.Launcher || tab.Key == "catalogue" ? "launch." + tab.Key
                    : tab.Key == "justdrop" ? "door.justdrop"
                    : "tab." + tab.Key;
             return FavoritesRailRule.IsDestination(id) && SettingsPaletteIndex.ById(id) != null ? id : null;

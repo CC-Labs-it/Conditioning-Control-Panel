@@ -591,7 +591,7 @@
                              link, label and tooltip as the full layout's BtnDeeperCatalogue. -->
                         <Button x:Name="BtnDeeperPlayCatalogue" x:FieldModifier="internal"
                                 Theme="{StaticResource DeeperRoundButton}"
-                                ToolTip.Tip="{loc:Str deeper_hub_tip_catalogue}"
+                                ToolTip.Tip="{loc:Str nav_help_catalogue}"
                                 AutomationProperties.Name="{loc:Str deeper_hub_catalogue_btn}"
                                 Click="BtnDeeperCatalogue_Click"
                                 Padding="14,8" FontSize="11.5" Cursor="Hand" Margin="10,0,0,0"
@@ -838,7 +838,7 @@
                                             <Button x:Name="BtnDeeperCatalogue"
                                                     Theme="{StaticResource DeeperRoundButton}"
                                                     Click="BtnDeeperCatalogue_Click"
-                                                    ToolTip.Tip="{loc:Str deeper_hub_tip_catalogue}"
+                                                    ToolTip.Tip="{loc:Str nav_help_catalogue}"
                                                     Padding="12,5" Margin="0,0,12,0" Cursor="Hand" FontSize="11"
                                                     FontWeight="SemiBold"
                                                     Background="{DynamicResource DeeperAccentBrush}"

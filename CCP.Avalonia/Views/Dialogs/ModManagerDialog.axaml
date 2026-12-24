@@ -292,7 +292,7 @@
                 <Grid>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                         <Button x:Name="BtnBrowseCatalogue"
-                                ToolTip.Tip="{loc:Str tooltip_browse_mod_catalogue}" Theme="{StaticResource CcpBtn}"
+                                ToolTip.Tip="{loc:Str catpage_mod_note}" Theme="{StaticResource CcpBtn}"
                                 Padding="16,9" FontSize="13" Margin="0,0,10,0">
                             <fx:IconLabel Key="btn_browse_mod_catalogue"/>
                         </Button>

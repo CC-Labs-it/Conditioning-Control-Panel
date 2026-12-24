@@ -37,7 +37,7 @@ public sealed class DeeperPlayCatalogueButtonTests
     }
 
     [Fact]
-    public Task PlayViewOpensTheCatalogueThroughTheOneLauncher() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task PlayViewOpensTheCataloguePageOnTheEnhancementsAndNeverTheBrowser() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         AmbientBeatLoopsTests.Setup();
         MainShellWindow? shell = null;
@@ -59,13 +59,11 @@ public sealed class DeeperPlayCatalogueButtonTests
             Assert.Contains(button, tab.DeeperPlayView.GetVisualDescendants().OfType<Button>());
             Assert.True(button.IsEffectivelyVisible);
             Assert.True(button.IsEnabled);
-            Assert.Equal(Loc.Get("deeper_hub_tip_catalogue"), ToolTip.GetTip(button));
+            Assert.Equal(Loc.Get("nav_help_catalogue"), ToolTip.GetTip(button));
             Assert.Contains(button.GetVisualDescendants().OfType<TextBlock>(),
                 t => t.Text == Loc.Get("deeper_hub_catalogue_btn"));
-            Assert.Equal("https://app.cclabs.app/catalogue", MainShellWindow.DeeperCatalogueUrl);
 
-            // The test process is a sandbox, so the one launcher refuses the site and logs its host:
-            // the press reached ExternalOpener with the catalogue link and never reached the shell.
+            // The page opens inside CCP (owner 2026-12-24): nothing asks the one launcher for the website.
             string? shellTarget = null;
             ExternalOpener.Shell = t => { shellTarget = t; return true; };
             var sink = new RefusedOpenSink();
@@ -76,8 +74,13 @@ public sealed class DeeperPlayCatalogueButtonTests
                 Dispatcher.UIThread.RunJobs();
                 Serilog.Log.Logger = previousLog;
             }
-            lock (sink.Hosts) Assert.Contains("app.cclabs.app", sink.Hosts);
+            lock (sink.Hosts) Assert.Empty(sink.Hosts);
             Assert.Null(shellTarget);
+            Assert.Equal("catalogue", shell.CurrentTab);
+            Assert.Equal(ConditioningControlPanel.Services.CatalogueKind.Enhancements, shell.Named<CatalogueTabView>("CatalogueTab")!.Kind);
+            shell.ShowTab("deeper");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(button.IsEffectivelyVisible);
 
             // The full layout keeps its own catalogue button; the play-view one leaves with the play view.
             shell.SetDeeperPlayOnly(false);

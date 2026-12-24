@@ -24,6 +24,7 @@ public class NavSectionsTests
     /// lands fails <see cref="PendingKeysAreStillPending"/>.</summary>
     private static readonly string[] PendingShowTabKeys =
     {
+        "catalogue",   // a page of the Avalonia app only (2026-12-24): here ShowTab opens the website, as the pill always did
     };
 
     private static string RepoRoot()

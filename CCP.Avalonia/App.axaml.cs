@@ -136,6 +136,9 @@ namespace ConditioningControlPanel.Avalonia
         internal static CatalogueLookup CatalogueLookup { get; set; } = new(
             () => Services.Deeper.DeeperLocalLibrary.DefaultFolder, CoreReleaseContent.AppVersion, OnUiThread);
 
+        /// <summary>The list behind Library &gt; Catalogue. Settable for tests.</summary>
+        internal static CatalogueBrowse CatalogueBrowse { get; set; } = new(CoreReleaseContent.AppVersion);
+
         /// <summary>The lookup resumes off the UI thread (ConfigureAwait(false)); its opener builds a window.</summary>
         internal static Task<bool> OnUiThread(Func<bool> open) => Dispatcher.UIThread.InvokeAsync(open).GetTask();
 

@@ -167,7 +167,7 @@ public sealed class NavRehomeShellTests
     }
 
     [Fact]
-    public async Task FoldersPillLandsOnTheAssetsFolderChip_AndOneHelpButtonShowsTheLitPillsHelp()
+    public async Task TheFoldersKeyLandsOnTheAssetsFolderChip_AndOneHelpButtonShowsTheLitPillsHelp()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
@@ -186,7 +186,8 @@ public sealed class NavRehomeShellTests
                 var strip = w.Named<SectionTabStrip>("SectionStrip")!;
                 // Already on the page, so only the zone landing (ScrollToZone) can repaint the chip.
                 w.Named<AssetsTabView>("AssetsTab")!.FindControl<TextBlock>("TxtAssetsFolderPath")!.Text = "";
-                strip.PillFor("folders")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                w.ShowTab("folders");   // old favourites, tips and tours still say it; the pill is gone since 2026-12-24
+                Assert.Equal("assets", strip.ActivePillKey);
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal("folders", w.CurrentTab);
                 var assets = w.Named<AssetsTabView>("AssetsTab")!;

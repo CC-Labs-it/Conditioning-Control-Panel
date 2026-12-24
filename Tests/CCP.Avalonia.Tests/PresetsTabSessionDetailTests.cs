@@ -24,7 +24,7 @@ namespace CCP.Avalonia.Tests;
 /// <summary>Presets tab session detail (WPF MainWindow.SessionIO.cs SelectSession, Presets.cs
 /// BtnRevealSpoilers_Click / BtnCatalogue_Click), driven from the shell: a rack row picked by
 /// keyboard fills the detail pane, the three spoiler warnings guard the reveal, and the Catalogue
-/// chip opens the web catalogue.</summary>
+/// chip opens the Catalogue page on the presets.</summary>
 public sealed class PresetsTabSessionDetailTests
 {
     [Fact]
@@ -90,8 +90,7 @@ public sealed class PresetsTabSessionDetailTests
         Assert.False(panel.IsVisible);
         Assert.Equal(Loc.Get("btn_reveal_details"), Text("TxtRevealSpoilers"));
 
-        // Tests run sandboxed, so the real URL is refused before any launcher; the refusal log
-        // names the host, which proves the chip reached ExternalOpener with the catalogue URL.
+        // The Catalogue is a page of CCP (owner 2026-12-24); the refusal log proves no launcher was asked for the website.
         var sink = new Sink();
         var previous = Serilog.Log.Logger;
         Serilog.Log.Logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
@@ -101,7 +100,9 @@ public sealed class PresetsTabSessionDetailTests
             Assert.True(chip.IsEnabled && chip.Focusable);
             chip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             Dispatcher.UIThread.RunJobs();
-            Assert.Contains(sink.Lines, l => l == "Sandbox: refused to open \"app.cclabs.app\"");
+            Assert.DoesNotContain(sink.Lines, l => l.StartsWith("Sandbox: refused to open", System.StringComparison.Ordinal));
+            Assert.Equal("catalogue", shell.CurrentTab);
+            Assert.Equal(ConditioningControlPanel.Services.CatalogueKind.Presets, shell.Named<CatalogueTabView>("CatalogueTab")!.Kind);
         }
         finally { Serilog.Log.Logger = previous; }
     });

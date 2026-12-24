@@ -470,6 +470,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 })
                 .ToArray();
 
+        /// <summary>The same for a session known by its file.</summary>
+        internal bool RevealSessionFile(string path) =>
+            _availableSessions.FirstOrDefault(s => string.Equals(s.SourceFilePath, path, StringComparison.OrdinalIgnoreCase)) is { } session
+            && RevealSession(session.Id) != null;
+
         /// <summary>WPF RevealSessionInLibrary: select the session by id; null when it is not in the rack.</summary>
         internal Session? RevealSession(string sessionId)
         {
@@ -593,6 +598,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             UpdatePresetShareStatusBadge(preset);
             RefreshSessionRackSelection();
             RefreshCardSheen();
+        }
+
+        /// <summary>One of the member's own presets by id, picked and scrolled to. False when it is gone.</summary>
+        internal bool RevealPreset(string id)
+        {
+            if (CoreSettings.Current.UserPresets.FirstOrDefault(p => p.Id == id) is not { } preset) return false;
+            SelectPreset(preset);
+            PresetCardsPanel.Children.OfType<Border>().FirstOrDefault(chip => chip.Tag as string == id)?.BringIntoView();
+            return true;
         }
 
         /// <summary>WPF UpdatePresetShareStatusBadge (MainWindow.PresetIO.cs:332).</summary>
@@ -783,7 +797,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>WPF's HandlePresetDrop: validate, import, de-dup the id, add to UserPresets,
         /// keep a provenance copy, save, repaint. Called from MainShellWindow's Window_Drop.</summary>
-        internal void HandlePresetDrop(string filePath)
+        /// <returns>The preset as it was kept, or null when the file was refused.</returns>
+        internal Preset? HandlePresetDrop(string filePath)
         {
             _presetFileService ??= new PresetFileService();
 
@@ -791,7 +806,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 ShowDropZoneStatus($"Invalid: {errorMessage}", isError: true);
                 App.Notifications.Show(Loc.GetF("preset_drop_invalid_fmt", errorMessage), Helpers.NotificationType.Warning);
-                return;
+                return null;
             }
 
             var preset = _presetFileService.ImportPreset(filePath);
@@ -799,7 +814,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 ShowDropZoneStatus("Failed to read preset", isError: true);
                 App.Notifications.Show(Loc.GetF("preset_drop_invalid_fmt", Path.GetFileName(filePath)), Helpers.NotificationType.Warning);
-                return;
+                return null;
             }
 
             var settings = CoreSettings.Current;
@@ -818,6 +833,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ShowDropZoneStatus($"Preset imported: {preset.Name}", isError: false);
             App.Notifications.Show(Loc.GetF("preset_drop_imported_fmt", preset.Name), Helpers.NotificationType.Success);
             Serilog.Log.Information("Preset imported via drag-drop: {Name}", preset.Name);
+            return preset;
         }
 
         private void ShowDropZoneStatus(string message, bool isError)
@@ -1382,7 +1398,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         private void OpenCatalogue() =>
-            (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.BtnCatalogue_Click(this, new global::Avalonia.Interactivity.RoutedEventArgs());
+            (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenCataloguePage(CatalogueKind.Presets);
 
         private readonly object? _startSessionLabel;
 
@@ -1552,16 +1568,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>WPF HandleSessionDrop: validate, import into CustomSessions, repaint.</summary>
-        internal void HandleSessionDrop(string filePath)
+        /// <returns>The session as it was kept, or null when the file was refused.</returns>
+        internal Session? HandleSessionDrop(string filePath)
         {
             if (!new SessionFileService().ValidateSessionFile(filePath, out var errorMessage))
             {
                 ShowDropZoneStatus($"Invalid: {errorMessage}", isError: true);
-                return;
+                return null;
             }
             var lib = SessionLibrary();
             var (success, message, session) = lib.ImportSession(filePath);
-            if (!success) { ShowDropZoneStatus($"Failed: {message}", isError: true); return; }
+            if (!success) { ShowDropZoneStatus($"Failed: {message}", isError: true); return null; }
             if (session != null) OnSessionAdded(lib, session);
             else
             {
@@ -1569,6 +1586,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 ShowDropZoneStatus($"Session loaded: {session?.Name}", isError: false);
             }
             Serilog.Log.Information("Session imported via drag-drop: {Name}", session?.Name);
+            return session;
         }
 
         private void Tab_Drop(object? sender, DragEventArgs e)

@@ -157,18 +157,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ShowTab("studio");
         }
 
-        /// <summary>
-        /// The Catalogue entry on the Library door. WPF opens the web catalogue with
-        /// <c>Process.Start(UseShellExecute)</c>; Avalonia's <c>TopLevel.Launcher</c> is this
-        /// head's equivalent and works on Linux, so this is a port rather than a seam - the same
-        /// swap Views/Dialogs/UpdateFailedDialog and LoginDialog already make.
-        /// </summary>
-        internal async void BtnCatalogue_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        {
-            try { await Platform.ExternalOpener.OpenAsync(this, "https://app.cclabs.app/catalogue"); }
-            catch (Exception ex) { Log.Warning(ex, "Failed to open CCP Catalogue URL"); }
-        }
-
         // =====================================================================================
         //  the Dashboard wall toggles
         // =====================================================================================

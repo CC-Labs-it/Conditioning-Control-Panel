@@ -245,7 +245,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         private void BtnDeeperCatalogue_Click(object? sender, RoutedEventArgs e)
-            => _ = Platform.ExternalOpener.OpenAsync(TopLevel.GetTopLevel(this), MainShellWindow.DeeperCatalogueUrl);
+            => Owner?.OpenCataloguePage(ConditioningControlPanel.Services.CatalogueKind.Enhancements);
         private void BtnDeeperImport_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperImport_Click();
         private void BtnDeeperNewEnhancement_Click(object? sender, RoutedEventArgs e)
             => Owner?.BtnDeeperNewEnhancement_Click(sender, e);

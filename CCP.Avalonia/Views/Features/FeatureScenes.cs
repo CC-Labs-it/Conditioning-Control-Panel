@@ -50,7 +50,7 @@ internal static partial class FeatureScenes
     };
 
     internal static IEnumerable<string> Keys => Looks.Keys;
-    internal static Look For(string key) => Looks[key];
+    internal static Look For(string key) => Looks.TryGetValue(key, out var look) ? look : CatalogueLooks[key];
 
     // ---- tools ------------------------------------------------------------------------------------
 

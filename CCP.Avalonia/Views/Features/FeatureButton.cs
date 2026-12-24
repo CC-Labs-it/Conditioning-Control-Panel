@@ -167,7 +167,7 @@ internal sealed class FeatureScene : Control
 /// <summary>The face shared by the big button and the plain title: scene, sign, name and, for a switch, On or Off.</summary>
 internal sealed class FeatureFace : Panel
 {
-    internal const double FaceHeight = 132, Round = 20;
+    internal const double FaceHeight = 132, ChoiceHeight = 104, Round = 20;
     private static readonly IBrush Quiet = new ImmutableSolidColorBrush(Color.Parse("#A29BBE"));
     private static TextBlock Letters() => new() { FontFamily = new FontFamily(AppFonts.Fredoka), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _title = Letters();
@@ -181,15 +181,17 @@ internal sealed class FeatureFace : Panel
     private readonly FeatureSign _sign;
     private readonly Border _rim;
     private readonly IBrush _hue;
+    private readonly bool _narrow;
     internal FeatureScene Scene { get; }
     internal TextBlock Title => _title;
 
-    internal FeatureFace(string key, bool switches)
+    internal FeatureFace(string key, bool switches, double height = FaceHeight)
     {
         var look = FeatureScenes.For(key);
         var hue = Color.Parse(look.Hue);
         _hue = new ImmutableSolidColorBrush(hue);
-        Height = FaceHeight;
+        Height = height;
+        _narrow = height < FaceHeight;
         Children.Add(Scene = new FeatureScene(key, Round));
         Children.Add(_sign = new FeatureSign(look.Sign));
         _shade.Foreground = new ImmutableSolidColorBrush(Color.Parse("#B0100C22"));
@@ -237,15 +239,18 @@ internal sealed class FeatureFace : Panel
 
     private (double Sign, double Text) Sides(double width) => width < 400 ? (76, 98) : (96, 134);
 
+    /// <summary>What the name may use. Four choices share a row, so there it keeps to the middle and leaves the scene its corner.</summary>
+    private double Room(double width) => Math.Max(60, _narrow ? width * .4 : width - Sides(width).Text - 14);
+
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = double.IsInfinity(availableSize.Width) ? 519 : availableSize.Width;
-        double room = Math.Max(60, width - Sides(width).Text - 14);
+        double room = Room(width);
         // One line while it stays big, then two lines, then smaller.
         void Try(double size, bool wrap) { _title.FontSize = size; _title.Measure(new Size(wrap ? room : double.PositiveInfinity, double.PositiveInfinity)); }
-        double one = 30;
+        double one = _narrow ? 27 : 30;
         Try(one, false);
-        if (_title.DesiredSize.Width > room) one = Math.Floor(30 * room / _title.DesiredSize.Width);
+        if (_title.DesiredSize.Width > room) one = Math.Floor(one * room / _title.DesiredSize.Width);
         if (one >= 21) Try(one, false);
         else for (double size = 25; size >= 14; size--)
         {
@@ -258,7 +263,7 @@ internal sealed class FeatureFace : Panel
         _shade.Measure(new Size(room, double.PositiveInfinity));
         _line.MaxWidth = room - 22;   // the dot and its gap
         _state?.Measure(new Size(room, double.PositiveInfinity));
-        return new Size(width, FaceHeight);
+        return new Size(width, Height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -268,7 +273,7 @@ internal sealed class FeatureFace : Panel
         Scene.Arrange(all);
         _rim.Arrange(all);
         _sign.Arrange(new Rect((text - sign) / 2 + 4, (finalSize.Height - sign) / 2, sign, sign));
-        double room = Math.Max(60, finalSize.Width - text - 14), gap = _state == null ? 0 : 6, state = _state?.DesiredSize.Height ?? 0;
+        double room = Room(finalSize.Width), gap = _state == null ? 0 : 6, state = _state?.DesiredSize.Height ?? 0;
         double y = (finalSize.Height - _title.DesiredSize.Height - gap - state) / 2;
         _title.Arrange(new Rect(text, y, room, _title.DesiredSize.Height));
         _shade.Arrange(new Rect(text + 1, y + 2, room, _title.DesiredSize.Height));
@@ -306,12 +311,25 @@ public sealed class FeatureButton : CheckBox
     private readonly TranslateTransform _down = new();
     private FeatureFace? _face;
     private Border? _lip, _focus;
+    private bool _choice;
 
     /// <summary>The rack key of the feature, set once in the page.</summary>
     public string Feature { get => GetValue(FeatureProperty); set => SetValue(FeatureProperty, value); }
     /// <summary>One live line in the place of On or Off; null brings those back.</summary>
     public static readonly StyledProperty<string?> LineProperty = AvaloniaProperty.Register<FeatureButton, string?>(nameof(Line));
     public string? Line { get => GetValue(LineProperty); set => SetValue(LineProperty, value); }
+    /// <summary>One of several instead of a switch: lower, without On or Off, and a click picks it but never unpicks it.
+    /// The page clears the others. Set once in the page.</summary>
+    public bool Choice
+    {
+        get => _choice;
+        set
+        {
+            _choice = value;
+            Height = (value ? FeatureFace.ChoiceHeight : FeatureFace.FaceHeight) + Lip;
+            AutomationProperties.SetControlTypeOverride(this, value ? global::Avalonia.Automation.Peers.AutomationControlType.RadioButton : null);
+        }
+    }
     internal FeatureScene? Scene => _face?.Scene;
     protected override Type StyleKeyOverride => typeof(FeatureButton);
 
@@ -327,11 +345,17 @@ public sealed class FeatureButton : CheckBox
 
     private Control Build()
     {
-        _face = new FeatureFace(Feature, switches: true) { VerticalAlignment = VerticalAlignment.Top, RenderTransform = _down };
+        _face = new FeatureFace(Feature, !_choice, Height - Lip) { VerticalAlignment = VerticalAlignment.Top, RenderTransform = _down };
         _lip = new Border { CornerRadius = new CornerRadius(FeatureFace.Round), Margin = new Thickness(0, Lip, 0, 0) };
         _focus = new Border { CornerRadius = new CornerRadius(FeatureFace.Round + 1), BorderBrush = Brushes.White, BorderThickness = new Thickness(2.5), IsHitTestVisible = false, IsVisible = false };
         Paint();
         return new Panel { Background = Brushes.Transparent, Children = { _lip, _face, _focus } };
+    }
+
+    protected override void Toggle()
+    {
+        if (_choice) SetCurrentValue(IsCheckedProperty, true);
+        else base.Toggle();
     }
 
     protected override void OnClick()

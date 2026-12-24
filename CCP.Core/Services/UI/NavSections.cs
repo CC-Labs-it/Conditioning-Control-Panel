@@ -13,7 +13,7 @@ namespace ConditioningControlPanel.Services.UI
         Zone,
         /// <summary>Opens its own window (Just Drop).</summary>
         Window,
-        /// <summary>Opens a dialog, a site or a window from the Library (mods, catalogue, phrases, media log).</summary>
+        /// <summary>Opens a dialog or a window from the Library (mods, phrases, media log).</summary>
         Launcher,
     }
 
@@ -129,9 +129,12 @@ namespace ConditioningControlPanel.Services.UI
             new NavSection(Library, "nav_door_library", "assets", new[]
             {
                 T("assets", "tab_assets"),
-                T("folders", "nav_tab_folders"),
+                // Owner, 2026-12-24: the Folders pill only opened this same page, so it is gone. The key still lands on
+                // Assets with the folder picker glowing (Ctrl+K, old favourites, tips, tours, EMI's discovery).
+                T("folders", "nav_tab_folders", hidden: true),
                 L("mods", "yl7_nav_mods"),
-                L("catalogue", "yl7_nav_catalogue"),
+                // A page of the app since 7.5.2 (CatalogueTabView). WPF has no such page: its ShowTab opens the website.
+                T("catalogue", "yl7_nav_catalogue"),
                 L("phrases", "yl7_nav_phrases"),
                 L("medialog", "yl7_nav_medialog"),
             }),

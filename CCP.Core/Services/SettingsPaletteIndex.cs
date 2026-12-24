@@ -570,17 +570,17 @@ namespace ConditioningControlPanel.Services
             Tab("appsettings", "tab_settings", "⚙️", "appsettings", "settings options preferences");
 
             // ---- Library launchers -------------------------------------------------------
-            // Four things the Library opens that are NOT tabs: a dialog, a website, a dialog and a
-            // window. Nav rework (2026-10-06): their rail rows are gone, so these rows open the
+            // Three things the Library opens that are NOT tabs, and the Catalogue, which was one until 7.5.2
+            // and is a page now: its row keeps its old id and names its own tab. Nav rework (2026-10-06): their rail rows are gone, so these rows open the
             // thing itself through MainWindow.OpenLibraryLauncher, the verb the Library strip's
             // pills use. Same rows, same ids, so pinned favourites keep working.
-            void Launcher(string id, string labelKey, string glyph, string aliases) =>
+            void Launcher(string id, string labelKey, string glyph, string aliases, string tab = "assets") =>
                 list.Add(new SettingsPaletteEntry
                 {
                     Id = "launch." + id,
                     LabelKey = labelKey,
                     Glyph = glyph,
-                    TabKey = "assets",
+                    TabKey = tab,
                     LauncherKey = id,
                     ContextKeys = new[] { GroupOpen, "nav_door_library" },
                     Aliases = aliases,
@@ -589,7 +589,7 @@ namespace ConditioningControlPanel.Services
             Launcher("mods", "yl7_nav_mods", "🧩",
                      "mods mod manager install ccpmod creator themes packs");
             Launcher("catalogue", "yl7_nav_catalogue", "🌐",
-                     "catalogue community share browse presets sessions download");
+                     "catalogue community share browse presets sessions mods deeper videos download", tab: "catalogue");
             Launcher("phrases", "yl7_nav_phrases", "💬",
                      "phrase manager text pools mantras subliminals barks lines");
             Launcher("medialog", "yl7_nav_medialog", "🎞️",

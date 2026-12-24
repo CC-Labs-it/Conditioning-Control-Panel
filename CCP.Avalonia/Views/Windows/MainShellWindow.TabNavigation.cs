@@ -103,6 +103,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ["friends"] = "FriendsTab",          ["leash"] = "LeashTab",
             // WPF 7.4.7 MainWindow.Vr.cs RegisterVrTab: the VR page, a hidden Play-section tab (Core NavSections, tier 2).
             ["vr"] = "VrTab",
+            ["catalogue"] = "CatalogueTab",
             // Nav rework zone pills (WPF MainWindow.TabNavigation.cs:521/572/666): places inside a page.
             ["playeyes"] = "PlayTab", ["playsessions"] = "PlayTab", ["folders"] = "AssetsTab", ["ramp"] = "StudioTab",
             // WPF 5681c132a: v2 collapses the room, so these three are pages of their own (MainWindow.CompanionTabs.cs).
@@ -361,11 +362,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         Named<Tabs.AssetsTabView>("AssetsTab")?.SetZoneFocus(null);
                         Named<Tabs.AssetsTabView>("AssetsTab")?.OnTabShown();
                         break;
-                    // WPF :572-581: Library > Folders is a zone of the same page; scroll + focus + glow the chip.
+                    // WPF :572-581: "folders" is a zone of the same page; scroll + focus + glow the chip. It has no pill
+                    // since 2026-12-24, so the Assets pill is lit.
                     case "folders":
                         Named<Tabs.AssetsTabView>("AssetsTab")?.OnTabShown();
                         Named<Tabs.AssetsTabView>("AssetsTab")?.ScrollToZone("folders");
                         break;
+                    case "catalogue": Named<Tabs.CatalogueTabView>("CatalogueTab")?.OnTabShown(); break;
                     // WPF AccountSettingsSection IsVisibleChanged: a login behind another door is never shown stale.
                     case "appsettings": AppSettingsPage?.RefreshSections(); break;
                     // WPF MainWindow.SheListening.cs RefreshSheListeningTab "called on tab show".

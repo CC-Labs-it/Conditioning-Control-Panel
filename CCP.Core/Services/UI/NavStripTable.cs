@@ -77,7 +77,7 @@ namespace ConditioningControlPanel.Services.UI
         /// The pill a tab key lights. A pill key lights itself; the permanent alias "lab" lights
         /// Eyes, where ShowTab lands it (declutter wave 2); pages that live inside a Play zone light
         /// that zone (Graded Intake and Lockdown sit in Sessions, Blink Trainer in Eyes); Haptics and
-        /// Scheduler &amp; Ramp are rows of the Effects Rack and light it. Null when
+        /// Scheduler &amp; Ramp are rows of the Effects Rack and light it; Folders is a place on Assets. Null when
         /// no pill owns the page (Spiral Room).
         /// </summary>
         public static string? ActivePill(string? tab)
@@ -92,6 +92,7 @@ namespace ConditioningControlPanel.Services.UI
                 case "blinktrainer": return "playeyes";
                 case "haptics":
                 case "ramp": return "studio";
+                case "folders": return "assets";
             }
             var section = NavSections.SectionForTab(key);
             return Pills(section).Any(p => p.Key == key) ? key : null;
@@ -101,8 +102,8 @@ namespace ConditioningControlPanel.Services.UI
         public static string? PageLabelKey(string? tab)
         {
             if (string.IsNullOrEmpty(tab)) return null;
-            // "lab" lands on Eyes (declutter wave 2), so it names Eyes, never the Games pill.
-            var key = tab.ToLowerInvariant() == "lab" ? "playeyes" : tab.ToLowerInvariant();
+            // "lab" lands on Eyes (declutter wave 2), so it names Eyes, never the Games pill. Folders is a place on Assets.
+            var key = tab.ToLowerInvariant() switch { "lab" => "playeyes", "folders" => "assets", var own => own };
             foreach (var t in NavSections.AllTabs)
                 if (t.Key == key) return t.LabelKey;
             return null;
@@ -157,6 +158,7 @@ namespace ConditioningControlPanel.Services.UI
         /// <summary>The JSON with one section's last tab set. Unchanged JSON when nothing moved.</summary>
         public static string WithLastTab(string? json, string section, string tab)
         {
+            if (string.Equals(tab, "folders", StringComparison.OrdinalIgnoreCase)) tab = "assets";
             var map = ParseLastTabs(json);
             if (map.TryGetValue(section, out var had) && string.Equals(had, tab, StringComparison.OrdinalIgnoreCase))
                 return json ?? string.Empty;
@@ -173,7 +175,8 @@ namespace ConditioningControlPanel.Services.UI
             if (ParseLastTabs(json).TryGetValue(section, out var tab)
                 && string.Equals(NavSections.SectionForTab(tab), section, StringComparison.OrdinalIgnoreCase)
                 && !NavSections.Redirects.ContainsKey(tab))
-                return tab;
+                // Remembered while Folders was a pill: the Library opens on Assets without the glow.
+                return string.Equals(tab, "folders", StringComparison.OrdinalIgnoreCase) ? "assets" : tab;
             return def;
         }
     }

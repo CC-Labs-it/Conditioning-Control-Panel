@@ -235,7 +235,8 @@ public sealed class SectionTabStripShellTests
                 // Library launchers stay pills that open, not pages.
                 w.ShowTab("assets");
                 Assert.Contains("medialog", strip.PillKeys);
-                Assert.Contains("folders", strip.PillKeys);
+                Assert.Contains("catalogue", strip.PillKeys);
+                Assert.DoesNotContain("folders", strip.PillKeys);   // no pill since 2026-12-24; its key opens Assets
 
                 // Ctrl+K from inside the page, through a control that would otherwise take the key.
                 Assert.False(SettingsPaletteWindow.IsOpen);

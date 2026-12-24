@@ -303,12 +303,12 @@ namespace ConditioningControlPanel.Avalonia.Tours
             ["BtnNavLockdown"] = "lockdown",
             ["BtnNavBlinkTrainer"] = "blinktrainer",
             ["BtnNavRemoteControl"] = "remotecontrol",
-            // Library door. These four entries open DIALOGS rather than tabs (BtnManageMods_Click,
-            // BtnCatalogue_Click, BtnManagePhrases_Click, BtnNavMediaLog_Click), so they have no
+            // Library door. The Catalogue is a page; the other three open DIALOGS rather than tabs
+            // (BtnManageMods_Click, BtnManagePhrases_Click, BtnNavMediaLog_Click), so they have no
             // ShowTab key of their own - "assets" is the Library door's only/default tab and is
             // what resolves the door, exactly as BtnOpenAssetsTop does above.
             ["BtnNavMods"] = "assets",
-            ["BtnNavCatalogue"] = "assets",
+            ["BtnNavCatalogue"] = "catalogue",
             ["BtnNavPhrases"] = "assets",
             ["BtnNavMediaLog"] = "assets",
             ["BtnNavJustDrop"] = "justdrop"

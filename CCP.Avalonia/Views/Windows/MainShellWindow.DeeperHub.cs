@@ -26,9 +26,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     public partial class MainShellWindow
     {
-        /// <summary>WPF BtnDeeperCatalogue_Click (MainWindow.DeeperHub.cs:477).</summary>
-        internal const string DeeperCatalogueUrl = "https://app.cclabs.app/catalogue";
-
         /// <summary>WPF DeeperDeleteGraceMs: the row is gone at once, the file after this.</summary>
         internal static readonly TimeSpan DeeperDeleteGrace = TimeSpan.FromMilliseconds(6000);
         internal static TimeProvider DeeperDeleteTime = TimeProvider.System;
