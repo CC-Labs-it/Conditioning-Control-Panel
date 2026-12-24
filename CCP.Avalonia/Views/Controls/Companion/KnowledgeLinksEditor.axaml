@@ -7,50 +7,38 @@
          the global knowledge base links ("Links it knows"). Hosted by Companion > Links (saves at
          once). The Description DataTriggers become IsVisible on IsNotNullOrEmpty. -->
     <UserControl.Resources>
-        <ControlTheme x:Key="KbButton" TargetType="Button">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Background" Value="#33FFFFFF"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="12,6"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                </ControlTemplate>
-            </Setter>
-            <Style Selector="^:pointerover /template/ Border#Bd"><Setter Property="Background" Value="#55FF69B4"/></Style>
-            <Style Selector="^:pressed /template/ Border#Bd"><Setter Property="Background" Value="#77FF69B4"/></Style>
-        </ControlTheme>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://CCP.Avalonia/Views/Controls/Companion/Pages/CompanionPageTheme.axaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </UserControl.Resources>
     <StackPanel>
-        <Border Background="#1AFFFFFF" CornerRadius="6" Padding="8" Margin="0,0,0,8">
+        <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
+            <Button x:Name="BtnAddKnowledgeLink" Theme="{StaticResource PageButton}" Margin="0,0,10,0"><TextBlock Text="{loc:Str btn_add_link}"/></Button>
+            <Button x:Name="BtnRemoveKnowledgeLink" Theme="{StaticResource PageButton}" Background="Transparent"><TextBlock Text="{loc:Str btn_remove_selected}"/></Button>
+        </WrapPanel>
+        <Border Background="{DynamicResource DarkerBgBrush}" CornerRadius="12" Padding="8">
             <Grid>
-                <ListBox x:Name="LstKnowledgeLinks" MinHeight="120" MaxHeight="320"
+                <ListBox x:Name="LstKnowledgeLinks" MinHeight="72" MaxHeight="420"
                          Background="Transparent" BorderThickness="0"
-                         Foreground="White" FontSize="12" SelectionMode="Single"
+                         Foreground="{DynamicResource TextLightBrush}" FontSize="15" SelectionMode="Single"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="models:KnowledgeBaseLink">
-                            <StackPanel Margin="0,3">
-                                <TextBlock Text="{Binding Title}" Foreground="#FF69B4" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding Url}" Foreground="#909090" FontSize="10.5" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding Description}" Foreground="#B0B0C0" FontSize="11" TextWrapping="Wrap"
+                            <StackPanel Margin="4,7">
+                                <TextBlock Text="{Binding Title}" Foreground="{DynamicResource SectionInkBrush}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Url}" Foreground="{DynamicResource TextMutedBrush}" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Description}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="14" TextWrapping="Wrap"
                                            IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                             </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <TextBlock x:Name="TxtKnowledgeLinksEmpty" Text="{loc:Str companion_page_links_known_empty}"
-                           Foreground="#909090" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="15" VerticalAlignment="Center" HorizontalAlignment="Center"
                            IsHitTestVisible="False"/>
             </Grid>
         </Border>
-        <StackPanel Orientation="Horizontal">
-            <Button x:Name="BtnAddKnowledgeLink" Theme="{StaticResource KbButton}"><TextBlock Text="{loc:Str btn_add_link}"/></Button>
-            <Button x:Name="BtnRemoveKnowledgeLink" Theme="{StaticResource KbButton}" Margin="8,0,0,0"><TextBlock Text="{loc:Str btn_remove_selected}"/></Button>
-        </StackPanel>
     </StackPanel>
 </UserControl>

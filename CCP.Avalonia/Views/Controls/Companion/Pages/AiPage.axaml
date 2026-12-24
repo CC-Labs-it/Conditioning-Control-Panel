@@ -1,33 +1,57 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:companion="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion"
+             xmlns:pages="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion.Pages"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Companion.Pages.AiPage">
-    <!-- PORTED from ConditioningControlPanel/Views/Controls/Companion/Pages/AiPage.xaml (48f587200, 9db154ab6):
-         Companion > AI, the Connection drawer, how often it talks (Behaviour + Triggers, open) and Memory.
-         The hosts adopt the collapsed room's LIVE controls (AiPage.axaml.cs). -->
+    <!-- PORTED from ConditioningControlPanel/Views/Controls/Companion/Pages/AiPage.xaml (48f587200, 9db154ab6),
+         roomy since 24 Dec 2026: which AI answers and whether it works, then Memory, then how often it talks
+         (Behaviour + Triggers). The hosts adopt the collapsed room's LIVE controls (AiPage.axaml.cs). -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://CCP.Avalonia/Views/Controls/Companion/Pages/CompanionPageTheme.axaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <UserControl.Styles>
+        <!-- The diary brings its own card; inside the Memory card it stands without one. -->
+        <Style Selector="ContentControl#MemoryHost companion|MemoryDiaryView > Border">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,10,0,0"/>
+        </Style>
+    </UserControl.Styles>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-        <StackPanel Margin="24,16,24,24" MaxWidth="980" HorizontalAlignment="Stretch">
-            <TextBlock Theme="{StaticResource Type.PageTitle}" Text="{loc:Str label_ai_badge}" Margin="0,0,0,16"/>
-
-            <!-- EngineRoomDrawer carries its own "Connection" header and note. -->
-            <ContentControl x:Name="EngineHost" Focusable="False"/>
-
-            <Border Background="#14FFFFFF" CornerRadius="10" Padding="16" Margin="0,16,0,0">
-                <StackPanel>
-                    <TextBlock Text="{loc:Str companion_page_personality_behaviour}" FontSize="15" FontWeight="SemiBold" Foreground="#FF69B4"/>
-                    <TextBlock Text="{loc:Str companion_page_personality_behaviour_note}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,10"/>
-                    <ContentControl x:Name="BehaviorHost" Focusable="False" Margin="0,0,0,12"/>
-                    <ContentControl x:Name="TriggersHost" Focusable="False"/>
+        <StackPanel Margin="24,16,24,24" MaxWidth="1240" HorizontalAlignment="Stretch">
+            <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,18">
+                <pages:PageSign Sign="door.companion" Margin="0,0,16,0"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Theme="{StaticResource Type.PageTitle}" Text="{loc:Str label_ai_badge}"/>
+                    <TextBlock Theme="{StaticResource Type.PageSubtitle}" Text="{loc:Str comp3_ai_intro}" FontSize="15" TextWrapping="Wrap" Margin="0,3,0,0"/>
                 </StackPanel>
-            </Border>
+            </Grid>
+            <!-- EngineRoomDrawer carries its own "Connection" header and note. -->
+            <ContentControl x:Name="EngineHost" Focusable="False" Margin="0,-16,0,16"/>
 
-            <Border Background="#14FFFFFF" CornerRadius="10" Padding="16" Margin="0,16,0,0">
+            <Border Theme="{StaticResource PageCard}">
                 <StackPanel>
-                    <TextBlock Text="{loc:Str companion_v2_memory}" FontSize="15" FontWeight="SemiBold" Foreground="#FF69B4"/>
-                    <TextBlock Text="{loc:Str companion_v2_memory_note}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,10"/>
+                    <TextBlock Text="{loc:Str companion_v2_memory}" Theme="{StaticResource PageHeading}"/>
+                    <TextBlock Text="{loc:Str companion_v2_memory_note}" Theme="{StaticResource PageNote}"/>
                     <ContentControl x:Name="NameHost" Focusable="False"/>
                     <ContentControl x:Name="RecapHost" Focusable="False"/>
                     <ContentControl x:Name="MemoryHost" Focusable="False"/>
+                </StackPanel>
+            </Border>
+
+            <Border Theme="{StaticResource PageCard}">
+                <StackPanel>
+                    <TextBlock Text="{loc:Str companion_page_personality_behaviour}" Theme="{StaticResource PageHeading}"/>
+                    <TextBlock Text="{loc:Str companion_page_personality_behaviour_note}" Theme="{StaticResource PageNote}"/>
+                    <ContentControl x:Name="BehaviorHost" Focusable="False" Margin="0,0,0,16"/>
+                    <ContentControl x:Name="TriggersHost" Focusable="False"/>
                 </StackPanel>
             </Border>
         </StackPanel>

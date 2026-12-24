@@ -66,6 +66,72 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             };
         }
 
+        private bool _roomy;
+        private string _looksShown = "";
+
+        /// <summary>
+        /// The Personality page's face (owner 2026-12-24): no card of its own, a large portrait and every look as a
+        /// picture card, the picked one lit. The cards press <c>CmbAvatar</c>, which stays the one door to the tube;
+        /// the personality is picked in the page's next card, so its box stands down here.
+        /// </summary>
+        public bool Roomy
+        {
+            get => _roomy;
+            set
+            {
+                if (_roomy == value || !value) return;
+                _roomy = true;
+                CardFrame.Background = null;
+                CardFrame.BorderThickness = CardFrame.Padding = default;
+                (PortraitFrame.Width, PortraitFrame.Height) = (190, 236);
+                PortraitFrame.Margin = new global::Avalonia.Thickness(0, 0, 26, 0);
+                TxtLiveName.FontFamily = global::ConditioningControlPanel.Avalonia.Controls.Rows.RowFonts.Fredoka;
+                TxtLiveName.FontSize = 28;
+                AvatarPick.IsVisible = LblPersonality.IsVisible = CmbPersonality.IsVisible = false;
+                PickRow.ColumnDefinitions = new ColumnDefinitions("*");
+                foreach (var link in new[] { BtnMorePersonality, BtnTurnOn, BtnTubeFit, BtnPerkChange }) link.FontSize = 15;
+                TxtAvatarHint.FontSize = TxtPerk.FontSize = 15;
+                Refresh();
+            }
+        }
+
+        /// <summary>One picture card per look the tube can wear. Rebuilt only when the looks change, so a pick keeps its focus.</summary>
+        private void FillLookCards(int set)
+        {
+            LookPanel.IsVisible = _roomy && CmbAvatar.IsEnabled && CmbAvatar.Items.Count > 1;
+            if (!LookPanel.IsVisible) return;
+            var items = CmbAvatar.Items.OfType<ComboBoxItem>().ToArray();
+            var key = CoreMods.ActiveModId + "|" + CoreSettings.Current.AvatarGeneration + "|" + string.Join(",", items.Select(i => $"{i.Tag}{i.Content}"));
+            if (key != _looksShown)
+            {
+                _looksShown = key;
+                LookCards.Children.Clear();
+                foreach (var item in items)
+                {
+                    int pick = (int)item.Tag!;
+                    var card = new RadioButton
+                    {
+                        Theme = (global::Avalonia.Styling.ControlTheme)this.FindResource("LookCard")!,
+                        GroupName = "CompanionLook",
+                        Tag = item.Content as string,
+                        DataContext = pick,
+                        Content = new Image { Source = LookPicture(pick), Stretch = Stretch.Uniform },
+                    };
+                    global::Avalonia.Automation.AutomationProperties.SetName(card, item.Content as string);
+                    card.Click += (_, _) =>
+                    {
+                        CmbAvatar.SelectedItem = CmbAvatar.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag is int t && t == pick);
+                        Refresh();   // a refused switch puts the light back on the look the tube really wears
+                    };
+                    LookCards.Children.Add(card);
+                }
+            }
+            foreach (var card in LookCards.Children.OfType<RadioButton>()) card.IsChecked = card.DataContext is int look && look == set;
+        }
+
+        private static IImage? LookPicture(int set) => EmoteStill(CoreMods.ActiveModId, set, CoreMods.ActiveModPackage?.InstalledPath)
+            ?? ModArt.TryLoad(set == 1 ? "avatar_pose1.png" : $"avatar{set}_pose1.png", 240);
+
         /// <summary>The shell that owns the gates: this card's window, or the window that owns it
         /// (the Customise dialog is owned by the shell), else the app's main window.</summary>
         internal MainShellWindow? Shell
@@ -266,8 +332,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 else if (threeD) ShowHint(Loc.Get("modmgr_avatar_3d_hint"));
                 else TxtAvatarHint.IsVisible = false;
             }
-            ShowPortrait(EmoteStill(CoreMods.ActiveModId, set, CoreMods.ActiveModPackage?.InstalledPath)
-                ?? ModArt.TryLoad(set == 1 ? "avatar_pose1.png" : $"avatar{set}_pose1.png", 240));
+            FillLookCards(set);
+            ShowPortrait(LookPicture(set));
         }
 
         private void ShowHint(string text)
@@ -369,6 +435,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             };
             if (this.TryFindResource("Type.Body", out var theme) && theme is global::Avalonia.Styling.ControlTheme t)
                 line.Theme = t;
+            if (_roomy) line.FontSize = 16;
             return line;
         }
 

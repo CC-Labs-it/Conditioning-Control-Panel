@@ -26,17 +26,48 @@
                 <Setter Property="TextDecorations" Value="Underline"/>
             </Style>
         </ControlTheme>
+
+        <!-- One look on the Personality page (24 Dec 2026): its picture and name; the picked one is lit and ticked. -->
+        <ControlTheme x:Key="LookCard" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,14,14"/>
+            <Setter Property="Width" Value="148"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Bd" Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource GlassBorderBrush}"
+                            BorderThickness="3" CornerRadius="14">
+                        <Grid RowDefinitions="Auto,Auto">
+                            <ContentPresenter Name="PART_ContentPresenter" Height="150" Margin="8,8,8,2" Content="{TemplateBinding Content}"/>
+                            <TextBlock Grid.Row="1" x:Name="LookName" Text="{TemplateBinding Tag}" FontSize="15" FontWeight="SemiBold" TextAlignment="Center"
+                                       TextWrapping="Wrap" Margin="8,2,8,10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <Border x:Name="Tick" IsVisible="False" Width="28" Height="28" CornerRadius="14" Margin="6" Background="{DynamicResource PinkBrush}"
+                                    HorizontalAlignment="Right" VerticalAlignment="Top">
+                                <fx:IconGlyph Kind="Checkmark" Size="16" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#Bd"><Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/></Style>
+            <Style Selector="^:focus-visible /template/ Border#Bd"><Setter Property="BorderBrush" Value="{DynamicResource TextLightBrush}"/></Style>
+            <Style Selector="^:checked /template/ Border#Bd">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+            </Style>
+            <Style Selector="^:checked /template/ TextBlock#LookName"><Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/></Style>
+            <Style Selector="^:checked /template/ Border#Tick"><Setter Property="IsVisible" Value="True"/></Style>
+        </ControlTheme>
     </UserControl.Resources>
 
     <!-- THE one place that picks the companion's avatar and personality (see the WPF header).
          LIVE (Refresh) edits the companion of the mod in use; PREVIEW (ShowPreview) describes
          another mod's companion, read-only, without activating that mod. -->
-    <Border Background="{DynamicResource ElevatedSurfaceBrush}" BorderBrush="{DynamicResource SectionOutlineBrush}"
+    <Border x:Name="CardFrame" Background="{DynamicResource ElevatedSurfaceBrush}" BorderBrush="{DynamicResource SectionOutlineBrush}"
             BorderThickness="1" CornerRadius="12" Padding="16">
         <Grid ColumnDefinitions="Auto,*">
 
             <!-- portrait -->
-            <Border Grid.Column="0" Width="120" Height="150" CornerRadius="10" Margin="0,0,18,0" VerticalAlignment="Top"
+            <Border x:Name="PortraitFrame" Grid.Column="0" Width="120" Height="150" CornerRadius="10" Margin="0,0,18,0" VerticalAlignment="Top"
                     Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource PanelAccentBrush}"
                     BorderThickness="1" ClipToBounds="True">
                 <Grid>
@@ -52,14 +83,18 @@
             <!-- LIVE: pick look and personality -->
             <StackPanel x:Name="LivePanel">
                 <TextBlock x:Name="TxtLiveName" Theme="{StaticResource Type.CardTitle}" Margin="0,0,0,8"/>
-                <Grid ColumnDefinitions="*,12,*">
-                    <StackPanel Grid.Column="0">
+                <StackPanel x:Name="LookPanel" IsVisible="False">
+                    <TextBlock Text="{loc:Str comp3_look}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource SectionInkBrush}" Margin="0,0,0,8"/>
+                    <WrapPanel x:Name="LookCards" Orientation="Horizontal"/>
+                </StackPanel>
+                <Grid x:Name="PickRow" ColumnDefinitions="*,12,*">
+                    <StackPanel x:Name="AvatarPick" Grid.Column="0">
                         <rows:RowLabel Text="{loc:Str modmgr_label_look}" Emblem="Colour" Margin="0,0,0,3"/>
                         <ComboBox x:Name="CmbAvatar" Theme="{DynamicResource RowComboBoxStyle}" HorizontalAlignment="Stretch"
                                   Foreground="{DynamicResource TextLightBrush}" MinHeight="30"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
-                        <rows:RowLabel Text="{loc:Str modmgr_label_personality}" Emblem="Persona" Margin="0,0,0,3"/>
+                        <rows:RowLabel x:Name="LblPersonality" Text="{loc:Str modmgr_label_personality}" Emblem="Persona" Margin="0,0,0,3"/>
                         <ComboBox x:Name="CmbPersonality" Theme="{DynamicResource RowComboBoxStyle}" HorizontalAlignment="Stretch"
                                   Foreground="{DynamicResource TextLightBrush}" MinHeight="30"/>
                         <!-- The deeper personality editor, right under the choice it refines. -->

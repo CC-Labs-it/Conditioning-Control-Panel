@@ -1,30 +1,43 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              xmlns:companion="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion"
+             xmlns:pages="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion.Pages"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Companion.Pages.LinksPage">
     <!-- PORTED from ConditioningControlPanel/Views/Controls/Companion/Pages/LinksPage.xaml (5681c132a):
          Companion > Links, the mod's video pool (the room's live WorkshopLibraryCell). The wheel relay
          (f3a00a9dc) is not needed: Avalonia chains an unusable wheel notch to the page by itself.
-         The second card, "Links the companion knows", is KnowledgeLinksEditor with SaveImmediately
-         (companion-v2-pages-c). -->
+         The other card, "Links the companion knows", is KnowledgeLinksEditor with SaveImmediately
+         (companion-v2-pages-c). Roomy since 24 Dec 2026. -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://CCP.Avalonia/Views/Controls/Companion/Pages/CompanionPageTheme.axaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-        <StackPanel Margin="24,16,24,24" MaxWidth="980" HorizontalAlignment="Stretch">
-            <TextBlock Theme="{StaticResource Type.PageTitle}" Text="{loc:Str nav_tab_companionlinks}"/>
-            <TextBlock Theme="{StaticResource Type.PageSubtitle}" Text="{loc:Str companion_page_links_intro}" TextWrapping="Wrap" Margin="0,4,0,16"/>
-
-            <Border Background="#14FFFFFF" CornerRadius="10" Padding="16" Margin="0,0,0,16">
+        <StackPanel Margin="24,16,24,24" MaxWidth="1240" HorizontalAlignment="Stretch">
+            <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,18">
+                <pages:PageSign Sign="door.library" Margin="0,0,16,0"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Theme="{StaticResource Type.PageTitle}" Text="{loc:Str nav_tab_companionlinks}"/>
+                    <TextBlock Theme="{StaticResource Type.PageSubtitle}" Text="{loc:Str companion_page_links_intro}" FontSize="15" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                </StackPanel>
+            </Grid>
+            <Border Theme="{StaticResource PageCard}">
                 <StackPanel>
-                    <TextBlock Text="{loc:Str companion_page_links_videos}" FontSize="15" FontWeight="SemiBold" Foreground="#FF69B4"/>
-                    <TextBlock x:Name="TxtVideosNote" Text="{loc:Str companion_page_links_videos_note}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,10"/>
+                    <TextBlock Text="{loc:Str companion_page_links_videos}" Theme="{StaticResource PageHeading}"/>
+                    <TextBlock x:Name="TxtVideosNote" Text="{loc:Str companion_page_links_videos_note}" Theme="{StaticResource PageNote}"/>
                     <ContentControl x:Name="VideosHost" Focusable="False"/>
                 </StackPanel>
             </Border>
 
-            <Border Background="#14FFFFFF" CornerRadius="10" Padding="16">
+            <Border Theme="{StaticResource PageCard}">
                 <StackPanel>
-                    <TextBlock x:Name="TxtKnownTitle" Text="{loc:Str companion_page_links_known}" FontSize="15" FontWeight="SemiBold" Foreground="#FF69B4"/>
-                    <TextBlock x:Name="TxtKnownNote" Text="{loc:Str companion_page_links_known_note}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,10"/>
+                    <TextBlock x:Name="TxtKnownTitle" Text="{loc:Str companion_page_links_known}" Theme="{StaticResource PageHeading}"/>
+                    <TextBlock x:Name="TxtKnownNote" Text="{loc:Str companion_page_links_known_note}" Theme="{StaticResource PageNote}"/>
                     <companion:KnowledgeLinksEditor x:Name="KnowledgeLinks" SaveImmediately="True"/>
                 </StackPanel>
             </Border>

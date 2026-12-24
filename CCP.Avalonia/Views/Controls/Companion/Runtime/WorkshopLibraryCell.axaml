@@ -33,7 +33,7 @@
         <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
             <TextBlock Text="{Binding LocLabelCurrentMode}" Theme="{StaticResource CmpCellHintStyle}" VerticalAlignment="Center"/>
             <TextBlock x:Name="TxtHypnotubeModeLabel"
-                       FontSize="10" FontWeight="Bold" Foreground="{DynamicResource PinkBrush}"
+                       FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PinkBrush}"
                        VerticalAlignment="Center" Margin="3,0,0,0"/>
             <Button x:Name="HelpBtnVideoLinks" Theme="{StaticResource HelpButtonStyle}"
                     VerticalAlignment="Center" Margin="6,0,0,0" Tag="HypnotubeLinks"/>
@@ -42,11 +42,11 @@
         <TextBlock Text="{Binding LocLabelVideoLinksPoolDesc}" Theme="{StaticResource CmpCellHintStyle}" Margin="0,0,0,5"/>
 
         <Border CornerRadius="7" Padding="6" MinHeight="52" MaxHeight="200" Margin="0,0,0,6"
-                BorderBrush="#22808080" BorderThickness="1" Background="#FF14121F">
+                BorderBrush="#22808080" BorderThickness="1" Background="{DynamicResource DarkerBgBrush}">
             <ScrollViewer x:Name="LinkPoolScroll" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="VideoLinkPoolPanel" Grid.IsSharedSizeScope="True">
                     <TextBlock x:Name="TxtNoVideoLinks" Text="{Binding LocLabelNoVideoLinksYet}"
-                               Foreground="#505050" FontSize="10.5" FontStyle="Italic"
+                               Foreground="{DynamicResource TextSecondaryBrush}" FontSize="13.5" FontStyle="Italic"
                                HorizontalAlignment="Center" Margin="0,12,0,12"/>
                 </StackPanel>
             </ScrollViewer>

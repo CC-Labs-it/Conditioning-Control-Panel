@@ -2,34 +2,48 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:companion="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion"
+             xmlns:pages="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion.Pages"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Companion.Pages.PermissionsPage">
     <!-- PORTED from ConditioningControlPanel/Views/Controls/Companion/Pages/PermissionsPage.xaml (5681c132a):
          the one list of what the AI may do (the room's live AiPermissionsGrid). Takeover keeps its own
-         effect list and points here; this page points back to it. The inline Hyperlink is a Button
-         in an InlineUIContainer (Avalonia has no inline Hyperlink), keyboard-reachable (P17). -->
+         effect list and points here; this page points back to it. Roomy since 24 Dec 2026. -->
     <UserControl.Resources>
-        <ControlTheme x:Key="InlineLink" TargetType="Button">
-            <Setter Property="Foreground" Value="#FF69B4"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <ControlTemplate TargetType="Button">
-                    <ContentPresenter Content="{TemplateBinding Content}" Background="Transparent"/>
-                </ControlTemplate>
-            </Setter>
-        </ControlTheme>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://CCP.Avalonia/Views/Controls/Companion/Pages/CompanionPageTheme.axaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel Margin="24,16,24,24" MaxWidth="1240" HorizontalAlignment="Stretch">
-            <TextBlock Theme="{StaticResource Type.PageTitle}" Text="{loc:Str nav_tab_permissions}"/>
-            <TextBlock Theme="{StaticResource Type.PageSubtitle}" Text="{loc:Str companion_page_permissions_intro}" TextWrapping="Wrap" Margin="0,4,0,16"/>
+            <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,18">
+                <pages:PageSign Sign="lock" Margin="0,0,16,0"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Theme="{StaticResource Type.PageTitle}" Text="{loc:Str nav_tab_permissions}"/>
+                    <TextBlock Theme="{StaticResource Type.PageSubtitle}" Text="{loc:Str companion_page_permissions_intro}" FontSize="15" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                </StackPanel>
+            </Grid>
             <ContentControl x:Name="PermissionsHost" Focusable="False"/>
             <!-- WPF PermissionsPage.xaml (#4078): the companion's offers keep a reachable off switch. -->
-            <CheckBox x:Name="ChkAsks" Click="ChkAsks_Click" Margin="0,14,0,0" Foreground="{DynamicResource TextLightBrush}" ToolTip.Tip="{loc:Str companion_asks_toggle_hint}">
-                <rows:RowLabel Text="{loc:Str companion_asks_toggle}" Emblem="Bell" IsOn="{Binding #ChkAsks.IsChecked}"/>
-            </CheckBox>
-            <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,14,0,0">
-                <Run Text="{loc:Str companion_page_permissions_takeover}"/><InlineUIContainer BaselineAlignment="TextBottom"><Button x:Name="LinkOpenTakeover" Theme="{StaticResource InlineLink}" Click="OpenTakeover_Click"><TextBlock FontSize="12" Text="{loc:Str companion_page_open_takeover}"/></Button></InlineUIContainer>
-            </TextBlock>
+            <Border Theme="{StaticResource PageCard}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Margin="0,0,16,0">
+                        <rows:RowLabel Text="{loc:Str companion_asks_toggle}" Emblem="Bell" IsOn="{Binding #ChkAsks.IsChecked}" HorizontalAlignment="Left"/>
+                        <TextBlock Text="{loc:Str companion_asks_toggle_hint}" Theme="{StaticResource PageHint}"/>
+                    </StackPanel>
+                    <CheckBox x:Name="ChkAsks" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" Click="ChkAsks_Click" VerticalAlignment="Center"
+                              AutomationProperties.Name="{loc:Str companion_asks_toggle}" ToolTip.Tip="{loc:Str companion_asks_toggle_hint}"/>
+                </Grid>
+            </Border>
+            <Border Theme="{StaticResource PageQuietCard}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{loc:Str companion_page_permissions_takeover}" Theme="{StaticResource PageNote}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                    <Button x:Name="LinkOpenTakeover" Grid.Column="1" Theme="{StaticResource PageButton}" Click="OpenTakeover_Click">
+                        <TextBlock Text="{loc:Str companion_page_open_takeover}"/>
+                    </Button>
+                </Grid>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -281,7 +281,7 @@
     </ControlTheme>
 
     <ControlTheme x:Key="CmpSectionHintStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontSize" Value="14"/>
         <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="Margin" Value="9,1,0,0"/>
@@ -289,21 +289,21 @@
     </ControlTheme>
 
     <ControlTheme x:Key="CmpBodyTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontSize" Value="15"/>
         <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
-        <Setter Property="LineHeight" Value="18"/>
+        <Setter Property="LineHeight" Value="21"/>
     </ControlTheme>
 
     <ControlTheme x:Key="CmpDimTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="11"/>
-        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
     </ControlTheme>
 
     <ControlTheme x:Key="CmpFaintTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="10.5"/>
-        <Setter Property="Foreground" Value="{StaticResource CmpFaintBrush}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
     </ControlTheme>
 
@@ -320,10 +320,10 @@
     <ControlTheme x:Key="CmpLinkButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="Foreground" Value="{StaticResource CmpMutedBrush}"/>
-        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="FontSize" Value="14.5"/>
         <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="Padding" Value="0,2,10,2"/>
+        <Setter Property="Padding" Value="0,4,16,4"/>
         <Setter Property="HorizontalAlignment" Value="Left"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="Button">
@@ -365,17 +365,17 @@
 
     <!-- ============================ 5. cards ============================ -->
     <ControlTheme x:Key="CmpCardStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource CmpCardBrush}"/>
-        <Setter Property="BorderBrush" Value="{StaticResource CmpCardBorderBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="{StaticResource CmpRadiusCard}"/>
-        <Setter Property="Padding" Value="{StaticResource CmpCardPadding}"/>
+        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="Padding" Value="22,18,22,20"/>
         <Setter Property="Margin" Value="{StaticResource CmpCardMargin}"/>
     </ControlTheme>
 
     <!-- .card.violet - the personality / awareness cards -->
     <ControlTheme x:Key="CmpVioletCardStyle" TargetType="Border" BasedOn="{StaticResource CmpCardStyle}">
-        <Setter Property="BorderBrush" Value="{StaticResource CmpVioletCardBorderBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/>
     </ControlTheme>
 
     <!-- inset panel inside a card (knows-strip, spice row, workshop cell) -->
@@ -487,8 +487,8 @@
 
     <!-- small gradient pill version of the CTA (veil chip, "Start~", mod chip when clickable) -->
     <ControlTheme x:Key="CmpCtaPillStyle" TargetType="Button" BasedOn="{StaticResource CmpCtaButtonStyle}">
-        <Setter Property="FontSize" Value="11"/>
-        <Setter Property="Padding" Value="16,6,16,6"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Padding" Value="22,10,22,10"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="Button">
                 <Border x:Name="Bd" Background="{StaticResource CmpPinkPurpleBrush}"
@@ -596,7 +596,7 @@
         <Setter Property="Margin" Value="0,3,6,3"/>
     </ControlTheme>
     <ControlTheme x:Key="CmpTraitChipTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="10"/>
+        <Setter Property="FontSize" Value="14"/>
         <Setter Property="FontWeight" Value="Bold"/>
         <Setter Property="Foreground" Value="#FFD6C4F5"/>
     </ControlTheme>
@@ -619,16 +619,16 @@
     <!-- .f-chip / .preset - the toggle chips (kind filter row, preset row). -->
     <ControlTheme x:Key="CmpToggleChipStyle" TargetType="ToggleButton">
         <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="FontSize" Value="10.5"/>
+        <Setter Property="FontSize" Value="15"/>
         <Setter Property="FontWeight" Value="Bold"/>
-        <Setter Property="Foreground" Value="{StaticResource CmpMutedBrush}"/>
-        <Setter Property="Padding" Value="12,4,12,4"/>
-        <Setter Property="Margin" Value="0,3,6,3"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="Padding" Value="18,9,18,9"/>
+        <Setter Property="Margin" Value="0,5,10,5"/>
         <!-- German-safe: chips never crush below this, and long words trim rather than clip. -->
         <Setter Property="MinWidth" Value="44"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="ToggleButton">
-                <Border x:Name="Bd" Background="#08FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1"
+                <Border x:Name="Bd" Background="#08FFFFFF" BorderBrush="#1FFFFFFF" BorderThickness="1.5"
                         cmp:CompanionCapsule.IsCapsule="True" Padding="{TemplateBinding Padding}">
                     <ContentPresenter Name="PART_ContentPresenter"
                                       Content="{TemplateBinding Content}"
@@ -640,7 +640,7 @@
         <Style Selector="^:pointerover">
             <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
             <Style Selector="^ /template/ Border#Bd">
-                <Setter Property="BorderBrush" Value="{StaticResource CmpPinkBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
             </Style>
         </Style>
         <!-- checked = fill + pink hairline + bright text. No Effect: a chip row lives inside
@@ -648,8 +648,8 @@
         <Style Selector="^:checked">
             <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
             <Style Selector="^ /template/ Border#Bd">
-                <Setter Property="Background" Value="#2BFF69B4"/>
-                <Setter Property="BorderBrush" Value="{StaticResource CmpPinkBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
             </Style>
         </Style>
     </ControlTheme>
@@ -1050,10 +1050,10 @@
     <!-- danger: "Forget everything...". Subtle by design - destructive, not decorative. -->
     <ControlTheme x:Key="CmpDangerButtonStyle" TargetType="Button">
         <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontSize" Value="14.5"/>
         <Setter Property="FontWeight" Value="Bold"/>
         <Setter Property="Foreground" Value="#FFFF9CB0"/>
-        <Setter Property="Padding" Value="14,6,14,6"/>
+        <Setter Property="Padding" Value="18,9,18,9"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="Button">
                 <Border x:Name="Bd" Background="Transparent" BorderBrush="#59FF5C7A" BorderThickness="1"
@@ -1130,12 +1130,12 @@
         <Setter Property="HorizontalAlignment" Value="Left"/>
     </ControlTheme>
     <ControlTheme x:Key="CmpEngineSegmentStyle" TargetType="RadioButton" BasedOn="{StaticResource CmpSegmentStyle}">
-        <Setter Property="FontSize" Value="11.5"/>
-        <Setter Property="Padding" Value="16,7,16,7"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Padding" Value="20,11,20,11"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="RadioButton">
                 <Border x:Name="Bd" Background="{StaticResource CmpRoom2Brush}" Padding="{TemplateBinding Padding}"
-                        BorderThickness="1" BorderBrush="Transparent">
+                        BorderThickness="1.5" BorderBrush="Transparent" CornerRadius="8">
                     <ContentPresenter Name="PART_ContentPresenter"
                                       Content="{TemplateBinding Content}"
                                       ContentTemplate="{TemplateBinding ContentTemplate}"
@@ -1147,11 +1147,11 @@
             <Setter Property="Foreground" Value="{StaticResource CmpTextBrush}"/>
         </Style>
         <Style Selector="^:checked /template/ Border#Bd">
-            <Setter Property="Background" Value="#FF2A1A3A"/>
-            <Setter Property="BorderBrush" Value="#66FF69B4"/>
+            <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
         </Style>
         <Style Selector="^:checked">
-            <Setter Property="Foreground" Value="#FFFF9CCE"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
         </Style>
     </ControlTheme>
 
@@ -1251,8 +1251,8 @@
         <Setter Property="BorderBrush" Value="{StaticResource CmpWorkshopBorderBrush}"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="Expander">
-                <Border Background="#D916162B" BorderBrush="{TemplateBinding BorderBrush}"
-                        BorderThickness="1" CornerRadius="12">
+                <Border Background="{DynamicResource ElevatedSurfaceBrush}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="1" CornerRadius="16">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -1265,7 +1265,7 @@
                         <Border x:Name="BodyHost" Grid.Row="1"
                                 IsVisible="{TemplateBinding IsExpanded}"
                                 BorderBrush="{StaticResource CmpHairlineSoftBrush}" BorderThickness="0,1,0,0"
-                                Padding="20,4,20,18">
+                                Padding="22,14,22,20">
                             <ContentPresenter x:Name="PART_ContentPresenter"
                                               Content="{TemplateBinding Content}"
                                               ContentTemplate="{TemplateBinding ContentTemplate}"/>
@@ -1277,19 +1277,20 @@
     </ControlTheme>
     <!-- the Engine Room is a shade grayer still than the Workshop (mockup: .drawer.engine) -->
     <ControlTheme x:Key="CmpEngineDrawerStyle" TargetType="Expander" BasedOn="{StaticResource CmpDrawerStyle}">
-        <Setter Property="BorderBrush" Value="{StaticResource CmpDrawerBorderBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/>
     </ControlTheme>
 
     <ControlTheme x:Key="CmpDrawerHeaderTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="12"/>
-        <Setter Property="FontWeight" Value="Bold"/>
-        <Setter Property="Foreground" Value="#FFA9A3C4"/>
+        <Setter Property="FontFamily" Value="Fredoka, Segoe UI"/>
+        <Setter Property="FontSize" Value="21"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource SectionInkBrush}"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
     </ControlTheme>
     <ControlTheme x:Key="CmpDrawerNoteStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="10.5"/>
-        <Setter Property="FontStyle" Value="Italic"/>
-        <Setter Property="Foreground" Value="{StaticResource CmpFaintBrush}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontStyle" Value="Normal"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
         <Setter Property="Margin" Value="0,8,0,12"/>
     </ControlTheme>
@@ -1297,11 +1298,11 @@
     <!-- .gbtn - the Engine Room's plain gray button -->
     <ControlTheme x:Key="CmpGrayButtonStyle" TargetType="Button">
         <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontSize" Value="15"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="#FFCFC9E4"/>
-        <Setter Property="Padding" Value="14,7,14,7"/>
-        <Setter Property="Margin" Value="0,0,8,8"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+        <Setter Property="Padding" Value="18,10,18,10"/>
+        <Setter Property="Margin" Value="0,0,10,8"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="Button">
                 <Border x:Name="Bd" Background="{StaticResource CmpSurfaceBrush}" BorderBrush="#26FFFFFF"
@@ -1322,19 +1323,19 @@
     </ControlTheme>
 
     <ControlTheme x:Key="CmpFieldLabelStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="10"/>
-        <Setter Property="Foreground" Value="{StaticResource CmpFaintBrush}"/>
-        <Setter Property="Margin" Value="0,0,0,3"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="Margin" Value="0,0,0,5"/>
     </ControlTheme>
     <!-- The BYO API-key field. WPF uses PasswordBox; Avalonia's TextBox has PasswordChar. -->
     <ControlTheme x:Key="CmpFieldPasswordStyle" TargetType="TextBox">
         <Setter Property="Background" Value="{StaticResource CmpSurfaceBrush}"/>
-        <Setter Property="Foreground" Value="#FFCFC9E4"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
         <Setter Property="CaretBrush" Value="#FFCFC9E4"/>
         <Setter Property="BorderBrush" Value="#1CFFFFFF"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="FontSize" Value="12"/>
-        <Setter Property="Padding" Value="10,7,10,7"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Padding" Value="12,10,12,10"/>
         <Setter Property="PasswordChar" Value="●"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="TextBox">
@@ -1362,12 +1363,12 @@
 
     <ControlTheme x:Key="CmpFieldBoxStyle" TargetType="TextBox">
         <Setter Property="Background" Value="{StaticResource CmpSurfaceBrush}"/>
-        <Setter Property="Foreground" Value="#FFCFC9E4"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
         <Setter Property="CaretBrush" Value="#FFCFC9E4"/>
         <Setter Property="BorderBrush" Value="#1CFFFFFF"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="FontSize" Value="12"/>
-        <Setter Property="Padding" Value="10,7,10,7"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Padding" Value="12,10,12,10"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="TextBox">
                 <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"

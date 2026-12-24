@@ -28,6 +28,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Pages
             // WPF PersonalityPage.xaml.cs:28-37: retain one picker and refresh on re-entry.
             _picker ??= new CompanionPickerCard
             {
+                Roomy = true,
                 MorePersonalityOptions = async owner =>
                 {
                     await Dialogs.PersonalityStudio.ShowAsync(owner);

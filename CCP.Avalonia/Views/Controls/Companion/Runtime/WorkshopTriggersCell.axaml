@@ -70,14 +70,14 @@
 
         <Button x:Name="BtnManagePhrases" Theme="{StaticResource CmpCellButtonStyle}" Margin="0,0,0,6">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                <TextBlock Text="{Binding LocManagePhrases}" Foreground="#FFD8D2EA" FontSize="11"/>
+                <TextBlock Text="{Binding LocManagePhrases}" Foreground="{DynamicResource TextLightBrush}" FontSize="14"/>
                 <TextBlock x:Name="TxtPhraseCount" Text="{Binding LocPhraseCount}"
-                           Foreground="{DynamicResource PinkBrush}" FontWeight="SemiBold" FontSize="11" Margin="4,0,0,0"/>
+                           Foreground="{DynamicResource PinkBrush}" FontWeight="SemiBold" FontSize="14" Margin="4,0,0,0"/>
             </StackPanel>
         </Button>
 
         <!-- WPF ComboBox stretches by default; Avalonia's defaults to Left (a 45px chevron stub). -->
-        <ComboBox x:Name="CmbPhrasePresets" FontSize="11" Margin="0,0,0,5" HorizontalAlignment="Stretch"
+        <ComboBox x:Name="CmbPhrasePresets" FontSize="14" Margin="0,0,0,5" HorizontalAlignment="Stretch"
                   Theme="{DynamicResource DarkComboBoxStyle}"
                   DisplayMemberBinding="{ReflectionBinding DisplayText}"
                   SelectedValueBinding="{ReflectionBinding Id}"/>
