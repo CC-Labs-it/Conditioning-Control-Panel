@@ -60,6 +60,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             // Declutter wave 1: the count badge slot (hidden while the provider says nothing).
             public Border? CountPlate;
             public TextBlock? Count;
+            /// <summary>The big door's neon sign, in place of the glyph.</summary>
+            public Features.NeonChip? Sign;
+            public bool Big => Tab.Big;
         }
 
         // Declutter wave 1: the section word is the room title (larger, in the section hue).
@@ -76,6 +79,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private readonly StackPanel _pillRow = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
         private readonly Border _track;
         private readonly Panel _trayHost;
+        // The section's big door (NavTab.Big, Studio's "Presets and sessions"), beside the tray. Its
+        // column is empty for every other section, so their strips lay out as they always did.
+        private readonly Grid _bigHost = new() { VerticalAlignment = VerticalAlignment.Center };
+        private readonly Grid _row;
         private readonly Border _accentLine = new() { Height = 2, CornerRadius = new CornerRadius(1), Opacity = 0.85 };
         // WPF SectionTabStrip.xaml:78 MovedNote: non-modal, never hit-testable, column 2 of the header row.
         private readonly TextBlock _movedNoteText = new() { FontSize = 12.5, FontWeight = FontWeight.SemiBold };
@@ -189,13 +196,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             var trayHost = _trayHost = BuildDepthTray(_track);
             _pillRow.LayoutUpdated += (_, _) => { if (IsVisible) PositionFill(animate: false, onlyIfMoved: true); };
             _pillRow.AddHandler(KeyDownEvent, PillRow_KeyDown, RoutingStrategies.Tunnel);
+            _bigHost.AddHandler(KeyDownEvent, PillRow_KeyDown, RoutingStrategies.Tunnel);
+            _bigHost.SizeChanged += (_, _) => ReachBigDoor();
             // Declutter wave 1: ONE help button for the strip, in a last Auto column.
             _helpButton = BuildHelpButton();
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), Margin = new Thickness(0, 0, 0, 6) };
+            var row = _row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), Margin = new Thickness(0, 0, 0, 6) };
             Grid.SetColumn(trayHost, 1);
-            Grid.SetColumn(_movedNote, 2);
-            Grid.SetColumn(_helpButton, 3);
+            Grid.SetColumn(_bigHost, 2);
+            Grid.SetColumn(_movedNote, 3);
+            Grid.SetColumn(_helpButton, 4);
             row.Children.Add(crumb);
+            row.Children.Add(_bigHost);   // under the tray, whose spark and sheen layer reaches over it
             row.Children.Add(trayHost);
             row.Children.Add(_movedNote);
             row.Children.Add(_helpButton);
@@ -414,6 +425,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             CloseConfirm();
             _pillRow.Children.Clear();
+            _bigHost.Children.Clear();
             _pills.Clear();
             CloseConfirm();
             _activePill = null;
@@ -421,6 +433,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _activeFill.IsVisible = false;
             var tabs = NavStripTable.Pills(section);
             var hue = Hue(section);
+            // The big door takes the free width (and shrinks in it); without one the tray has it.
+            bool anyBig = tabs.Any(t => t.Big && CanOpen(t));
+            _row.ColumnDefinitions[1].Width = anyBig ? GridLength.Auto : GridLength.Star;
+            _row.ColumnDefinitions[2].Width = anyBig ? GridLength.Star : GridLength.Auto;
             for (int index = 0; index < tabs.Count; index++)
             {
                 var tab = tabs[index];
@@ -435,8 +451,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                     RestText = new SolidColorBrush(NavStripRules.RestTextOn(hue, tint)),
                     Outline = NavStripRules.OutlineBrush(tint),
                     ActiveRing = NavStripRules.ActiveRingBrush(tint),
-                    Plate = NavStripRules.PlateBrush(tint, NavStripRules.RestFillAlpha),
-                    Hover = NavStripRules.PlateBrush(tint, NavStripRules.HoverFillAlpha),
+                    Plate = NavStripRules.PlateBrush(tint, tab.Big ? NavStripRules.BigFillAlpha : NavStripRules.RestFillAlpha),
+                    Hover = NavStripRules.PlateBrush(tint, tab.Big ? NavStripRules.BigHoverAlpha : NavStripRules.HoverFillAlpha),
                     RestGlyph = new SolidColorBrush(NavStripRules.RestGlyphOn(hue, tint)),
                     ActiveGlyph = new SolidColorBrush(NavStripRules.ActiveGlyphOn(hue, tint)),
                 };
@@ -446,6 +462,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                     Text = labelText, FontSize = NavStripRules.PillFontSize, FontWeight = FontWeight.SemiBold,
                     VerticalAlignment = VerticalAlignment.Center, Foreground = parts.RestText,
                 };
+                if (tab.Big)
+                {
+                    parts.RestText = new SolidColorBrush(NavStripRules.TextLight);
+                    label.FontFamily = global::ConditioningControlPanel.Avalonia.Controls.Rows.RowFonts.Fredoka;
+                    label.FontSize = NavStripRules.BigFontSize;
+                }
                 var typeface = new Typeface(label.FontFamily, label.FontStyle, FontWeight.ExtraBold, label.FontStretch);
                 label.MinWidth = Math.Ceiling(new FormattedText(labelText, System.Globalization.CultureInfo.CurrentUICulture,
                     FlowDirection.LeftToRight, typeface, label.FontSize, Brushes.White).WidthIncludingTrailingWhitespace) + 1;
@@ -453,7 +475,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 // The leading glyph (wave 3, WPF :626): the tab's Fluent icon in its own tint; a
                 // tab with no icon draws none. Decorative: the pill's name is the label.
-                if (IconMap.ForTab(tab.Key) is { } icon)
+                if (tab.Big)
+                {
+                    parts.Sign = new Features.NeonChip("session", NavStripRules.BigSignSize, NavStripRules.BigSignSize / 2)
+                        { Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+                    content.Children.Add(parts.Sign);
+                }
+                else if (IconMap.ForTab(tab.Key) is { } icon)
                 {
                     parts.Glyph = new IconGlyph
                     {
@@ -502,18 +530,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 // tray. The border keeps its thickness while clear, so nothing moves. The 1 px ring
                 // around it is the focus ring, so border + ring never grow the pill (WPF :744).
                 double rightPad = NavStripRules.PillPadding + (locked ? NavStripRules.BadgePadExtra : 0);
+                double height = tab.Big ? NavStripRules.BigHeight : NavStripRules.PillHeight;
                 var face = new Border
                 {
-                    CornerRadius = new CornerRadius(NavStripRules.PillHeight / 2 - 1),
-                    Padding = new Thickness(NavStripRules.PillPadding, 0, rightPad, 0),
-                    MinHeight = NavStripRules.PillHeight - 2,
+                    CornerRadius = new CornerRadius(height / 2 - 1),
+                    Padding = tab.Big ? new Thickness(6, 0, rightPad + 4, 0) : new Thickness(NavStripRules.PillPadding, 0, rightPad, 0),
+                    MinHeight = height - 2,
                     Background = Brushes.Transparent, BorderThickness = new Thickness(NavStripRules.RestFaceThickness),
-                    BorderBrush = Brushes.Transparent, Child = content,
+                    BorderBrush = Brushes.Transparent,
+                    // A narrow window makes the big door smaller, it never cuts its words.
+                    Child = tab.Big ? new Viewbox { StretchDirection = StretchDirection.DownOnly, VerticalAlignment = VerticalAlignment.Center, Child = content } : content,
                     RenderTransform = parts.FaceShift,   // wave 10: lit = sunk, pressed = down
                 };
                 var ring = new Border
                 {
-                    CornerRadius = new CornerRadius(NavStripRules.PillHeight / 2), BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(height / 2), BorderThickness = new Thickness(1),
                     BorderBrush = Brushes.Transparent, Child = face,
                     // wave 7: the ring carries the hover lift and grow (WPF RenderTransformOrigin 0.5,0.5)
                     RenderTransformOrigin = RelativePoint.Center,
@@ -549,7 +580,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 pill.Click += (_, e) => { e.Handled = true; PressSquish(parts, false); parts.Pressed = false; Choose(tab, focus: false); };
                 // The pill rides in a host that anchors the "opens a window" card. Its help line
                 // lives on the strip's one help button (declutter wave 1).
-                _pillRow.Children.Add(new Grid { VerticalAlignment = VerticalAlignment.Center, Children = { pill } });
+                var host = new Grid { VerticalAlignment = VerticalAlignment.Center, Children = { pill } };
+                if (tab.Big)
+                {
+                    host.HorizontalAlignment = HorizontalAlignment.Left;
+                    host.Margin = new Thickness(NavStripRules.BigGap, 0, 8, 0);
+                    _bigHost.Children.Add(host);
+                }
+                else _pillRow.Children.Add(host);
                 parts.Pill = pill;
                 parts.Ring = ring;
                 parts.Face = face;
@@ -623,6 +661,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             bool on = IsActive(p.Tab.Key);
             bool face = NavStripRules.ShowsFace(on, p.Hovered || p.Pill.IsPointerOver, p.Pressed);
+            if (p.Big)
+            {
+                // A button, not a pill on the tray: it keeps its plate at rest and lights in place.
+                p.Face.BorderBrush = on ? p.ActiveRing : Brushes.Transparent;
+                p.Face.Background = on ? _accent : face ? p.Hover : p.Plate;
+                p.Face.BoxShadow = on && Level != MotionLevel.Off ? ActiveGlow() : default;
+                return;
+            }
             p.Face.BorderBrush = on ? p.ActiveRing : face ? p.Outline : Brushes.Transparent;
             p.Face.Background = on || !face ? Brushes.Transparent : p.Hover;
         }
@@ -676,7 +722,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private void PositionFill(bool animate, bool onlyIfMoved = false)
         {
             var p = _activePill == null ? null : Part(_activePill);
-            if (p == null) { _activeFill.IsVisible = false; _fillX = double.NaN; return; }
+            if (p == null || p.Big) { _activeFill.IsVisible = false; _fillX = double.NaN; return; }
             // The pill sits in its help host (SectionTabStrip.Help.cs), so the row offset is the host's.
             var b = (p.Pill.Parent as Control ?? p.Pill).Bounds;
             if (b.Width <= 0) return;
@@ -701,8 +747,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _activeFill.Width = b.Width;
             _activeFill.BoxShadow = level == MotionLevel.Off
                 ? default
-                : new BoxShadows(new BoxShadow { Blur = NavStripRules.ActiveGlowBlur, Color = NavStripRules.WithAlpha(_hue, NavStripRules.ActiveGlowOpacity) });
+                : ActiveGlow();
         }
+
+        private BoxShadows ActiveGlow() =>
+            new(new BoxShadow { Blur = NavStripRules.ActiveGlowBlur, Color = NavStripRules.WithAlpha(_hue, NavStripRules.ActiveGlowOpacity) });
 
         /// <summary>WPF PillRow_PreviewKeyDown: Enter/Space choose, Left/Right wrap, Home/End jump.
         /// Pages activate as focus moves; launchers and windows only take focus.</summary>

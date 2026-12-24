@@ -164,12 +164,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             /// <summary>True once the plate holds this module's art. WPF builds the tile only when
             /// the art decodes (StudioTabView.xaml.cs:944-947), so until then, and for good when it
-            /// never does, the checked row stays the 38 px strip.</summary>
+            /// never does, the checked row stays the strip.</summary>
             public bool TileArt;
 
-            /// <summary>The resting strip's 28px chip. Same swap, same fallback - except on a
-            /// tiered row, where the livery well owns the background and art must not take it.</summary>
-            public Border? Chip;
+            /// <summary>The module's neon sign, on the resting strip and on the tile. Lit while the
+            /// module is on (<see cref="RefreshDots"/>), and the same on every mod.</summary>
+            public Features.NeonChip? Sign, TileSign;
 
             /// <summary>The champagne v2 pills on the strip and the tile (flash and bubbles rows
             /// only), lit by <see cref="RefreshV2Pills"/> from prize ownership.</summary>
@@ -246,16 +246,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// </summary>
         private void RegisterChromeTints()
         {
-            // The hue-wash: 0x40 warm -> 0x1F accent, where "warm" is the accent hue-rotated +38°.
-            // See HueRotate for why that single number reproduces the original #FF7E6B/#FF69B4
-            // pair - the wash was always one colour and a rotation, written out as two literals,
-            // which is what froze it pink.
-            _accentTints.Add(c =>
-            {
-                ChipHueWashBrush.GradientStops[0].Color = WithAlpha(HueRotate(c, 38), 0x40);
-                ChipHueWashBrush.GradientStops[1].Color = WithAlpha(c, 0x1F);
-            });
-
             _accentTints.Add(c => _dotGlowColor = c);
         }
 
@@ -333,7 +323,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// would not load). Null in the app.</summary>
         internal static Func<string, Bitmap?>? RackArtLoader;
 
-        // WPF StudioTabView.xaml.cs:204/:361/:760: tile and chip share 256px art.
+        // WPF StudioTabView.xaml.cs:204/:361/:760 decode at 256px.
         private static Bitmap? DefaultRackArt(string name) => ModArt.TryLoad(name, 256);
         internal bool ArtLoaded => _artLoaded;
 
@@ -350,13 +340,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// painted with. A null resolve KEEPS the current art: "the new mod ships no override and
         /// the embedded file failed to decode this time" must cost nothing, and blanking the row
         /// would turn a transient decode failure into a permanently empty rack.
-        /// <para>The tile plate and the resting chip are per-row Borders built in
-        /// <see cref="BuildArtTile"/> and <see cref="BuildRestingStrip"/> - only the accent
-        /// gradients behind them are shared - so this writes an ImageBrush into each row's own
-        /// Background and leaves the shared brushes alone.</para>
-        /// <para>A TIERED row keeps its livery well: the gold/diamond fill under the glyph is how
-        /// the tier reads on a small chip, and art over it would delete the mark. WPF paints the
-        /// tier livery after the art for the same reason.</para>
+        /// <para>Only the checked row's plate wears mod art. The small chip is the module's neon sign
+        /// on every mod (owner, 2026-12-24: the painted thumbnails could not be read at that size).</para>
         /// </summary>
         private void RefreshRackArt()
         {
@@ -385,21 +370,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     };
                     // The tile exists from here on, as WPF's does once its art decoded.
                     if (!e.TileArt) { e.TileArt = true; ApplyRowState(e); }
-                }
-
-                // The chip takes the art WHATEVER its tier - WPF's order is art first, then the
-                // tier well only `if (chipArt == null)`, so a tiered module with art (Haptics)
-                // wears its plate under the gold frame rather than the amber well. The glyph goes
-                // with it: over there an art chip is built with no child at all.
-                if (e.Chip != null)
-                {
-                    e.Chip.Background = new ImageBrush(bmp)
-                    {
-                        Stretch = Stretch.UniformToFill,
-                        AlignmentX = AlignmentX.Center,
-                        AlignmentY = AlignmentY.Center,
-                    };
-                    if (e.Chip.Child != null) e.Chip.Child.IsVisible = false;
                 }
             }
         }
@@ -466,45 +436,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             static byte Mix(byte v, double f) => (byte)Math.Clamp(Math.Round(v + (255 - v) * f), 0, 255);
             return Color.FromArgb(c.A, Mix(c.R, t), Mix(c.G, t), Mix(c.B, t));
-        }
-
-        /// <summary>
-        /// Rotate a colour's hue, keeping saturation and value. The chip hue-wash used to run coral
-        /// <c>#FF7E6B</c> → pink <c>#FF69B4</c>; measured in HSV those two differ ONLY in hue, by
-        /// +38° (S 0.580 vs 0.588, V 1.0 both). So the wash is not two colours, it is one accent
-        /// and a hue rotation — and written that way it follows the mod instead of staying pink
-        /// under a purple one, while still reproducing the original pair (to within a byte) for the
-        /// default accent.
-        /// </summary>
-        private static Color HueRotate(Color c, double degrees)
-        {
-            double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
-            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
-            double d = max - min;
-
-            double h;
-            if (d <= 0) h = 0;
-            else if (max == r) h = 60 * (((g - b) / d) % 6);
-            else if (max == g) h = 60 * (((b - r) / d) + 2);
-            else h = 60 * (((r - g) / d) + 4);
-
-            h = ((h + degrees) % 360 + 360) % 360;
-            double s = max <= 0 ? 0 : d / max, v = max;
-
-            double cc = v * s;
-            double x = cc * (1 - Math.Abs((h / 60) % 2 - 1));
-            double m = v - cc;
-            (double R, double G, double B) t = h switch
-            {
-                < 60 => (cc, x, 0),
-                < 120 => (x, cc, 0),
-                < 180 => (0, cc, x),
-                < 240 => (0, x, cc),
-                < 300 => (x, 0, cc),
-                _ => (cc, 0, x),
-            };
-            static byte B255(double v) => (byte)Math.Clamp(Math.Round(v * 255), 0, 255);
-            return Color.FromArgb(c.A, B255(t.R + m), B255(t.G + m), B255(t.B + m));
         }
 
         /// <summary>
@@ -797,9 +728,46 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         //  row visuals — resting strip, active tile
         // =====================================================================================
 
-        /// <summary>Height of a checked row that has a tile. The RESTING height (38) deliberately
-        /// lives only in RackEntryStyle's Height setter, so there is one owner of it.</summary>
+        /// <summary>Height of a checked row that has a tile. The RESTING height (48) deliberately
+        /// lives only in RackEntryStyle's MinHeight setter, so there is one owner of it.</summary>
         private const double ActiveTileHeight = 56;
+
+        /// <summary>The neon sign's side, on the strip and on the tile.</summary>
+        internal const double SignSize = 42;
+
+        /// <summary>The tile bleeds 5px past the row's own left inset, so this puts its sign over the strip's.</summary>
+        private const double TileSignLeft = 5, TileLabelLeft = TileSignLeft + SignSize + 9;
+
+        /// <summary>Rack key to neon sign. The signs are the dashboard's own, so a feature looks the
+        /// same on Home and here, whatever mod is on and whatever "Neon icons on Home" says.</summary>
+        internal static string SignFor(string rackKey) => rackKey switch
+        {
+            "subliminal" => "sub",
+            "pinkfilter" => "pink",
+            "bubbles" => "pop",
+            "bubblecount" => "count",
+            "lockcard" => "lock",
+            "bouncingtext" => "bounce",
+            "mindwipe" => "wipe",
+            "braindrain" => "drain",
+            _ => rackKey,
+        };
+
+        /// <summary>One row's sign. A paid module wears its tier metal as the chip's frame.
+        /// Presentation only, see StudioRackEntry.Tier.</summary>
+        private Features.NeonChip NewSign(StudioRackEntry e)
+        {
+            var sign = new Features.NeonChip(SignFor(e.Key), SignSize) { VerticalAlignment = VerticalAlignment.Center };
+            if (e.Tier > 0)
+            {
+                sign.BorderBrush = TierLiveryBrush(e.Tier);
+                sign.BorderThickness = new Thickness(1.5);
+            }
+            return sign;
+        }
+
+        internal (Features.NeonChip? Strip, Features.NeonChip? Tile) SignsFor(string key) =>
+            EntryFor(key) is { } e ? (e.Sign, e.TileSign) : default;
 
         /// <summary>The tile caption's right inset with no pill worn: clears the dot.</summary>
         internal const double TileLabelInset = 26;
@@ -824,7 +792,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 pill.Measure(Size.Infinity);
                 inset = TilePillInset + pill.DesiredSize.Width + TileLabelGap;
             }
-            label.Margin = new Thickness(12, 0, inset, 0);
+            label.Margin = new Thickness(TileLabelLeft, 0, inset, 0);
         }
 
         /// <summary>Which v2 prize family a rack key wears, or null. Only the two rows whose
@@ -874,11 +842,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>
-        /// The resting row: chip | caption | state dot.
-        ///
-        /// <para>The chip is 28px. Raw emoji floating beside text is the stock-toolkit look;
-        /// contained, every row takes the same visual weight and the column reads as a designed
-        /// rack rather than a bullet list.</para>
+        /// The resting row: neon sign | caption | state dot.
         /// </summary>
         private Grid BuildRestingStrip(StudioRackEntry e)
         {
@@ -887,43 +851,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 
-            var chip = new Border
-            {
-                Width = 28,
-                Height = 28,
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(1),
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 9, 0),
-                // The hue-wash under the emoji is the no-art fallback; RefreshRackArt overwrites
-                // it with the module's feature plate when one resolves, which is exactly what WPF
-                // shows for a module with art and without.
-                Background = ChipHueWashBrush,
-                Child = RackGlyph(e.Icon, 14),
-            };
-            chip[!Border.BorderBrushProperty] = new DynamicResourceExtension("GlassBorderBrush");
-
-            // Tier livery on the chip: the metal on the chip's own frame, plus a tinted well
-            // behind the glyph, so the mark survives even where the row rim is faint.
-            // Presentation only — see StudioRackEntry.Tier.
-            if (e.Tier > 0)
-            {
-                chip.BorderBrush = TierLiveryBrush(e.Tier);
-                chip.Background = new SolidColorBrush(e.Tier >= 2
-                    ? Color.FromRgb(0x1E, 0x33, 0x40)    // deep ice under diamond
-                    : Color.FromRgb(0x3D, 0x33, 0x1E));  // dark amber under gold
-            }
-            e.Chip = chip;
-            Grid.SetColumn(chip, 0);
-            grid.Children.Add(chip);
+            e.Sign = NewSign(e);
+            e.Sign.Margin = new Thickness(0, 0, 9, 0);
+            Grid.SetColumn(e.Sign, 0);
+            grid.Children.Add(e.Sign);
 
             // WPF StudioTabView.xaml.cs:833-838, Readable Rows reach (owner 2026-11-25): the row label
-            // look, tinted with the Studio hue. It wraps, never trims; RackEntryStyle's 38 is a
-            // MinHeight so the row grows. The 4 px above and below only shows on a wrapped label: one
-            // line stays inside 38.
+            // look, tinted with the Studio hue. It never trims: OneLineCaption makes a long name
+            // smaller first and wraps it only when that is not enough.
             e.Label = new DoorLabel { HueKey = StudioRackRules.SelectedBarBrushKey, Margin = new Thickness(0, 4, 0, 4) };
-            Grid.SetColumn(e.Label, 1);
-            grid.Children.Add(e.Label);
+            var caption = new OneLineCaption(e.Label);
+            Grid.SetColumn(caption, 1);
+            grid.Children.Add(caption);
 
             // v6.8.0 NEW pill: remove in 6.9.
             // Brain Drain came back from the dead in that release, so the rack row that hosts it
@@ -1008,7 +947,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// and only get the RackEntryStyle fill, exactly as before.</para>
         ///
         /// <para>NEGATIVE MARGIN IS DELIBERATE. RackEntryStyle's ContentPresenter is inset
-        /// 12,0,10,0; "full-bleed" means undoing that. The left inset is undone to 3 rather than 0
+        /// 8,0,6,0; "full-bleed" means undoing that. The left inset is undone to 3 rather than 0
         /// so the template's 3px pink RowBar still shows beside the tile instead of being painted
         /// over by it (the ContentPresenter renders ON TOP of RowBar), which is also why the left
         /// corners are 3 and the right corners 8.</para>
@@ -1025,7 +964,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var tile = new Grid
             {
                 Height = ActiveTileHeight,
-                Margin = new Thickness(-9, 0, -10, 0),
+                Margin = new Thickness(-5, 0, -6, 0),
                 IsVisible = false,
             };
 
@@ -1051,9 +990,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             e.TileLabel = new DoorLabel
             {
                 HueKey = StudioRackRules.SelectedBarBrushKey,
-                Margin = new Thickness(12, 0, TileLabelInset, 0),
+                Margin = new Thickness(TileLabelLeft, 0, TileLabelInset, 0),
             };
-            tile.Children.Add(e.TileLabel);
+            tile.Children.Add(new OneLineCaption(e.TileLabel));
+
+            // The sign stays where the resting strip has it, so picking a row never takes it away.
+            e.TileSign = NewSign(e);
+            e.TileSign.HorizontalAlignment = HorizontalAlignment.Left;
+            e.TileSign.Margin = new Thickness(TileSignLeft, 0, 0, 0);
+            tile.Children.Add(e.TileSign);
 
             // Same pill, right-anchored just inside the dot's slot (WPF :965).
             if (WearsV2Pill(e.Key))
@@ -1084,7 +1029,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// Swaps a row between its resting strip and its 56px tile, and grows/shrinks the row to
         /// match. Instant by design: the rack is a quiet surface (PLAN §2.7), so this is an
         /// IsVisible flip and a Height write, with no clock for a motion kill-switch to reach.
-        /// <para>Height is CLEARED rather than set back to 38 so RackEntryStyle's own Height setter
+        /// <para>Height is CLEARED rather than set back to 48 so RackEntryStyle's own Height setter
         /// takes the row again — one place owns the resting height.</para>
         /// <para>And lights the checked tile's perimeter comet, as WPF StudioTabView.xaml.cs:1009.</para>
         /// </summary>
@@ -1141,16 +1086,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>
-        /// Hue-wash behind the emoji of a chip: 135°, warm to accent. Instance, because
-        /// <see cref="RetintChrome"/> re-mixes it from the mod accent — see
-        /// <see cref="RegisterChromeTints"/> for the warm end's derivation. Shared by every chip,
-        /// which is the same multi-element sharing any resource brush does.
-        /// </summary>
-        private readonly LinearGradientBrush ChipHueWashBrush =
-            Wash(Color.FromArgb(0x40, 0xFF, 0x7E, 0x6B), Color.FromArgb(0x1F, 0xFF, 0x69, 0xB4),
-                 0, 0, 1, 1);
-
-        /// <summary>
         /// Fades the active tile's plate out toward the left so it dissolves into the panel instead
         /// of ending on a hard edge under the caption. Alpha is all that matters in an OpacityMask;
         /// the black is arbitrary.
@@ -1166,15 +1101,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             endPoint: new RelativePoint(1, 0.5, RelativeUnit.Relative));
 
         /// <summary>
-        /// Readability scrim over the tile: near-solid panel colour under the caption, gone by 80%
-        /// so the right-hand plate stays clean.
+        /// Readability scrim over the tile: near-solid panel colour under the sign and most of
+        /// the caption, easing off so the art shows at the right.
         /// </summary>
         private static readonly IBrush TileScrimBrush = new ImmutableLinearGradientBrush(
             new[]
             {
                 new ImmutableGradientStop(0.00, Color.FromArgb(0xF2, 0x1E, 0x1E, 0x38)),
-                new ImmutableGradientStop(0.22, Color.FromArgb(0xF2, 0x1E, 0x1E, 0x38)),
-                new ImmutableGradientStop(0.80, Color.FromArgb(0x00, 0x1E, 0x1E, 0x38)),
+                new ImmutableGradientStop(0.52, Color.FromArgb(0xF2, 0x1E, 0x1E, 0x38)),
+                new ImmutableGradientStop(1.00, Color.FromArgb(0x30, 0x1E, 0x1E, 0x38)),
             },
             startPoint: new RelativePoint(0, 0.5, RelativeUnit.Relative),
             endPoint: new RelativePoint(1, 0.5, RelativeUnit.Relative));
@@ -1421,13 +1356,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             return StripLeadingGlyph(text);
         }
 
-        private static IconGlyph RackGlyph(IconEntry icon, double size)
-        {
-            var g = new IconGlyph { Size = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            g.Apply(icon);
-            return g;
-        }
-
         /// <summary>
         /// Local twin of <c>MainWindow.StripLeadingGlyph</c> (private over there, and a UserControl
         /// cannot reach it). Keep the two in step if either changes.
@@ -1476,6 +1404,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var strength = StudioRackRules.LabelOpacity(state);
                 if (e.Label != null) e.Label.Opacity = strength;
                 if (e.TileLabel != null) e.TileLabel.Opacity = strength;
+                if (e.Sign != null) e.Sign.Lit = lit;
+                if (e.TileSign != null) e.TileSign.Lit = lit;
 
                 // Same sentence on the whole row for the rows the right-click gesture can flip: the
                 // dot is 7px of hover target, and after a quick-toggle the row the cursor is

@@ -18,8 +18,9 @@ namespace ConditioningControlPanel.Services.UI
     }
 
     /// <summary>One pill on a section page. <paramref name="Tier"/> 0 = free, 1 = Basic, 2 = Prime.
-    /// <paramref name="Hidden"/> = owned by the section (SectionForTab answers it) but drawn as no pill.</summary>
-    public sealed record NavTab(string Key, string LabelKey, NavTabKind Kind, int Tier = 0, bool Hidden = false);
+    /// <paramref name="Hidden"/> = owned by the section (SectionForTab answers it) but drawn as no pill.
+    /// <paramref name="Big"/> = the section's second door: a large button beside the pills (Avalonia).</summary>
+    public sealed record NavTab(string Key, string LabelKey, NavTabKind Kind, int Tier = 0, bool Hidden = false, bool Big = false);
 
     /// <summary>One labelled row on the rail and the pills its page carries.</summary>
     public sealed record NavSection(string Key, string LabelKey, string DefaultTab, NavTab[] Tabs);
@@ -47,7 +48,8 @@ namespace ConditioningControlPanel.Services.UI
 
         private static NavTab T(string key, string label, int tier = 0, bool hidden = false) =>
             new(key, label, NavTabKind.Tab, tier, hidden);
-        private static NavTab Z(string key, string label, int tier = 0) => new(key, label, NavTabKind.Zone, tier);
+        private static NavTab Z(string key, string label, int tier = 0, bool hidden = false) =>
+            new(key, label, NavTabKind.Zone, tier, hidden);
         private static NavTab W(string key, string label, int tier = 0) => new(key, label, NavTabKind.Window, tier);
         private static NavTab L(string key, string label) => new(key, label, NavTabKind.Launcher);
 
@@ -64,10 +66,13 @@ namespace ConditioningControlPanel.Services.UI
             new NavSection(Studio, "nav_door_studio", "studio", new[]
             {
                 T("studio", "st4_nav_studio"),
-                T("presets", "tab_presets"),
+                // The page's own title ("Presets and sessions"); tab_presets stays the short word elsewhere.
+                new NavTab("presets", "sd_page_title", NavTabKind.Tab, Big: true),
+                // Owner, 2026-12-24: Haptics and Scheduler & Ramp are rows of the rack, so their pills
+                // only repeated it. Still owned here: ShowTab lands on the row and Effects Rack lights.
                 // Toys are free (owner 2026-11-11): the pill asks the same rule as every haptics door.
-                Z("haptics", "tab_haptics", tier: Services.Haptics.HapticsAccess.IsOpen ? 0 : 1), // StudioTab.FocusRackEntry("haptics")
-                Z("ramp", "nav_tab_ramp"),                   // StudioTab.FocusRackEntry("scheduler")
+                Z("haptics", "tab_haptics", tier: Services.Haptics.HapticsAccess.IsOpen ? 0 : 1, hidden: true), // StudioTab.FocusRackEntry("haptics")
+                Z("ramp", "nav_tab_ramp", hidden: true),     // StudioTab.FocusRackEntry("scheduler")
                 // Declutter wave 2 (2026-11-15): Just Drop left the strip for the launcher's Tools
                 // door. Still owned here and ShowTab("justdrop") still opens its window; no pill.
                 new NavTab("justdrop", "jd_door_title", NavTabKind.Window, Hidden: true),

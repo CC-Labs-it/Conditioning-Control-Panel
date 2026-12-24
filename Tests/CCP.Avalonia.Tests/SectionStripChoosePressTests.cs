@@ -59,14 +59,14 @@ public sealed class SectionStripChoosePressTests : IDisposable
             try
             {
                 w.Show();
-                w.ShowTab("presets");
+                w.ShowTab("assets");
                 var strip = w.Named<SectionTabStrip>("SectionStrip")!;
                 strip.MotionOverride = level;
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
-                var pill = strip.PillFor("ramp")!;
+                var pill = strip.PillFor("folders")!;
                 pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal("ramp", w.CurrentTab);
+                Assert.Equal("folders", w.CurrentTab);
                 var layer = AdornerLayer.GetAdornerLayer(pill)!;
                 var rings = layer.Children.OfType<NavGlowRing>().Where(r => AdornerLayer.GetAdornedElement(r) == pill).ToArray();
                 Assert.Equal(level == MotionLevel.Off ? 0 : 1, rings.Length);
@@ -84,10 +84,10 @@ public sealed class SectionStripChoosePressTests : IDisposable
                         Dispatcher.UIThread.RunJobs();
                         using var frame = w.CaptureRenderedFrame()!;
                         Directory.CreateDirectory(dir);
-                        frame.Save(Path.Combine(dir, "section-strip-ramp-choose.png"));
+                        frame.Save(Path.Combine(dir, "section-strip-folders-choose.png"));
                     }
                 }
-                w.ShowTab("assets");
+                w.ShowTab("studio");
                 Assert.DoesNotContain(layer.Children.OfType<NavGlowRing>(), r => AdornerLayer.GetAdornedElement(r) == pill);
             }
             finally { w.Close(); }
@@ -108,12 +108,12 @@ public sealed class SectionStripChoosePressTests : IDisposable
             try
             {
                 w.Show();
-                w.ShowTab("presets");
+                w.ShowTab("assets");
                 var strip = w.Named<SectionTabStrip>("SectionStrip")!;
                 strip.MotionOverride = level;
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
-                var p = strip.Part("ramp")!;
+                var p = strip.Part("folders")!;
                 var at = p.Pill.TranslatePoint(new Point(p.Pill.Bounds.Width / 2, p.Pill.Bounds.Height / 2), w)!.Value;
                 w.MouseMove(at);
                 w.MouseDown(at, MouseButton.Left);
@@ -121,7 +121,7 @@ public sealed class SectionStripChoosePressTests : IDisposable
                 var pressTransitions = p.PressScale.Transitions;
                 w.MouseUp(at, MouseButton.Left);
                 Dispatcher.UIThread.RunJobs();
-                Assert.Equal("ramp", w.CurrentTab);
+                Assert.Equal("folders", w.CurrentTab);
                 // One click squishes three times (release, Click, capture loss); a new Transitions
                 // collection each time would cancel the running 80 ms release ease.
                 Assert.Same(pressTransitions, p.PressScale.Transitions);
@@ -137,7 +137,7 @@ public sealed class SectionStripChoosePressTests : IDisposable
                 }
                 if (level == MotionLevel.Reduced) Assert.Equal(0.85, rings[0].Opacity);
                 // Removing the section removes its one-shot adorners with the pill.
-                w.ShowTab("assets");
+                w.ShowTab("studio");
                 Assert.DoesNotContain(layer.Children.OfType<NavGlowRing>(), r => AdornerLayer.GetAdornedElement(r) == p.Pill);
             }
             finally { w.Close(); }
@@ -154,12 +154,12 @@ public sealed class SectionStripChoosePressTests : IDisposable
             try
             {
                 w.Show();
-                w.ShowTab("presets");
+                w.ShowTab("assets");
                 var strip = w.Named<SectionTabStrip>("SectionStrip")!;
                 strip.MotionOverride = MotionLevel.Off;
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
-                var p = strip.Part("ramp")!;
+                var p = strip.Part("folders")!;
                 var at = p.Pill.TranslatePoint(new Point(p.Pill.Bounds.Width / 2, p.Pill.Bounds.Height / 2), w)!.Value;
                 w.MouseMove(at);
                 w.MouseDown(at, MouseButton.Left);
@@ -169,7 +169,7 @@ public sealed class SectionStripChoosePressTests : IDisposable
                 w.MouseUp(new Point(1, 1), MouseButton.Left);
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(1, scale.ScaleX);
-                Assert.Equal("presets", w.CurrentTab);
+                Assert.Equal("assets", w.CurrentTab);
             }
             finally { w.Close(); }
             return Task.CompletedTask;
@@ -183,21 +183,21 @@ public sealed class SectionStripChoosePressTests : IDisposable
         {
             SetUp();
             var strip = new SectionTabStrip { MotionOverride = MotionLevel.Off };
-            strip.Show("studio", "presets");
+            strip.Show("library", "assets");
             var w = new Window { Width = 1000, Height = 200, Content = strip };
             try
             {
                 w.Show();
                 Dispatcher.UIThread.RunJobs();
                 w.UpdateLayout();
-                var p = strip.Part("ramp")!;
+                var p = strip.Part("folders")!;
                 var at = p.Pill.TranslatePoint(new Point(p.Pill.Bounds.Width / 2, p.Pill.Bounds.Height / 2), w)!.Value;
                 w.MouseDown(at, MouseButton.Right);
                 var scale = ((TransformGroup)p.Ring.RenderTransform!).Children.OfType<ScaleTransform>().First();
                 Assert.False(p.Pressed);
                 Assert.Equal(1, scale.ScaleX);
                 w.MouseUp(at, MouseButton.Right);
-                Assert.Equal("presets", strip.ActivePillKey);
+                Assert.Equal("assets", strip.ActivePillKey);
             }
             finally { w.Close(); }
             return Task.CompletedTask;
