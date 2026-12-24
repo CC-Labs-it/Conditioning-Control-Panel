@@ -94,44 +94,58 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             catch (Exception ex) { Log.Warning(ex, "Remote media picker init failed"); }
         }
 
-        /// <summary>Opens or closes Fine-tune; the browser steps aside while it is open (WPF :2280).</summary>
+        /// <summary>Opens or closes Fine-tune; your own media steps aside while it is open (WPF :2280).</summary>
         private void SetFineTuneOpen(bool open)
         {
             _fineTuneOpen = open;
             ApplyFineTuneLayout(open, CoreSettings.Current.MediaSource != MediaSrcLocal);
         }
 
-        internal RowDefinition RowMediaSource => MediaLayout.RowDefinitions[1];
-        internal RowDefinition RowAssetBrowser => MediaLayout.RowDefinitions[4];
-
+        /// <summary>The page scrolls as one, so the list simply takes the wall's place at its full height.</summary>
         internal void ApplyFineTuneLayout(bool open, bool remoteInPlay)
         {
             var shows = open && remoteInPlay;
             RemoteFineTuneScroll.IsVisible = shows;
             AssetBrowserSection.IsVisible = !shows;
-            RowMediaSource.Height = shows ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-            RowAssetBrowser.MinHeight = shows ? 0 : 260;
-            RowAssetBrowser.Height = shows ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             TxtRemoteFineTuneChevron.Kind = shows ? IconKind.ChevronUp : IconKind.ChevronDown;
         }
 
+        /// <summary>The page's three big buttons, one of them always on.</summary>
         private void BuildSourceChips()
         {
-            var theme = RemoteMediaBlock.FindResource("RemoteSourceSegment") as ControlTheme;
-            void Add(string key, string locKey, string english, string tipKey, string tipEnglish)
+            void Add(string key, string scene, string nameKey, string tipKey)
             {
-                var chip = new ToggleButton { Name = "ChipSource_" + key, Theme = theme, Tag = key, Content = new TextBlock { Text = LocOr(locKey, english) } };
-                ToolTip.SetTip(chip, LocOr(tipKey, tipEnglish));
+                var chip = new Features.FeatureButton { Name = "ChipSource_" + key, Feature = scene, Tag = key };
+                chip[!ContentControl.ContentProperty] = (global::Avalonia.Data.Binding)new Localization.StrExtension(nameKey).ProvideValue(null!);
+                chip[!ToolTip.TipProperty] = (global::Avalonia.Data.Binding)new Localization.StrExtension(tipKey).ProvideValue(null!);
                 chip.IsCheckedChanged += (_, _) => { if (!_pickerSyncing) LastPickerTask = RemoteSourceChip_Changed(chip); };
                 _sourceChips.Add(chip);
                 RemoteSourceChips.Children.Add(chip);
             }
-            Add(MediaSrcLocal, "label_media_source_own", "My own assets",
-                "tooltip_media_source_own", "Only the images and videos in your assets folder.");
-            Add(MediaSrcOnline, "label_media_source_online", "Reddit",
-                "tooltip_media_source_online", "Stream everything from the subreddits you pick. Nothing is saved to your disk.");
-            Add(MediaSrcMixed, "label_media_source_both", "Both",
-                "tooltip_media_source_both", "Blend your own media with Reddit, in whatever proportion you like.");
+            Add(MediaSrcLocal, "media.own", "lib2_source_own", "lib2_tip_own");
+            Add(MediaSrcOnline, "media.online", "label_media_source_online", "lib2_tip_online");
+            Add(MediaSrcMixed, "media.both", "lib2_source_both", "lib2_tip_both");
+        }
+
+        /// <summary>The live line on each button: how much of your own is on, which flavour plays, how the two are shared.</summary>
+        private void PaintSourceLines()
+        {
+            if (Settings is not { } s) return;
+            foreach (var chip in _sourceChips.OfType<Features.FeatureButton>())
+                chip.Line = (string?)chip.Tag switch
+                {
+                    MediaSrcLocal => Loc.GetF("label_0_images_1_videos_active", _activeNow.Images, _activeNow.Videos),
+                    MediaSrcMixed => Loc.GetF("lib2_both_line", s.RemoteMediaRatio, 100 - s.RemoteMediaRatio),
+                    _ => FlavourLine(s.FypOnlineNiches, s.FypOnlineCustomSubs),
+                };
+        }
+
+        /// <summary>"Softies, 12 communities": the picked flavour, or your own mix.</summary>
+        internal static string FlavourLine(IEnumerable<string>? niches, IEnumerable<string>? customSubs)
+        {
+            var (n, c) = (niches?.ToList() ?? new List<string>(), customSubs?.ToList() ?? new List<string>());
+            var name = FlavourPresets.Match(n, c, FypOnlineCoordinator.Catalog)?.Name ?? LocOr("label_remote_flavour_mine", "Your own mix");
+            return $"{name}, {CommunitiesText(SelectionCounts(n, c).Subs)}";
         }
 
         private void BuildNicheChips()
@@ -178,6 +192,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 PaintChrome(s);
                 RebuildCustomSubRows(s);
                 SetFineTuneOpen(_fineTuneOpen);
+                BtnEmptyScrolller.IsVisible = source == MediaSrcLocal;
+                PaintSourceLines();
                 OnlineMeterHead.Poke();   // the source or consent may have changed: the pill and the card follow
             }
             catch (Exception ex) { Log.Warning(ex, "Remote media picker refresh failed"); }
@@ -252,6 +268,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (_pickerSyncing || Settings is not { } s) return;
             s.RemoteMediaRatio = (int)Math.Round(value);   // property clamps 5..95
             TxtRemoteRatio.Text = $"{s.RemoteMediaRatio}%";
+            PaintSourceLines();
             CoreSettings.Save();
         }
 
@@ -637,6 +654,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void RepaintSummary(AppSettings s)
         {
             TxtRemoteSummary.Text = SummaryText(s.FypOnlineNiches, s.FypOnlineCustomSubs);
+            PaintSourceLines();
             global::Avalonia.Automation.AutomationProperties.SetName(BtnRemoteFineTune, TxtRemoteSummary.Text);
         }
     }

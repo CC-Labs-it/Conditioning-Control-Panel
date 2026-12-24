@@ -174,6 +174,8 @@ internal sealed class FeatureFace : Panel
     /// <summary>The name once more, dark and a little lower. A blurred shadow would be painted again on every frame.</summary>
     private readonly TextBlock _shade = Letters();
     private readonly TextBlock _on = new() { FontSize = 18, FontWeight = FontWeight.Bold }, _off = new() { FontSize = 18, FontWeight = FontWeight.Bold };
+    /// <summary>What the page says there instead of On or Off, such as how much is on.</summary>
+    private readonly TextBlock _line = new() { FontSize = 17, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false };
     private readonly Ellipse _dot = new() { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel? _state;
     private readonly FeatureSign _sign;
@@ -198,7 +200,7 @@ internal sealed class FeatureFace : Panel
         {
             _on.Bind(TextBlock.TextProperty, Word("set2_chip_on"));
             _off.Bind(TextBlock.TextProperty, Word("set2_chip_off"));
-            Children.Add(_state = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, Children = { _dot, _on, _off } });
+            Children.Add(_state = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, Children = { _dot, _on, _off, _line } });
         }
         Children.Add(_rim = new Border { CornerRadius = new CornerRadius(Round), IsHitTestVisible = false });
         foreach (var part in Children) Overlays.SnowEdges.SetPlate(part, true);
@@ -209,6 +211,12 @@ internal sealed class FeatureFace : Panel
 
     internal void Name(object? label) => _title.Text = _shade.Text = LeadingEmoji.Strip(label as string);
 
+    internal string? Line
+    {
+        get => _line.Text;
+        set { _line.Text = value; _line.IsVisible = !string.IsNullOrEmpty(value); }
+    }
+
     internal void Paint(bool lit, bool hover)
     {
         Scene.Lit = lit;
@@ -217,8 +225,9 @@ internal sealed class FeatureFace : Panel
         _shade.IsVisible = lit;
         _on.Foreground = Brushes.White;
         _off.Foreground = Quiet;
-        _on.IsVisible = lit;
-        _off.IsVisible = !lit;
+        _on.IsVisible = lit && !_line.IsVisible;
+        _off.IsVisible = !lit && !_line.IsVisible;
+        _line.Foreground = lit ? Brushes.White : Quiet;
         _dot.Fill = lit ? _hue : null;
         _dot.Stroke = lit ? Brushes.White : Quiet;
         _dot.StrokeThickness = lit ? 2 : 2.5;
@@ -247,6 +256,7 @@ internal sealed class FeatureFace : Panel
         _title.Measure(new Size(room, double.PositiveInfinity));
         _shade.FontSize = _title.FontSize;
         _shade.Measure(new Size(room, double.PositiveInfinity));
+        _line.MaxWidth = room - 22;   // the dot and its gap
         _state?.Measure(new Size(room, double.PositiveInfinity));
         return new Size(width, FaceHeight);
     }
@@ -299,6 +309,9 @@ public sealed class FeatureButton : CheckBox
 
     /// <summary>The rack key of the feature, set once in the page.</summary>
     public string Feature { get => GetValue(FeatureProperty); set => SetValue(FeatureProperty, value); }
+    /// <summary>One live line in the place of On or Off; null brings those back.</summary>
+    public static readonly StyledProperty<string?> LineProperty = AvaloniaProperty.Register<FeatureButton, string?>(nameof(Line));
+    public string? Line { get => GetValue(LineProperty); set => SetValue(LineProperty, value); }
     internal FeatureScene? Scene => _face?.Scene;
     protected override Type StyleKeyOverride => typeof(FeatureButton);
 
@@ -335,7 +348,8 @@ public sealed class FeatureButton : CheckBox
             _face?.Name(Content);
             AutomationProperties.SetName(this, LeadingEmoji.Strip(Content as string));
         }
-        if (change.Property == IsCheckedProperty || change.Property == IsPressedProperty || change.Property == IsPointerOverProperty
+        if (change.Property == LineProperty) AutomationProperties.SetHelpText(this, Line);
+        if (change.Property == LineProperty || change.Property == IsCheckedProperty || change.Property == IsPressedProperty || change.Property == IsPointerOverProperty
             || change.Property == IsEnabledProperty || change.Property == ContentProperty) Paint();
     }
 
@@ -348,6 +362,7 @@ public sealed class FeatureButton : CheckBox
         bool lit = IsChecked == true;
         var hue = Color.Parse(FeatureScenes.For(Feature).Hue);
         _face.Name(Content);
+        _face.Line = Line;
         _face.Paint(lit, IsPointerOver);
         _down.Y = IsPressed ? 6 : lit ? 4 : 0;
         _lip.Background = new ImmutableSolidColorBrush(lit ? Mix(hue, Color.Parse("#0B0818"), .45) : Color.Parse("#0B0818"));

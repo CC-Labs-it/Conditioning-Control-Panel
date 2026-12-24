@@ -11,23 +11,24 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 internal static class ShellVideoThumbnail
 {
     // Keep Windows shell frame selection on Windows; other desktops use their portable decoder.
-    internal static Bitmap? Load(string path, Func<string, Bitmap?> portable) =>
-        OperatingSystem.IsWindows() ? LoadWindows(path) : portable(path);
+    // The picture fits a square of that side.
+    internal static Bitmap? Load(string path, Func<string, Bitmap?> portable, int side = 100) =>
+        OperatingSystem.IsWindows() ? LoadWindows(path, side) : portable(path);
 
     [SupportedOSPlatform("windows")]
-    private static Bitmap? LoadWindows(string path)
+    private static Bitmap? LoadWindows(string path, int side)
     {
         IntPtr handle = IntPtr.Zero;
         IShellItemImageFactory? factory = null;
         try
         {
             SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out factory);
-            var hr = factory.GetImage(new Size(100, 100), 0x09, out handle); // BIGGERSIZEOK | THUMBNAILONLY
+            var hr = factory.GetImage(new Size(side, side), 0x09, out handle); // BIGGERSIZEOK | THUMBNAILONLY
             if (hr != 0 || handle == IntPtr.Zero)
             {
                 if (handle != IntPtr.Zero) DeleteObject(handle);
                 handle = IntPtr.Zero;
-                hr = factory.GetImage(new Size(100, 100), 0x01, out handle); // Shell icon fallback, like WPF.
+                hr = factory.GetImage(new Size(side, side), 0x01, out handle); // Shell icon fallback, like WPF.
                 if (hr != 0 || handle == IntPtr.Zero) return null;
             }
             if (GetObject(handle, Marshal.SizeOf<NativeBitmap>(), out var source) == 0) return null;

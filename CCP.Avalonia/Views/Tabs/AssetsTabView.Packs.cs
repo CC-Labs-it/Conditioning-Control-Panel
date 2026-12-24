@@ -20,8 +20,9 @@ public partial class AssetsTabView
 {
     // WPF MainWindow.Assets.cs:751-760: decrypted pack thumbnails are cached (LRU, 50 entries) so reopening a pack folder
     // does not decrypt every file again. UI thread only. Evicted bitmaps are left to the GC: one may still be on screen.
-    // ponytail: WPF also caps the cache at 50 MB; at 100 px decode width 50 entries stay far below that.
-    private const int MaxPackThumbs = 50;
+    // At 360 px wide an entry is about half a megabyte, so the cache stays near WPF's 50 MB with 96 of them, which is more
+    // than the tiles near the window: scrolling a pack folder never decrypts what is still on screen.
+    private const int MaxPackThumbs = 96;
     private static readonly Dictionary<string, (Bitmap Bmp, long Used)> PackThumbs = new();
     private static long _packThumbClock;
 
@@ -71,21 +72,12 @@ public partial class AssetsTabView
     private bool TrySelectPackFolder(AssetTreeItem folder)
     {
         if (!IsPackLeaf(folder)) return false;
-        _currentFolderFiles.Clear();
-        var generation = ++_thumbGeneration;
         var store = ContentPackStore.Current;
         var files = store?.GetPackFiles(folder.PackId!, folder.PackFileType) ?? new List<PackFileEntry>();
         ShowEmpty(files.Count == 0 ? "label_no_files_in_this_pack_folder" : null);
-        var loads = new List<Task>();
-        if (store != null)
-            foreach (var file in files.OrderBy(f => f.OriginalName))
-            {
-                var item = new AssetThumbnailViewModel(store, folder.PackId!, file)
-                    { IsChecked = !S.DisabledAssetPaths.Contains(ContentPackStore.SelectionKey(folder.PackId!, file)) };
-                _currentFolderFiles.Add(item);
-                loads.Add(LoadThumbnailAsync(item, generation));
-            }
-        ThumbnailLoads = Task.WhenAll(loads);
+        if (store != null && files.Count > 0)
+            ShowFiles(files.OrderBy(f => f.OriginalName).Select(file => new AssetThumbnailViewModel(store, folder.PackId!, file)
+                { IsChecked = !S.DisabledAssetPaths.Contains(ContentPackStore.SelectionKey(folder.PackId!, file)) }));
         return true;
     }
 
