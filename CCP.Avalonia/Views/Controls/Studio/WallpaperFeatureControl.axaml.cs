@@ -35,8 +35,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
     /// </summary>
     public partial class WallpaperFeatureControl : UserControl
     {
-        private const string FeatureArtPath = "features/wallpaper.png";
-
         private bool _isLoading = true;
         private bool _syncingInterval;
         private WallpaperMode _mode;
