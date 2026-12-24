@@ -238,18 +238,17 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
         Assert.InRange(held, 10, 200);
 
         var last = p.Tab.ThumbnailsItemsControl.Tiles.Last();
-        long one = Time(() => last.GetVisualDescendants().OfType<CheckBox>().Single() is var c ? Press(c) : 0);
+        long one = Time(() => Press(last.GetVisualDescendants().OfType<CheckBox>().Single()));
         long all = Time(() => p.Tab.BtnDeselectAllAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
         long refresh = Time(p.Tab.RefreshAssetTree);
         output.WriteLine($"4000 files: open {open} ms, 40 scrolls {scroll} ms, one switch {one} ms, all off {all} ms, refresh {refresh} ms, most tiles {most}, pictures held {held}");
         Assert.Equal(4000, p.Settings.DisabledAssetPaths.Count);
         Assert.True(open < 3000 && one < 1000 && all < 2000, $"open {open}, one {one}, all {all}");
 
-        static int Press(CheckBox box)
+        static void Press(CheckBox box)
         {
             box.IsChecked = !box.IsChecked;
             box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            return 1;
         }
     });
 
