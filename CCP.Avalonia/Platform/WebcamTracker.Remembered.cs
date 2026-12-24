@@ -25,6 +25,10 @@ internal sealed partial class WebcamTracker
 
     internal RememberedGaze Remembered { get; } = new();
 
+    /// <summary>The dot everybody gets comes from the remembered eyes now, not from the calibrated way (see EmitGaze).</summary>
+    internal bool Remembers => Remembered.Trusted && _run is not { RememberedFailed: true };
+    internal void FailRememberedForTest() => _run!.RememberedFailed = true;
+
     /// <summary>The clock frames are stamped with, in seconds; places of known looks are given in it.</summary>
     internal static double Seconds => Clock();
     internal static Func<double> Clock = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;   // tests step their own
@@ -68,11 +72,13 @@ internal sealed partial class WebcamTracker
     /// <summary>The eyes rested on a known place between two moments (<see cref="Seconds"/>).</summary>
     /// <param name="place">Where it was at a given moment, in DIPs of the calibrated monitor.</param>
     /// <param name="asked">The person was asked to look there.</param>
-    internal void RememberLook(double from, double to, Func<double, (double X, double Y)> place, bool asked)
+    /// <returns>False when the webcam gave too few frames of it.</returns>
+    internal bool RememberLook(double from, double to, Func<double, (double X, double Y)> place, bool asked)
     {
-        if (Remembered.Take(from, to, place) is { } look) Remembered.LookedAt(look, asked);
+        if (Remembered.Take(from, to, place) is not { } look) return false;
+        Remembered.LookedAt(look, asked);
+        return true;
     }
-
 
     /// <summary>App start, and right before a new consent: what could not be deleted when the consent was taken back (a
     /// virus scanner had it open) goes now.</summary>

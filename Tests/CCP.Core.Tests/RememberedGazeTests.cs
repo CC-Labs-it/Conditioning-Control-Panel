@@ -60,7 +60,8 @@ public sealed class RememberedGazeTests : IDisposable
         Assert.False(_gaze.Trusted);
         Assert.Null(_gaze.Seen(_eyes.Look(900, 500, 3000)));
 
-        _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550), asked: true);
+        // So few of them say little about how good it is, and it has to be better than the calibrated way, here 14 cm off.
+        for (int i = 0; i < 2; i++) _gaze.LookedAt(_eyes.Take(_gaze, 1000 + 300 * i, 550, old: (600 + 300 * i, 550)), asked: true);
         Assert.True(_gaze.WaitUntilIdle(Long));
         // A look learned right after others waits for its turn, ten times as long as the learning took; then the next frame starts it.
         for (var end = DateTime.UtcNow + Long; !_gaze.Trusted && DateTime.UtcNow < end; Thread.Sleep(20))
@@ -95,8 +96,8 @@ public sealed class RememberedGazeTests : IDisposable
 
     /// <summary>Quick Recal's five bubbles, looked at by these eyes; the places are said to have been <paramref name="aside"/> DIPs further right.</summary>
     /// <param name="missed">The bubble during which they looked at the far corner instead.</param>
-    private List<RememberedGaze.Taken> Five(double aside = 0, int missed = -1) => CalibrationBubbles.Few(MadeUpEyes.Width - 700, MadeUpEyes.Height).Select((p, i) =>
-        _eyes.Take(_gaze, i == missed ? (p.X > 600 ? 40 : 1900) : p.X, p.Y, said: (p.X + aside, p.Y))).ToList();
+    private List<RememberedGaze.Taken> Five(double aside = 0, int missed = -1, MadeUpEyes? eyes = null) => CalibrationBubbles.Few(MadeUpEyes.Width - 700, MadeUpEyes.Height).Select((p, i) =>
+        (eyes ?? _eyes).Take(_gaze, i == missed ? (p.X > 600 ? 40 : 1900) : p.X, p.Y, said: (p.X + aside, p.Y))).ToList();
 
     /// <summary>Quick Recal: the person stops and looks at five bubbles because the gaze dot is off. That is always believed.
     /// A small miss is only five more looks; a big one means the webcam or the screen was pushed, so all of it moves.</summary>
@@ -108,10 +109,29 @@ public sealed class RememberedGazeTests : IDisposable
     {
         _eyes.Teach(_gaze);
         int known = Known();
-        _gaze.PutRight(Five(aside / MadeUpEyes.WidthCm * MadeUpEyes.Width, missed));
+        Assert.True(_gaze.PutRight(Five(aside / MadeUpEyes.WidthCm * MadeUpEyes.Width, missed)).Result);
         Assert.Equal(known + learned, Known());
         double off = Off(_gaze, _eyes, aside: moved);
         Assert.True(off < 3, $"{off:F2} cm off");
+    }
+
+    /// <summary>One or two looks, or somebody else's eyes, are no reason to move everything that is known. Whoever asked
+    /// hears that nothing was learned.</summary>
+    [Theory]
+    [InlineData("two of them seen")]
+    [InlineData("two missed")]
+    [InlineData("somebody else")]
+    public void PutRightByHand_WithTooLittleToGoBy_ChangesNothing(string how)
+    {
+        _eyes.Teach(_gaze);
+        int known = Known();
+        double before = Off(_gaze, _eyes);
+        var five = Five(MadeUpEyes.Width * .13, how == "two missed" ? 1 : -1, how == "somebody else" ? new MadeUpEyes(2) : null);
+        if (how == "two missed") five[2] = Five(MadeUpEyes.Width * .13, 2)[2];
+        Assert.False(_gaze.PutRight(how == "two of them seen" ? five.Take(2).ToList() : five).Result);
+        Assert.Equal(known, Known());
+        Assert.True(_gaze.Trusted);
+        Assert.Equal(before, Off(_gaze, _eyes), .5);
     }
 
     /// <summary>Quick Recal teaches the same five places every time: however often, that is no whole calibration.</summary>
@@ -148,19 +168,96 @@ public sealed class RememberedGazeTests : IDisposable
 
         var other = new MadeUpEyes(2);
         Assert.True((await _gaze.Judge(Bubbles(_eyes))).Good);
-        var bad = await _gaze.Judge(Bubbles(other, half));
-        Assert.False(bad.Good);
-        await _gaze.Calibrated(bad);                        // the person keeps it all the same
-        await _gaze.Calibrated(await _gaze.Judge(Bubbles(other).Take(5).ToList()));
-        Assert.Equal(13, Known());                          // neither says that somebody else sits here
-        double off = Off(_gaze, _eyes);
-        Assert.True(off < 3, $"{off:F2} cm off");
+        Assert.False((await _gaze.Judge(Bubbles(other, half))).Good);
+        Assert.Null((await _gaze.Judge(Bubbles(other).Take(6).ToList())).Good);
+        var few = await _gaze.Judge(Bubbles(_eyes).Take(6).ToList());
+        Assert.True(few.Good == null && few.Known);         // too few for a calibration, enough to see that nobody else sits here
+        await _gaze.Calibrated(few);
+        Assert.Equal(19, Known());
+        Assert.True(_gaze.Trusted);
         var others = await _gaze.Judge(Bubbles(other));
         Assert.True(others.Good);
         await _gaze.Calibrated(others);
         Assert.Equal(13, Known());
-        off = Off(_gaze, other);
+        double off = Off(_gaze, other);
         Assert.True(off < 3, $"{off:F2} cm off");
+    }
+
+    /// <summary>A calibration that fits neither what is remembered nor itself, and the person keeps it all the same.
+    /// Nobody can say who sits there, so nothing is forgotten, but the calibrated way is what they get: it is all that
+    /// knows these eyes. Then they look at bubbles, and whichever dot is nearer to those wins.</summary>
+    [Theory]
+    [InlineData("the same person")]
+    [InlineData("somebody else")]
+    [InlineData("nobody known before")]
+    public async System.Threading.Tasks.Task ABadCalibrationThatIsKept_ShowsTheCalibratedWay_UntilTheBubblesSayOtherwise(string who)
+    {
+        _gaze.UseScreen(MadeUpEyes.Screen());
+        _gaze.Collecting = true;
+        bool known = who != "nobody known before", same = who != "somebody else";
+        if (known) await _gaze.Calibrated(await _gaze.Judge(Bubbles(_eyes)));
+        Assert.Equal(known, _gaze.Trusted);
+        var here = same ? _eyes : new MadeUpEyes(2);
+        var bad = await _gaze.Judge(Bubbles(here, known ? new[] { 0, 1, 2, 4, 5, 6, 8, 9, 11 } : new[] { 0, 2, 4, 6, 9, 11 }));
+        Assert.False(bad.Good);
+        await _gaze.Calibrated(bad);
+        Assert.Equal(known ? 13 : bad.There.Count, Known());
+        Assert.False(_gaze.Trusted);
+        Assert.Null(_gaze.Seen(here.Look(900, 500, 4000)));
+        Assert.True(_gaze.Last is { At: 4000 });            // it does look on
+
+        var next = new RememberedGaze();                    // also after CCP was closed
+        next.UseScreen(MadeUpEyes.Screen());
+        Assert.True(next.WaitUntilIdle(Long));
+        Assert.False(next.Trusted);
+
+        if (!known) return;                                 // so much was wrong that this memory is no use before the next calibration
+
+        // The calibrated way is 4 cm off on every bubble when it is good, 9 when it is not.
+        double old = (same ? 9 : 4) / MadeUpEyes.WidthCm * MadeUpEyes.Width;
+        int bubbles = 0;
+        for (var r = new Random(6); bubbles < 12 && !_gaze.Trusted; bubbles++)
+        {
+            double x = 300 + 1300 * r.NextDouble(), y = 100 + 900 * r.NextDouble();
+            _gaze.LookedAt(here.Take(_gaze, x, y, old: (x + old, y)), asked: true);
+            Assert.True(_gaze.WaitUntilIdle(Long));
+        }
+        if (same) Assert.InRange(bubbles, 2, 3);            // one could be chance
+        else Assert.False(_gaze.Trusted);
+    }
+
+    /// <summary>On a laptop all places lie close together. There a dot that says nothing is not further off than a fair one
+    /// on a big screen, and still somebody else, a glance elsewhere and eyes nobody could see are found out.</summary>
+    [Theory]
+    [InlineData(.42)]   // 13 inches
+    [InlineData(.49)]
+    [InlineData(.76)]   // 24 inches
+    public async System.Threading.Tasks.Task OnASmallScreenToo_ABadCalibrationAndOtherEyes_AreFoundOut(double size)
+    {
+        MadeUpEyes eyes = new(1, size), other = new(2, size);
+        _gaze.UseScreen(MadeUpEyes.Screen(size: size));
+        _gaze.Collecting = true;
+        var r = new Random(3);
+        List<RememberedGaze.Taken> Anywhere() => CalibrationBubbles.All(MadeUpEyes.Width, MadeUpEyes.Height)
+            .Select(p => eyes.Take(_gaze, r.NextDouble() * MadeUpEyes.Width, r.NextDouble() * MadeUpEyes.Height, said: p)).ToList();
+
+        for (int i = 0; i < 4; i++) Assert.False((await _gaze.Judge(Anywhere())).Good);
+        var missed = Bubbles(eyes, 4);
+        var verdict = await _gaze.Judge(missed);
+        Assert.True(verdict.Good);
+        Assert.Equal(missed.Where((_, i) => i != 4), verdict.There);
+        await _gaze.Calibrated(await _gaze.Judge(Bubbles(eyes)));
+        Assert.True(_gaze.Trusted);
+
+        for (int i = 0; i < 4; i++) { verdict = await _gaze.Judge(Anywhere()); Assert.False(verdict.Known || verdict.Good == true); }
+        missed = Bubbles(eyes, 7);
+        verdict = await _gaze.Judge(missed);
+        Assert.True(verdict.Known && verdict.Good == true);
+        Assert.Equal(missed.Where((_, i) => i != 7), verdict.There);
+        Assert.False(await _gaze.PutRight(Five(eyes: other)));
+        Assert.True(await _gaze.PutRight(Five(eyes: eyes)));
+        verdict = await _gaze.Judge(Bubbles(other));
+        Assert.True(verdict.Good == true && !verdict.Known);
     }
 
     /// <summary>A bubble the eyes never came to is found out, by somebody new and by somebody known, wherever it was. No good
@@ -214,6 +311,13 @@ public sealed class RememberedGazeTests : IDisposable
         Assert.Equal(known, Known());
         _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550, came: (400, 300)), asked: false);
         Assert.Equal(known + 1, Known());
+
+        // While the calibrated way is the dot, it pops them, and that is often far from where the eyes are.
+        foreach (var at in Astray) _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550, said: at, old: at), asked: true);
+        known = Known();
+        Assert.False(_gaze.Trusted);
+        _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550, came: (400, 300)), asked: false);
+        Assert.Equal(known, Known());
     }
 
     /// <summary>Everything learned so far, also what waits for its turn: that is what the file gets.</summary>

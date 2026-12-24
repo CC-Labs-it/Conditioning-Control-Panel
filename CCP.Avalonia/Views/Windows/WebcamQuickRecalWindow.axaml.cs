@@ -95,7 +95,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             base.OnClosed(e);
             Stage.Cancel();
             Tracker.StateChanged -= OnTrackerStateChanged;
-            Tracker.Remembered.Collecting = false;
+            Tracker.Remembered.Collecting = WebcamCalibrationWindow.IsShowing;   // it may have opened over this one
         }
 
         private void OnTrackerStateChanged()
@@ -103,22 +103,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!Tracker.IsRunning) Close(false);
         }
 
+        /// <summary>Closed, or the webcam went off (panic, consent taken back) and the window is about to.</summary>
+        private bool Over => _cancelled || !Tracker.IsRunning;
+
         internal const string NoCalibration = "This screen isn't calibrated yet. Run Calibrate first: Quick Recal only corrects a calibration.";
+        internal const string NotInLine = "The bubbles didn't line up with your calibration. Put some light on your face and try again, or run Calibrate.";
 
         private async Task RunSequenceAsync()
         {
-            bool seen = await Stage.RunAsync(CalibrationBubbles.Few);
-            if (_cancelled) return;
+            bool here = false;
+            bool seen = await Stage.RunAsync((w, h) =>
+            {
+                // Else these bubbles would be on another monitor than the calibration, or that one has another size by now.
+                here = Tracker.Calibration?.MonitorBounds is { } on && Screens.ScreenFromWindow(this)?.Bounds.Position == new PixelPoint(on.X, on.Y)
+                    && Math.Abs(on.Width - w) < 2 && Math.Abs(on.Height - h) < 2;
+                return Tracker.Remembers && !here ? Array.Empty<(double, double)>() : CalibrationBubbles.Few(w, h);
+            });
+            if (Over) return;
             if (!seen)
             {
                 ShowError(WebcamCalibrationWindow.EyesNotSeen);
                 return;
             }
 
-            var calibration = Tracker.Calibration;
-            bool its = Tracker.Remembered.Trusted, here = calibration?.MonitorBounds is { } on
-                && Screens.ScreenFromWindow(this)?.Bounds.Position == new PixelPoint(on.X, on.Y);   // else these bubbles are on another monitor than the calibration
-            if (its && !here)
+            bool its = Tracker.Remembers, fits = true;             // which dot there is to put right
+            if (its && !here || Stage.Places.Length == 0)
             {
                 ShowError(NoCalibration);
                 return;
@@ -127,13 +136,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var learned = Tracker.Remembered.PutRight(Stage.Looks.Select(l => l.Look).ToList());
                 await Task.WhenAny(learned, Task.Delay(TimeSpan.FromMilliseconds(LearnMs), WebcamCalibrationWindow.Time));
-                if (_cancelled) return;
+                if (Over) return;
+                fits = !learned.IsCompleted || await learned;      // a no comes at once; what takes long is the learning
             }
             // While the dot comes from the remembered eyes, the calibrated way keeps the offset it had.
-            if (!its && GazeEngine.OffsetFor(calibration, Stage.Samples.Select((s, i) => (WebcamCalibrationFit.RestOf(s), (Stage.Places[i].X, Stage.Places[i].Y))).ToList()) is var (dx, dy))
+            if (!its)
             {
-                Tracker.SetRuntimeOffset(new RuntimeOffsetData { Dx = dx, Dy = dy, CapturedAt = DateTime.UtcNow }, persist: true);
-                Log.Information("WebcamQuickRecalWindow: offset captured dx={Dx:F1} dy={Dy:F1}", dx, dy);
+                var offset = GazeEngine.OffsetFor(Tracker.Calibration, Stage.Samples.Select((s, i) => (WebcamCalibrationFit.RestOf(s), (Stage.Places[i].X, Stage.Places[i].Y))).ToList());
+                if (offset is var (dx, dy))
+                {
+                    Tracker.SetRuntimeOffset(new RuntimeOffsetData { Dx = dx, Dy = dy, CapturedAt = DateTime.UtcNow }, persist: true);
+                    Log.Information("WebcamQuickRecalWindow: offset captured dx={Dx:F1} dy={Dy:F1}", dx, dy);
+                }
+                fits = offset != null;
+            }
+            if (!fits)
+            {
+                ShowError(NotInLine);
+                return;
             }
 
             _completedOk = true;

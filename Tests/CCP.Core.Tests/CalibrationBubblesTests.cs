@@ -30,6 +30,7 @@ public class CalibrationBubblesTests
                 Assert.True(Apart(order[0], (w / 2, h / 2)) > least * Math.Min(w, h), $"starts at {order[0]}");   // the words were in the middle
                 for (int i = 1; i < order.Length; i++) Assert.True(Apart(order[i - 1], order[i]) > least * Math.Min(w, h), $"{order[i - 1]} then {order[i]}");
             }
+        Assert.Empty(CalibrationBubbles.Shuffled(Array.Empty<(double, double)>(), w, h, new Random(1)));
     }
 
     [Fact]

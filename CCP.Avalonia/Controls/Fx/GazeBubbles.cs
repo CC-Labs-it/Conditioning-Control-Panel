@@ -51,13 +51,15 @@ internal sealed class GazeBubbles : Control
     internal double? Closed { set => _closed = value; }
 
     internal void Rise(Point at, double? closed = null) => Change(() => (_bubble, _left, _closed, _glided, _frameAt) = ((at, Time.GetTimestamp()), null, closed, closed ?? 0, Time.GetTimestamp()));
-    internal void Pop() => Change(() => (_splash, _bubble) = (_bubble is { } b ? (b.At, Time.GetTimestamp()) : null, null));
+    internal void Pop() => Change(() => (_splash, _bubble) = (_bubble is { } b && !Still ? (b.At, Time.GetTimestamp()) : null, null));
     /// <summary>It goes without a pop.</summary>
     internal void Leave() => Change(() => _left = Time.GetTimestamp());
 
     private void Change(Action change) { change(); InvalidateVisual(); _frames.Start(); }
 
     private double Ms(long since) => Time.GetElapsedTime(since).TotalMilliseconds;
+    /// <summary>Animations are off: a bubble is small from the start, and goes without a splash.</summary>
+    private static bool Still => !AmbientFxCanvas.Env.AllowTransitions;
     private bool Moving => _splash is { } s && Ms(s.Since) < GentleVisuals.FadeMs(SplashMs)
         || _bubble is { } b && (_left is { } l ? Ms(l) < GentleVisuals.FadeMs(LeaveMs) : _closed != null || Ms(b.Since) < CloseMs + 50);
 
@@ -77,7 +79,7 @@ internal sealed class GazeBubbles : Control
         if (_bubble is not { } b) return;
         double age = Ms(b.Since), seen = Math.Clamp(GentleVisuals.On ? age / GentleVisuals.RiseMs(100) : .5 + age / 200, 0, 1);
         if (_left is { } left) seen *= Math.Max(0, 1 - Ms(left) / GentleVisuals.FadeMs(LeaveMs));
-        double open = 1 - Math.Clamp(_closed != null ? _glided : age / CloseMs, 0, 1), size = (Small + (Big - Small) * open * open) * u;
+        double open = 1 - Math.Clamp(_closed != null ? _glided : Still ? 1 : age / CloseMs, 0, 1), size = (Small + (Big - Small) * open * open) * u;
         using (dc.PushOpacity(seen))
         {
             if (_art != null) dc.DrawImage(_art, new Rect(b.At.X - size / 2, b.At.Y - size / 2, size, size));

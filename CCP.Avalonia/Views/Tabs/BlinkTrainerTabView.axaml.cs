@@ -720,7 +720,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>WPF BtnBlinkTrainerQuickRecal_Click (MainWindow.BlinkTrainer.cs:1334): consent when
         /// stale, refuse without a calibration, start tracking if off (say so if that fails), run the
-        /// one-dot recal, stop again only if started here.</summary>
+        /// five bubbles, stop again only if started here.</summary>
         internal async void BtnBlinkTrainerQuickRecal_Click(object? sender, RoutedEventArgs e)
         {
             try

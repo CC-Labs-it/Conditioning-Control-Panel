@@ -54,12 +54,15 @@ public class GazeEngineTests
 
     /// <summary>Quick Recal's nudge is what the calibrated way usually misses the bubbles by. It puts the dot on them
     /// whatever trim comes after it, an old nudge does not count, and one bubble the eyes were not on changes nothing.</summary>
+    /// <param name="further">The eyes go further out than they did when the calibration was made, and the dot does not.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void QuickRecalsNudge_PutsTheDotOnTheBubbles(bool trimmed)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void QuickRecalsNudge_PutsTheDotOnTheBubbles(bool trimmed, bool further)
     {
         var cal = Linear();
+        if (further) cal.IrisRange = new IrisRangeData { MinX = -.1, MaxX = .1, MinY = -.1, MaxY = .1 };
         if (trimmed) cal.GazeTrim = new GazeTrimData { X0 = 40, X1 = .12, Y0 = -10, Y1 = -.08, CenterX = 960, CenterY = 540 };
         var irises = new (double X, double Y)[] { (-.3, -.3), (.3, -.28), (0, 0), (-.28, .3), (.3, .31) };
         (double X, double Y) Dot((double X, double Y) iris)
@@ -123,6 +126,8 @@ public class GazeEngineTests
         Assert.NotNull(e.CombineEyes((0.10, 0), (0.60, 0)));                    // budget spent: accept
     }
 
+    /// <summary>WPF's tuned values (WebcamTrackingService.cs tuning notes). Existing calibrations were fit
+    /// against this chain, so a change here is a behaviour change on both heads, never a cleanup.</summary>
     [Fact]
     public void WpfGazeConstants_ArePinned()
     {

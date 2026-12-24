@@ -376,7 +376,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             public FaceMeshDetector? Mesh;
             public IrisDetector? Iris;
             public readonly float[] Depth = new float[468];   // of the face points, for the head
-            public bool RememberedFailed;
+            public volatile bool RememberedFailed;
             public Thread? Thread;
             public void Release()
             {

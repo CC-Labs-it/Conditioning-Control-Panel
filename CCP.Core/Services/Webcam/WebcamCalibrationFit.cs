@@ -54,7 +54,7 @@ namespace ConditioningControlPanel.Services
         {
             const int Four = 4;
             const double Least = .025, Jitters = 3.6;   // iris units: steady eyes jitter by about .008, neighbouring dots are .08 apart
-            if (s.Count < 2 * Four) return 0;
+            if (s.Count < Four + 2) return 0;
             // The middle of the samples before this one, and how far they lie from it.
             (double X, double Y, double Jitter) Fours(int end)
             {
@@ -330,15 +330,14 @@ namespace ConditioningControlPanel.Services
                 }
                 if (used == 0) return null;
 
-                // Per-row mean signed / mean absolute Y residual, top to bottom, on a square grid.
-                int rowSize = (int)Math.Round(Math.Sqrt(n));
+                // Per-row mean signed / mean absolute Y residual, top to bottom, of WPF's grid (bubbles come in no rows).
                 string rowSummary = "";
-                if (rowSize * rowSize == n)
+                if (n == GridSize * GridSize)
                 {
-                    rowSummary = " | rows_y(mean/|abs|): " + string.Join(" ", Enumerable.Range(0, rowSize).Select(r =>
+                    rowSummary = " | rows_y(mean/|abs|): " + string.Join(" ", Enumerable.Range(0, GridSize).Select(r =>
                     {
-                        var row = residualsY.Skip(r * rowSize).Take(rowSize).ToArray();
-                        return $"r{r}={row.Sum() / rowSize:+0;-0;0}/|{row.Sum(Math.Abs) / rowSize:F0}|";
+                        var row = residualsY.Skip(r * GridSize).Take(GridSize).ToArray();
+                        return $"r{r}={row.Sum() / GridSize:+0;-0;0}/|{row.Sum(Math.Abs) / GridSize:F0}|";
                     }));
                 }
 

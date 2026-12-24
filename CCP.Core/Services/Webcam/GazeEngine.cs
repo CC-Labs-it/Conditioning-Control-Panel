@@ -208,13 +208,7 @@ namespace ConditioningControlPanel.Services
             else { _pendingSide = classified; _pendingSideStreak = 1; }
             side = _lastEmittedSide;
 
-            if (cal?.IrisRange is { } range)
-            {
-                double spanX = Math.Max(1e-6, range.MaxX - range.MinX), spanY = Math.Max(1e-6, range.MaxY - range.MinY);
-                smoothDx = Math.Max(range.MinX - spanX * IrisClampMarginFrac, Math.Min(range.MaxX + spanX * IrisClampMarginFrac, smoothDx));
-                smoothDy = Math.Max(range.MinY - spanY * IrisClampMarginFrac, Math.Min(range.MaxY + spanY * IrisClampMarginFrac, smoothDy));
-            }
-
+            (smoothDx, smoothDy) = Within(cal?.IrisRange, smoothDx, smoothDy);
             if (Project(cal, smoothDx, smoothDy) is not { } p) return null;
             double beta = ScreenOneEuroBeta;
             _screenX.Beta = beta; _screenY.Beta = beta;
@@ -231,6 +225,14 @@ namespace ConditioningControlPanel.Services
                 y = SoftEdge(y, 0, b.Height, Math.Clamp(b.Height * 0.055, 28, 90));
             }
             return (x, y);
+        }
+
+        /// <summary>No further out than the calibration has seen, and a margin.</summary>
+        private static (double X, double Y) Within(IrisRangeData? range, double x, double y)
+        {
+            if (range == null) return (x, y);
+            double spanX = Math.Max(1e-6, range.MaxX - range.MinX) * IrisClampMarginFrac, spanY = Math.Max(1e-6, range.MaxY - range.MinY) * IrisClampMarginFrac;
+            return (Math.Max(range.MinX - spanX, Math.Min(range.MaxX + spanX, x)), Math.Max(range.MinY - spanY, Math.Min(range.MaxY + spanY, y)));
         }
 
         /// <summary>Distance-adaptive exponential follower; the emitted cursor. Never snaps.</summary>
@@ -322,7 +324,8 @@ namespace ConditioningControlPanel.Services
             var off = new List<(double X, double Y)>();
             foreach (var (iris, place) in looks)
             {
-                if (Project(cal, iris.X, iris.Y) is not { } p) return null;
+                var (ix, iy) = Within(cal?.IrisRange, iris.X, iris.Y);
+                if (Project(cal, ix, iy) is not { } p) return null;
                 var aim = place;                          // where it has to land before the trim comes on top (see Step)
                 if (cal!.GazeTrim is { } trim)
                     aim = ((place.X - trim.X0 + trim.X1 * trim.CenterX) / (1 + trim.X1), (place.Y - trim.Y0 + trim.Y1 * trim.CenterY) / (1 + trim.Y1));

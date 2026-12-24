@@ -11,14 +11,18 @@ namespace CCP.Testing;
 internal sealed class MadeUpEyes
 {
     public const double WidthCm = 70, HeightCm = 39, Width = 2000, Height = 1100;
-    public static GazeScreen Screen(string key = "made up") => new(key, WidthCm, HeightCm, Width, Height);
+    /// <param name="size">1 is that big screen, .42 a small laptop's.</param>
+    public static GazeScreen Screen(string key = "made up", double size = 1) => new(key, WidthCm * size, HeightCm * size, Width, Height);
 
     private readonly (double Side, double Up, double Shift)[] _ways = new (double, double, double)[GazeLook.Row];
     private readonly Random _noise = new(5);
+    private readonly double _size;
 
     /// <param name="person">Another number, other eyes.</param>
-    public MadeUpEyes(int person = 1)
+    /// <param name="size">How big the screen is they look at, as <see cref="Screen"/>.</param>
+    public MadeUpEyes(int person = 1, double size = 1)
     {
+        _size = size;
         var r = new Random(person);
         double Bell() => Math.Sqrt(-2 * Math.Log(1 - r.NextDouble())) * Math.Cos(2 * Math.PI * r.NextDouble());
         for (int k = 0; k < _ways.Length; k++) _ways[k] = (Bell() / 18, Bell() / 13.5, r.NextDouble() * 2 * Math.PI);
@@ -31,7 +35,7 @@ internal sealed class MadeUpEyes
         double s = Math.Sin(turned * Math.PI / 180), c = Math.Cos(turned * Math.PI / 180);
         double[] turn = { c, 0, s, 0, 1, 0, -s, 0, c }, eyes = { headX, 10, 60 };
         // From the eyes to the place, seen from the head.
-        double vx = WidthCm / 2 - x / Width * WidthCm - headX, vy = y / Height * HeightCm + 1.5 - 10, vz = -60;
+        double vx = (.5 - x / Width) * WidthCm * _size - headX, vy = y / Height * HeightCm * _size + 1.5 - 10, vz = -60;
         double a = c * vx - s * vz, b = -vy, d = -(s * vx + c * vz);
         double side = Math.Atan2(a, d) * 180 / Math.PI, up = Math.Atan2(b, Math.Sqrt(a * a + d * d)) * 180 / Math.PI;
         var numbers = new float[GazeLook.Row * (1 + GazeLook.Copies)];

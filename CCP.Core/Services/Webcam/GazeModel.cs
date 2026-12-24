@@ -56,7 +56,9 @@ namespace ConditioningControlPanel.Services.Webcam
             return model;
         }
 
-        /// <summary>Looks asked of each other. What each adds to the sums is kept apart, so leaving some out costs next to nothing.</summary>
+        /// <summary>Looks asked of each other. What each adds to the sums is kept apart, so leaving some out costs next to
+        /// nothing. How pictures are seen and compared still comes from all of them, also from the one asked, so this is
+        /// good for telling one from another, not for how far off they are: that takes a <see cref="Learn"/> without it.</summary>
         public sealed class Among
         {
             private readonly IReadOnlyList<GazeLook> _looks;

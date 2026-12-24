@@ -26,7 +26,7 @@ namespace ConditioningControlPanel.Services.Webcam
         {
             var best = places.ToArray();
             double most = -1;
-            for (int i = 0; i < 300; i++)
+            for (int i = 0; i < 300 && best.Length > 1; i++)
             {
                 var order = places.OrderBy(_ => random.Next()).ToArray();
                 double least = Apart((w / 2, h / 2), order[0], h);

@@ -25,11 +25,14 @@ internal sealed class BubbleStage : Panel
     /// <summary>Words stay on the screen for at least this long.</summary>
     internal const int ReadMs = 2200;
     private const int FirstMs = 900;                               // the eyes come from the words
-    private const int SampleMs = 400, SliceMs = 50, CeilingMs = 4000;   // a slow webcam needs longer for its samples (#909)
+    private const int SampleMs = 400, SliceMs = 50, CeilingMs = 4000;
+    private const int Enough = WebcamCalibrationFit.MinSamplesPerPoint;
+    private const int SlowMs = 600, Fewer = 7;                     // a webcam that has not given Enough by then is slow (#909), and so many have to do: thirteen bubbles shall not take half a minute
     private const int LateMs = 700;                                // how much longer a bubble stays when the eyes came late to it
-    private const int Tries = 2, Enough = WebcamCalibrationFit.MinSamplesPerPoint;
-    private const double LandedS = .1, RestS = .5;                 // a last small jump of the eyes; how long they rested on a bubble popped by looking
-    private const int StrictMs = 2500, GoesMs = 8000, PauseMs = 250;
+    private const int Tries = 2;
+    private const double LandedS = .1;                             // a last small jump of the eyes
+    private const double RestS = .5, RestSlowS = BubbleAccuracyTest.DwellNeededMs / 1000.0;   // how long they rested on a bubble popped by looking; a slow webcam gives too few frames in the shorter one
+    private const int StrictMs = 2500, GoesMs = 8000, PauseMs = 250, MouseMs = 1000;
     private const double Reach = 1.8;                              // a dot that is this many times too far off may pop it too, after StrictMs: there it has most to learn
 
     private readonly GazeBubbles _bubbles = new();
@@ -39,9 +42,9 @@ internal sealed class BubbleStage : Panel
     private (double Yaw, double Pitch)? _pose;
     private (double X, double Y)? _restedOn;                       // where the irises were on the bubble before
     private bool _running, _collecting, _cancelled;
-    private Point? _gaze;
+    private Point? _gaze, _mouse;
     private long _gazeAt;
-    private int _pops;
+    private long? _mouseMoved;
 
     private static TimeProvider Time => WebcamCalibrationWindow.Time;
     private static WebcamTracker Tracker => WebcamTracker.Instance;
@@ -59,6 +62,7 @@ internal sealed class BubbleStage : Panel
     /// <summary>The same looks for the gaze dot that remembers.</summary>
     internal List<(int Place, RememberedGaze.Taken Look)> Looks { get; } = new();
     internal Point? BubbleAt => _bubbles.At;
+    internal int Pops { get; private set; }
     internal string? Words => _words.IsVisible ? _say.Text : null;
 
     public BubbleStage()
@@ -114,29 +118,31 @@ internal sealed class BubbleStage : Panel
 
             double from = WebcamTracker.Seconds;
             long began = Time.GetTimestamp(), enough = 0;
+            int need = Enough;
             _collecting = true;
             for (int wait = SampleMs; ; wait = SliceMs)
             {
                 await Delay(wait);
                 if (_cancelled) return false;
-                if (seen.Count < Enough)
+                if (seen.Count < Enough && Ms(began) >= SlowMs) need = Fewer;
+                if (seen.Count < need)
                 {
                     if (Ms(began) >= CeilingMs) break;
                     continue;
                 }
                 if (enough == 0) enough = Time.GetTimestamp();
-                if (seen.Count - WebcamCalibrationFit.RestFrom(seen, _restedOn) >= Enough || Ms(enough) >= LateMs) break;
+                if (seen.Count - WebcamCalibrationFit.RestFrom(seen, _restedOn) >= need || Ms(enough) >= LateMs) break;
             }
             _collecting = false;
             Active = -1;
 
-            if (seen.Count >= Enough)
+            if (seen.Count >= need)
             {
                 int rest = WebcamCalibrationFit.RestFrom(seen, _restedOn);
                 // Eyes that seem to be on the bubble before even now: they hardly look any different on this one, or they never
                 // came. The newest samples count; when they do not fit the other bubbles, this one is left out in the end.
-                double landed = rest == 0 ? from + LandedS : _at[rest < seen.Count ? rest : seen.Count - Enough];
-                if (seen.Count - rest >= Enough) seen.RemoveRange(0, rest);
+                double landed = rest == 0 ? from + LandedS : _at[rest < seen.Count ? rest : seen.Count - need];
+                if (seen.Count - rest >= need) seen.RemoveRange(0, rest);
                 _restedOn = WebcamCalibrationFit.RestOf(seen);
                 var place = Places[i];
                 if (Tracker.Remembered.Take(landed, WebcamTracker.Seconds, _ => (place.X, place.Y)) is { } look) Looks.Add((i, look));
@@ -152,12 +158,15 @@ internal sealed class BubbleStage : Panel
     }
 
     /// <summary>After a calibration, for as long as the window is open: bubbles to pop with the gaze dot. Each pop teaches it.</summary>
-    /// <param name="words">What is on the screen beside them. It gets read first, and no bubble comes up near it.</param>
+    /// <param name="words">What is on the screen beside them, buttons too. It gets read first, no bubble comes up near it,
+    /// and eyes that are on it do not pop the nearest one.</param>
     internal async Task PlayAsync(params Rect[] words)
     {
         var around = words.Select(r => r.Inflate(90)).ToArray();
         var before = new List<(double X, double Y)>();
         var aimed = new List<((double X, double Y) Target, (double X, double Y) Measured)>();
+        (double X, double Y)? OffWords((double X, double Y) p) =>
+            words.Any(r => r.Contains(new Point(p.X, p.Y))) || _mouseMoved is { } moved && Ms(moved) < MouseMs ? null : p;
         _running = true;
         Tracker.OnGazeMove += OnGaze;
         try
@@ -168,29 +177,39 @@ internal sealed class BubbleStage : Panel
                 var at = CalibrationBubbles.Next(Bounds.Width, Bounds.Height, (x, y) => !around.Any(r => r.Contains(new Point(x, y))), before, Random.Shared);
                 before.Add(at);
                 _bubbles.Rise(new Point(at.X, at.Y), closed: 0);
-                bool its = Tracker.Remembered.Trusted;
+                bool its = Tracker.Remembers;
                 if (!its) Tracker.SetGazeAttractor(at.X, at.Y, BubbleAccuracyTest.PopRadiusX);   // the calibrated way cannot stay on a bubble by itself
                 var dwell = new BubbleAccuracyTest.Dwell(at.X, at.Y);
+                // After a calibration that was not good, the dot that remembers waits behind the calibrated one. Bubbles are
+                // where it shows that it knows better, and it could not when only the other one can pop them.
+                var hidden = its ? null : new BubbleAccuracyTest.Dwell(at.X, at.Y);
+                bool Popped() => dwell.Popped || hidden is { Popped: true };
                 long since = Time.GetTimestamp();
-                while (!dwell.Popped && Ms(since) < GoesMs)
+                while (!Popped() && Ms(since) < GoesMs)
                 {
                     await Delay(BubbleAccuracyTest.TickMs);
                     if (_cancelled) return;
                     (double X, double Y)? dot = _gaze is { } g && Ms(_gazeAt) < BubbleAccuracyTest.FreshGazeMs ? (g.X, g.Y) : null;
                     var raw = Tracker.LastPreLockGaze is { } r ? (r.X, r.Y) : dot ?? default;
-                    dwell.Tick((long)Ms(since), dot, raw, Ms(since) < StrictMs ? 1 : Reach);
-                    _bubbles.Closed = dwell.Progress;
+                    dwell.Tick((long)Ms(since), OffWords(raw) == null ? null : dot, raw, Ms(since) < StrictMs ? 1 : Reach);
+                    if (hidden != null)
+                    {
+                        var behind = Tracker.Remembered.Last is { } l && (WebcamTracker.Seconds - l.At) * 1000 < BubbleAccuracyTest.FreshGazeMs ? OffWords((l.X, l.Y)) : null;
+                        hidden.Tick((long)Ms(since), behind, behind ?? default);
+                    }
+                    double progress = Math.Max(dwell.Progress, hidden?.Progress ?? 0);
+                    _bubbles.Closed = progress;
                     // The dot goes while the bubble closes in: the eyes shall rest on the bubble's middle, not beside it on the dot.
-                    GazeDebugCursor.Quiet = dwell.Progress > (GazeDebugCursor.Quiet ? 0 : .15);
+                    GazeDebugCursor.Quiet = progress > (GazeDebugCursor.Quiet ? 0 : .15);
                 }
                 GazeDebugCursor.Quiet = false;
                 Tracker.ClearGazeAttractor();
-                if (dwell.Popped)
+                if (Popped())
                 {
                     Pop(.5f);
                     double now = WebcamTracker.Seconds;
-                    if (!its) aimed.Add((at, dwell.PopSample));    // those points were the calibrated way's
-                    Tracker.RememberLook(now - RestS, now, _ => at, asked: true);
+                    if (!its && dwell.Popped) aimed.Add((at, dwell.PopSample));   // those points were the calibrated way's
+                    if (!Tracker.RememberLook(now - RestS, now, _ => at, asked: true)) Tracker.RememberLook(now - RestSlowS, now, _ => at, asked: true);
                     if (aimed.Count == 4) { Trim(aimed); aimed.Clear(); }
                 }
                 else _bubbles.Leave();
@@ -211,7 +230,16 @@ internal sealed class BubbleStage : Panel
     private void Pop(float volume)
     {
         _bubbles.Pop();
-        WebcamQuickRecalWindow.Play(new[] { "bubbles/Pop.mp3", "bubbles/Pop2.mp3", "bubbles/Pop3.mp3" }[_pops++ % 3], volume);
+        WebcamQuickRecalWindow.Play(new[] { "bubbles/Pop.mp3", "bubbles/Pop2.mp3", "bubbles/Pop3.mp3" }[Pops++ % 3], volume);
+    }
+
+    /// <summary>Where the mouse is. Whoever moves it is on the way to a button and looks there, whatever bubble is near.
+    /// One that lies still says nothing; Windows tells its place again whenever something shows up under it.</summary>
+    internal void MouseAt(Point at)
+    {
+        if (_mouse is { } was && Point.Distance(was, at) < 3) return;
+        if (_mouse != null) _mouseMoved = Time.GetTimestamp();
+        _mouse = at;
     }
 
     internal void OnRawIris(double dx, double dy)

@@ -44,7 +44,16 @@ public sealed class CalibrationRestTests
         Assert.Equal(0, WebcamCalibrationFit.RestFrom(there));   // which nobody can know without the dot before
     }
 
+    /// <summary>A slow webcam gives seven of a bubble, not twelve.</summary>
+    [Fact]
+    public void SevenIrises_AreEnoughToTell()
+    {
+        Assert.InRange(WebcamCalibrationFit.RestFrom(Irises(.005, (Before, 3), (Here, 4)), Before), 2, 5);
+        Assert.Equal(7, WebcamCalibrationFit.RestFrom(Irises(.005, (Before, 7)), Before));
+        Assert.Equal(0, WebcamCalibrationFit.RestFrom(Irises(.005, (Here, 7)), Before));
+    }
+
     [Fact]
     public void TooFewToTell_CountAsResting() =>
-        Assert.Equal(0, WebcamCalibrationFit.RestFrom(Irises(.005, (Before, 3), (Here, 4)), Before));
+        Assert.Equal(0, WebcamCalibrationFit.RestFrom(Irises(.005, (Before, 2), (Here, 3)), Before));
 }

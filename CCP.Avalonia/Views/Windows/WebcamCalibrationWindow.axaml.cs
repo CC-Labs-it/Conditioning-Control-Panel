@@ -73,6 +73,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             this.FindControl<Button>("BtnVerifyRecalibrate")!.Click += (_, _) => { WantsRecalibrate = true; Close(false); };
             this.FindControl<Button>("BtnVerifyDone")!.Click += (_, _) => Close(true);
             KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(_completedOk); };
+            AddHandler(PointerMovedEvent, (_, e) => Stage.MouseAt(e.GetPosition(this)), RoutingStrategies.Tunnel, handledEventsToo: true);
             Opened += Window_Opened;
             Loaded += Window_Loaded;
             Active.Add(this);
@@ -131,7 +132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             GazeDebugCursor.Hide(GazeDebugCursor.VerifyKey);
             if (!_subscribed) return;
             Tracker.StateChanged -= OnTrackerStateChanged;
-            Tracker.Remembered.Collecting = false;
+            Tracker.Remembered.Collecting = WebcamQuickRecalWindow.IsShowing;
             Tracker.RememberOn(Tracker.Calibration?.MonitorBounds);
         }
 
@@ -154,12 +155,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!Tracker.IsRunning) Close(false);
         }
 
+        /// <summary>Closed, or the webcam went off (panic, consent taken back) and the window is about to.</summary>
+        private bool Over => _cancelled || !Tracker.IsRunning;
+
         private async Task RunSequenceAsync()
         {
             Tracker.RememberOn(Here());
             Tracker.Remembered.Collecting = true;
             bool seen = await Stage.RunAsync(CalibrationBubbles.All);
-            if (_cancelled) return;
+            if (Over) return;
             if (!seen)
             {
                 ShowError(EyesNotSeen);
@@ -167,7 +171,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
 
             var verdict = await Tracker.Remembered.Judge(Stage.Looks.Select(l => l.Look).ToList());
-            if (_cancelled) return;
+            if (Over) return;
             var missed = Stage.Looks.Where(l => !verdict.There.Contains(l.Look)).Select(l => l.Place).ToList();
             var used = Enumerable.Range(0, Stage.Places.Length).Except(missed).ToList();   // a bubble the eyes never came to teaches neither way
             var fit = WebcamCalibrationFit.Fit(used.Select(i => Stage.Samples[i]).ToList(), Stage.Poses,
@@ -186,7 +190,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 // WPF WebcamCalibrationWindow.xaml.cs:389-397: a Yes/No MessageBox.
                 bool redo = await Dialogs.MessageDialog.AskYesNoAsync(this, InaccurateTitle, InaccurateText, Dialogs.MessageIcon.Warning);   // :392 YesNo + Warning
-                if (_cancelled) return;
+                if (Over) return;
                 if (redo) { WantsRecalibrate = true; Close(false); return; }
                 Log.Information("WebcamCalibration: user kept low-quality calibration");
             }
@@ -207,7 +211,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             _verifyPanel.IsVisible = _shortcutHintBanner.IsVisible = true;
             await Task.WhenAny(learned, Task.Delay(TimeSpan.FromMilliseconds(LearnMs), Time));
-            if (_cancelled) return;
+            if (Over) return;
             GazeDebugCursor.Show(GazeDebugCursor.VerifyKey);
             UpdateLayout();
             await Stage.PlayAsync(_verifyPanel.Bounds, _shortcutHintBanner.Bounds);
