@@ -5962,7 +5962,7 @@
   "catpage_open_mod": "打开它的页面",
   "catpage_adding": "正在添加...",
   "catpage_added": "已添加",
-  "catpage_mod_note": "这个文件在作者那里。请在那边下载，然后拖到 CCP 上。",
+  "catpage_mod_note": "Mod 存放在作者那里。打开 Mod 页面，下载文件，然后拖到 CCP 上。",
   "catpage_mod_opened": "已在浏览器中打开。把文件拖到 CCP 上即可安装。",
   "catpage_views_fmt": "观看次数：{0}",
   "catpage_downloads_fmt": "下载次数：{0}",

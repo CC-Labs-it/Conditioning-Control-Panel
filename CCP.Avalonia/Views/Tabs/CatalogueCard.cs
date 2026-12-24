@@ -97,7 +97,7 @@ internal sealed class CatalogueCard : Border
         // Presets and sessions never carry a picture, so theirs is a lower strip.
         bool pictures = item.Kind is CatalogueKind.Enhancements or CatalogueKind.Mods;
         var sign = new FeatureSign(FeatureScenes.For("cat." + CatalogueBrowse.KeyOf(item.Kind)).Sign) { Lit = true };
-        var top = new Grid { Height = pictures ? 146 : 92, Background = Wash(item), ClipToBounds = true };
+        var top = new Grid { Height = pictures ? 132 : 92, Background = Wash(item), ClipToBounds = true };
         if (item is { Kind: CatalogueKind.Sessions, Minutes: not null })
         {
             _minutes = Text(30, FontWeight.SemiBold, null, AppFonts.Fredoka);
@@ -108,7 +108,7 @@ internal sealed class CatalogueCard : Border
         }
         else
         {
-            sign.Width = sign.Height = pictures ? 96 : 74;
+            sign.Width = sign.Height = pictures ? 90 : 74;
             sign.HorizontalAlignment = HorizontalAlignment.Center;
             sign.VerticalAlignment = VerticalAlignment.Center;
             top.Children.Add(sign);
@@ -221,9 +221,8 @@ internal sealed class CatalogueCard : Border
         _facts.IsVisible = _facts.Text.Length > 0;
 
         bool mod = Item.External, added = _look == Look.Added, working = _look == Look.Working;
-        var note = _noteKey ?? (mod ? "catpage_mod_note" : null);
-        _note.IsVisible = note != null;
-        _note.Text = note == null ? "" : Loc.Get(note);
+        _note.IsVisible = _noteKey != null;
+        _note.Text = _noteKey == null ? "" : Loc.Get(_noteKey);
         _added.IsVisible = added;
         _addedText.Text = Loc.Get("catpage_added");
         bool play = Item.Kind == CatalogueKind.Enhancements;

@@ -252,8 +252,8 @@ public sealed class CatalogueTabViewTests
         var assets = shell.Named<AssetsTabView>("AssetsTab")!;
         Assert.True(assets.IsVisible);
         Assert.True(assets.IsFoldersZoneFocused);
-        var said = shell.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text == Loc.Get("nav_tab_folders") && !assets.IsVisualAncestorOf(t));
-        Assert.True(!said.Any(), string.Join(" | ", said.Select(t => string.Join(" < ", t.GetVisualAncestors().OfType<Control>().Select(c => c.Name ?? c.GetType().Name).Take(6)))));
+        Assert.DoesNotContain(strip.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Loc.Get("nav_tab_folders"));
+        Assert.False(strip.MovedNoteShown);
         // Coming back to the section opens Assets itself, not the picker again.
         Assert.Equal("assets", MainShellWindow.NavLastTabFor("library"));
         return Task.CompletedTask;
@@ -403,6 +403,7 @@ public sealed class CatalogueTabViewTests
         Assert.Equal((face, Loc.Get(title)), (page.State, Text(page, "TxtStateTitle")));
         Assert.True(Part<Border>(page, "StateBox").IsVisible);
         Assert.False(Part<CatalogueWall>(page, "Wall").IsVisible);
+        Assert.False(Part<WrapPanel>(page, "TagRow").IsVisible);
         string? Word(string b) => Part<Button>(page, b) is { IsVisible: true, Content: TextBlock t } ? t.Text : null;
         Assert.Equal((Loc.Get(main), second == null ? null : Loc.Get(second)), (Word("BtnStateMain"), Word("BtnStateSecond")));
 
@@ -548,12 +549,14 @@ public sealed class CatalogueTabViewTests
         ExternalOpener.Shell = t => { opened.Add(t); return true; };
         var page = await Open(shell, CatalogueKind.Mods);
         var card = page.Cards[0];
-        Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == Loc.Get("catpage_mod_note"));
+        Assert.Equal((true, Loc.Get("catpage_mod_note")), (Part<TextBlock>(page, "TxtKindNote").IsEffectivelyVisible, Text(page, "TxtKindNote")));
         Assert.StartsWith("v1.2", card.FactsText);
         await Press(page, card);
         Assert.Equal(new[] { Home + "/api/catalogue/mods/0/download" }, opened);
         Assert.Equal((Look.Offer, "catpage_mod_opened"), (card.State, card.NoteKey));
         Assert.DoesNotContain(web.Seen, s => s.EndsWith("/download", StringComparison.Ordinal));
+        await Open(shell, CatalogueKind.Presets);
+        Assert.False(Part<TextBlock>(page, "TxtKindNote").IsVisible);
     });
 
     // ---- locks ----------------------------------------------------------------------------------------

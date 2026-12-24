@@ -179,6 +179,7 @@ internal sealed class FeatureFace : Panel
     private readonly FeatureSign _sign;
     private readonly Border _rim;
     private readonly IBrush _hue;
+    private readonly bool _narrow;
     internal FeatureScene Scene { get; }
     internal TextBlock Title => _title;
 
@@ -188,6 +189,7 @@ internal sealed class FeatureFace : Panel
         var hue = Color.Parse(look.Hue);
         _hue = new ImmutableSolidColorBrush(hue);
         Height = height;
+        _narrow = height < FaceHeight;
         Children.Add(Scene = new FeatureScene(key, Round));
         Children.Add(_sign = new FeatureSign(look.Sign));
         _shade.Foreground = new ImmutableSolidColorBrush(Color.Parse("#B0100C22"));
@@ -228,15 +230,18 @@ internal sealed class FeatureFace : Panel
 
     private (double Sign, double Text) Sides(double width) => width < 400 ? (76, 98) : (96, 134);
 
+    /// <summary>What the name may use. Four choices share a row, so there it keeps to the middle and leaves the scene its corner.</summary>
+    private double Room(double width) => Math.Max(60, _narrow ? width * .4 : width - Sides(width).Text - 14);
+
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = double.IsInfinity(availableSize.Width) ? 519 : availableSize.Width;
-        double room = Math.Max(60, width - Sides(width).Text - 14);
+        double room = Room(width);
         // One line while it stays big, then two lines, then smaller.
         void Try(double size, bool wrap) { _title.FontSize = size; _title.Measure(new Size(wrap ? room : double.PositiveInfinity, double.PositiveInfinity)); }
-        double one = 30;
+        double one = _narrow ? 27 : 30;
         Try(one, false);
-        if (_title.DesiredSize.Width > room) one = Math.Floor(30 * room / _title.DesiredSize.Width);
+        if (_title.DesiredSize.Width > room) one = Math.Floor(one * room / _title.DesiredSize.Width);
         if (one >= 21) Try(one, false);
         else for (double size = 25; size >= 14; size--)
         {
@@ -258,7 +263,7 @@ internal sealed class FeatureFace : Panel
         Scene.Arrange(all);
         _rim.Arrange(all);
         _sign.Arrange(new Rect((text - sign) / 2 + 4, (finalSize.Height - sign) / 2, sign, sign));
-        double room = Math.Max(60, finalSize.Width - text - 14), gap = _state == null ? 0 : 6, state = _state?.DesiredSize.Height ?? 0;
+        double room = Room(finalSize.Width), gap = _state == null ? 0 : 6, state = _state?.DesiredSize.Height ?? 0;
         double y = (finalSize.Height - _title.DesiredSize.Height - gap - state) / 2;
         _title.Arrange(new Rect(text, y, room, _title.DesiredSize.Height));
         _shade.Arrange(new Rect(text + 1, y + 2, room, _title.DesiredSize.Height));

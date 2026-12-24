@@ -10,10 +10,10 @@ internal static partial class FeatureScenes
 {
     private static readonly Dictionary<string, Look> CatalogueLooks = new()
     {
-        ["cat.enhancements"] = new("video", "#1de9a9", "#0c3a35", "#14304a", CatVideo, ButtonLeft: .5f),
-        ["cat.presets"] = new("save", "#ff4fb8", "#4c1138", "#3b1450", CatPresets, ButtonLeft: .56f),
-        ["cat.sessions"] = new("session", "#ffc531", "#46300b", "#4a1a16", CatSessions, ButtonLeft: .52f),
-        ["cat.mods"] = new("style", "#a96bff", "#241056", "#4a1260", CatMods, ButtonLeft: .56f),
+        ["cat.enhancements"] = new("video", "#1de9a9", "#0c3a35", "#14304a", CatVideo, ButtonLeft: .64f),
+        ["cat.presets"] = new("save", "#ff4fb8", "#4c1138", "#3b1450", CatPresets, ButtonLeft: .64f),
+        ["cat.sessions"] = new("session", "#ffc531", "#46300b", "#4a1a16", CatSessions, ButtonLeft: .62f),
+        ["cat.mods"] = new("style", "#a96bff", "#241056", "#4a1260", CatMods, ButtonLeft: .64f),
     };
 
     internal static IEnumerable<string> CatalogueKeys => CatalogueLooks.Keys;
@@ -24,7 +24,7 @@ internal static partial class FeatureScenes
         float left = s.X + s.W * .1f, right = s.Right - s.H * .16f, wide = right - left, y = s.H * .7f;
         float p = s.Lit ? Mod(s.Fast / 4.6f, 1) : .55f, head = left + wide * p;
         using (var rail = Line(left, y, right, y)) Neon(s.C, rail, "#1de9a9", s.H * .03f, .5f);
-        (float At, string Hue, int Kind)[] marks = [(.1f, "#ff7ad9", 0), (.34f, "#ffd45a", 1), (.58f, "#7bee4a", 2), (.84f, "#5fb4ff", 0)];
+        (float At, string Hue, int Kind)[] marks = [(.12f, "#ff7ad9", 0), (.5f, "#ffd45a", 1), (.88f, "#7bee4a", 2)];
         foreach (var (at, hue, kind) in marks)
         {
             float x = left + wide * at, since = Mod(p - at, 1) * 4.6f, on = s.Lit ? 1 - Ease(since / 1.5f) : .35f;
@@ -43,9 +43,9 @@ internal static partial class FeatureScenes
     /// <summary>A desk of faders that walk from one mix to the next.</summary>
     private static void CatPresets(Stage s)
     {
-        const int n = 5;
-        string[] hues = ["#ff4fb8", "#ffb347", "#7bee4a", "#4fd0ff", "#c79bff"];
-        float left = s.X + s.W * .12f, step = (s.Right - s.H * .2f - left) / (n - 1), top = s.H * .2f, foot = s.H * .82f;
+        const int n = 4;
+        string[] hues = ["#ff4fb8", "#ffb347", "#7bee4a", "#4fd0ff"];
+        float left = s.X + s.W * .14f, step = (s.Right - s.H * .2f - left) / (n - 1), top = s.H * .2f, foot = s.H * .82f;
         float beat = s.Lit ? s.Fast / 1.9f : 0, whole = MathF.Floor(beat), go = Spring((beat - whole) * 1.9f);
         for (int i = 0; i < n; i++)
         {
@@ -55,7 +55,7 @@ internal static partial class FeatureScenes
             using (var fill = Line(x, y, x, foot)) Neon(s.C, fill, hues[i], s.H * .032f, .9f);
             Glow(s.C, x, y, s.H * .2f, hues[i], .8f);
             using var cap = new SKPaint { Color = SKColors.White, IsAntialias = true };
-            float w = s.H * .115f, h = s.H * .06f;
+            float w = s.H * .095f, h = s.H * .055f;
             s.C.DrawRoundRect(new SKRect(x - w, y - h, x + w, y + h), h, h, cap);
         }
     }
@@ -98,7 +98,7 @@ internal static partial class FeatureScenes
         (string Ground, string Ink, string Pop)[] looks = [("#3a1a63", "#c79bff", "#ff7ad9"), ("#0f3f4e", "#5ee6e0", "#ffd66b"), ("#57172f", "#ff8aa8", "#ffc531"), ("#1b3a1d", "#8df06a", "#4fd0ff")];
         float beat = s.Lit ? s.Fast / 2.3f : 0, whole = MathF.Floor(beat), go = Ease((beat - whole) * 1.7f);
         int now = (int)Mod(whole, looks.Length), next = (now + 1) % looks.Length;
-        var box = SKRect.Create(s.X + s.W * .16f, s.H * .15f, Math.Min(s.W * .72f, s.H * 1.5f), s.H * .7f);
+        var box = SKRect.Create(s.X + s.W * .04f, s.H * .17f, Math.Min(s.W * .82f, s.H * 1.5f), s.H * .66f);
         float edge = box.Left - box.Height * .4f + (box.Width + box.Height * .8f) * (s.Lit ? go : 0);
         Glow(s.C, box.MidX, box.MidY, box.Width * .75f, looks[now].Pop, .55f * (1 - go));
         Glow(s.C, box.MidX, box.MidY, box.Width * .75f, looks[next].Pop, s.Lit ? .55f * go : 0);

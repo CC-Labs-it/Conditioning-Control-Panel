@@ -5089,7 +5089,7 @@
   "catpage_open_mod": "페이지 열기",
   "catpage_adding": "추가하는 중...",
   "catpage_added": "추가됨",
-  "catpage_mod_note": "이 파일은 만든 사람의 페이지에 있습니다. 그곳에서 내려받은 다음 CCP에 끌어다 놓으세요.",
+  "catpage_mod_note": "모드는 만든 사람의 페이지에 있습니다. 모드 페이지를 열고 파일을 내려받은 다음 CCP에 끌어다 놓으세요.",
   "catpage_mod_opened": "브라우저에서 열었습니다. 파일을 CCP에 끌어다 놓으면 설치됩니다.",
   "catpage_views_fmt": "조회수: {0}",
   "catpage_downloads_fmt": "다운로드: {0}",

@@ -5089,7 +5089,7 @@
   "catpage_open_mod": "Ouvrir sa page",
   "catpage_adding": "Ajout en cours...",
   "catpage_added": "Ajouté",
-  "catpage_mod_note": "Ce fichier se trouve chez la personne qui l'a créé. Télécharge-le là-bas, puis dépose-le sur CCP.",
+  "catpage_mod_note": "Les mods restent chez les personnes qui les créent. Ouvre la page d'un mod, télécharge le fichier, puis dépose-le sur CCP.",
   "catpage_mod_opened": "Ouvert dans ton navigateur. Dépose le fichier sur CCP pour l'installer.",
   "catpage_views_fmt": "Vues : {0}",
   "catpage_downloads_fmt": "Téléchargements : {0}",

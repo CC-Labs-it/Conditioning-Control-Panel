@@ -57,7 +57,7 @@
 
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,16,0,0">
                     <Grid>
-                        <TextBox x:Name="TxtSearch" Theme="{StaticResource InputTextBoxTheme}" Height="46" FontSize="16" Padding="44,0,44,0"
+                        <TextBox x:Name="TxtSearch" Theme="{StaticResource InputTextBoxTheme}" Height="46" FontSize="16" Padding="22,0"
                                  VerticalContentAlignment="Center" MaxLength="100" ov:SnowEdges.Ledge="False"
                                  PlaceholderText="{loc:Str deeper_hub_search_placeholder}" AutomationProperties.Name="{loc:Str nav_search_label}"/>
                         <fx:IconGlyph Kind="Search" Size="19" Margin="15,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
@@ -84,13 +84,16 @@
                     </Grid>
                 </Border>
 
+                <TextBlock x:Name="TxtKindNote" IsVisible="False" Margin="2,4,0,6" FontSize="15" TextWrapping="Wrap"
+                           ov:SnowEdges.Plate="True" Foreground="{DynamicResource TextLightBrush}"/>
+
                 <cat:CatalogueWall x:Name="Wall" Margin="0,8,0,0"/>
 
                 <!-- One place for everything that is not a card: waiting, nothing found, no answer. -->
-                <Border x:Name="StateBox" IsVisible="False" Margin="0,8,0,0" Padding="28,30" CornerRadius="16"
+                <Border x:Name="StateBox" IsVisible="False" Margin="0,8,0,0" Padding="24,20,24,24" CornerRadius="16"
                         Background="{DynamicResource SurfaceBgBrush}" BorderThickness="1" BorderBrush="{DynamicResource GlassBorderBrush}">
                     <StackPanel HorizontalAlignment="Center" Spacing="10">
-                        <ContentControl x:Name="StateSign" Width="104" Height="104" HorizontalAlignment="Center"/>
+                        <ContentControl x:Name="StateSign" Width="88" Height="88" HorizontalAlignment="Center"/>
                         <TextBlock x:Name="TxtStateTitle" FontFamily="Fredoka, Segoe UI" FontSize="24" FontWeight="SemiBold" TextAlignment="Center"
                                    TextWrapping="Wrap" MaxWidth="640" Foreground="{DynamicResource TextLightBrush}"/>
                         <TextBlock x:Name="TxtStateLine" FontSize="16" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="640"

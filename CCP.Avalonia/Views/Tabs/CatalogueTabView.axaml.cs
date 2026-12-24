@@ -272,7 +272,7 @@ public partial class CatalogueTabView : UserControl
     private void FillTags()
     {
         TagRow.Children.Clear();
-        TagRow.IsVisible = _topTags.Count > 0;
+        PaintTags();
         if (_topTags.Count == 0) return;
         foreach (var tag in _topTags.Take(12).Prepend(null))
         {
@@ -296,6 +296,9 @@ public partial class CatalogueTabView : UserControl
         }
     }
 
+    /// <summary>No tags while there is no list they could narrow.</summary>
+    private void PaintTags() => TagRow.IsVisible = _topTags.Count > 0 && State is (Face.Loading or Face.Cards or Face.Empty);
+
     private void Show(Face face)
     {
         State = face;
@@ -304,6 +307,8 @@ public partial class CatalogueTabView : UserControl
             all.Text = Loc.Get("filter_all");
             AutomationProperties.SetName(first, all.Text);
         }
+        PaintTags();
+        Put(TxtKindNote, Kind == CatalogueKind.Mods && face == Face.Cards ? "catpage_mod_note" : null);
         Wall.IsVisible = face == Face.Cards;
         StateBox.IsVisible = face != Face.Cards;
         TxtNotice.Text = Loc.Get("catpage_busy_title") + ". " + Loc.Get("catpage_busy_line");

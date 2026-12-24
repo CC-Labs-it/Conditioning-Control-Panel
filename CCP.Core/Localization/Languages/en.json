@@ -1431,7 +1431,7 @@
   "catpage_open_mod": "Open its page",
   "catpage_adding": "Adding...",
   "catpage_added": "Added",
-  "catpage_mod_note": "This file sits with its creator. Download it there, then drop it onto CCP.",
+  "catpage_mod_note": "Mods stay with their creators. Open a mod's page, download the file, then drop it onto CCP.",
   "catpage_mod_opened": "Opened in your browser. Drop the file onto CCP to install it.",
   "catpage_views_fmt": "Views: {0}",
   "catpage_downloads_fmt": "Downloads: {0}",

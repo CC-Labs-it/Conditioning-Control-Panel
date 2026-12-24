@@ -5089,7 +5089,7 @@
   "catpage_open_mod": "ページを開く",
   "catpage_adding": "追加中...",
   "catpage_added": "追加済み",
-  "catpage_mod_note": "このファイルは作者のページにあります。そこでダウンロードして、CCPにドロップしてください。",
+  "catpage_mod_note": "Modは作者のページにあります。Modのページを開いてファイルをダウンロードし、CCPにドロップしてください。",
   "catpage_mod_opened": "ブラウザで開きました。ファイルをCCPにドロップするとインストールできます。",
   "catpage_views_fmt": "再生数: {0}",
   "catpage_downloads_fmt": "ダウンロード数: {0}",
