@@ -169,7 +169,10 @@ internal sealed class FeatureFace : Panel
 {
     internal const double FaceHeight = 132, Round = 20;
     private static readonly IBrush Quiet = new ImmutableSolidColorBrush(Color.Parse("#A29BBE"));
-    private readonly TextBlock _title = new() { FontFamily = new FontFamily(AppFonts.Fredoka), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
+    private static TextBlock Letters() => new() { FontFamily = new FontFamily(AppFonts.Fredoka), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _title = Letters();
+    /// <summary>The name once more, dark and a little lower. A blurred shadow would be painted again on every frame.</summary>
+    private readonly TextBlock _shade = Letters();
     private readonly TextBlock _on = new() { FontSize = 18, FontWeight = FontWeight.Bold }, _off = new() { FontSize = 18, FontWeight = FontWeight.Bold };
     private readonly Ellipse _dot = new() { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel? _state;
@@ -187,6 +190,9 @@ internal sealed class FeatureFace : Panel
         Height = FaceHeight;
         Children.Add(Scene = new FeatureScene(key, Round));
         Children.Add(_sign = new FeatureSign(look.Sign));
+        _shade.Foreground = new ImmutableSolidColorBrush(Color.Parse("#B0100C22"));
+        AutomationProperties.SetAccessibilityView(_shade, AccessibilityView.Raw);
+        Children.Add(_shade);
         Children.Add(_title);
         if (switches)
         {
@@ -201,14 +207,14 @@ internal sealed class FeatureFace : Panel
 
     private static global::Avalonia.Data.Binding Word(string key) => (global::Avalonia.Data.Binding)new StrExtension(key).ProvideValue(null!);
 
-    internal void Name(object? label) => _title.Text = LeadingEmoji.Strip(label as string);
+    internal void Name(object? label) => _title.Text = _shade.Text = LeadingEmoji.Strip(label as string);
 
     internal void Paint(bool lit, bool hover)
     {
         Scene.Lit = lit;
         _sign.Lit = lit;
         _title.Foreground = lit ? Brushes.White : Quiet;
-        _title.Effect = lit ? new ImmutableDropShadowEffect(0, 2, 6, Colors.Black, .65) : null;
+        _shade.IsVisible = lit;
         _on.Foreground = Brushes.White;
         _off.Foreground = Quiet;
         _on.IsVisible = lit;
@@ -239,6 +245,8 @@ internal sealed class FeatureFace : Panel
             if (word <= room && _title.DesiredSize.Height <= size * 2.7) break;
         }
         _title.Measure(new Size(room, double.PositiveInfinity));
+        _shade.FontSize = _title.FontSize;
+        _shade.Measure(new Size(room, double.PositiveInfinity));
         _state?.Measure(new Size(room, double.PositiveInfinity));
         return new Size(width, FaceHeight);
     }
@@ -253,6 +261,7 @@ internal sealed class FeatureFace : Panel
         double room = Math.Max(60, finalSize.Width - text - 14), gap = _state == null ? 0 : 6, state = _state?.DesiredSize.Height ?? 0;
         double y = (finalSize.Height - _title.DesiredSize.Height - gap - state) / 2;
         _title.Arrange(new Rect(text, y, room, _title.DesiredSize.Height));
+        _shade.Arrange(new Rect(text + 1, y + 2, room, _title.DesiredSize.Height));
         _state?.Arrange(new Rect(text + 1, y + _title.DesiredSize.Height + gap, room, state));
         return finalSize;
     }
