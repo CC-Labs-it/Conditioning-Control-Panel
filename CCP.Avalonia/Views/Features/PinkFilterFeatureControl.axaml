@@ -82,10 +82,10 @@
 
                             <feat:OptionSection Key="pinkfilter.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
                             <rows:RowColumns>
-                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
+                            <rows:RowCell rows:RowColumns.Wide="True" Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
                                 <rows:RowLabel Text="{loc:Str setting_effect_monitor}" Emblem="Screens"/>
                                 <ComboBox x:Name="CmbMonitor" feat:OptionSection.Setting="PinkFilterTargetMonitor"
-                                          Width="180" VerticalAlignment="Center"
+                                          Width="240" VerticalAlignment="Center"
                                           Theme="{StaticResource RowComboBoxStyle}"/>
                             </rows:RowCell>
 

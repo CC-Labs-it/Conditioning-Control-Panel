@@ -114,7 +114,7 @@
                             <rows:RowColumns>
                             <!-- Solid mode: render all bubbles on one shared host (the DTRH/Chaos path) for
                                  stability under a dense field (high spawn rate / many on screen at once). -->
-                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_solid_mode}">
+                            <rows:RowCell rows:RowColumns.Wide="True" Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_solid_mode}">
                                 <rows:RowLabel Text="{loc:Str setting_bubble_solid_mode}" Emblem="Perf"
                                                IsOn="{Binding #ChkSolidMode.IsChecked}"/>
                                 <CheckBox x:Name="ChkSolidMode"

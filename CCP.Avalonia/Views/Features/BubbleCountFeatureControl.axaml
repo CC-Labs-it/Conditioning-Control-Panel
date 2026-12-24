@@ -57,7 +57,7 @@
 
                             <rows:RowCell Theme="{StaticResource OptionRow}">
                                 <rows:RowLabel Text="{loc:Str setting_difficulty}" Emblem="Much"/>
-                                <ComboBox x:Name="CmbDifficulty" sessionLock:SessionLock.Owned="True" Width="104"
+                                <ComboBox x:Name="CmbDifficulty" sessionLock:SessionLock.Owned="True" Width="180"
                                           VerticalAlignment="Center"
                                           Theme="{StaticResource RowComboBoxStyle}">
                                     <ComboBoxItem Content="{loc:Str btn_easy}" Tag="0"/>
@@ -75,7 +75,7 @@
 
                             <!-- #1418: off by default. On, a round holds flashes, spirals and the
                                  overlays the way a mandatory video does. -->
-                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_count_pause_effects}">
+                            <rows:RowCell rows:RowColumns.Wide="True" Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_count_pause_effects}">
                                 <rows:RowLabel Text="{loc:Str setting_bubble_count_pause_effects}" Emblem="Reacts"
                                                IsOn="{Binding #ChkPauseEffects.IsChecked}"/>
                                 <CheckBox x:Name="ChkPauseEffects"

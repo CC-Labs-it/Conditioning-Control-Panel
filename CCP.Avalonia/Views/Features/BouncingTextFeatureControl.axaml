@@ -89,6 +89,13 @@
                                     </ComboBox>
                                 </rows:RowCell>
 
+                                <!-- Font: any family installed on the system, plus the bundled Fredoka. -->
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_bouncing_font_any_installed}">
+                                    <rows:RowLabel Text="{loc:Str label_font}" Emblem="Words"/>
+                                    <ComboBox x:Name="CmbFont" feat:OptionSection.Setting="BouncingTextFont" Width="180" VerticalAlignment="Center"
+                                              Theme="{StaticResource RowComboBoxStyle}"/>
+                                </rows:RowCell>
+
                                 <!-- Shown by code-behind only while "fixed" is the colour mode. -->
                                 <Grid x:Name="PanelFixedColor" rows:RowColumns.Wide="True" MinHeight="46" IsVisible="False" ColumnDefinitions="Auto,Auto">
                                     <TextBlock Grid.Column="0" Text="{loc:Str setting_text_color}" Margin="0,0,12,0" MaxWidth="180" TextWrapping="Wrap"
@@ -107,13 +114,6 @@
                                         </Button>
                                     </StackPanel>
                                 </Grid>
-
-                                <!-- Font: any family installed on the system, plus the bundled Fredoka. -->
-                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_bouncing_font_any_installed}">
-                                    <rows:RowLabel Text="{loc:Str label_font}" Emblem="Words"/>
-                                    <ComboBox x:Name="CmbFont" feat:OptionSection.Setting="BouncingTextFont" Width="180" VerticalAlignment="Center"
-                                              Theme="{StaticResource RowComboBoxStyle}"/>
-                                </rows:RowCell>
                                 </rows:RowColumns>
                                 </feat:OptionSection>
 
@@ -170,12 +170,6 @@
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                 </rows:RowCell>
                                 <rows:RowCell Theme="{StaticResource OptionRow}">
-                                    <rows:RowLabel Text="{loc:Str setting_fx_velocity_tilt}" Emblem="Motion"
-                                                   IsOn="{Binding #ChkFxVelocityTilt.IsChecked}"/>
-                                    <CheckBox x:Name="ChkFxVelocityTilt"
-                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                                </rows:RowCell>
-                                <rows:RowCell Theme="{StaticResource OptionRow}">
                                     <rows:RowLabel Text="{loc:Str setting_fx_squash}" Emblem="Motion"
                                                    IsOn="{Binding #ChkFxSquash.IsChecked}"/>
                                     <CheckBox x:Name="ChkFxSquash"
@@ -191,6 +185,12 @@
                                     <rows:RowLabel Text="{loc:Str setting_fx_outline}" Emblem="Colour"
                                                    IsOn="{Binding #ChkOutline.IsChecked}"/>
                                     <CheckBox x:Name="ChkOutline"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                <rows:RowCell rows:RowColumns.Wide="True" Theme="{StaticResource OptionRow}">
+                                    <rows:RowLabel Text="{loc:Str setting_fx_velocity_tilt}" Emblem="Motion"
+                                                   IsOn="{Binding #ChkFxVelocityTilt.IsChecked}"/>
+                                    <CheckBox x:Name="ChkFxVelocityTilt"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                 </rows:RowCell>
                                 </rows:RowColumns>

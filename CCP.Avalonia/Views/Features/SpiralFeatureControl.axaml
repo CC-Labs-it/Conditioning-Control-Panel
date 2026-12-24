@@ -64,17 +64,17 @@
                             <!-- User master for the SESSION corner GIF. Sessions and 28-day program
                                  days used to raise their corner spiral off the program template
                                  alone, with nothing here to switch it off. -->
-                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_session_corner_gif_allowed}">
+                            <rows:RowCell rows:RowColumns.Wide="True" Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_session_corner_gif_allowed}">
                                 <rows:RowLabel Text="{loc:Str setting_session_corner_gif_allowed}" Emblem="Folder"
-                                               IsOn="{Binding #ChkSessionCornerGif.IsChecked}" Margin="0,0,12,0"/>
+                                               IsOn="{Binding #ChkSessionCornerGif.IsChecked}"/>
                                 <CheckBox x:Name="ChkSessionCornerGif"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </rows:RowCell>
 
-                            <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
+                            <rows:RowCell rows:RowColumns.Wide="True" Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
                                 <rows:RowLabel Text="{loc:Str setting_effect_monitor}" Emblem="Screens"/>
                                 <ComboBox x:Name="CmbMonitor" feat:OptionSection.Setting="SpiralTargetMonitor"
-                                          Width="180" VerticalAlignment="Center"
+                                          Width="240" VerticalAlignment="Center"
                                           Theme="{StaticResource RowComboBoxStyle}"/>
                             </rows:RowCell>
                             </rows:RowColumns>
