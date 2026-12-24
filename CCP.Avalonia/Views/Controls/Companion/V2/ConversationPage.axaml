@@ -50,7 +50,7 @@
     <!-- The sign button: a row (sign, name, line, tier sign) or, with the class "tall", a square one. -->
     <Style Selector="v2|SignButton">
       <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusAdorner" Value="{x:Null}"/>
-      <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="snow:SnowEdges.Room" Value="7"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="(snow:SnowEdges.Room)" Value="7"/>
       <Setter Property="Template">
         <ControlTemplate TargetType="v2:SignButton">
           <Panel>
