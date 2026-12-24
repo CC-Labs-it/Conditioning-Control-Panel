@@ -120,6 +120,7 @@ namespace ConditioningControlPanel.Services
             {
                 return (false, "Failed to import session", null);
             }
+            SessionFileService.DropNetworkPaths(definition);
 
             // Check for duplicate ID
             if (_sessions.Any(s => s.Id == definition.Id))

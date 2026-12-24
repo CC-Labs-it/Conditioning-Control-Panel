@@ -137,6 +137,22 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
+        /// A session from somebody else (a dropped file, the catalogue) can name a file on another computer
+        /// (<c>\\host\x.gif</c>). Only asking whether it exists makes Windows contact that computer and offer it the
+        /// member's Windows sign-in, so such names go before anything reads them.
+        /// </summary>
+        public static void DropNetworkPaths(SessionDefinition session)
+        {
+            if (session.Settings is { } settings && IsNetworkPath(settings.CornerGifPath)) settings.CornerGifPath = "";
+            foreach (var evt in session.TimelineEvents ?? new())
+                if (evt?.Settings != null && IsNetworkPath(evt.GetSetting<string>("filePath", ""))) evt.SetSetting("filePath", "");
+        }
+
+        /// <summary>Two leading slashes of either kind, or the \??\ spelling of the same.</summary>
+        internal static bool IsNetworkPath(string? path) =>
+            path?.Trim() is { Length: > 1 } p && (p[0] is '\\' or '/') && (p[1] is '\\' or '/' or '?');
+
+        /// <summary>
         /// Import a session from a .session.json file.
         /// Uses the file name as the session name (without .session.json extension).
         /// </summary>

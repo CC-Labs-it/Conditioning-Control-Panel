@@ -410,7 +410,8 @@ public sealed class CloudSettingsBackupTests : IDisposable
         foreach (var name in names.Concat(new[] { nameof(AppSettings.ConsentOwnedAccount), nameof(AppSettings.ConsentOwnedFields), "AudioPlaylistPaths" }))
             Assert.DoesNotContain(name, sentKeys, StringComparer.OrdinalIgnoreCase);
 
-        var current = new AppSettings { ScrolllerOfficialNoteSeen = true, ConsentOwnedFields = 3, ProfileEquipPushOwed = true };
+        var current = new AppSettings { ScrolllerOfficialNoteSeen = true, ConsentOwnedFields = 3, ProfileEquipPushOwed = true,
+            AssetsNudgeShown = true, NeonIconsNudgeShown = true };
         current.WalletNetSeen = new Dictionary<string, int> { ["u_abc"] = 40 };
         current.PostGrants["code1"] = "g";
         current.InboxStamps["welcome"] = "2026-10-01";
@@ -419,6 +420,7 @@ public sealed class CloudSettingsBackupTests : IDisposable
         Assert.Equal("2026-10-01", restored.InboxStamps["welcome"]);
         Assert.Equal("g", restored.PostGrants["code1"]);
         Assert.True(restored.ScrolllerOfficialNoteSeen);
+        Assert.True(restored.AssetsNudgeShown && restored.NeonIconsNudgeShown);   // seen on this PC: never a second time
         Assert.Equal(3, restored.ConsentOwnedFields);
         Assert.True(restored.ProfileEquipPushOwed);
         Assert.Equal(40, restored.WalletNetSeen["u_abc"]);

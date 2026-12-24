@@ -1101,6 +1101,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
 
+            SessionFileService.DropNetworkPaths(definition);
             var timelineSession = TimelineSession.FromSession(definition.ToSession());
             _session.Id = timelineSession.Id;
             _session.Name = timelineSession.Name;

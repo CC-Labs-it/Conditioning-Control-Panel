@@ -153,6 +153,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             EmptyLibrary.IsVisible = empty;
             PathBar.IsVisible = !empty;
             PresetRow.IsVisible = !empty;
+            BtnSelectAllAssets.IsVisible = BtnDeselectAllAssets.IsVisible = open != null;
             BtnGetPacks.IsVisible = !empty;
             BtnEmptyScrolller.IsVisible = CoreSettings.Current?.MediaSource == MediaSrcLocal;
             TxtTileHint.IsVisible = _currentFolderFiles.Count > 0;

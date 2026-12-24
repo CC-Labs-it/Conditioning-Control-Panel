@@ -702,6 +702,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 _rail.Remove(gone);
                 _shelves.Remove(gone);
                 _barkRail.Remove(gone);
+                if (ReferenceEquals(_open, gone)) _open = _all;   // emptied from a search: clearing it must not land on nothing
             }
             for (var i = _rail.Count - 1; i >= 0; i--)
                 if (_rail[i].IsHeading && (i == _rail.Count - 1 || _rail[i + 1].IsHeading)) { _barkRail.Remove(_rail[i]); _rail.RemoveAt(i); }

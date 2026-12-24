@@ -244,12 +244,15 @@ internal sealed class CatalogueCard : Border
         if (Item.License is { Length: > 0 } license) yield return license;
     }
 
+    private bool _asked;
+
     // Four at a time: a page of thirty would otherwise open thirty connections at once.
     private static readonly SemaphoreSlim Few = new(4);
 
     internal async Task LoadPictureAsync(CatalogueBrowse from, CancellationToken ct)
     {
-        if (Item.ThumbUrl == null || _bitmap != null) return;
+        if (Item.ThumbUrl == null || _bitmap != null || _asked) return;
+        _asked = true;   // one try at a time, and a picture that failed is not asked for on every scroll
         Bitmap? made = null;
         try
         {
@@ -273,7 +276,8 @@ internal sealed class CatalogueCard : Border
         try
         {
             using (var peek = SKCodec.Create(new SKMemoryStream(bytes)))
-                if (peek == null || peek.Info.Width < 2 || peek.Info.Height < 2 || (long)peek.Info.Width * peek.Info.Height > 40_000_000) return null;
+                if (peek == null || peek.Info.Width < 2 || peek.Info.Height < 2 || (long)peek.Info.Width * peek.Info.Height > 40_000_000
+                    || peek.Info.Height > 4L * peek.Info.Width) return null;   // a thin strip would unfold to hundreds of MB at card width
             using var stream = new MemoryStream(bytes);
             return Bitmap.DecodeToWidth(stream, 560);
         }
@@ -289,7 +293,9 @@ internal sealed class CatalogueCard : Border
     {
         _picture.Source = null;
         _picture.IsVisible = false;
-        _bitmap?.Dispose();
+        if (_bitmap == null) return;   // still on its way, or it failed
+        _bitmap.Dispose();
         _bitmap = null;
+        _asked = false;
     }
 }

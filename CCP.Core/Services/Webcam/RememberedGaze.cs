@@ -407,6 +407,7 @@ namespace ConditioningControlPanel.Services.Webcam
                 else if (sure) _looks.Clear();
                 else { Trust(); return false; }
             }
+            else if (verdict.There.Count > 0) _looks.Clear();     // nothing could be learned from them: this calibration takes their place
             Keep(verdict.There.Select(t => t.Look).ToArray());
             Learn();
             return true;

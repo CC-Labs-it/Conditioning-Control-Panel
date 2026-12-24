@@ -446,6 +446,8 @@ public sealed class CatalogueTabViewTests
         web.Picture = new byte[] { 1, 2, 3 };
         Assert.False(await Shown());
         Assert.Null(CatalogueCard.Decode(Array.Empty<byte>()));
+        using (var strip = new RenderTargetBitmap(new PixelSize(10, 400)))   // a tiny file that would unfold to 560 x 22,400
+        using (var into = new MemoryStream()) { strip.Save(into); Assert.Null(CatalogueCard.Decode(into.ToArray())); }
     });
 
     // ---- the one button -------------------------------------------------------------------------------

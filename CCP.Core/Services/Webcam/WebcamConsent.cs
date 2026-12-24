@@ -15,7 +15,7 @@ namespace ConditioningControlPanel.Services.Webcam
         /// what numbers are stored. On bump, the consent dialog re-runs from screen 1 for every
         /// existing user, because a stored version that no longer matches reads as "not granted".
         /// </summary>
-        public const string ConsentVersion = "1.0";
+        public const string ConsentVersion = "1.1";   // 1.1 (7.5.2): number patterns of the eyes are kept between runs
 
         /// <summary>
         /// True when consent was granted AND the recorded version matches the contract above.

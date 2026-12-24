@@ -54,7 +54,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             _txtConfirm = this.FindControl<TextBox>("TxtConfirm")!;
             _txtConfirmHint = this.FindControl<TextBlock>("TxtConfirmHint")!;
 
+            // The code of this very version: main still holds the old Windows app's.
+            if (typeof(WebcamConsentDialog).Assembly.GetName().Version is { } v)
+                this.FindControl<HyperlinkButton>("LnkSource")!.NavigateUri =
+                    new System.Uri($"https://github.com/CC-Labs-it/Conditioning-Control-Panel/tree/v{v.ToString(3)}/CCP.Core/Services/Webcam");
+
             _btnCancel.Click += (_, _) => { ConsentGiven = false; Close(false); };
+            Closed += (_, _) => { if (!ConsentGiven) Platform.WebcamTracker.ConsentRefused(); };
             _btnBack.Click += (_, _) =>
             {
                 if (_step == Step.Privacy) _step = Step.Intro;

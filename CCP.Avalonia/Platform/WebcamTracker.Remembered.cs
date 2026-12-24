@@ -90,6 +90,13 @@ internal sealed partial class WebcamTracker
         Instance.Calibration = null;
     }
 
+    /// <summary>The consent window was closed without a yes. Consent given to an older text does not cover the eyes, so
+    /// what is remembered of them goes; the camera stays shut as before.</summary>
+    internal static void ConsentRefused()
+    {
+        if (!WebcamConsent.IsCurrent(CoreSettings.Current)) Instance.Remembered.Forget();
+    }
+
     /// <summary>One frame for the remembering dot. A failure hands the rest of this camera session to the calibrated way.</summary>
     private (double X, double Y)? SeeRemembered(Run run, Mat bgr, float[][] lm, double open, double at, (double X, double Y)? calibrated)
     {

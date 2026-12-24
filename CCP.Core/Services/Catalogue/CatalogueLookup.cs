@@ -70,7 +70,7 @@ namespace ConditioningControlPanel.Services
             CclabsBaseUrl = handler != null && trustHandler ? CatalogueClient.RealBaseUrl
                 : CatalogueClient.ResolveBaseUrl(overrideUrl, sandboxed);
             _http = handler != null ? BuildHttpClient(new HttpClient(handler), appVersion)
-                : _shared ??= BuildHttpClient(new HttpClient(), appVersion);
+                : _shared ??= BuildHttpClient(new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }), appVersion);   // the same-host check reads the first address only
         }
 
         private static HttpClient BuildHttpClient(HttpClient http, string appVersion)

@@ -783,7 +783,7 @@ public sealed class AssetsTabTests
         HeadlessFrame.Publish(shell);
         var at = tile.TranslatePoint(new Point(tile.Bounds.Width / 2, tile.Bounds.Height / 2), shell)!.Value;
 
-        // WPF ThumbnailItem_Click: the first click toggles, the second (ClickCount 2) previews. The
+        // The first click toggles, the second (ClickCount 2) toggles back and previews. The
         // headless platform never counts a double click, so the second press carries its count.
         shell.MouseDown(at, MouseButton.Left);
         shell.MouseUp(at, MouseButton.Left);
@@ -800,7 +800,7 @@ public sealed class AssetsTabTests
         var image = preview.FindControl<Image>("ImagePreview")!;
         Assert.True(image.IsVisible);
         Assert.NotNull(image.Source);
-        Assert.Contains("images/sub/c.png", s.DisabledAssetPaths);   // one toggle, not two
+        Assert.DoesNotContain("images/sub/c.png", s.DisabledAssetPaths);   // opening it leaves it switched on, as it was
     });
 
     [Fact]

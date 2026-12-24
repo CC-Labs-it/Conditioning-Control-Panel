@@ -162,13 +162,15 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
         Assert.Empty(p.Settings.DisabledAssetFolders);
         Assert.True(p.Switch("beach").IsChecked);
 
-        // At home the two words speak for the whole library, inside a folder only for that folder.
+        // The two words speak for the open folder only. At home they are away: one press would wipe the whole library's ticks.
+        Assert.False(p.Tab.BtnSelectAllAssets.IsVisible || p.Tab.BtnDeselectAllAssets.IsVisible);
         p.Tab.BtnDeselectAllAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.All(p.Tab.FolderCards, c => Assert.True(c.IsOff));
+        Assert.All(p.Tab.FolderCards, c => Assert.True(c.IsOn));
         p.Tab.OpenFolder(p.Card("dolls").Node);
-        p.Tab.BtnSelectAllAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(p.Tab.BtnSelectAllAssets.IsVisible && p.Tab.BtnDeselectAllAssets.IsVisible);
+        p.Tab.BtnDeselectAllAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         p.Tab.OpenFolder(null);
-        Assert.Equal(new[] { true, false, true, false }, p.Tab.FolderCards.Select(c => c.IsOn));
+        Assert.Equal(new[] { true, true, false, true }, p.Tab.FolderCards.Select(c => c.IsOn));
         await Task.CompletedTask;
     });
 

@@ -141,7 +141,12 @@
                             <Run FontWeight="Bold" Foreground="{StaticResource PinkBrush}">• </Run>
                             <Run>Frames are processed in memory and </Run>
                             <Run FontWeight="Bold">immediately discarded. </Run>
-                            <Run>No video, no images, no snapshots are ever written to disk.</Run>
+                            <Run>No video and no camera picture is ever written to disk.</Run>
+                        </TextBlock>
+                        <TextBlock x:Name="TxtEyesKept" Theme="{StaticResource DlgPromise}">
+                            <Run FontWeight="Bold" Foreground="{StaticResource PinkBrush}">• </Run>
+                            <Run FontWeight="Bold">CCP remembers your eyes. </Run>
+                            <Run>It keeps number patterns of them in a file on this computer, so the gaze dot gets better and you calibrate less. Someone who opens that file could redraw a rough outline of an eye, never your face. Revoking consent deletes it.</Run>
                         </TextBlock>
                         <TextBlock Theme="{StaticResource DlgPromise}">
                             <Run FontWeight="Bold" Foreground="{StaticResource PinkBrush}">• </Run>
@@ -183,7 +188,7 @@
                                Text="Want to verify? The source code for this feature is public."/>
                     <ctl:SafeHyperlinkButton x:Name="LnkSource" Padding="0" Margin="4,0,0,0" MinHeight="0" VerticalAlignment="Top"
                                      Foreground="{StaticResource PinkBrush}"
-                                     NavigateUri="https://github.com/CC-Labs-it/Conditioning-Control-Panel/blob/main/ConditioningControlPanel/Services/Webcam/WebcamTrackingService.cs">
+                                     NavigateUri="https://github.com/CC-Labs-it/Conditioning-Control-Panel">
                         <TextBlock Text="View on GitHub →" FontSize="14" LineHeight="22"/>
                     </ctl:SafeHyperlinkButton>
                 </WrapPanel>
@@ -200,7 +205,7 @@
                     <TextBlock TextWrapping="Wrap" Text="I understand camera frames stay on this device and are never transmitted."/>
                 </CheckBox>
                 <CheckBox x:Name="ChkConsent2" Theme="{StaticResource DlgCheckbox}">
-                    <TextBlock TextWrapping="Wrap" Text="I understand frames are processed in memory and never saved to disk."/>
+                    <TextBlock TextWrapping="Wrap" Text="I understand camera frames are never saved, and that CCP keeps number patterns of my eyes in a file on this computer."/>
                 </CheckBox>
                 <CheckBox x:Name="ChkConsent3" Theme="{StaticResource DlgCheckbox}">
                     <TextBlock TextWrapping="Wrap" Text="I am the only person in front of this camera, or others present have given consent."/>
@@ -222,22 +227,11 @@
                 <TextBlock Theme="{StaticResource DlgHeaderLarge}" Text="Calibration"/>
                 <TextBlock Theme="{StaticResource DlgSub}" Text="Quick one-time setup so the camera knows where you're looking."/>
 
-                <TextBlock Theme="{StaticResource DlgBody}" Margin="0,24,0,0"
-                           Text="Two options. You can switch later from the Lab card."/>
-
-                <Border Margin="0,16,0,0" Padding="18" CornerRadius="6" Background="#1F1F38">
+                <Border Margin="0,24,0,0" Padding="18" CornerRadius="6" Background="#1F1F38">
                     <StackPanel>
-                        <TextBlock Theme="{StaticResource DlgBody}" FontWeight="Bold" Foreground="{StaticResource PinkBrush}" Text="Fast (about 10 seconds)"/>
+                        <TextBlock Theme="{StaticResource DlgBody}" FontWeight="Bold" Foreground="{StaticResource PinkBrush}" Text="Thirteen bubbles (about 15 seconds)"/>
                         <TextBlock Theme="{StaticResource DlgBody}" Margin="0,4,0,0"
-                                   Text="Just left vs right gaze. Enough for the Focus Training game."/>
-                    </StackPanel>
-                </Border>
-
-                <Border Margin="0,12,0,0" Padding="18" CornerRadius="6" Background="#1F1F38">
-                    <StackPanel>
-                        <TextBlock Theme="{StaticResource DlgBody}" FontWeight="Bold" Foreground="{StaticResource PinkBrush}" Text="Full (about 45 seconds)"/>
-                        <TextBlock Theme="{StaticResource DlgBody}" Margin="0,4,0,0"
-                                   Text="Twenty-five-point precision (5×5 grid). Needed for &quot;long stare&quot; triggers and stare-to-pop bubbles."/>
+                                   Text="Look at each bubble until it pops. Needed for the Focus Training game, &quot;long stare&quot; triggers and stare-to-pop bubbles."/>
                     </StackPanel>
                 </Border>
 

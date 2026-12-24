@@ -73,6 +73,32 @@ public sealed class SessionExportLocalPathTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>A session from somebody else that names a file on their computer would make Windows call there.</summary>
+    [Theory]
+    [InlineData(@"\\evil.example\share\corner.gif", true)]
+    [InlineData("//evil.example/share/corner.gif", true)]
+    [InlineData(@" \\?\UNC\evil.example\share\corner.gif", true)]
+    [InlineData(@"\??\UNC\evil.example\share\corner.gif", true)]
+    [InlineData(@"C:\Pictures\corner.gif", false)]
+    [InlineData("/home/me/corner.gif", false)]
+    [InlineData("gifs/corner.gif", false)]
+    [InlineData("", false)]
+    public void An_imported_session_never_names_another_computer(string path, bool dropped)
+    {
+        var dir = Folder();
+        try
+        {
+            var file = Path.Combine(dir, "in.session.json");
+            File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(SessionDefinition.FromSession(WithCornerGif(path))));
+            var session = new SessionFileService().ImportSession(file)!;
+            Assert.Equal(path, session.TimelineEvents[0].GetSetting("filePath", "?"));
+            SessionFileService.DropNetworkPaths(session);
+            Assert.Equal(dropped ? "" : path, session.Settings.CornerGifPath);
+            Assert.Equal(dropped ? "" : path, session.TimelineEvents[0].GetSetting("filePath", "?"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void Broken_json_passes_through_unchanged() =>
         Assert.Equal("{not json", SessionFileService.WithoutLocalPaths("{not json"));

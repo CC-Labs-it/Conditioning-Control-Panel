@@ -45,6 +45,7 @@ public class ConsentSourceLinkInlineTests
             for (int i = 0; i < 3; i++) { dialog.UpdateLayout(); Dispatcher.UIThread.RunJobs(); }
             var link = dialog.FindControl<SafeHyperlinkButton>("LnkSource")!;
             Assert.NotNull(link.NavigateUri);
+            if (dialog is WebcamConsentDialog) Assert.EndsWith("/CCP.Core/Services/Webcam", link.NavigateUri!.AbsolutePath);   // the code that really runs
             var sentence = dialog.FindControl<TextBlock>("TxtSourceSentence")!;
             Assert.Equal(Sentence, sentence.Text);
             Assert.True(link.IsEffectivelyVisible);

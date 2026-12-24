@@ -146,6 +146,9 @@ namespace ConditioningControlPanel.Services
             nameof(AppSettings.WalletNetSeen),
             // The one-time "online media is official" note: this PC saw it, not the account.
             nameof(AppSettings.ScrolllerOfficialNoteSeen),
+            // The one-time arrow cards, the same rule: a backup from before them showed the card again.
+            nameof(AppSettings.AssetsNudgeShown),
+            nameof(AppSettings.NeonIconsNudgeShown),
             // ---- not in WPF (no WPF reader): which privacy switches this install owns (SyncPush) ----
             nameof(AppSettings.ConsentOwnedAccount),
             nameof(AppSettings.ConsentOwnedFields),
@@ -219,6 +222,8 @@ namespace ConditioningControlPanel.Services
             restored.StudioSectionsOpen = new Dictionary<string, bool>(current.StudioSectionsOpen);
             restored.ModPersonalityPreset = current.ModPersonalityPreset; // the setter copies
             restored.ScrolllerOfficialNoteSeen = current.ScrolllerOfficialNoteSeen;
+            restored.AssetsNudgeShown = current.AssetsNudgeShown;
+            restored.NeonIconsNudgeShown = current.NeonIconsNudgeShown;
             restored.RainPackHash = current.RainPackHash;
             restored.ProfileEquipAccount = current.ProfileEquipAccount;
             restored.ProfileStudioRevision = current.ProfileStudioRevision;

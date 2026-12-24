@@ -81,7 +81,9 @@ public partial class MainShellWindow
         && CoreSettings.Current is { HasAcceptedAgeVerification: true, StrictLockEnabled: false } && !LockdownActive
         && !StartupLadder.IsQuiet && !StartupLadder.PassiveWindowUp()
         && _assetsNudgeCard == null && _exploreStep?.IsVisible != true && !Games.DressingRoomHost.IsOpen
-        && !OwnedWindows.Any(w => w.IsVisible && (w.IsDialog || w is WhatMovedCard));
+        && !UnderADialog;
+
+    private bool UnderADialog => OwnedWindows.Any(w => w.IsVisible && (w.IsDialog || w is WhatMovedCard));
 
     private static void SetNeonNudgeShown(bool shown)
     {
@@ -104,9 +106,15 @@ public partial class MainShellWindow
     {
         try
         {
-            if (LockdownActive || CoreSettings.Current.StrictLockEnabled) return;
-            // The arrow needs the panel; the dressing room lies over it.
-            if (!IsVisible || Games.DressingRoomHost.IsOpen) { StartupLadder.Inbox.File(NeonNudgeItem()); return; }
+            // Locked, or nothing to point at (the arrow needs the panel; the dressing room lies over it): the row that
+            // was pressed goes back to the Inbox.
+            if (LockdownActive || CoreSettings.Current.StrictLockEnabled || !IsVisible || Games.DressingRoomHost.IsOpen)
+            {
+                StartupLadder.Inbox.File(NeonNudgeItem());
+                return;
+            }
+            // The ladder may have held it for a few seconds: a dialog can be up by now, or the panel minimized.
+            if (WindowState == WindowState.Minimized || UnderADialog) { WatchForNeonNudge(); return; }
             SetNeonNudgeShown(true);
             _neonNudgeCard?.Close();
             var card = new NeonNudgeCard(NeonNudgeSteps, ResolveNeonNudgeTarget,
@@ -164,7 +172,9 @@ public partial class MainShellWindow
     {
         bool unread = card.Index == 0;
         card.Close();
-        if (unread) StartupLadder.Inbox.File(NeonNudgeItem());
+        if (!unread) return;
+        SetNeonNudgeShown(false);   // the Inbox is gone with the app: the next launch offers it again
+        StartupLadder.Inbox.File(NeonNudgeItem());
     }
 
     /// <summary>Panic takes both arrow cards down; one that was not read waits in the Inbox.</summary>

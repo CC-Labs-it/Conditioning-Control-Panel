@@ -397,7 +397,7 @@ public sealed class FeatureButton : CheckBox
         }
         if (change.Property == LineProperty) AutomationProperties.SetHelpText(this, Line);
         if (change.Property == LineProperty || change.Property == IsCheckedProperty || change.Property == IsPressedProperty || change.Property == IsPointerOverProperty
-            || change.Property == IsEnabledProperty || change.Property == ContentProperty) Paint();
+            || change.Property == IsEffectivelyEnabledProperty || change.Property == ContentProperty) Paint();   // IsEnabled speaks before the effective value is set
     }
 
     protected override void OnGotFocus(FocusChangedEventArgs e) { base.OnGotFocus(e); Paint(); }

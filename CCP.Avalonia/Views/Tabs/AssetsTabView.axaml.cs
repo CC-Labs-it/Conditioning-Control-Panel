@@ -366,7 +366,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             if (sender is not Control { DataContext: AssetThumbnailViewModel file } c) return;
             if (!e.GetCurrentPoint(c).Properties.IsLeftButtonPressed) return;
-            if (e.ClickCount == 2) { OpenAssetPreview(file); e.Handled = true; return; }
+            if (e.ClickCount == 2) { ToggleFile(file); OpenAssetPreview(file); e.Handled = true; return; }   // the first press had switched it
             ToggleFile(file);
         }
 
@@ -464,12 +464,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CoreSettings.Save();
         }
 
-        // All on, All off: the open folder, or the whole library at home.
+        // All on, All off: the open folder only. For the whole library one press would wipe every tick made by hand, so
+        // both are away at home (ShowPlace); there each folder has its own switch.
         private void BtnSelectAllAssets_Click(object? sender, RoutedEventArgs e) => SetFoldersEnabled(Here(), true);
 
         private void BtnDeselectAllAssets_Click(object? sender, RoutedEventArgs e) => SetFoldersEnabled(Here(), false);
 
-        private IEnumerable<AssetTreeItem> Here() => _selectedFolder != null ? new[] { _selectedFolder } : _assetTree.ToArray();
+        private IEnumerable<AssetTreeItem> Here() => _selectedFolder != null ? new[] { _selectedFolder } : Array.Empty<AssetTreeItem>();
 
         /// <summary>WPF MainWindow.UiUpdates.cs:2391-2400: rescan every asset consumer so newly
         /// added/removed files are picked up without a restart, then rebuild the tree and confirm.</summary>

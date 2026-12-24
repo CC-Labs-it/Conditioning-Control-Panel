@@ -264,6 +264,27 @@ public class NeonIconsTests
         Settle(shell);
         Assert.Null(shell.NeonNudgeCardOpen);
         Assert.True(StartupLadder.Inbox.Contains(MainShellWindow.NeonNudgeKey));
+        Assert.False(CoreSettings.Current.NeonIconsNudgeShown);   // the row dies with the app, the next launch offers it
+    });
+
+    [Fact]
+    public Task TheInboxRowIsKeptUnderStrictLockAndWaitsForADialog() => Shell(shell =>
+    {
+        CoreSettings.Current.StrictLockEnabled = true;
+        shell.ShowNeonNudge();
+        Assert.True(StartupLadder.Inbox.Contains(MainShellWindow.NeonNudgeKey));
+        CoreSettings.Current.StrictLockEnabled = false;
+
+        var dialog = new Window { Width = 200, Height = 100 };
+        _ = dialog.ShowDialog(shell);
+        Settle(shell);
+        StartupLadder.Inbox.Open(StartupLadder.Inbox.Items.Single(i => i.Key == MainShellWindow.NeonNudgeKey));
+        Assert.Null(shell.NeonNudgeCardOpen);
+        Assert.True(shell.NeonNudgeWaiting);
+        dialog.Close();
+        Settle(shell);
+        Offer(shell);
+        Assert.NotNull(shell.NeonNudgeCardOpen);
     });
 
     [Fact]

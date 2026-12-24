@@ -769,7 +769,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     "Revoke webcam consent?\n\n" +
                     "This will:\n" +
                     "  • Stop webcam tracking immediately\n" +
-                    "  • Delete your calibration data\n" +
+                    "  • Delete your calibration data and what CCP remembers of your eyes\n" +
                     "  • Disable Focus Gaze and any webcam triggers\n" +
                     "  • Clear your consent record\n\n" +
                     "You'll be re-prompted to consent and recalibrate the next time you enable a webcam feature.",

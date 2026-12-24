@@ -69,6 +69,25 @@ public sealed class FeatureButtonTests
         finally { window.Close(); }
     });
 
+    /// <summary>A session locks the button on a page that is already drawn: dimmed while locked, whole again after.</summary>
+    [Fact]
+    public Task Locked_is_dimmed_and_unlocked_is_whole_again() => Run(calm: true, () =>
+    {
+        var button = new FeatureButton { Feature = "bubbles", Content = "Bubble Pop", Width = 500 };
+        var window = new Window { Width = 560, Height = 200, Content = button };
+        try
+        {
+            window.Show();
+            HeadlessFrame.Publish(window);
+            Assert.Equal(1, button.Opacity);
+            button.IsEnabled = false;
+            Assert.Equal(.6, button.Opacity);
+            button.IsEnabled = true;
+            Assert.Equal(1, button.Opacity);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public Task Calm_never_moves() => Run(calm: true, () =>
     {

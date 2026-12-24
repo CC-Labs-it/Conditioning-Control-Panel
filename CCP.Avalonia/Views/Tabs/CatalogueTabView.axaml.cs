@@ -82,7 +82,7 @@ public partial class CatalogueTabView : UserControl
             else Ask();
         };
         BtnStateSecond.Click += (_, _) => Website();
-        PageScroll.ScrollChanged += (_, _) => MoreIfNear();
+        PageScroll.ScrollChanged += (_, _) => { MoreIfNear(); KeepNearPictures(); };
         KeyDown += (_, e) =>
         {
             if (e.Key != Key.F || e.KeyModifiers != KeyModifiers.Control) return;
@@ -179,6 +179,19 @@ public partial class CatalogueTabView : UserControl
     {
         if (_moreProblem != null || NoticeBox.IsVisible || State != Face.Cards || PageScroll.Viewport.Height <= 0) return;
         if (PageScroll.Extent.Height - PageScroll.Offset.Y - PageScroll.Viewport.Height < 500) More();
+    }
+
+    /// <summary>A long wall does not pile its pictures up: one three screens away is let go, and asked for again on the way back.</summary>
+    internal void KeepNearPictures()
+    {
+        double screen = PageScroll.Viewport.Height;
+        if (screen <= 0 || State != Face.Cards) return;
+        foreach (var card in _cards)
+        {
+            if (card.Bounds.Height <= 0 || card.TranslatePoint(default, PageScroll) is not { } at) continue;
+            if (at.Y > -3 * screen - card.Bounds.Height && at.Y < 4 * screen) _ = card.LoadPictureAsync(Browse, _pictures.Token);
+            else card.Drop();
+        }
     }
 
     private async Task AskAsync(int page)

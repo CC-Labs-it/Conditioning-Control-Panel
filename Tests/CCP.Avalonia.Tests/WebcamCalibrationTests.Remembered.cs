@@ -111,6 +111,7 @@ public sealed partial class WebcamCalibrationTests
         var old = (s.WebcamConsentDate, s.WebcamTriggersEnabled, s.FocusGameEnabled);
         var calibration = WebcamCalibrationData.FilePath;
         WebcamTracker.DeleteLeftovers();
+        WebcamTracker.ConsentRefused();                            // a consent window closed while the consent stands
         Assert.Single(Memories());                                 // the consent stands, so it stays
         Assert.True(File.Exists(calibration));
         using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))   // a virus scanner has both open
@@ -134,6 +135,26 @@ public sealed partial class WebcamCalibrationTests
         Assert.False(File.Exists(calibration));
         Assert.False(File.Exists(calibration + ".tmp"));
         Assert.Null(tracker.Calibration);
+    });
+
+    /// <summary>A yes to an older text does not cover the eyes: closing the window without a new yes deletes them.</summary>
+    [Fact]
+    public void AnOutdatedConsentThatIsRefusedForgetsTheEyes() => WithEyes((tracker, eyes) =>
+    {
+        var s = CoreSettings.Current;
+        var version = s.WebcamConsentVersion;
+        try
+        {
+            File.WriteAllBytes(GazeMemoryFile.PathOf("somebody"), new byte[] { 1 });
+            s.WebcamConsentVersion = "1.0";
+            Assert.False(WebcamConsent.IsCurrent(s));
+            var dialog = new WebcamConsentDialog();
+            dialog.Show();
+            Assert.NotEmpty(Memories());                           // nothing goes while they are still reading
+            dialog.Close();
+            Assert.Empty(Memories());
+        }
+        finally { s.WebcamConsentVersion = version; }
     });
 
     /// <summary>The two ways of finding the dot never take turns: the remembering one's while it is trusted, else the calibrated one's.</summary>
