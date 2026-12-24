@@ -6,9 +6,11 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using Xunit;
 
@@ -60,10 +62,24 @@ public sealed class QuickPanelTests
             ToolTip.SetIsOpen(door, true);
             Dispatcher.UIThread.RunJobs();
             Assert.True(ToolTip.GetShouldUseOverlayLayer(door));
+            var line = Assert.Single(shell.GetVisualDescendants().OfType<ToolTip>());
+            Assert.False(line.IsHitTestVisible);   // it never catches the pointer it slid under
             ToolTip.SetIsOpen(door, false);
-            shell.Height = 500;
+
+            // The pointer itself, on a tile of Home.
+            var card = shell.GetVisualDescendants().OfType<FeatureCard>().First(c => c.IsEffectivelyVisible && ToolTip.GetTip(c) is string);
+            ToolTip.SetShowDelay(card, 0);
+            HeadlessInput.RenderLiveTree(shell);
+            var at = card.TranslatePoint(new Point(card.Bounds.Width * .5, card.Bounds.Height * .5), shell)!.Value;
+            shell.MouseMove(at, RawInputModifiers.None);
             Dispatcher.UIThread.RunJobs();
-            Assert.False(ShellTips.Inside(door));
+            Assert.True(ToolTip.GetIsOpen(card), "the pointer opens the line of a tile");
+            Assert.Equal(DashCardTip.Text(), Assert.Single(shell.GetVisualDescendants().OfType<ToolTip>()).Content);
+            HeadlessInput.RenderLiveTree(shell);
+            shell.MouseMove(at + new Point(3, 2), RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(ToolTip.GetIsOpen(card), "it stays while the pointer moves on the tile");
+            ToolTip.SetIsOpen(card, false);
         }
         finally { other.Close(); shell.Close(); Dispatcher.UIThread.RunJobs(); }
     });

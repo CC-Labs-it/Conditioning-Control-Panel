@@ -23,6 +23,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         // mouse made hovering stutter (2026-12-24). The canvas holds the newest unpacked frame; the picture on screen gets a copy.
         private SKBitmap? _canvas;
         private Task<bool>? _ahead;
+        /// <summary>The frame being unpacked now (tests wait for it: a beat that comes too early is skipped).</summary>
+        internal Task? Ahead => _ahead;
         private int _canvasFrame = -1;
         private SKImageInfo _info;
         private int[] _durations = Array.Empty<int>(), _required = Array.Empty<int>();

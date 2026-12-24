@@ -65,16 +65,16 @@ public sealed class AvatarTubeLegacyGifTests
             Assert.False(tube.IsPoseRotating); tube.StartPoseAnimation(); Assert.False(tube.IsPoseRotating);
             Assert.Equal(2, player.FrameCount); Assert.Equal((0, 0, 255), Pixel(animated));
 
-            long clock = player.FrameStarted; player.Now = () => clock;
-            clock += 40; player.Tick(clock); Assert.Equal(0, player.FrameIndex);
+            long clock = player.FrameStarted; player.Now = () => clock; void Beat() { player.Ahead?.Wait(); player.Tick(clock); }
+            clock += 40; Beat(); Assert.Equal(0, player.FrameIndex);
             tube.Hide(); Assert.False(player.TimerRunning);
-            clock += 10_000; player.Tick(clock); Assert.Equal(0, player.FrameIndex);
+            clock += 10_000; Beat(); Assert.Equal(0, player.FrameIndex);
             tube.Show(); Assert.True(player.TimerRunning);
-            clock += 59; player.Tick(clock); Assert.Equal(0, player.FrameIndex);
-            clock++; player.Tick(clock); Assert.Equal(1, player.FrameIndex); Assert.Equal((255, 0, 0), Pixel(animated));
-            clock += 100; player.Tick(clock);
+            clock += 59; Beat(); Assert.Equal(0, player.FrameIndex);
+            clock++; Beat(); Assert.Equal(1, player.FrameIndex); Assert.Equal((255, 0, 0), Pixel(animated));
+            clock += 100; Beat();
             Assert.Equal(0, player.FrameIndex); Assert.False(player.IsComplete); Assert.True(player.TimerRunning); Assert.Equal((0, 0, 255), Pixel(animated));
-            int decodes = player.Decodes; clock += 10_000_000 + 150; player.Tick(clock); // long sleep: no replay of missed frames
+            int decodes = player.Decodes; clock += 10_000_000 + 150; Beat(); // long sleep: no replay of missed frames
             Assert.Equal(1, player.FrameIndex); Assert.True(player.Decodes - decodes <= player.FrameCount); Assert.Equal((255, 0, 0), Pixel(animated));
 
             if (System.OperatingSystem.IsLinux())

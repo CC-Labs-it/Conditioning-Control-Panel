@@ -25,6 +25,6 @@ internal static class ShellTips
     }
 
     internal static bool Inside(Control control) =>
-        TopLevel.GetTopLevel(control) is MainShellWindow { Bounds.Height: >= 600 } shell   // a low window has no room for a tall one
+        TopLevel.GetTopLevel(control) is MainShellWindow shell
         && !shell.GetVisualDescendants().OfType<NativeControlHost>().Any(view => view.IsEffectivelyVisible);
 }
