@@ -27,11 +27,14 @@ public sealed class Sync6CompanionLinksTests
     {
         var link = new KnowledgeBaseLink { Title = "Example", Url = "https://example.org" };
         CoreSettings.Current.GlobalKnowledgeBaseLinks.Add(link);
-        var page = new LinksPage(); page.Resources["TextSecondaryBrush"] = Brushes.Gray;
+        var page = new LinksPage(); page.Resources["TextSecondaryBrush"] = Brushes.Gray; page.Resources["SectionInkBrush"] = Brushes.HotPink;
         page.OnShown(null);
+        // Roomy since 24 Dec 2026: the heading wears the section ink, the note the secondary ink, both at the readable size.
+        var shown = new Window { Content = page, Width = 900, Height = 700 }; shown.Show();
+        try {
         Assert.Equal(Color.Parse("#FF69B4"), ((ISolidColorBrush)page.FindControl<TextBlock>("TxtKnownTitle")!.Foreground!).Color);
         var note = page.FindControl<TextBlock>("TxtKnownNote")!;
-        Assert.Equal(12, note.FontSize); Assert.Equal(new Thickness(0,2,0,10), note.Margin);
+        Assert.Equal(15, note.FontSize); Assert.Equal(new Thickness(0,3,0,12), note.Margin);
         Assert.Equal(page.FindResource("TextSecondaryBrush"), note.Foreground); page.Resources["TextSecondaryBrush"] = Brushes.Teal; Assert.Equal(Brushes.Teal, note.Foreground); Assert.Equal(0, ((StackPanel)note.Parent!).Spacing);
         var editor = page.FindControl<KnowledgeLinksEditor>("KnowledgeLinks")!;
         Assert.True(editor.SaveImmediately);
@@ -45,6 +48,7 @@ public sealed class Sync6CompanionLinksTests
         page.OnShown(null);
         Assert.Same(link, Assert.Single(editor.Links));
         Assert.False(editor.FindControl<TextBlock>("TxtKnowledgeLinksEmpty")!.IsVisible);
+        } finally { shown.Close(); }
     });
     [Theory]
     [InlineData("save")][InlineData("cancel")][InlineData("closeSave")][InlineData("closeDiscard")][InlineData("closeCancel")]
@@ -85,8 +89,8 @@ public sealed class Sync6CompanionLinksTests
         var owner = new Window { Content = editor, Width = 400, Height = 800 }; owner.Show();
         try {
         Assert.Same(list.Parent, empty.Parent); Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, empty.VerticalAlignment);
-        Assert.False(empty.IsHitTestVisible); Assert.True(double.IsNaN(list.Height)); Assert.Equal(120, list.MinHeight); Assert.Equal(320, list.MaxHeight);
-        list.Measure(new Size(280, double.PositiveInfinity)); Assert.Equal(120, list.DesiredSize.Height);
+        Assert.False(empty.IsHitTestVisible); Assert.True(double.IsNaN(list.Height)); Assert.Equal(72, list.MinHeight); Assert.Equal(420, list.MaxHeight);
+        list.Measure(new Size(280, double.PositiveInfinity)); Assert.Equal(72, list.DesiredSize.Height);
         var link = new KnowledgeBaseLink { Title = new string('T', 500), Url = "https://example.org/" + new string('u', 500) };
         editor.Links.Add(link); Assert.False(empty.IsVisible);
         var row = (Control)list.ItemTemplate!.Build(link)!; row.DataContext = link;
@@ -95,7 +99,7 @@ public sealed class Sync6CompanionLinksTests
         Assert.False(texts[2].IsVisible); link.Description = "Description"; Assert.True(texts[2].IsVisible);
         row.Measure(new Size(280, double.PositiveInfinity)); Assert.True(row.DesiredSize.Width <= 280);
         for (var i = 0; i < 20; i++) editor.Links.Add(new KnowledgeBaseLink { Title = "Link", Url = "https://example.org" });
-        Dispatcher.UIThread.RunJobs(); owner.UpdateLayout(); Assert.InRange(list.Bounds.Height, 121, 320);
+        Dispatcher.UIThread.RunJobs(); owner.UpdateLayout(); Assert.InRange(list.Bounds.Height, 121, 420);
         editor.Links.Clear(); Assert.True(empty.IsVisible);
         } finally { owner.Close(); }
     });
@@ -134,13 +138,17 @@ public sealed class Sync6CompanionLinksTests
         page.OnShown(null);
         var host = page.FindControl<ContentControl>("PickerHost")!;
         var card = Assert.IsType<Border>(host.Parent);
-        Assert.Equal(new Thickness(16), card.Padding); Assert.Equal(new CornerRadius(10), card.CornerRadius);
-        Assert.Equal(new Thickness(0,0,0,16), card.Margin); Assert.Equal(Color.Parse("#14FFFFFF"), ((ISolidColorBrush)card.Background!).Color);
+        page.Resources["ElevatedSurfaceBrush"] = Brushes.Teal;   // the card wears the mod's own surface
+        var shown = new Window { Content = page, Width = 900, Height = 700 }; shown.Show();
+        try {
+        Assert.Equal(new Thickness(22,18,22,20), card.Padding); Assert.Equal(new CornerRadius(16), card.CornerRadius);
+        Assert.Equal(new Thickness(0,0,0,16), card.Margin); Assert.Equal(Brushes.Teal, card.Background);
         var picker = Assert.IsType<CompanionPickerCard>(host.Content);
         Assert.True(picker.IsVisible);
         Assert.NotEmpty(picker.FindControl<ComboBox>("CmbPersonality")!.Items.Cast<object>());
         page.OnShown(null);
         Assert.Same(picker, host.Content);
+        } finally { shown.Close(); }
     });
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void Answer(Window owner, string key) { Click(owner.OwnedWindows.OfType<UnsavedChangesDialog>().Single().GetLogicalDescendants().OfType<Button>().Single(b => (b.Content as TextBlock)?.Text == Loc.Get(key))); Dispatcher.UIThread.RunJobs(); }
