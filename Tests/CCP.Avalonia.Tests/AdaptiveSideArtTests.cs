@@ -92,7 +92,11 @@ public sealed class AdaptiveSideArtTests
             var name = Path.GetFileNameWithoutExtension(w);
             if (NoArtColumn.Contains(name)) continue;
             Assert.True(avalonia.TryGetValue(name, out var a), $"{name}: no Avalonia twin");
-            Assert.Equal((name, Values(w)), (name, Values(a!)));
+            // A roomy page has no attached value: its panel holds the threshold (FlashRoomyPageTests drives it live).
+            var twin = comment.Replace(File.ReadAllText(a!), "").Contains("<rows:RoomyPage")
+                ? ConditioningControlPanel.Avalonia.Controls.Rows.RoomyPage.PreviewFrom.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : Values(a!);
+            Assert.Equal((name, Values(w)), (name, twin));
             checkedViews++;
         }
         Assert.Equal(23, checkedViews);

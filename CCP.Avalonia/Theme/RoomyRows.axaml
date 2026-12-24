@@ -1,0 +1,53 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows">
+  <!-- Roomy rows (owner 2026-12-24): what a page's options wear inside rows:RoomyRows, on top of its quarter bigger
+       drawing. Nothing here reaches a control outside one. -->
+  <Styles.Resources>
+    <!-- PinkSlider's parts and behaviour, short and thick: a 9 px groove (11 as drawn) and a 19 px thumb (24). -->
+    <ControlTheme x:Key="RoomySlider" TargetType="Slider" BasedOn="{StaticResource PinkSlider}">
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="Template">
+        <ControlTemplate TargetType="Slider">
+          <Grid Background="Transparent">
+            <Border x:Name="TrackGroove" Height="9" Background="{TemplateBinding Background}" CornerRadius="4.5" VerticalAlignment="Center"/>
+            <Track x:Name="PART_Track" Orientation="Horizontal" VerticalAlignment="Center"
+                   Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                   Value="{TemplateBinding Value, Mode=TwoWay}" IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+              <Track.DecreaseButton>
+                <!-- The fill runs under the thumb, so its round end never shows as a gap. -->
+                <RepeatButton x:Name="PART_DecreaseButton" Theme="{StaticResource SliderFillButton}" Height="9" CornerRadius="4.5" Margin="0,0,-8,0">
+                  <RepeatButton.Background>
+                    <MultiBinding Converter="{x:Static rows:RowHue.FirstBrush}">
+                      <Binding Path="(rows:RowHue.SliderFill)" RelativeSource="{RelativeSource TemplatedParent}"/>
+                      <Binding Path="Foreground" RelativeSource="{RelativeSource TemplatedParent}"/>
+                    </MultiBinding>
+                  </RepeatButton.Background>
+                </RepeatButton>
+              </Track.DecreaseButton>
+              <Track.IncreaseButton>
+                <RepeatButton x:Name="PART_IncreaseButton" Theme="{StaticResource SliderFillButton}" Background="Transparent" Height="9"/>
+              </Track.IncreaseButton>
+              <Thumb x:Name="SliderThumb" Width="19" Height="19" Cursor="Hand">
+                <Thumb.Template>
+                  <ControlTemplate TargetType="Thumb">
+                    <Border x:Name="ThumbBody" Width="19" Height="19" CornerRadius="9.5" Background="White"
+                            BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"/>
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+
+  <Style Selector="rows|RoomyRows Slider">
+    <Setter Property="Theme" Value="{StaticResource RoomySlider}"/>
+  </Style>
+  <!-- A words and switch line outside a RowCell (the gold box's "Use new version"): the switch beside the words. -->
+  <Style Selector="rows|RoomyRows Grid.optionline">
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+  </Style>
+</Styles>

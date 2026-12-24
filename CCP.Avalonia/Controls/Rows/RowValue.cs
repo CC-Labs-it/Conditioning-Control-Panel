@@ -1,3 +1,4 @@
+using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -20,6 +21,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
 
         public static readonly StyledProperty<string?> UnitProperty =
             AvaloniaProperty.Register<RowValue, string?>(nameof(Unit), string.Empty);
+
+        /// <summary>Roomy rows: the unit beside the number on one line ("10 an hour"), not under it.</summary>
+        public static readonly StyledProperty<bool> InlineProperty =
+            AvaloniaProperty.Register<RowValue, bool>(nameof(Inline));
+
+        private readonly StackPanel _stack = new() { Orientation = Orientation.Vertical, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
 
         private readonly TextBlock _number = new()
         {
@@ -47,10 +54,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
         public RowValue()
         {
             _unit.Bind(TextBlock.ForegroundProperty, _unit.GetResourceObservable("TextMutedBrush"));
-            var stack = new StackPanel { Orientation = Orientation.Vertical, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            stack.Children.Add(_number);
-            stack.Children.Add(_unit);
-            Child = stack;
+            _stack.Children.Add(_number);
+            _stack.Children.Add(_unit);
+            Child = _stack;
             HorizontalAlignment = HorizontalAlignment.Right;
             VerticalAlignment = VerticalAlignment.Center;
             Repaint();
@@ -60,8 +66,17 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
         public string? Text { get => GetValue(TextProperty); set => SetValue(TextProperty, value); }
         public string? Unit { get => GetValue(UnitProperty); set => SetValue(UnitProperty, value); }
 
+        public bool Inline { get => GetValue(InlineProperty); set => SetValue(InlineProperty, value); }
+
         /// <summary>The section hue this number resolved to.</summary>
         public Color EffectiveHue => RowHue.Resolve(this, Colors.Transparent, RowHue.FindBrush(this, "PinkBrush"));
+
+        /// <summary>Once measured: how wide the number and its unit are in one line, and one over the other.</summary>
+        internal double WidthWhen(bool inline)
+        {
+            double number = _number.DesiredSize.Width, unit = _unit.IsVisible ? _unit.DesiredSize.Width - _unit.Margin.Left : 0;
+            return inline && unit > 0 ? number + 5 + unit : Math.Max(number, unit);
+        }
 
         internal TextBlock NumberPart => _number;
         internal TextBlock UnitPart => _unit;
@@ -74,6 +89,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
             {
                 _unit.Text = Unit ?? string.Empty;
                 _unit.IsVisible = !string.IsNullOrEmpty(Unit);
+            }
+            else if (change.Property == InlineProperty)
+            {
+                _stack.Orientation = Inline ? Orientation.Horizontal : Orientation.Vertical;
+                _unit.Margin = Inline ? new Thickness(5, 0, 0, 3) : new Thickness(0, 1, 0, 0);
+                _unit.VerticalAlignment = Inline ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
             }
         }
 

@@ -67,6 +67,9 @@ public sealed class SuperOptionRows : StackPanel
     /// Bouncing Text page give their Undertow and Scrawl sliders the page's own 10
     /// (BrainDrainFeatureControl.xaml:417-441, BouncingTextFeatureControl.xaml Scrawl rows).</summary>
     public double SliderSide { get; init; } = 14;
+    /// <summary>Roomy pages: the rows are <see cref="RowCell"/>s in two columns, the control beside or under its name.</summary>
+    public bool Cells { get; init; }
+    private RowColumns? _columns;
     private readonly List<Action> _refresh = new();
     private readonly List<(Action<Action> Add, Action<Action> Remove)> _sources = new();
     private Action? _onSource;
@@ -198,9 +201,9 @@ public sealed class SuperOptionRows : StackPanel
         var slider = new global::Avalonia.Controls.Slider
         {
             Minimum = min, Maximum = max, SmallChange = step, LargeChange = large > 0 ? large : step,
-            TickFrequency = step, IsSnapToTickEnabled = !smooth, Margin = new Thickness(SliderSide, 0), VerticalAlignment = VerticalAlignment.Center,
+            TickFrequency = step, IsSnapToTickEnabled = !smooth, Margin = new Thickness(Cells ? 0 : SliderSide, 0), VerticalAlignment = VerticalAlignment.Center,
         };
-        var value = new RowValue();
+        var value = new RowValue { Inline = Cells };
         var look = SuperRowLooks.For(key);
         var row = Row(key, tip, slider, value, into, out var label);
         if (owned) SessionLock.SetOwned(slider, true);
@@ -322,9 +325,14 @@ public sealed class SuperOptionRows : StackPanel
     /// </summary>
     private Grid Row(string key, bool tip, Control input, RowValue? value, Panel? into, out RowLabel label)
     {
-        var row = new Grid { Tag = key, Background = Brushes.Transparent };
+        var row = Cells ? new RowCell { Tag = key, Background = Brushes.Transparent } : new Grid { Tag = key, Background = Brushes.Transparent };
         WearOptionRow(row);
-        if (value != null)
+        if (Cells)
+        {
+            if (into == null && _columns == null) Children.Add(_columns = new RowColumns());
+            into ??= _columns;
+        }
+        else if (value != null)
         {
             row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { MinWidth = 120, SharedSizeGroup = "RowLabel" });
             row.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));

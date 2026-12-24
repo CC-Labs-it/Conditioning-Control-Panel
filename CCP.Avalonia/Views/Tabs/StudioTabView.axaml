@@ -183,8 +183,9 @@
                      BouncingText, Spiral - clip silently with no scrollbar at all. -->
                 <Grid x:Name="DetailHost" Grid.Row="1">
 
+                    <!-- Flash scrolls its own options (rows:RoomyPage), so its preview stays in view. -->
                     <ScrollViewer x:Name="HostFlash" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                   Padding="2,0,14,10">
                         <feat:FlashFeatureControl x:Name="PanelFlash"/>
                     </ScrollViewer>

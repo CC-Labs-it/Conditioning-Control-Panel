@@ -44,9 +44,12 @@ public static class SuperPageRows
     }
 
     /// <summary>The Deck on the flash page (WPF FlashFeatureControl.Deck.cs): both ends of the flip roll and the break reach.</summary>
-    public static SuperOptionRows Deck()
+    public static SuperOptionRows Deck() => Deck(cells: false);
+
+    /// <summary>The same rows; <paramref name="cells"/> lays them in the roomy two columns.</summary>
+    public static SuperOptionRows Deck(bool cells)
     {
-        var r = new SuperOptionRows(SuperEffect.FlickerDeck, "DeckRows");
+        var r = new SuperOptionRows(SuperEffect.FlickerDeck, "DeckRows") { Cells = cells };
         r.Slider("super_deck_fewest", DeckOptions.RollMin, DeckOptions.RollMax, 1,
             s => Roll(s).Min, (s, v) => SetRoll(s, R(v), null), s => Roll(s).Min.ToString(), owned: true);
         r.Slider("super_deck_most", DeckOptions.RollMin, DeckOptions.RollMax, 1,
