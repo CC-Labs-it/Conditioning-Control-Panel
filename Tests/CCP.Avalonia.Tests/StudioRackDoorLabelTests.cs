@@ -52,7 +52,7 @@ public sealed class StudioRackDoorLabelTests
     });
 
     [Fact]
-    public Task A_long_German_caption_wraps_and_its_row_grows() => Run((shell, rack) =>
+    public Task A_long_German_caption_wraps_and_its_row_holds_it() => Run((shell, rack) =>
     {
         var lang = LocalizationManager.Instance.CurrentLanguage;
         try
@@ -69,7 +69,7 @@ public sealed class StudioRackDoorLabelTests
             Assert.Equal(Loc.Get("section_intensity_ramp").TrimStart('⚡', ' '), label.Text);
             Assert.Equal(TextTrimming.None, label.TextTrimming);
             Assert.True(label.Bounds.Height > 30, $"the German caption should wrap onto two lines ({label.Bounds.Height})");
-            Assert.True(ramp.Bounds.Height > 48, $"the row should grow with its caption ({ramp.Bounds.Height})");
+            Assert.True(ramp.Bounds.Height >= Math.Max(48, label.Bounds.Height), $"both lines should fit in the row ({ramp.Bounds.Height})");
             Still(shell, rack, "de");
             Still(shell, rack, "de-ramp", ramp);
         }

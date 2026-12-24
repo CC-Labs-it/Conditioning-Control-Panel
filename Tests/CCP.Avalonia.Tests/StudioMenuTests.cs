@@ -96,6 +96,27 @@ public sealed class StudioMenuTests
         Proof(shell, "strip-library");
     });
 
+    /// <summary>Every sign lit and at rest, the Wallpaper row's too (its row only shows where wallpapers can run).</summary>
+    [Fact]
+    public Task Every_sign_draws_lit_and_at_rest() => Run(BuiltInMods.CCPDefaultId, 1131, (shell, _) =>
+    {
+        var sheet = new StackPanel { Background = new SolidColorBrush(Color.Parse("#0E0B18")), Spacing = 6 };
+        foreach (bool lit in new[] { true, false })
+        {
+            var line = new StackPanel { Orientation = global::Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
+            foreach (var key in Rows.Append("wallpaper"))
+                line.Children.Add(new NeonChip(StudioTabView.SignFor(key), StudioTabView.SignSize) { Lit = lit });
+            sheet.Children.Add(line);
+        }
+        var size = new Size(48 * (Rows.Length + 1), 96);
+        sheet.Measure(size);
+        sheet.Arrange(new Rect(size));
+        using var bmp = new RenderTargetBitmap(new PixelSize((int)size.Width * 2, (int)size.Height * 2), new Vector(192, 192));
+        bmp.Render(sheet);
+        if (Environment.GetEnvironmentVariable("CCP_ROWS_DUMP") is { Length: > 0 } dir)
+            bmp.Save(Path.Combine(dir, "signs.png"), PngBitmapEncoderOptions.Default);
+    });
+
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
