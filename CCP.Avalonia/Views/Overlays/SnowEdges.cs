@@ -20,6 +20,10 @@ public static class SnowEdges
     public static readonly AttachedProperty<bool> PlateProperty = AvaloniaProperty.RegisterAttached<Control, bool>("Plate", typeof(SnowEdges));
     public static void SetPlate(Control d, bool value) => d.SetValue(PlateProperty, value);
     public static bool GetPlate(Control d) => d.GetValue(PlateProperty);
+    /// <summary>The free height above an element whose top stands close under words (<see cref="ConditioningControlPanel.Services.Season.SnowLedge.Room"/>); 0 = no limit.</summary>
+    public static readonly AttachedProperty<double> RoomProperty = AvaloniaProperty.RegisterAttached<Control, double>("Room", typeof(SnowEdges));
+    public static void SetRoom(Control d, double value) => d.SetValue(RoomProperty, value);
+    public static double GetRoom(Control d) => d.GetValue(RoomProperty);
     public const double MinWidth = 40, MinHeight = 40; public const int MaxEdges = 160;
     internal readonly record struct Found(Control Element, Rect Bounds, Rect Clip);
     internal readonly record struct Cand(Rect B, bool Forced, bool Button);
