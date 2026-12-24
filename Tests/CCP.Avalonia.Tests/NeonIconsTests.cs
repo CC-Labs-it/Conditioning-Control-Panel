@@ -73,7 +73,7 @@ public class NeonIconsTests
         Wear(BuiltInMods.CCPDefaultId);
         shell.ShowTab("settings");
         Settle(shell);
-        Assert.Equal(11, Signs(shell));
+        Assert.Equal(12, Signs(shell));
         Proof(shell, "neon-ccp-default");
 
         var box = Switch(shell);
@@ -86,7 +86,7 @@ public class NeonIconsTests
         Proof(shell, "neon-ccp-default-off");
         box.IsChecked = true;
         Settle(shell);
-        Assert.Equal(11, Signs(shell));
+        Assert.Equal(12, Signs(shell));
 
         // A mod opens on its own pictures, whether it carries all of them or none, and the switch says so.
         foreach (var id in new[] { BuiltInMods.BambiSleepId, BuiltInMods.LockedId })
@@ -102,7 +102,7 @@ public class NeonIconsTests
             Switch(shell).IsChecked = true;   // the person asks for neon: over the mod's pictures too
             shell.ShowTab("settings");
             Settle(shell);
-            Assert.Equal(11, Signs(shell));
+            Assert.Equal(12, Signs(shell));
             Proof(shell, "neon-" + id + "-on");
         }
 
@@ -112,7 +112,7 @@ public class NeonIconsTests
         Wear(BuiltInMods.CCPDefaultId);   // with Settings open the switch moves by itself
         Assert.Equal("appsettings", shell.CurrentTab);
         Assert.True(Switch(shell).IsChecked);
-        Assert.Equal(11, Signs(shell));
+        Assert.Equal(12, Signs(shell));
     });
 
     [Fact]
@@ -240,7 +240,7 @@ public class NeonIconsTests
         backup.NeonIconsOnDefault = true;   // a backup from before the switch has no such line: the default
         CoreSettings.Service!.RestoreFrom(backup);
         Settle(shell);
-        Assert.Equal(11, Signs(shell));
+        Assert.Equal(12, Signs(shell));
         Assert.True(Switch(shell).IsChecked);
     });
 
@@ -339,7 +339,7 @@ public class NeonIconsTests
     private static void AssertPictures(MainShellWindow shell)
     {
         var home = shell.TabRoot("settings")!;
-        var hosts = new[] { "CardFlash", "CardBubblePop", "CardBouncingText", "CardSubliminal", "CardLockCard" }
+        var hosts = new[] { "CardFlash", "CardBubblePop", "CardBouncingText", "CardSubliminal", "CardLockCard", "CardSessions" }
             .Select(n => home.FindControl<FeatureCard>(n)!.FindControl<Border>("ImgIconHost")!)
             .Concat(new[] { "ComboVideoBubble", "ComboSpiralPink", "ComboMindDrain" }
                 .Select(n => home.FindControl<SplitFeatureCard>(n)!)

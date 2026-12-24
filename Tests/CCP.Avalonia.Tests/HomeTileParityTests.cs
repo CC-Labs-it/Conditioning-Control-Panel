@@ -44,8 +44,9 @@ public sealed class HomeTileParityTests
         Assert.Equal(new Thickness(8, 0, 8, 0), foldHost.Margin);
         Assert.Equal(3, Grid.GetColumn(Assert.IsType<Panel>(foldHost.Parent)));
         var status = page.FindControl<TextBlock>("TxtBrowserStatus")!;
-        Assert.Equal(7, Grid.GetColumn(status));
-        Assert.Equal(7, Grid.GetColumn(page.FindControl<Border>("DeeperBrowserBadge")!));
+        var slot = Assert.IsType<Panel>(status.Parent);
+        Assert.Equal(7, Grid.GetColumn(slot));
+        Assert.Same(slot, page.FindControl<Border>("DeeperBrowserBadge")!.Parent);
         Assert.True(header.ColumnDefinitions[7].Width.IsStar);
         Assert.Equal(0, header.ColumnDefinitions[7].MinWidth);
         Assert.Equal(global::Avalonia.Media.TextTrimming.CharacterEllipsis, status.TextTrimming);

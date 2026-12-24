@@ -178,7 +178,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 if (status == null) return;
                 // WPF ApplyBrowserStatusPulse (MainWindow.DashboardFx.cs:894-920): Loading, ambient and transitions only.
-                // The status sits in the card header, so a folded card or a hidden web host still shows it pulsing.
+                // A folded card hides the status with the other browser controls, and BeatLoop parks a hidden control.
                 bool loading = string.Equals(IconText.Bare(status.Text).Trim(), IconText.BareLoc("label_loading").Trim(), StringComparison.OrdinalIgnoreCase);
                 bool pulse = loading && ambient && Env.AllowTransitions;
                 if (!pulse)

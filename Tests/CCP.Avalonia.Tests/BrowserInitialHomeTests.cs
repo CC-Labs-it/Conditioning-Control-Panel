@@ -139,6 +139,7 @@ public sealed class BrowserInitialHomeTests
     public Task BrowserZoomAndFoldControlsHaveSeparateHitAreas() => Run((shell, page, host, mod) =>
     {
         shell.Width = 1600;
+        shell.RevealDashboardBrowser("test"); // folded, the strip keeps only its label and the pill
         shell.CompleteTabTransition();
         shell.UpdateLayout();
         var minus = page.FindControl<Button>("BtnBrowserZoomOut")!;

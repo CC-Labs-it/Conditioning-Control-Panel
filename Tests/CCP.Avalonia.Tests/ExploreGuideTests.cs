@@ -204,7 +204,7 @@ public sealed class ExploreGuideTests
             Proof(shell,"home");
             var signs = shell.TabRoot("settings")!.GetVisualDescendants().OfType<NeonTile>()
                 .Where(x=>x.IsEffectivelyVisible).ToArray();
-            Assert.Equal(11,signs.Select(x=>x.Key).Distinct().Count());
+            Assert.Equal(12,signs.Select(x=>x.Key).Distinct().Count());
             Assert.All(signs,x=>Assert.False(x.IsHitTestVisible));
             NeonTile Sign(string key) => Assert.Single(signs,x=>x.Key==key);
             var split=Sign("wipe").FindAncestorOfType<SplitFeatureCard>()!;

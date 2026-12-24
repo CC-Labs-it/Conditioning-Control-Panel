@@ -156,6 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // The arrow pill: glyph, label, tooltip, hue and the breathing glow while shut (210e0e262).
             dash!.PaintFoldArrow(collapsed);
+            dash.FoldBrowserHeader(collapsed);
 
             ApplyBillboard(BrowserFoldRule.BillboardShown(collapsed));
             ApplyBrowserFx();
