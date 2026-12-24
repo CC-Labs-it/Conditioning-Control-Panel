@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
@@ -40,7 +41,8 @@ internal sealed class BubbleStage : Panel
 
     private readonly GazeBubbles _bubbles = new();
     private readonly StackPanel _words;
-    private readonly TextBlock _say, _more;
+    private readonly GlowTextBlock _say;
+    private readonly TextBlock _more;
     private readonly List<double> _at = new();                     // when each sample of this bubble came (WebcamTracker.Seconds)
     private (double Yaw, double Pitch)? _pose;
     private (double X, double Y)? _restedOn;                       // where the irises were on the bubble before
@@ -74,9 +76,10 @@ internal sealed class BubbleStage : Panel
     {
         IsHitTestVisible = false;
         _bubbles.Time = Time;
-        _say = new TextBlock { FontSize = 36, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
-        _more = new TextBlock { FontSize = 20, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xB6, 0xE1)), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
+        _say = new GlowTextBlock { FontSize = 44, FontWeight = FontWeight.SemiBold, GlowColor = AmbientFxCanvas.Env.GlowColor, GlowRadius = 22, GlowOpacity = .55, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        _more = new TextBlock { FontSize = 23, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xB6, 0xE1)), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0) };
         _words = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 900, IsVisible = false, Children = { _say, _more } };
+        Children.Add(new GazeBackdrop());
         Children.Add(_bubbles);
         Children.Add(_words);
     }
@@ -145,7 +148,7 @@ internal sealed class BubbleStage : Panel
 
             long began = Time.GetTimestamp();
             double from = WebcamTracker.Seconds;
-            _bubbles.Go(() => At(Ms(began)));
+            _bubbles.Go(ago => At(Ms(began) - ago));
             await Delay(CalibrationBubbles.WayMs);
             if (_cancelled) return false;
             Looks.AddRange(Tracker.Remembered.Followed(from + OnItsWayS, WebcamTracker.Seconds, s => { var p = At((s - from) * 1000) * Points; return (p.X, p.Y); }).Select(l => (0, l)));

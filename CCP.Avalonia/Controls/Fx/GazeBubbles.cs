@@ -10,22 +10,22 @@ using ConditioningControlPanel.Services.Safety;
 namespace ConditioningControlPanel.Avalonia.Controls.Fx;
 
 /// <summary>The bubble of both calibrations. It comes up big and closes in on the little dot in its middle, so that the
-/// eyes end up on one point; then it pops. CCP's own bubble picture, or the mod's.</summary>
+/// eyes end up on one point; then it pops. CCP's own bubble picture, or the mod's, in the light of the mod's colour.</summary>
 internal sealed class GazeBubbles : Control
 {
     /// <summary>How long a bubble takes to close in.</summary>
     internal const int CloseMs = 500;
-    private const int SplashMs = 400, LeaveMs = 250, GlideMs = 70;
-    private const double Tall = 1050, Big = 150, Small = 46;   // all sizes are for a window this tall
-    private static readonly Color Pink = Color.FromRgb(0xFF, 0x69, 0xB4);
-    private static readonly IBrush Rim = new ImmutableSolidColorBrush(Color.FromRgb(30, 10, 40)), Splash = new ImmutableSolidColorBrush(Pink),
-        Plain = new ImmutableSolidColorBrush(Pink, .55);       // no picture at all
+    private const int SplashMs = 550, LeaveMs = 250, GlideMs = 70;
+    private const double Tall = 1050, Big = 190, Small = 84;   // all sizes are for a window this tall
+    private const int Drops = 11, Wake = 7, WakeMs = 620;      // little bubbles that fly off a pop, and that a floating one leaves behind
+    private static readonly IBrush Rim = new ImmutableSolidColorBrush(Color.FromRgb(30, 10, 40));
+    private readonly IBrush _ring, _halo, _plain;              // the last one when there is no picture at all
 
     private readonly FrameClock _frames;
     private readonly Bitmap? _art = ModArt.TryLoad("bubble.png", 320);
     private (Point At, long Since)? _bubble, _splash;
     private long? _left;
-    private Func<Point>? _way;
+    private Func<double, Point>? _way;
     private double? _closed;
     private double _glided;
     private long _frameAt;
@@ -33,6 +33,8 @@ internal sealed class GazeBubbles : Control
     public GazeBubbles()
     {
         IsHitTestVisible = false;
+        var glow = AmbientFxCanvas.Env.GlowColor;
+        (_ring, _halo, _plain) = (new ImmutableSolidColorBrush(glow), GazeBackdrop.Light(glow, .5), new ImmutableSolidColorBrush(glow, .55));
         RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.HighQuality);
         _frames = new FrameClock(this);
         _frames.Tick += (_, _) =>
@@ -47,14 +49,15 @@ internal sealed class GazeBubbles : Control
     /// <summary>The window's clock.</summary>
     internal TimeProvider Time { get; set; } = TimeProvider.System;
     internal Point? At => _left == null && _bubble is { } b ? Where(b.At) : null;
-    private Point Where(Point stands) => _way?.Invoke() ?? stands;
+    private Point Where(Point stands) => _way?.Invoke(0) ?? stands;
 
     /// <summary>How far the bubble shall have closed in, 0 to 1; it glides there. Null: it closes in by itself.</summary>
     internal double? Closed { set => _closed = value; }
 
     internal void Rise(Point at, double? closed = null) => Change(() => (_bubble, _way, _left, _closed, _glided, _frameAt) = ((at, Time.GetTimestamp()), null, null, closed, closed ?? 0, Time.GetTimestamp()));
-    /// <summary>The bubble that is up sets off: from now on it is where <paramref name="way"/> says.</summary>
-    internal void Go(Func<Point> way) => Change(() => _way = way);
+    /// <summary>The bubble that is up sets off: from now on it is where <paramref name="way"/> says, which
+    /// also knows where it was so many ms ago.</summary>
+    internal void Go(Func<double, Point> way) => Change(() => _way = way);
     /// <summary>It stays where it is.</summary>
     internal void Stop()
     {
@@ -76,13 +79,23 @@ internal sealed class GazeBubbles : Control
     {
         double u = Bounds.Height / Tall;
         void Disc(Point at, double radius, IBrush fill) => dc.DrawEllipse(fill, null, at, radius * u, radius * u);
+        void Bubble(Point at, double wide)
+        {
+            if (_art != null) dc.DrawImage(_art, new Rect(at.X - wide / 2, at.Y - wide / 2, wide, wide));
+            else dc.DrawEllipse(_plain, null, at, wide * .36, wide * .36);
+        }
 
         if (_splash is { } s && Ms(s.Since) / GentleVisuals.FadeMs(SplashMs) is var k and < 1)
             using (dc.PushOpacity((1 - k) * (GentleVisuals.On ? Math.Min(1, Ms(s.Since) / GentleVisuals.RiseMs(0)) : 1)))
             {
-                Disc(s.At, 13, Splash);
-                double ring = (18 + 34 * k) * u;
-                dc.DrawEllipse(null, new Pen(Splash, 3 * u), s.At, ring, ring);
+                double far = 1 - (1 - k) * (1 - k), ring = (30 + 40 * far) * u;
+                Disc(s.At, 60 + 50 * far, _halo);
+                dc.DrawEllipse(null, new Pen(_ring, (1 - k) * 4 * u), s.At, ring, ring);
+                for (int i = 0; i < Drops; i++)
+                {
+                    double way = i * Math.Tau / Drops + .4 * (i % 3), off = (26 + (52 + 34 * (i % 3)) * far) * u;
+                    Bubble(new Point(s.At.X + Math.Cos(way) * off, s.At.Y + Math.Sin(way) * off), (15 + 7 * (i % 3)) * u);
+                }
             }
 
         if (_bubble is not { } b) return;
@@ -92,8 +105,15 @@ internal sealed class GazeBubbles : Control
         var at = Where(b.At);
         using (dc.PushOpacity(seen))
         {
-            if (_art != null) dc.DrawImage(_art, new Rect(at.X - size / 2, at.Y - size / 2, size, size));
-            else dc.DrawEllipse(Plain, null, at, size * .36, size * .36);
+            for (int i = Wake; i > 0 && _way != null && !Still; i--)
+            {
+                var was = _way((double)i / Wake * WakeMs);
+                if (Math.Abs(was.X - at.X) + Math.Abs(was.Y - at.Y) < size * .45) continue;
+                using (dc.PushOpacity(.9 * (1 - (i - 1.0) / Wake)))
+                    Bubble(new Point(was.X + (i % 2 * 2 - 1) * 7 * u, was.Y + (i % 3 - 1) * 9 * u), (40 - 3.5 * i) * u);
+            }
+            dc.DrawEllipse(_halo, null, at, size * .95, size * .95);
+            Bubble(at, size);
             Disc(at, 8, Rim);
             Disc(at, 5, Brushes.White);
         }

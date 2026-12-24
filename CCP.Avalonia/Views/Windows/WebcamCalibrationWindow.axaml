@@ -1,6 +1,6 @@
 <!-- The gaze calibration: a first page, the bubbles (BubbleStage, put behind everything by the code-behind) and a last page.
      WPF's window (ConditioningControlPanel/Windows/WebcamCalibrationWindow.xaml) shows sixteen dots and two gesture checks
-     instead. Colours, buttons and names of what stayed are WPF's. Buttons carry a TextBlock child rather than Content
+     instead. Names of what stayed are WPF's; the look is not (owner, 2026-12-24). Buttons carry a TextBlock child rather than Content
      wherever the label is a word, per the access-key note in CLAUDE.md. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -17,6 +17,31 @@
         WindowStartupLocation="CenterScreen">
 
     <Window.Styles>
+        <!-- Soft cards and round buttons in the mod's colour, over the backdrop of BubbleStage. -->
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="#E61B1230"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource FxGlowBrush}"/>
+            <Setter Property="BorderThickness" Value="1.5"/>
+            <Setter Property="CornerRadius" Value="26"/>
+            <Setter Property="BoxShadow" Value="0 18 60 0 #90000000"/>
+        </Style>
+        <Style Selector="Button.pill">
+            <Setter Property="Background" Value="{DynamicResource FxGlowBrush}"/>
+            <Setter Property="Foreground" Value="#1A0A14"/>
+            <Setter Property="CornerRadius" Value="22"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Padding" Value="30,11"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.pill.quiet">
+            <Setter Property="Background" Value="#26FFFFFF"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+        </Style>
+        <Style Selector="Button.pill:pointerover /template/ Border#border">
+            <Setter Property="Opacity" Value="0.86"/>
+        </Style>
         <!-- The WPF Button.Template's IsMouseOver trigger, setter verbatim. -->
         <Style Selector="Button#BtnCalibrationHelp:pointerover /template/ Border#bd">
             <Setter Property="Background" Value="#FF69B4"/>
@@ -28,22 +53,19 @@
         <Border x:Name="ShortcutHintBanner" IsVisible="False"
                 VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0"
                 Background="#22FF69B4" BorderBrush="#55FF69B4" BorderThickness="1"
-                CornerRadius="10" Padding="16,7" ZIndex="100">
+                CornerRadius="18" Padding="18,8" ZIndex="100">
             <StackPanel Orientation="Horizontal">
                 <fx:IconGlyph Kind="Eye" Size="13" Foreground="#FFE3F0" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <TextBlock Foreground="#FFE3F0" FontSize="12" VerticalAlignment="Center"
+                <TextBlock Foreground="#FFE3F0" FontSize="14" VerticalAlignment="Center"
                            Text="Tip: blink fast 6 times in a row, anytime, to stop everything and jump straight back here to recalibrate."/>
             </StackPanel>
         </Border>
 
-        <Border x:Name="IntroPanel" IsVisible="False"
-                Background="#181820" BorderBrush="#FF69B4" BorderThickness="2"
-                CornerRadius="14" Padding="36,28,36,28"
-                HorizontalAlignment="Center" VerticalAlignment="Center"
-                MaxWidth="600">
+        <Border x:Name="IntroPanel" Classes="card" IsVisible="False" Padding="48,38,48,38"
+                HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="680">
             <StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,18">
-                    <TextBlock Text="Webcam Calibration" Foreground="#FFFFFF" FontSize="26" FontWeight="Bold" VerticalAlignment="Center"/>
+                    <TextBlock Text="Webcam Calibration" Foreground="#FFFFFF" FontSize="30" FontWeight="Bold" VerticalAlignment="Center"/>
                     <Button x:Name="BtnCalibrationHelp" Content="?"
                             Width="24" Height="24" Margin="12,4,0,0" VerticalAlignment="Center"
                             Cursor="Help" Foreground="White" Background="Transparent"
@@ -63,68 +85,54 @@
                     </Button>
                 </StackPanel>
                 <TextBlock Text="Bubbles come up one by one. Look right at the little dot in the middle of each one until it pops."
-                           Foreground="#FFFFFF" FontSize="18" TextWrapping="Wrap"
+                           Foreground="#FFFFFF" FontSize="20" TextWrapping="Wrap"
                            HorizontalAlignment="Center" TextAlignment="Center"/>
                 <TextBlock Text="It takes about 15 seconds."
-                           Foreground="#FFB6E1" FontSize="15"
+                           Foreground="#FFB6E1" FontSize="17"
                            HorizontalAlignment="Center" Margin="0,10,0,22"/>
 
-                <TextBlock Foreground="#FFC96E" FontSize="12.5"
+                <TextBlock Foreground="#FFC96E" FontSize="14"
                            HorizontalAlignment="Center" TextAlignment="Center"
-                           TextWrapping="Wrap" Margin="0,0,0,8"><InlineUIContainer BaselineAlignment="Center"><fx:IconGlyph Kind="Warning" Variant="Filled" Size="13"/></InlineUIContainer><Run Text=" Dim-lit rooms make eye tracking super inconsistent. Put some light on your face."/></TextBlock>
-                <TextBlock Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
+                           TextWrapping="Wrap" Margin="0,0,0,8"><InlineUIContainer BaselineAlignment="Center"><fx:IconGlyph Kind="Warning" Variant="Filled" Size="15"/></InlineUIContainer><Run Text=" Dim-lit rooms make eye tracking super inconsistent. Put some light on your face."/></TextBlock>
+                <TextBlock Foreground="{DynamicResource TextMutedBrush}" FontSize="14"
                            HorizontalAlignment="Center" TextAlignment="Center"
                            TextWrapping="Wrap" Margin="0,0,0,18"
                            Text="Sit comfortably. ESC cancels at any time."/>
 
-                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnIntroContinue"
-                        Padding="40,10" Background="#FF69B4" Foreground="Black"
-                        BorderThickness="0" FontWeight="Bold" FontSize="15"
-                        Cursor="Hand" HorizontalAlignment="Center">
+                <Button Theme="{StaticResource WpfFaceButton}" Classes="pill" x:Name="BtnIntroContinue" HorizontalAlignment="Center">
                     <TextBlock Text="Start"/>
                 </Button>
             </StackPanel>
         </Border>
 
-        <Border x:Name="ErrorPanel" IsVisible="False"
-                Background="#221A1A" BorderBrush="#FF4040" BorderThickness="2"
-                CornerRadius="10" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
-                MaxWidth="520">
+        <Border x:Name="ErrorPanel" Classes="card" IsVisible="False" Padding="40,32"
+                HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="600">
             <StackPanel>
-                <TextBlock Text="Calibration failed" Foreground="#FF8080" FontSize="18"
+                <TextBlock Text="Calibration failed" Foreground="#FF9C9C" FontSize="24"
                            FontWeight="Bold" HorizontalAlignment="Center"/>
-                <TextBlock x:Name="TxtErrorDetail" Text="" Foreground="White" FontSize="13"
-                           Margin="0,12,0,16" TextWrapping="Wrap" HorizontalAlignment="Center"/>
-                <Button Theme="{StaticResource Aero2Button}" x:Name="BtnErrorClose" Padding="20,8"
-                        Background="#FF69B4" Foreground="Black" BorderThickness="0"
-                        FontWeight="Bold" Cursor="Hand"
-                        HorizontalAlignment="Center">
+                <TextBlock x:Name="TxtErrorDetail" Text="" Foreground="White" FontSize="16"
+                           Margin="0,14,0,22" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"/>
+                <Button Theme="{StaticResource WpfFaceButton}" Classes="pill" x:Name="BtnErrorClose" HorizontalAlignment="Center">
                     <TextBlock Text="{loc:Str btn_close}"/>
                 </Button>
             </StackPanel>
         </Border>
 
         <!-- The last page: the gaze dot is live, and bubbles to pop with it come up all around this panel. -->
-        <Border x:Name="VerifyPanel" IsVisible="False"
-                Background="#1A1A2E" BorderBrush="#FF69B4" BorderThickness="2"
-                CornerRadius="10" Padding="32,26,32,26" HorizontalAlignment="Center" VerticalAlignment="Center"
-                MaxWidth="560">
+        <Border x:Name="VerifyPanel" Classes="card" IsVisible="False" Padding="48,34,48,34"
+                HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="660">
             <StackPanel>
-                <TextBlock Text="The pink dot follows your eyes" Foreground="#FF69B4" FontSize="24"
+                <TextBlock Text="The pink dot follows your eyes" Foreground="{DynamicResource FxGlowBrush}" FontSize="28"
                            FontWeight="Bold" HorizontalAlignment="Center"/>
                 <TextBlock Text="Pop the bubbles with your eyes. Every pop makes the dot better."
-                           Foreground="#FFFFFF" FontSize="16" Margin="0,10,0,22"
+                           Foreground="#FFFFFF" FontSize="18" Margin="0,12,0,26"
                            TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"/>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnVerifyRecalibrate" Padding="20,10"
-                            Background="#33333A" Foreground="White" BorderThickness="0"
-                            Cursor="Hand" Margin="0,0,8,0">
+                    <Button Theme="{StaticResource WpfFaceButton}" Classes="pill quiet" x:Name="BtnVerifyRecalibrate" Margin="0,0,12,0" HorizontalAlignment="Center">
                         <TextBlock Text="{loc:Str toast_legacy_calibration_action}"/>
                     </Button>
-                    <Button Theme="{StaticResource Aero2Button}" x:Name="BtnVerifyDone" Padding="20,10"
-                            Background="#FF69B4" Foreground="Black" BorderThickness="0"
-                            FontWeight="Bold" Cursor="Hand">
+                    <Button Theme="{StaticResource WpfFaceButton}" Classes="pill" x:Name="BtnVerifyDone" HorizontalAlignment="Center">
                         <TextBlock Text="{loc:Str webcam_calibration_good_enough}"/>
                     </Button>
                 </StackPanel>
