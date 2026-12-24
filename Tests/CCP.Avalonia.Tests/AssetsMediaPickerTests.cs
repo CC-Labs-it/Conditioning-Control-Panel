@@ -65,7 +65,7 @@ public sealed class AssetsMediaPickerTests
     }
 
     private static ToggleButton Chip(AssetsTabView v, string key) =>
-        v.FindControl<WrapPanel>("RemoteSourceChips")!.Children.OfType<ToggleButton>().Single(c => (string?)c.Tag == key);
+        v.FindControl<Panel>("RemoteSourceChips")!.Children.OfType<ToggleButton>().Single(c => (string?)c.Tag == key);
 
     [Fact]
     public Task SourceSwitchWritesOnlyAfterTheAwaitedConsentSaysYes() => AvaloniaTestDispatcher.RunAsync(() => WithView(async (view, s) =>

@@ -44,9 +44,9 @@ public sealed class VideoThumbnailTests
             player.Stopped += (_, _) => decodedWidth = sink.Bitmap?.PixelSize.Width ?? 0;
         });
         Assert.NotNull(thumbnail); // fails if the production decoder always returns null
-        Assert.Equal(100, thumbnail.PixelSize.Width);
-        Assert.InRange(thumbnail.PixelSize.Height, 1, 100);
-        Assert.Equal(100, decodedWidth); // fails if resizing happens only after a full-size UI copy
+        Assert.Equal(VideoThumbnail.Side, thumbnail.PixelSize.Width);
+        Assert.InRange(thumbnail.PixelSize.Height, 1, VideoThumbnail.Side);
+        Assert.Equal(VideoThumbnail.Side, decodedWidth); // fails if resizing happens only after a full-size UI copy
         Assert.Equal(0, samples);
         Assert.True(frames!.FrameCount > 0);
         Assert.True(frames.Freed);

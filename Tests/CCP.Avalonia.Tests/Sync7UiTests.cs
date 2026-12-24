@@ -38,7 +38,7 @@ public sealed class Sync7UiTests
     });
 
     [Fact]
-    public void FineTuneBorrowsRemainingHeightAndLocalSourceRestoresBrowser() => Run(() =>
+    public void FineTuneTakesTheWallsPlaceAndLocalSourceRestoresIt() => Run(() =>
     {
         var tab = new AssetsTabView();
         tab.RemoteMediaDetails.IsVisible = true;
@@ -47,16 +47,13 @@ public sealed class Sync7UiTests
         tab.Arrange(new Rect(0, 0, 1000, 700));
         Assert.True(tab.RemoteFineTuneScroll.IsVisible);
         Assert.False(tab.AssetBrowserSection.IsVisible);
-        Assert.True(tab.RowMediaSource.Height.IsStar);
-        Assert.Equal(0, tab.RowAssetBrowser.MinHeight);
+        // The list stands at its full height and the one page scroll reaches its end.
         Assert.True(double.IsPositiveInfinity(tab.RemoteFineTuneScroll.MaxHeight));
-        Assert.True(tab.RemoteFineTuneScroll.Bounds.Bottom <= tab.Bounds.Height);
+        Assert.Equal(tab.RemoteFineTuneScroll.Extent.Height, tab.RemoteFineTuneScroll.Viewport.Height, 1);
+        Assert.True(tab.PageScroll.Extent.Height >= tab.RemoteMediaBlock.Bounds.Bottom);
         tab.ApplyFineTuneLayout(true, false);
         Assert.False(tab.RemoteFineTuneScroll.IsVisible);
         Assert.True(tab.AssetBrowserSection.IsVisible);
-        Assert.True(tab.RowMediaSource.Height.IsAuto);
-        Assert.True(tab.RowAssetBrowser.Height.IsStar);
-        Assert.Equal(260, tab.RowAssetBrowser.MinHeight);
     });
 
     [Fact]

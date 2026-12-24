@@ -43,12 +43,12 @@ public sealed class AssetsTabTests
             if (System.Threading.Interlocked.Increment(ref calls) == 2) started.TrySetResult();
             return pending.Task;
         };
-        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "videos");
+        tab.OpenFolder(tab.AssetTree.Single(n => n.Name == "videos"));
         var loads = tab.ThumbnailLoads;
         await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var videos = tab.CurrentFolderFiles.ToArray();
         Assert.All(videos, v => Assert.True(v.IsLoadingThumbnail));
-        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "images");
+        tab.OpenFolder(tab.AssetTree.Single(n => n.Name == "images"));
         var bmp = new global::Avalonia.Media.Imaging.Bitmap(Path.Combine(ConditioningControlPanel.CorePaths.EffectiveAssets, "images", "a.png"));
         pending.SetResult(bmp);
         await loads;
@@ -56,13 +56,13 @@ public sealed class AssetsTabTests
         await tab.ThumbnailLoads;
         tab.LoadVideoThumbnail = path => Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(
             new global::Avalonia.Media.Imaging.Bitmap(Path.Combine(ConditioningControlPanel.CorePaths.EffectiveAssets, "images", "a.png")));
-        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "videos");
+        tab.OpenFolder(tab.AssetTree.Single(n => n.Name == "videos"));
         await tab.ThumbnailLoads;
         Assert.All(tab.CurrentFolderFiles, v => { Assert.NotNull(v.Thumbnail); Assert.False(v.IsLoadingThumbnail); });
-        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "images");
+        tab.OpenFolder(tab.AssetTree.Single(n => n.Name == "images"));
         await tab.ThumbnailLoads;
         tab.LoadVideoThumbnail = _ => throw new InvalidDataException();
-        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "videos");
+        tab.OpenFolder(tab.AssetTree.Single(n => n.Name == "videos"));
         await tab.ThumbnailLoads;
         Assert.All(tab.CurrentFolderFiles, v => { Assert.Null(v.Thumbnail); Assert.False(v.IsLoadingThumbnail); });
     });
@@ -99,7 +99,7 @@ public sealed class AssetsTabTests
         try
         {
             tab.RefreshAssetTree();
-            tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.IsPackFolder).Children.Single().Children.Single();
+            tab.OpenFolder(tab.AssetTree.Single(n => n.IsPackFolder).Children.Single().Children.Single());
             await tab.ThumbnailLoads;
             Assert.NotNull(extracted);
             Assert.True(decrypted);
@@ -111,7 +111,7 @@ public sealed class AssetsTabTests
         finally { ContentPackStore.Current = oldStore; }
     });
 
-    // No shell or layout is needed to exercise a real TreeView selection. This also keeps
+    // No shell or layout is needed to open a folder. This also keeps
     // thumbnail fail-proofs usable on Linux images without the shell's Segoe UI Black face.
     private static Task RunThumbnails(Func<AssetsTabView, AppSettings, Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
@@ -147,45 +147,36 @@ public sealed class AssetsTabTests
         }
     });
 
-    // WPF Resources/Theme/MainWindow.xaml:502-522 and Views/Tabs/AssetsTabView.xaml:793.
+    // The folder tree's promise on the wall (owner 2026-12-24): the page scrolls by the pixel, a long folder name is cut
+    // and never pushes anything out, and a click on a folder opens that folder.
     [Fact]
-    public Task FolderTreeUsesPixelScrollChromeAndStillSelectsFolders() => Run(async (shell, tab, s) =>
+    public Task FolderWallScrollsByThePixelAndAClickOpensTheFolder() => Run(async (shell, tab, s) =>
     {
-        var tree = tab.AssetTreeView;
-        tree.Height = 140;
-        tree.Padding = new Thickness(7);
-        tree.ItemsSource = Enumerable.Range(0, 40).Select(i => new AssetTreeItem
-        {
-            Name = new string('x', 100) + i,
-            FullPath = Path.Combine(ConditioningControlPanel.CorePaths.EffectiveAssets, "images")
-        }).ToArray();
+        var assets = ConditioningControlPanel.CorePaths.EffectiveAssets;
+        for (int i = 0; i < 40; i++) Directory.CreateDirectory(Path.Combine(assets, "images", $"{i:00}" + new string('x', 90)));
+        tab.RefreshAssetTree();
+        shell.CompleteTabTransition();
         shell.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
-        var scroll = tree.GetVisualDescendants().OfType<ScrollViewer>()
-            .Single(v => v.Name == "PART_ScrollViewer");
-        Assert.False(scroll.Focusable);
-        Assert.Equal(tree.Padding, scroll.Padding);
-        Assert.Equal(ScrollBarVisibility.Auto, scroll.HorizontalScrollBarVisibility);
-        Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
-        Assert.True(scroll.Extent.Width > scroll.Viewport.Width);
+        var scroll = tab.PageScroll;
         Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+        Assert.Equal(scroll.Viewport.Width, scroll.Extent.Width, 1);
         // Fractional offsets prove pixel scrolling, rather than item-at-a-time scrolling.
-        scroll.Offset = new Vector(10.5, 12.5);
+        scroll.Offset = new Vector(0, 12.5);
         shell.UpdateLayout();
-        Assert.Equal(new Vector(10.5, 12.5), scroll.Offset);
-        var bar = scroll.GetVisualDescendants().OfType<ScrollBar>()
-            .Single(b => b.Orientation == global::Avalonia.Layout.Orientation.Vertical);
-        Assert.True(bar.IsVisible);
-        AssertWpfTreeScrollBar(bar);
-        scroll.Offset = default;
+        Assert.Equal(new Vector(0, 12.5), scroll.Offset);
+
+        var tile = tab.FolderWall.Tiles.First(t => ((AssetFolderCard)t.DataContext!).Node.Name.StartsWith("00x"));
+        tile.BringIntoView();
         shell.UpdateLayout();
-        var row = tree.GetVisualDescendants().OfType<TreeViewItem>().First();
-        var label = row.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text!.StartsWith("xxx"));
+        HeadlessFrame.Publish(shell);
+        var label = tile.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text!.StartsWith("00x"));
+        Assert.True(label.Bounds.Width < tile.Bounds.Width);
         var point = label.TranslatePoint(new Point(5, 5), shell)!.Value;
         shell.MouseDown(point, MouseButton.Left);
         shell.MouseUp(point, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
-        Assert.Same(row.DataContext, tree.SelectedItem);
+        Assert.StartsWith("00x", tab.OpenedFolder!.Name);
         await Task.CompletedTask;
     });
 
@@ -216,21 +207,20 @@ public sealed class AssetsTabTests
             Assert.Equal(new[] { "images", "videos" }, pack.Children.Select(n => n.Name));
             Assert.Equal(Loc.GetF("label_0_images_1_videos_active", 5, 3), tab.TxtAssetCounts.Text);
             var images = pack.Children.Single(n => n.PackFileType == "image");
-            tab.AssetTreeView.SelectedItem = images;
+            tab.OpenFolder(images);
             await tab.ThumbnailLoads;
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new[] { "a.png", "b.png" }, tab.CurrentFolderFiles.Select(f => f.Name));
             Assert.All(tab.CurrentFolderFiles, f => Assert.NotNull(f.Thumbnail));
             Assert.False(Directory.Exists(Path.Combine(assets, ".temp"))); // thumbnail decrypts stay in memory
             var firstThumbs = tab.CurrentFolderFiles.Select(f => f.Thumbnail).ToList();
+            // The pack card wears the box and a pack's folders the kind they hold, always the filled art.
+            tab.OpenFolder(null);
             var packGlyphs = await Realized(shell, () => tab.AssetTreeView.GetVisualDescendants().OfType<IconGlyph>()
-                .Where(g => g.DataContext == packs && g.IsVisible).ToList() is { Count: > 0 } l ? l : null);
-            Assert.Equal(IconKind.Box, Assert.Single(packGlyphs).Kind); // WPF names the root with a package emoji
-            // Preview bug 24: WPF draws a solid 14 px folder emoji beside 12 px names; the thin 14 px outline read as out of
-            // step with the text, so the tree's folder and pack glyphs are the filled art at 16 (about 14 px of drawing).
-            var treeGlyphs = tab.AssetTreeView.GetVisualDescendants().OfType<IconGlyph>().Where(g => g.IsVisible).ToList();
-            Assert.NotEmpty(treeGlyphs);
-            Assert.All(treeGlyphs, g => { Assert.Equal(FluentIcons.Common.IconVariant.Filled, g.Variant); Assert.Equal(16, g.Size); });
+                .Where(g => g.DataContext is AssetFolderCard c && c.Node == packs && g.IsVisible).ToList() is { Count: > 0 } l ? l : null);
+            Assert.All(packGlyphs, g => { Assert.Equal(IconKind.Box, g.Kind); Assert.Equal(FluentIcons.Common.IconVariant.Filled, g.Variant); });
+            tab.OpenFolder(images);
+            await tab.ThumbnailLoads;
             tab.OpenAssetPreview(tab.CurrentFolderFiles[0]);
             var preview = Assert.Single(shell.OwnedWindows.OfType<MiniPlayerWindow>());
             var extracted = Assert.Single(Directory.GetFiles(Path.Combine(assets, ".temp")));
@@ -262,7 +252,7 @@ public sealed class AssetsTabTests
             Assert.Equal(3, preset.EnabledImageCount);
             Assert.Equal(3, preset.EnabledVideoCount);
             tab.RefreshAssetTree();
-            Assert.Equal("image", ((AssetTreeItem)tab.AssetTreeView.SelectedItem!).PackFileType);
+            Assert.Equal("image", ((AssetTreeItem)tab.OpenedFolder!).PackFileType);
             await tab.ThumbnailLoads;
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(firstThumbs, tab.CurrentFolderFiles.Select(f => f.Thumbnail)); // WPF LRU cache: no second decrypt
@@ -306,17 +296,17 @@ public sealed class AssetsTabTests
         {
             tab.OnTabShown();
             var pack = Assert.Single(tab.AssetTree.Single(n => n.IsPackFolder).Children);
-            pack.IsExpanded = true;
             var videos = Assert.Single(pack.Children);
             Assert.Equal(ContentPackStore.VideoType, videos.PackFileType);
-            tab.AssetTreeView.SelectedItem = videos;
+            tab.OpenFolder(videos);
             await tab.ThumbnailLoads;
             // WPF MainWindow.Assets.cs:724 sorts pack files by OriginalName, not manifest order.
             Assert.Equal(new[] { "u.mp4", "v.mp4" }, tab.CurrentFolderFiles.Select(f => f.Name));
             Assert.Equal(2, store.GetAllActivePackVideos().Count);
-            // A real Space on the videos folder's checkbox empties the encrypted video pool.
+            // A real Space on the videos folder's switch empties the encrypted video pool.
+            tab.OpenFolder(pack);
             var cb = await Realized(shell, () => tab.AssetTreeView.GetVisualDescendants().OfType<CheckBox>()
-                .FirstOrDefault(c => c.DataContext == videos));
+                .FirstOrDefault(c => c.DataContext is AssetFolderCard card && card.Node == videos));
             PressSpace(shell, cb);
             Assert.Empty(store.GetAllActivePackVideos());
             Assert.Contains("pack:library-pack/v.mp4", s.DisabledAssetPaths);
@@ -338,7 +328,7 @@ public sealed class AssetsTabTests
         Assert.Equal(Loc.GetF("label_0_images_1_videos_active", 3, 2), tab.TxtAssetCounts.Text);
 
         var cb = await Realized(shell, () => tab.AssetTreeView.GetVisualDescendants().OfType<CheckBox>()
-            .FirstOrDefault(c => c.DataContext == images));
+            .FirstOrDefault(c => c.DataContext is AssetFolderCard card && card.Node == images));
         PressSpace(shell, cb);
 
         Assert.Contains("images/a.png", s.DisabledAssetPaths);
@@ -352,7 +342,7 @@ public sealed class AssetsTabTests
     public Task SelectingAFolderShowsDecodedThumbnailsAndAThumbnailToggleUnchecksTheFolder() => Run(async (shell, tab, s) =>
     {
         var sub = tab.AssetTree.Single(n => n.Name == "images").Children.Single();
-        tab.AssetTreeView.SelectedItem = sub;
+        tab.OpenFolder(sub);
         Assert.Single(tab.CurrentFolderFiles);
         await tab.ThumbnailLoads;
         Dispatcher.UIThread.RunJobs();
@@ -414,12 +404,14 @@ public sealed class AssetsTabTests
     });
 
     [Fact]
-    public Task HoveringATreeRowNudgesIt() => Run(async (shell, tab, s) =>
+    public Task HoveringAFolderCardLiftsIt() => Run(async (shell, tab, s) =>
     {
-        var cb = await Realized(shell, () => tab.AssetTreeView.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault());
-        var row = (Control)cb.GetVisualParent()!;
-        shell.CompleteTabTransition(); // sample the row after its tab entrance has landed
-        var on = cb.TranslatePoint(new Point(cb.Bounds.Width / 2, cb.Bounds.Height / 2), shell)!.Value;
+        var card = await Realized(shell, () => tab.FolderWall.Tiles.OfType<Panel>().FirstOrDefault());
+        var row = card.Children[0];
+        shell.CompleteTabTransition(); // sample the card after its tab entrance has landed
+        card.BringIntoView();
+        shell.UpdateLayout();
+        var on = card.TranslatePoint(new Point(card.Bounds.Width / 2, card.Bounds.Height / 2), shell)!.Value;
         void Hover(Point p)
         {
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();   // hit testing reads the last rendered frame
@@ -427,13 +419,13 @@ public sealed class AssetsTabTests
             Dispatcher.UIThread.RunJobs();
         }
 
-        // Motion on: a 130 ms slide on X toward 3 px (WPF AssetTreeRowNudgeMs / Px).
+        // Motion on: 3 px up in 130 ms, the tree row's old nudge.
         Hover(on);
         var slide = Assert.IsType<TranslateTransform>(row.RenderTransform);
         var t = Assert.IsType<DoubleTransition>(Assert.Single(slide.Transitions!));
-        Assert.Equal(TranslateTransform.XProperty, t.Property);
+        Assert.Equal(TranslateTransform.YProperty, t.Property);
         Assert.Equal(TimeSpan.FromMilliseconds(130), t.Duration);
-        Assert.InRange(slide.X, 0.0001, 3.0);
+        Assert.InRange(slide.Y, -3.0, -0.0001);
         Hover(new Point(1, 1));
 
         // Motion off: the same nudge lands at once, and leaving puts it back.
@@ -443,9 +435,9 @@ public sealed class AssetsTabTests
         {
             Hover(on);
             Assert.Null(slide.Transitions);
-            Assert.Equal(3.0, slide.X);
+            Assert.Equal(-3.0, slide.Y);
             Hover(new Point(1, 1));
-            Assert.Equal(0.0, slide.X);
+            Assert.Equal(0.0, slide.Y);
         }
         finally { s.MotionLevel = old; }
     });
@@ -543,7 +535,7 @@ public sealed class AssetsTabTests
 
             var videos = tab.AssetTree.Single(n => n.Name == "videos");
             var cb = await Realized(shell, () => tab.AssetTreeView.GetVisualDescendants().OfType<CheckBox>()
-                .FirstOrDefault(c => c.DataContext == videos));
+                .FirstOrDefault(c => c.DataContext is AssetFolderCard card && card.Node == videos));
             PressSpace(shell, cb);
             Assert.Contains("videos/v.mp4", s.DisabledAssetPaths);
 
@@ -585,7 +577,7 @@ public sealed class AssetsTabTests
             s.MediaSource = "local";
             tab.RefreshRemoteMediaPicker();
             Dropped();
-            tab.FindControl<WrapPanel>("RemoteSourceChips")!.Children.OfType<ToggleButton>().Single(c => (string?)c.Tag == "online").IsChecked = true;
+            tab.FindControl<Panel>("RemoteSourceChips")!.Children.OfType<ToggleButton>().Single(c => (string?)c.Tag == "online").IsChecked = true;
             await Pump(() => s.MediaSource == "online");
             Assert.Null(overlay.Scheduler.PickNext());
             s.MediaSource = "local";   // the rest stays offline
@@ -618,11 +610,11 @@ public sealed class AssetsTabTests
     {
         tab.Inform = (_, _, _) => Task.CompletedTask;
         var sub = tab.AssetTree.Single(n => n.Name == "images").Children.Single();
-        tab.AssetTreeView.SelectedItem = sub;
+        tab.OpenFolder(sub);
         tab.BtnRefreshAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
         Assert.Single(tab.CurrentFolderFiles);
-        Assert.Same(tab.AssetTreeView.SelectedItem, tab.AssetTree.Single(n => n.Name == "images").Children.Single());
+        Assert.Same(tab.OpenedFolder, tab.AssetTree.Single(n => n.Name == "images").Children.Single());
         Assert.False(tab.TxtThumbnailsEmpty.IsVisible);
 
         tab.BtnDeselectAllAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -783,7 +775,7 @@ public sealed class AssetsTabTests
     public Task DoubleClickingAThumbnailOpensItInTheMiniPlayer() => Run(async (shell, tab, s) =>
     {
         var sub = tab.AssetTree.Single(n => n.Name == "images").Children.Single();
-        tab.AssetTreeView.SelectedItem = sub;
+        tab.OpenFolder(sub);
         await tab.ThumbnailLoads;
         var tile = await Thumbnail(shell, tab);
         var at = tile.TranslatePoint(new Point(50, 30), shell)!.Value;
@@ -815,7 +807,7 @@ public sealed class AssetsTabTests
         try
         {
             var sub = tab.AssetTree.Single(n => n.Name == "images").Children.Single();
-            tab.AssetTreeView.SelectedItem = sub;
+            tab.OpenFolder(sub);
             await tab.ThumbnailLoads;
             var tile = await Thumbnail(shell, tab);
 
@@ -853,7 +845,7 @@ public sealed class AssetsTabTests
     [Fact]
     public Task ContextMenuRevealsSelectedFile() => Run(async (shell, tab, s) =>
     {
-        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "images").Children.Single();
+        tab.OpenFolder(tab.AssetTree.Single(n => n.Name == "images").Children.Single());
         await tab.ThumbnailLoads;
         var tile = await Thumbnail(shell, tab);
         var old = ConditioningControlPanel.Avalonia.Platform.ExternalOpener.SelectInFileManager;
@@ -910,71 +902,19 @@ public sealed class AssetsTabTests
         Assert.True(done());
     }
 
-    // Audit e12 item 3, WPF AssetsTabView.xaml:799-831: the tree's own 14 px bar, a #403949 track at half opacity
-    // (radius 7, 2 px inset), an always-pink thumb (radius 6, 2 px inset), no line or page buttons.
-    private static void AssertWpfTreeScrollBar(ScrollBar bar)
-    {
-        Assert.Equal(14, bar.Bounds.Width, 1);
-        var track = bar.GetVisualDescendants().OfType<Border>().First();
-        Assert.Equal(Color.Parse("#403949"), ((ISolidColorBrush)track.Background!).Color);
-        Assert.Equal(0.5, track.Opacity);
-        Assert.Equal(new CornerRadius(7), track.CornerRadius);
-        Assert.Equal(new Thickness(2), track.Margin);
-        Assert.Empty(bar.GetVisualDescendants().OfType<RepeatButton>());
-        var thumb = bar.GetVisualDescendants().OfType<Thumb>().Single();
-        var face = thumb.GetVisualDescendants().OfType<Border>().First();
-        Assert.True(Application.Current!.TryGetResource("PinkBrush", null, out var pink));
-        Assert.Equal(((ISolidColorBrush)pink!).Color, ((ISolidColorBrush)face.Background!).Color);
-        Assert.Equal(new CornerRadius(6), face.CornerRadius);
-        Assert.Equal(new Thickness(2), face.Margin);
-        ((IPseudoClasses)thumb.Classes).Set(":pointerover", true);
-        ((IPseudoClasses)thumb.Classes).Set(":pressed", true);
-        Assert.Equal(((ISolidColorBrush)pink).Color, ((ISolidColorBrush)face.Background!).Color);   // no hover look
-        ((IPseudoClasses)thumb.Classes).Set(":pointerover", false);
-        ((IPseudoClasses)thumb.Classes).Set(":pressed", false);
-    }
-
-    // Audit e12 items 3 and 5, with a still: the tree's scrollbars and WPF's icon sizes (folder 14, video 36), over
-    // real Scrolller pictures from the local kit when a still is asked for.
+    // Audit e12 item 5, with a still: a video without a picture keeps its placeholder, over real Scrolller pictures from
+    // the local kit when a still is asked for.
     [Fact]
-    public Task TreeScrollBarsAndIconSizesAreWpfs() => Run(async (shell, tab, s) =>
+    public Task AVideoWithoutAPictureKeepsItsPlaceholder() => Run(async (shell, tab, s) =>
     {
-        var assets = ConditioningControlPanel.CorePaths.EffectiveAssets;
-        var kit = "C:/tc-ad/pics/2026-11-26/stills";
-        var real = Directory.Exists(kit) ? Directory.GetFiles(kit).Where(f => f.EndsWith(".jpg") || f.EndsWith(".png")).Take(6).ToArray() : Array.Empty<string>();
-        for (int i = 0; i < 30; i++)
-        {
-            var dir = Path.Combine(assets, "images", $"niche-{i:00}");
-            Directory.CreateDirectory(dir);
-            if (real.Length > 0) File.Copy(real[i % real.Length], Path.Combine(dir, Path.GetFileName(real[i % real.Length])));
-            else Png(Path.Combine(dir, "p.png"));
-        }
-        foreach (var f in real) File.Copy(f, Path.Combine(assets, "images", Path.GetFileName(f)), true);
-        tab.RefreshAssetTree();
-        foreach (var n in tab.AssetTree) n.IsExpanded = true;
-        shell.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
-
-        var tree = tab.AssetTreeView;
-        var bar = tree.GetVisualDescendants().OfType<ScrollBar>().Single(b => b.Orientation == global::Avalonia.Layout.Orientation.Vertical);
-        Assert.True(bar.IsVisible);
-        AssertWpfTreeScrollBar(bar);
-        var folder = tree.GetVisualDescendants().OfType<IconGlyph>().First(g => g.Kind == IconKind.Folder);
-        Assert.Equal(16, folder.Size);   // preview bug 24: the Fluent art at 16 draws about the 14 px box of WPF's emoji image
-
-        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "images");
-        await tab.ThumbnailLoads;
-        shell.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
-        SaveStill(shell, "assets-tree-scrollbar-pictures.png");
-
         tab.LoadVideoThumbnail = _ => Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null);
-        tab.AssetTreeView.SelectedItem = tab.AssetTree.Single(n => n.Name == "videos");
+        tab.OpenFolder(tab.AssetTree.Single(n => n.Name == "videos"));
         await tab.ThumbnailLoads;
         shell.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
         var video = tab.ThumbnailsItemsControl.GetVisualDescendants().OfType<IconGlyph>().First(g => g.Kind == IconKind.Video);
-        Assert.Equal(36, video.Size);
+        Assert.True(video.IsEffectivelyVisible);
+        Assert.Equal(44, video.Size);
         SaveStill(shell, "assets-video-placeholder.png");
     });
 
