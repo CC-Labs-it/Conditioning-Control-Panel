@@ -60,12 +60,13 @@ public sealed class GpuLeakGuardTests
         Assert.Empty(files.Where(f => f.Name != "SoftwareRender.cs" && lease.Matches(f.Text).Count > Regex.Matches(f.Text, @"GpuSweep\.Tick\(|void Tick\(GRContext").Count).Select(f => f.Name));
     }
 
-    [Theory]
-    [InlineData(500, 500, false)]
-    [InlineData(547, 500, false)]
-    [InlineData(548, 500, true)]
-    [InlineData(400, 500, false)]
-    public void A_sweep_runs_only_when_enough_piled_up(int held, int kept, bool due) => Assert.Equal(due, GpuSweep.Due(held, kept));
+    [Fact]
+    public void The_sweep_clears_by_age_so_a_finished_shape_that_still_has_an_owner_goes_too()
+    {
+        var text = File.ReadAllText(System.IO.Path.Combine(Here(), "..", "..", "CCP.Avalonia", "Platform", "GpuSweep.cs"));
+        Assert.Contains("PurgeUnusedResources(UnusedMs)", text);
+        Assert.DoesNotContain("PurgeUnlockedResources", text);
+    }
 
     [Fact]
     public Task The_sweep_pixel_stops_with_its_window() => AvaloniaTestDispatcher.RunAsync(() =>
