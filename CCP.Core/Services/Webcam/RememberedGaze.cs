@@ -30,7 +30,7 @@ namespace ConditioningControlPanel.Services.Webcam
         private const double SamePlace = 3;       // cm: looking at one place twice teaches little about the rest of the screen
         /// <summary>Known looks kept. When there are more, the oldest in the most crowded place goes.</summary>
         public const int MostLooks = 240;
-        private const double KeepSeconds = 5;
+        private const double KeepSeconds = 8;     // as long as a bubble is followed, and more
         private const double Near = 5;            // degrees between the dot and a known place, beyond which the eyes were probably elsewhere
         private const double NearAtFirst = 8;     // the same while fewer than FewLooks are known, when the dot itself is often that far off
         private const int FewLooks = 40;
@@ -42,6 +42,9 @@ namespace ConditioningControlPanel.Services.Webcam
         private const double Alone = 12, Spoilt = .85;   // the same when nothing but the other looks is known: it is off by this, and without it the others are off by so much less
         private const int MostStray = 4;          // more than these missed: no good calibration
         internal const int Few = 5, FewThere = 4; // Quick Recal's bubbles, and how many of them must count; somebody else's eyes or glances elsewhere hardly ever manage that (measured: at most 6 of 100 times)
+        private const double Believed = .7;       // of the looks of a followed bubble: whoever stares at one place or looks around has a fifth of them in line, seldom half (measured)
+        private const double PieceSeconds = .4, LongestPiece = 1.2, Followable = .5;   // a followed bubble is cut into looks this long, longer with a slow webcam; so much of its way must have been seen
+        private const double UsualDelay = .15, MostDelay = .4;   // seconds by which eyes trail a bubble they follow (measured .15 to .2, the webcam's own delay with it)
         private const double Alike = 3;           // three looks off in the same way within this: the world has changed, not the eyes
         private const double HalfScreen = 30;     // degrees from the middle to the edge of the screen all these limits are for: 32 inches on a desk (see Narrow)
         private const double PutAside = 1.5;      // cm the dot must usually be off when the person stops to put it right, before all moves
@@ -51,7 +54,8 @@ namespace ConditioningControlPanel.Services.Webcam
 
         /// <summary>What one frame said: the head, and both eyes as numbers together with their slightly wrong copies.</summary>
         /// <param name="Old">Where the calibrated way put this frame.</param>
-        internal sealed record Shot(double At, double[] Turn, double[] Eyes, float[] Numbers, (double X, double Y)? Old = null);
+        /// <param name="New">Where this one put it, in cm and before the calming.</param>
+        internal sealed record Shot(double At, double[] Turn, double[] Eyes, float[] Numbers, (double X, double Y)? Old = null, (double X, double Y)? New = null);
 
         /// <summary>The frames of one known look, not learned yet.</summary>
         public sealed class Taken
@@ -151,14 +155,14 @@ namespace ConditioningControlPanel.Services.Webcam
 
         internal (double X, double Y)? Seen(Shot shot)
         {
+            var found = _model?.Look(shot.Turn, shot.Eyes, shot.Numbers);
+            if (found is { } f && !(double.IsFinite(f.X) && double.IsFinite(f.Y))) found = null;
             lock (_gate)
             {
-                _recent.Enqueue(shot);
+                _recent.Enqueue(shot with { New = found });
                 while (shot.At - _recent.Peek().At > KeepSeconds) _recent.Dequeue();
             }
-            if (_model is not { } model || _screen is not { } screen) return null;
-            var (x, y) = model.Look(shot.Turn, shot.Eyes, shot.Numbers);
-            if (!double.IsFinite(x) || !double.IsFinite(y)) return null;
+            if (found is not var (x, y) || _screen is not { } screen) return null;
             var rest = _steady.Add(x, y, shot.At);
             var dot = _last = new Dot(Math.Clamp(rest.X / screen.WidthCm, 0, 1) * screen.Width, Math.Clamp(rest.Y / screen.HeightCm, 0, 1) * screen.Height, shot.At);
             return _trusted ? (dot.X, dot.Y) : null;
@@ -211,6 +215,46 @@ namespace ConditioningControlPanel.Services.Webcam
                 (Dense.Median(old.Select(s => s.Old!.Value.X)) - Dense.Median(old.Select(s => place(s.At).X))) / screen.Width * screen.WidthCm,
                 (Dense.Median(old.Select(s => s.Old!.Value.Y)) - Dense.Median(old.Select(s => place(s.At).Y))) / screen.Height * screen.HeightCm);
             return new Taken(new GazeLook { Seen = frames, When = DateTime.UtcNow }, GazeModel.Spread(before.Length, 9).Select(i => before[i]).ToArray(), miss);
+        }
+
+        /// <summary>The eyes followed a bubble on its way: that way in looks of its own, each with the places where the bubble
+        /// was when the eyes were there. Empty when they were seen on less than half of it.</summary>
+        /// <param name="place">Where the bubble was at a given second, in DIPs of the screen.</param>
+        public IReadOnlyList<Taken> Followed(double from, double to, Func<double, (double X, double Y)> place)
+        {
+            if (_screen is not { } screen) return Array.Empty<Taken>();
+            List<Shot> shots;
+            lock (_gate) shots = _recent.Where(s => s.At >= from && s.At <= to && s.New != null).ToList();
+            double late = Delay(shots, s => { var (x, y) = place(s); return (x / screen.Width * screen.WidthCm, y / screen.Height * screen.HeightCm); });
+            var looks = new List<Taken>();
+            double seen = 0;
+            for (double at = from; at + PieceSeconds <= to + .001;)
+            {
+                double length = PieceSeconds;
+                Taken? look;
+                while ((look = Take(at, Math.Min(to, at + length), s => place(s - late))) == null && length < LongestPiece && at + length < to) length += .1;
+                if (look == null) { at += PieceSeconds; continue; }
+                looks.Add(look);
+                seen += length;
+                at += length + .0001;                               // a frame belongs to one of them
+            }
+            Log.Information("[Webcam] a followed bubble: {Looks} looks, the eyes trailed it by {Late:0.00} s", looks.Count, late);
+            return seen < Followable * (to - from) ? Array.Empty<Taken>() : looks;
+        }
+
+        /// <summary>By how much the eyes trail the bubble. With the right delay the dot is off by the same all along the way,
+        /// however far that is.</summary>
+        private static double Delay(IReadOnlyList<Shot> shots, Func<double, (double X, double Y)> place)
+        {
+            if (shots.Count < GazeLook.Frames * 4) return UsualDelay;
+            double best = UsualDelay, least = double.MaxValue;
+            for (int i = 0; i * .025 <= MostDelay + .001; i++)
+            {
+                var off = shots.Select(s => { var (x, y) = place(s.At - i * .025); return (X: x - s.New!.Value.X, Y: y - s.New.Value.Y); }).ToList();
+                double x = Dense.Median(off.Select(o => o.X)), y = Dense.Median(off.Select(o => o.Y)), usual = Dense.Median(off.Select(o => Distance(o.X - x, o.Y - y)));
+                if (usual < least) (best, least) = (i * .025, usual);
+            }
+            return best;
         }
 
         /// <summary>Some frames since then had open eyes, so that a look with too few of them only needs more time.</summary>
@@ -276,7 +320,7 @@ namespace ConditioningControlPanel.Services.Webcam
                 if (taken.Count < FewThere) return false;
                 (there, double usual) = There(model, taken);
                 Log.Information("[Webcam] Quick Recal: {There} of {All} looks fit what is remembered, usually to {Off:0.0} degrees", there.Count, taken.Count, usual);
-                if (there.Count < FewThere) return false;
+                if (there.Count < Math.Max(FewThere, Believed * taken.Count)) return false;
                 double narrow = Narrow(there.Select(t => t.Look).ToArray());
                 foreach (var t in there) Compare(model, t, narrow);
                 var missed = there.Select(t => Missed(model, t.Look)).ToList();

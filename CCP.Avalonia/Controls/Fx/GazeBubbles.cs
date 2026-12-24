@@ -25,6 +25,7 @@ internal sealed class GazeBubbles : Control
     private readonly Bitmap? _art = ModArt.TryLoad("bubble.png", 320);
     private (Point At, long Since)? _bubble, _splash;
     private long? _left;
+    private Func<Point>? _way;
     private double? _closed;
     private double _glided;
     private long _frameAt;
@@ -45,13 +46,21 @@ internal sealed class GazeBubbles : Control
 
     /// <summary>The window's clock.</summary>
     internal TimeProvider Time { get; set; } = TimeProvider.System;
-    internal Point? At => _left == null ? _bubble?.At : null;
+    internal Point? At => _left == null && _bubble is { } b ? Where(b.At) : null;
+    private Point Where(Point stands) => _way?.Invoke() ?? stands;
 
     /// <summary>How far the bubble shall have closed in, 0 to 1; it glides there. Null: it closes in by itself.</summary>
     internal double? Closed { set => _closed = value; }
 
-    internal void Rise(Point at, double? closed = null) => Change(() => (_bubble, _left, _closed, _glided, _frameAt) = ((at, Time.GetTimestamp()), null, closed, closed ?? 0, Time.GetTimestamp()));
-    internal void Pop() => Change(() => (_splash, _bubble) = (_bubble is { } b && !Still ? (b.At, Time.GetTimestamp()) : null, null));
+    internal void Rise(Point at, double? closed = null) => Change(() => (_bubble, _way, _left, _closed, _glided, _frameAt) = ((at, Time.GetTimestamp()), null, null, closed, closed ?? 0, Time.GetTimestamp()));
+    /// <summary>The bubble that is up sets off: from now on it is where <paramref name="way"/> says.</summary>
+    internal void Go(Func<Point> way) => Change(() => _way = way);
+    /// <summary>It stays where it is.</summary>
+    internal void Stop()
+    {
+        if (_way != null) Change(() => (_bubble, _way) = (_bubble is { } b ? (Where(b.At), b.Since) : null, null));
+    }
+    internal void Pop() => Change(() => (_splash, _bubble, _way) = (_bubble is { } b && !Still ? (Where(b.At), Time.GetTimestamp()) : null, null, null));
     /// <summary>It goes without a pop.</summary>
     internal void Leave() => Change(() => _left = Time.GetTimestamp());
 
@@ -61,7 +70,7 @@ internal sealed class GazeBubbles : Control
     /// <summary>Animations are off: a bubble is small from the start, and goes without a splash.</summary>
     private static bool Still => !AmbientFxCanvas.Env.AllowTransitions;
     private bool Moving => _splash is { } s && Ms(s.Since) < GentleVisuals.FadeMs(SplashMs)
-        || _bubble is { } b && (_left is { } l ? Ms(l) < GentleVisuals.FadeMs(LeaveMs) : _closed != null || Ms(b.Since) < CloseMs + 50);
+        || _bubble is { } b && (_left is { } l ? Ms(l) < GentleVisuals.FadeMs(LeaveMs) : _way != null || _closed != null || Ms(b.Since) < CloseMs + 50);
 
     public override void Render(DrawingContext dc)
     {
@@ -80,12 +89,13 @@ internal sealed class GazeBubbles : Control
         double age = Ms(b.Since), seen = Math.Clamp(GentleVisuals.On ? age / GentleVisuals.RiseMs(100) : .5 + age / 200, 0, 1);
         if (_left is { } left) seen *= Math.Max(0, 1 - Ms(left) / GentleVisuals.FadeMs(LeaveMs));
         double open = 1 - Math.Clamp(_closed != null ? _glided : Still ? 1 : age / CloseMs, 0, 1), size = (Small + (Big - Small) * open * open) * u;
+        var at = Where(b.At);
         using (dc.PushOpacity(seen))
         {
-            if (_art != null) dc.DrawImage(_art, new Rect(b.At.X - size / 2, b.At.Y - size / 2, size, size));
-            else dc.DrawEllipse(Plain, null, b.At, size * .36, size * .36);
-            Disc(b.At, 8, Rim);
-            Disc(b.At, 5, Brushes.White);
+            if (_art != null) dc.DrawImage(_art, new Rect(at.X - size / 2, at.Y - size / 2, size, size));
+            else dc.DrawEllipse(Plain, null, at, size * .36, size * .36);
+            Disc(at, 8, Rim);
+            Disc(at, 5, Brushes.White);
         }
     }
 }

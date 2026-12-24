@@ -292,16 +292,21 @@ public sealed partial class WebcamCalibrationTests
     private static bool Gaze(BubbleStage stage, Func<bool> done, int ms = 60000, Func<int, long, int>? at = null, int frameMs = 10, Action<global::Avalonia.Point>? also = null)
     {
         int k = 0, bubble = -1; long since = 0;
+        var way = new Queue<global::Avalonia.Point>();              // eyes trail a bubble they follow by 150 ms
         for (int t = 0; t < ms; t += 10, Clock.Advance(10))
         {
             if (stage.Active is var i and >= 0)
             {
                 if (i != bubble) (bubble, since) = (i, Clock.GetTimestamp());
                 int on = at?.Invoke(i, Clock.GetTimestamp() - since) ?? i;
+                if (stage.BubbleAt is { } floats) way.Enqueue(floats);
+                if (way.Count > 15) way.Dequeue();
+                if (stage.Places.Length > 1) way.Clear();
                 if (on >= 0 && t % frameMs == 0)
                 {
-                    var (ix, iy) = Iris(stage.Places[on].X, stage.Places[on].Y, k++);
-                    also?.Invoke(stage.Places[on]);
+                    var place = on == i && way.Count > 0 ? way.Peek() : stage.Places[on];
+                    var (ix, iy) = Iris(place.X, place.Y, k++);
+                    also?.Invoke(place);
                     stage.OnHeadPose(0, 0);
                     stage.OnRawIris(ix, iy);
                 }
@@ -452,7 +457,7 @@ public sealed partial class WebcamCalibrationTests
         var quick = new WebcamQuickRecalWindow();
         quick.Show();
         Watch(quick.Stage, () => !quick.IsVisible, null);
-        Assert.Equal(new[] { "Look at each bubble until it pops", "Couldn't see your eyes", "The pink dot follows your eyes", "Look at each bubble until it pops", "Done." }, read.Select(r => r.Words));
+        Assert.Equal(new[] { "Look at each bubble until it pops", "Couldn't see your eyes", "The pink dot follows your eyes", "Look at each bubble until it pops", "Done." }, read.Select(r => r.Words));   // only the irises are fed here, so Quick Recal is the one for the calibrated way
         Assert.All(read, r => Assert.True(r.Ms >= 2000, $"\"{r.Words}\" for {r.Ms} ms"));
     });
 

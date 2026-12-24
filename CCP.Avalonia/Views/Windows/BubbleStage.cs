@@ -31,6 +31,7 @@ internal sealed class BubbleStage : Panel
     private const int LateMs = 700;                                // how much longer a bubble stays when the eyes came late to it, or blinked
     private const int LongMs = 17500;                              // no more bubbles than needed after this: a whole try takes 20 seconds at most, also when much of that goes wrong
     private const int Tries = 2;
+    private const double OnItsWayS = .3;                          // the eyes need this long to set off after the bubble
     private const double LandedS = .1;                             // a last small jump of the eyes
     private const double RestS = .5, RestSlowS = BubbleAccuracyTest.DwellNeededMs / 1000.0;   // how long they rested on a bubble popped by looking; a slow webcam gives too few frames in the shorter one
     private const int StrictMs = 2500, GoesMs = 8000, PauseMs = 250, MouseMs = 1000;
@@ -92,10 +93,7 @@ internal sealed class BubbleStage : Panel
     /// out when it takes too long. False when the eyes could not be seen on one of them, or it was cancelled.</summary>
     internal async Task<bool> RunAsync(Func<double, double, (double X, double Y)[]> places)
     {
-        _running = true;
-        Tracker.OnRawIris += OnRawIris;
-        Tracker.OnHeadPose += OnHeadPose;
-        GazeDebugCursor.Quiet = true;                              // the eyes would follow it instead of resting on the bubble
+        Begin();
         long began = Time.GetTimestamp();
         try
         {
@@ -115,6 +113,45 @@ internal sealed class BubbleStage : Panel
                 }
                 if (_cancelled || !await LookAsync(i)) return false;
             }
+            return true;
+        }
+        finally { Quit(); }
+    }
+
+    private void Begin()
+    {
+        _running = true;
+        Tracker.OnRawIris += OnRawIris;
+        Tracker.OnHeadPose += OnHeadPose;
+        GazeDebugCursor.Quiet = true;                              // the eyes would follow it instead of resting on the bubble
+    }
+
+    /// <summary>One bubble that floats all over the screen, for the gaze dot that remembers: the eyes that follow it say in
+    /// a few seconds how far that is off. False when they could not be seen, it was cancelled, or there is no
+    /// <paramref name="room"/> for it (how much of a window of this size it may use).</summary>
+    internal async Task<bool> FollowAsync(Func<double, double, (double W, double H)?> room)
+    {
+        Begin();
+        try
+        {
+            await SayAsync("Follow the bubble with your eyes", "Right at the little dot in the middle");
+            if (_cancelled || room(Bounds.Width, Bounds.Height) is not var (w, h)) return false;
+            Point At(double ms) { var (x, y) = CalibrationBubbles.Along(ms / CalibrationBubbles.WayMs, w, h); return new Point(x, y); }
+            Places = new[] { At(0) };
+            Active = 0;
+            _bubbles.Rise(Places[0]);
+            await Delay(FirstMs);
+            if (_cancelled) return false;
+
+            long began = Time.GetTimestamp();
+            double from = WebcamTracker.Seconds;
+            _bubbles.Go(() => At(Ms(began)));
+            await Delay(CalibrationBubbles.WayMs);
+            if (_cancelled) return false;
+            Looks.AddRange(Tracker.Remembered.Followed(from + OnItsWayS, WebcamTracker.Seconds, s => { var p = At((s - from) * 1000) * Points; return (p.X, p.Y); }).Select(l => (0, l)));
+            Active = -1;
+            if (Looks.Count == 0) { _bubbles.Leave(); return false; }
+            Pop(.35f);
             return true;
         }
         finally { Quit(); }
@@ -283,6 +320,7 @@ internal sealed class BubbleStage : Panel
         if (!_running) return;                                     // a closed window has nothing to say any more: the next one may run already
         _running = _collecting = false;
         Active = -1;
+        _bubbles.Stop();
         Tracker.OnRawIris -= OnRawIris;
         Tracker.OnHeadPose -= OnHeadPose;
         Tracker.OnGazeMove -= OnGaze;

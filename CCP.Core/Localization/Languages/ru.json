@@ -4542,6 +4542,7 @@
   "community_prompt_warning_body": "This community prompt contains text matching content-policy patterns ({0} field(s) flagged). Activation is allowed but flagged content is logged. Review the policy if you have concerns.",
   "webcam_monitor_label": "Монитор трекинга:",
   "webcam_monitor_tooltip": "На какой экран нацелено отслеживание с веб-камеры. Калибровка, Quick Recal и тест трекера открываются здесь, как и оверлеи, реагирующие на взгляд, вроде Blink Trainer. По умолчанию это основной экран.",
+  "webcam_calibration_good_enough": "Меня устраивает",
   "tooltip_dashboard": "Основные органы управления, настройки и статистика с одного взгляда.",
   "tooltip_presets_sessions": "Сохраняйте, загружайте и передавайте целые конфигурации и сессии по расписанию.",
   "tooltip_daily_weekly_quests": "Ежедневные и еженедельные цели, за которые дают опыт и награды.",

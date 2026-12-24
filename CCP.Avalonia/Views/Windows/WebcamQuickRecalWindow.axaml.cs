@@ -14,9 +14,10 @@ using Serilog;
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     /// <summary>
-    /// Quick Recal: five bubbles to look at (<see cref="BubbleStage"/>), and the gaze dot comes back to where the eyes are.
-    /// The dot that remembers (WebcamTracker.Remembered) learns them, and everything it knows moves along when it was off
-    /// everywhere. While the calibrated way is the one shown, what it was usually off by becomes the calibration's runtime
+    /// Quick Recal: one bubble to follow with the eyes (<see cref="BubbleStage"/>), and the gaze dot comes back to where they
+    /// are. The dot that remembers (WebcamTracker.Remembered) learns its way, and everything it knows moves along when it was
+    /// off everywhere. While the calibrated way is the one shown, five bubbles to look at come up instead: eyes that follow
+    /// one put that way more wrong than it was (measured). What it was usually off by becomes the calibration's runtime
     /// offset, as in WPF, which looks at one dot in the middle for that. No full recalibration needed.
     ///
     /// PORTED from ConditioningControlPanel/Windows/WebcamQuickRecalWindow.xaml.cs over Platform/WebcamTracker. Deviations
@@ -108,7 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal const string NoCalibration = "No calibration yet. Run Calibrate first: Quick Recal only corrects a calibration.";
         internal const string OtherScreen = "Your calibration is for another screen, or for another resolution of this one. Run Calibrate here first: Quick Recal only corrects a calibration.";
-        internal const string NotInLine = "The bubbles didn't line up with your calibration. Put some light on your face and try again, or run Calibrate.";
+        internal const string NotInLine = "That didn't line up with your calibration. Put some light on your face and try again, or run Calibrate.";
 
         /// <summary>How many of the calibration's points one of this window's is: Windows' scale may have changed since, or
         /// differ between two monitors. Null when these bubbles would be elsewhere than the calibration has them: it was
@@ -128,23 +129,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (ItsPoints() == null) await Task.Delay(TimeSpan.FromMilliseconds(SettleMs), WebcamCalibrationWindow.Time);   // some desktops move a window after they have shown it
             if (Over) return;
             double points = 0;
-            bool seen = ItsPoints() != null && await Stage.RunAsync((w, h) =>   // else nobody has to read about bubbles
+            (double W, double H)? Room(double w, double h)
             {
                 // Asked once more: the scale of a window that has just come up can change while its words are read.
-                if (ItsPoints() is not { } now) return Array.Empty<(double, double)>();
+                if (ItsPoints() is not { } now) return null;
                 Stage.Points = points = now;
                 // Where a panel took some of the calibration's window, its points end earlier than this one's.
                 var on = Tracker.Calibration?.MonitorBounds;
                 double Inside(double mine, int? its) => its > 0 ? Math.Min(mine, its.Value / points) : mine;
-                return CalibrationBubbles.Few(Inside(w, on?.Width), Inside(h, on?.Height));
-            });
+                return (Inside(w, on?.Width), Inside(h, on?.Height));
+            }
+            bool its = Tracker.Remembers;                          // which dot there is to put right
+            bool seen = ItsPoints() != null && await (its          // else nobody has to read about bubbles
+                ? Stage.FollowAsync(Room)
+                : Stage.RunAsync((w, h) => Room(w, h) is var (rw, rh) ? CalibrationBubbles.Few(rw, rh) : Array.Empty<(double, double)>()));
             if (Over) return;
             if (points == 0)
             {
                 ShowError(OtherScreen);
                 return;
             }
-            bool its = Tracker.Remembers;                          // which dot there is to put right
             if (!seen || its && Stage.Looks.Count < RememberedGaze.FewThere)
             {
                 ShowError(WebcamCalibrationWindow.EyesNotSeen);

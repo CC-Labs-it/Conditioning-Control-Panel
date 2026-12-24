@@ -1245,6 +1245,7 @@
   "deeper_player_eye_tracking_start_failed_fmt": "无法启动眼动追踪：{0}",
   "webcam_monitor_label": "跟踪显示器：",
   "webcam_monitor_tooltip": "摄像头追踪对准哪块屏幕。校准、Quick Recal 和追踪测试都在这里打开，Blink Trainer 这类跟视线联动的画面也是。默认是主屏幕。",
+  "webcam_calibration_good_enough": "已经够好了",
   "webcam_monitor_primary": "主显示器",
   "webcam_monitor_item_fmt": "显示器 {0}：{1}（{2}×{3}）",
   "gaze_refine_prompt": "选哪个？  注视即可选择  ·  移开视线取消",

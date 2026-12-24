@@ -1437,6 +1437,7 @@
   "deeper_player_eye_tracking_start_failed_fmt": "Could not start eye tracking: {0}",
   "webcam_monitor_label": "Tracking monitor:",
   "webcam_monitor_tooltip": "Which screen the webcam tracking aims at. Calibration, Quick Recal and Tracker Test open here, and so do gaze-reactive overlays like the Blink Trainer. Defaults to your primary screen.",
+  "webcam_calibration_good_enough": "Good enough",
   "webcam_monitor_primary": "Primary monitor",
   "webcam_monitor_item_fmt": "Monitor {0}: {1} ({2}×{3})",
   "gaze_refine_prompt": "Which one?  Look at it to pick  ·  look away to cancel",

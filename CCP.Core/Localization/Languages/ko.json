@@ -4542,6 +4542,7 @@
   "community_prompt_warning_body": "This community prompt contains text matching content-policy patterns ({0} field(s) flagged). Activation is allowed but flagged content is logged. Review the policy if you have concerns.",
   "webcam_monitor_label": "트래킹 모니터:",
   "webcam_monitor_tooltip": "웹캠 추적이 겨냥하는 화면입니다. 보정, Quick Recal, 추적 테스트가 여기에 열리고 Blink Trainer 같은 시선 반응 오버레이도 마찬가지입니다. 기본값은 주 화면.",
+  "webcam_calibration_good_enough": "이 정도면 충분해요",
   "tooltip_dashboard": "주요 조작, 설정, 그리고 한눈에 보는 수치.",
   "tooltip_presets_sessions": "설정 전체와 시간이 짜인 세션 계획을 저장하고 불러오고 공유합니다.",
   "tooltip_daily_weekly_quests": "XP와 보상을 주는 일일 및 주간 목표.",

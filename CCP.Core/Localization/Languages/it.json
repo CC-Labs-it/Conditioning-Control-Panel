@@ -1401,6 +1401,7 @@
   "deeper_player_eye_tracking_start_failed_fmt": "Impossibile avviare il tracciamento oculare: {0}",
   "webcam_monitor_label": "Schermo per il tracciamento:",
   "webcam_monitor_tooltip": "Lo schermo su cui punta il tracciamento webcam. Calibrazione, Ricalibra al volo e Test del Tracker si aprono qui, come gli overlay che reagiscono allo sguardo (per esempio il Blink Trainer). Di default è lo schermo principale.",
+  "webcam_calibration_good_enough": "Va bene così",
   "webcam_monitor_primary": "Monitor principale",
   "webcam_monitor_item_fmt": "Monitor {0}: {1} ({2}×{3})",
   "gaze_refine_prompt": "Quale?  Guardalo per sceglierlo  ·  distogli lo sguardo per annullare",

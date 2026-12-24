@@ -492,7 +492,10 @@ public sealed partial class WebcamCalibrationTests
     [InlineData("other monitor")]     // the bubbles of this window are not on the calibrated one: nothing can be learned from them
     [InlineData("other size")]        // the same monitor, at another resolution since
     [InlineData("eyes not seen")]
-    [InlineData("hardly seen")]       // enough for the calibrated way on every bubble, for this one on two of them
+    [InlineData("hardly seen")]       // on the first third of the bubble's way
+    [InlineData("half seen")]         // looked away in the middle of it, and came back
+    [InlineData("slow webcam")]
+    [InlineData("stares")]            // at one place, while the bubble floats on
     [InlineData("somebody else")]
     public void QuickRecal_WithTheDotThatRemembers_TeachesIt_AndKeepsTheOldOffset(string how) => WithEyes((tracker, eyes) =>
     {
@@ -513,15 +516,17 @@ public sealed partial class WebcamCalibrationTests
         double off = how == "well off" ? .15 : 0;                   // of the width
         long from = Clock.GetTimestamp();
         var win = new WebcamQuickRecalWindow();
-        win.Stage.Order = SameOrder;
         win.Show();
         if (how == "odd size") (win.Width, win.Height) = (tracker.Calibration!.MonitorBounds!.Width, tracker.Calibration.MonitorBounds.Height);
         bool late = how == "scale comes late";
-        string? last = null;
+        string? last = null, first = null;
+        long read = 0;
         var who = how == "somebody else" ? new MadeUpEyes(2) : eyes;
         bool Done()
         {
             last = win.Stage.Words ?? last;
+            if (first == null && last != null) (first, read) = (last, Clock.GetTimestamp());
+            if (read > 0 && win.Stage.Active == 0) read = -(Clock.GetTimestamp() - read);
             if (late && last != null)
             {
                 late = false;
@@ -530,22 +535,30 @@ public sealed partial class WebcamCalibrationTests
             }
             return !win.IsVisible || Error(win) != null;
         }
-        Assert.True(Gaze(win.Stage, Done, 60000,
-            how == "eyes not seen" ? (_, _) => -1 : null, 30, at => { if (how != "hardly seen" || win.Stage.Active < 2) See(tracker, who, new Point(at.X - off * win.Bounds.Width, at.Y), win.Bounds.Size); }));
+        int Seen(int bubble, long ms) => how switch
+        {
+            "eyes not seen" => -1,
+            "hardly seen" => ms < 3000 ? bubble : -1,
+            "half seen" => ms is < 3000 or > 5000 ? bubble : -1,
+            _ => bubble,
+        };
+        Assert.True(Gaze(win.Stage, Done, 60000, Seen, how == "slow webcam" ? 100 : 30,
+            at => See(tracker, who, how == "stares" ? new Point(win.Bounds.Width * .4, win.Bounds.Height * .4) : new Point(at.X - off * win.Bounds.Width, at.Y), win.Bounds.Size)));
         Assert.Equal((5.0, 7.0), (tracker.Calibration!.RuntimeOffset!.Dx, tracker.Calibration.RuntimeOffset.Dy));
-        bool learned = how is "a little off" or "well off" or "other scale" or "scale comes late" or "odd size" or "a panel";
+        bool learned = how is "a little off" or "well off" or "other scale" or "scale comes late" or "odd size" or "a panel" or "half seen" or "slow webcam";
         Assert.Equal(learned, !win.IsVisible);
-        Assert.Equal(learned ? 21 : 16, Known(tracker).Count);
+        if (learned) Assert.InRange(Known(tracker).Count - 16, how is "half seen" or "slow webcam" ? 9 : 14, 16); else Assert.Equal(16, Known(tracker).Count);
         if (learned)
         {
-            Assert.Equal("Done.", last);
+            Assert.Equal(("Follow the bubble with your eyes", "Done."), (first, last));
+            Assert.InRange(-read, 2000, 2500);                     // time to read that
             Assert.Equal(how == "other scale" ? .8 : 1, win.Stage.Points, 6);
-            Assert.InRange(Clock.GetTimestamp() - from, 8000, 12000);
+            Assert.InRange(Clock.GetTimestamp() - from, 11800, 13000);
         }
         else
         {
-            Assert.Equal(how is "other monitor" or "other size" ? WebcamQuickRecalWindow.OtherScreen : how == "somebody else" ? WebcamQuickRecalWindow.NotInLine : WebcamCalibrationWindow.EyesNotSeen, Error(win));
-            Assert.Equal(how is "other monitor" or "other size" ? 0 : 5, win.Stage.Places.Length);   // nobody has to look at bubbles for nothing,
+            Assert.Equal(how is "other monitor" or "other size" ? WebcamQuickRecalWindow.OtherScreen : how is "somebody else" or "stares" ? WebcamQuickRecalWindow.NotInLine : WebcamCalibrationWindow.EyesNotSeen, Error(win));
+            Assert.Equal(how is "other monitor" or "other size" ? 0 : 1, win.Stage.Places.Length);   // nobody has to follow a bubble for nothing,
             Assert.Equal(how is "other monitor" or "other size", last == null);   // or read about them
         }
         win.Close();

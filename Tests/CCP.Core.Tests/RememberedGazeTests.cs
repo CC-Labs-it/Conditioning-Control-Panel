@@ -311,6 +311,60 @@ public sealed class RememberedGazeTests : IDisposable
         }
     }
 
+    /// <summary>These eyes follow the bubble of Quick Recal. What comes back is what was taken of it.</summary>
+    /// <param name="trail">Seconds by which they are behind it.</param>
+    private IReadOnlyList<RememberedGaze.Taken> Follow(MadeUpEyes eyes, double trail, double aside = 0, Func<double, bool>? seen = null, int perSecond = 30)
+    {
+        double from = _follows += 100, way = CalibrationBubbles.WayMs / 1000.0;
+        (double X, double Y) At(double s) => CalibrationBubbles.Along((s - from) / way, MadeUpEyes.Width, MadeUpEyes.Height);
+        for (double s = 0; s <= way; s += 1.0 / perSecond)
+            if (seen?.Invoke(s / way) != false && At(from + s - trail) is var (x, y)) _gaze.Seen(eyes.Look(x + aside, y, from + s));
+        return _gaze.Followed(from + .3, from + way, At);
+    }
+    private double _follows = 5000;
+
+    [Theory]
+    [InlineData(0, 30)]
+    [InlineData(.15, 30)]
+    [InlineData(.3, 30)]
+    [InlineData(.15, 10)]   // a slow webcam
+    public void AFollowedBubble_PutsTheDotRight_HoweverFarTheEyesTrailIt(double trail, int perSecond)
+    {
+        _eyes.Teach(_gaze);
+        const double aside = 200;                                  // DIPs: the webcam was pushed
+        var looks = Follow(_eyes, trail, aside, perSecond: perSecond);
+        Assert.InRange(looks.Count, 10, 16);
+        Assert.True(_gaze.PutRight(looks).Result);
+        Assert.True(_gaze.WaitUntilIdle(TimeSpan.FromSeconds(30)));
+        foreach (var (x, y) in new[] { (500.0, 300.0), (1000.0, 800.0), (1500.0, 500.0) })
+        {
+            (double X, double Y)? dot = null;
+            for (int i = 0; i < 8; i++) dot = _gaze.Seen(_eyes.Look(x + aside, y, _follows + 50 + x + i / 30.0));
+            Assert.InRange(Math.Abs(dot!.Value.X - x), 0, 70);
+            Assert.InRange(Math.Abs(dot.Value.Y - y), 0, 70);
+        }
+    }
+
+    [Theory]
+    [InlineData("on less than half of it", false)]
+    [InlineData("not in the middle of it", true)]
+    [InlineData("never", false)]
+    public void AFollowedBubble_CountsWhenTheEyesWereSeenOnHalfOfItsWay(string seen, bool counts)
+    {
+        _eyes.Teach(_gaze);
+        Assert.Equal(counts, Follow(_eyes, .15, seen: s => seen switch { "never" => false, "not in the middle of it" => s is < .4 or > .6, _ => s < .4 }).Count > 0);
+    }
+
+    [Fact]
+    public void AFollowedBubble_ThatOtherEyesFollowed_OrNobodyDid_ChangesNothing()
+    {
+        _eyes.Teach(_gaze);
+        Assert.False(_gaze.PutRight(Follow(new MadeUpEyes(2), .15)).Result);
+        double from = _follows += 100;
+        for (int i = 0; i < 195; i++) _gaze.Seen(_eyes.Look(900, 500, from + i / 30.0));   // they stared at one place
+        Assert.False(_gaze.PutRight(_gaze.Followed(from + .3, from + 6.5, s => CalibrationBubbles.Along((s - from) / 6.5, MadeUpEyes.Width, MadeUpEyes.Height))).Result);
+    }
+
     /// <summary>A webcam in the dark: the irises hardly tell two bubbles apart, and seem to have stayed. The looks fit all the same.</summary>
     [Fact]
     public async System.Threading.Tasks.Task ABubbleTheEyesDidComeTo_IsNotLeftOut_BecauseTheIrisesSaySo()

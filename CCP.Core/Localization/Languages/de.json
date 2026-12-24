@@ -4542,6 +4542,7 @@
   "community_prompt_warning_body": "This community prompt contains text matching content-policy patterns ({0} field(s) flagged). Activation is allowed but flagged content is logged. Review the policy if you have concerns.",
   "webcam_monitor_label": "Tracking-Monitor:",
   "webcam_monitor_tooltip": "Auf welchen Bildschirm sich das Webcam-Tracking bezieht. Kalibrierung, Quick Recal und Tracker-Test öffnen hier, und blickabhängige Overlays wie der Blink Trainer ebenso. Standard ist dein Hauptbildschirm.",
+  "webcam_calibration_good_enough": "Gut genug",
   "tooltip_dashboard": "Hauptsteuerung, Einstellungen und deine Zahlen auf einen Blick.",
   "tooltip_presets_sessions": "Ganze Konfigurationen und getimte Session-Pläne speichern, laden und teilen.",
   "tooltip_daily_weekly_quests": "Tägliche und wöchentliche Ziele, die XP und Belohnungen abwerfen.",

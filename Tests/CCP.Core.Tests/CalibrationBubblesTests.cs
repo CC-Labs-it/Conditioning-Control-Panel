@@ -34,6 +34,21 @@ public class CalibrationBubblesTests
         Assert.Empty(CalibrationBubbles.Shuffled(Array.Empty<(double, double)>(), w, h, new Random(1)));
     }
 
+    /// <summary>A way that leaves out a part of the screen puts the dot right much worse there.</summary>
+    [Fact]
+    public void TheBubbleToFollow_ComesByEverywhere_WithoutAJump()
+    {
+        const double W = 2048, H = 1152;
+        var way = Enumerable.Range(0, 651).Select(i => CalibrationBubbles.Along(i / 650.0, W, H)).ToList();   // every 10 ms
+        Assert.All(way, p => { Assert.InRange(p.X, 40, W - 40); Assert.InRange(p.Y, 40, H - 40); });
+        Assert.InRange(way.Zip(way.Skip(1), Apart).Max(), 1, W * .009);
+        foreach (double x in new[] { .1, .5, .9 })
+            foreach (double y in new[] { .1, .5, .9 })
+                Assert.InRange(way.Min(p => Apart(p, (x * W, y * H))), 0, H * .08);
+        Assert.Equal(way[0], CalibrationBubbles.Along(-1, W, H));   // it waits there before it sets off,
+        Assert.Equal(way[^1], CalibrationBubbles.Along(2, W, H));  // and there when it has arrived
+    }
+
     [Fact]
     public void TheNextBubbleToPop_KeepsAwayFromTheWordsAndTheLastOne_AndGetsEverywhere()
     {

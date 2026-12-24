@@ -4542,6 +4542,7 @@
   "community_prompt_warning_body": "This community prompt contains text matching content-policy patterns ({0} field(s) flagged). Activation is allowed but flagged content is logged. Review the policy if you have concerns.",
   "webcam_monitor_label": "Monitor de seguimiento:",
   "webcam_monitor_tooltip": "A qué pantalla apunta el seguimiento por webcam. La calibración, Quick Recal y la prueba del rastreador se abren aquí, igual que las capas que reaccionan a la mirada, como el Blink Trainer. Por defecto, tu pantalla principal.",
+  "webcam_calibration_good_enough": "Así está bien",
   "tooltip_dashboard": "Controles principales, ajustes y tus cifras de un vistazo.",
   "tooltip_presets_sessions": "Guarda, carga y comparte configuraciones enteras y planes de sesión cronometrados.",
   "tooltip_daily_weekly_quests": "Objetivos diarios y semanales que dan XP y recompensas.",

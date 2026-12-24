@@ -4542,6 +4542,7 @@
   "community_prompt_warning_body": "This community prompt contains text matching content-policy patterns ({0} field(s) flagged). Activation is allowed but flagged content is logged. Review the policy if you have concerns.",
   "webcam_monitor_label": "トラッキング用モニター:",
   "webcam_monitor_tooltip": "ウェブカメラ追跡が狙う画面です。キャリブレーション、Quick Recal、トラッカーテストはここに開き、Blink Trainer のような視線連動の表示もここに出ます。既定はメイン画面。",
+  "webcam_calibration_good_enough": "これで十分",
   "tooltip_dashboard": "メインの操作、設定、そして数値をひと目で。",
   "tooltip_presets_sessions": "設定一式と時間割つきのセッション計画を、保存・読み込み・共有。",
   "tooltip_daily_weekly_quests": "XPと報酬がもらえる日替わり・週替わりの目標。",
