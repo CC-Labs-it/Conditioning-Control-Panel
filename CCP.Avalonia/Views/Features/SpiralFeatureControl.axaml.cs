@@ -54,7 +54,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         public SpiralFeatureControl()
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
-            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Whirlpool();   // the gold box's own rows (WPF SuperRows)
+            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Whirlpool(cells: true);   // the gold box's own rows (WPF SuperRows)
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             ChkRandomize.IsCheckedChanged += ChkRandomize_Changed;
@@ -72,7 +72,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             BtnOpenSpiralFolder.Click += BtnOpenSpiralFolder_Click;
             BtnRefreshSpirals.Click += (_, _) => RefreshLibrary();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/spiral_overlay.png", HeroArt, SideArtPlate); // 7.4.5: the side card shows the live preview; the art is parked
             LoadFromSettings();
             RefreshLibrary();
         }
