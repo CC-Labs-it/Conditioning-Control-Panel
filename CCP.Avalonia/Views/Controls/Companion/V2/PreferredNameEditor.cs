@@ -27,7 +27,7 @@ internal sealed class PreferredNameEditor : StackPanel
         SaveButton = new Button { Content = new TextBlock { Text = Loc.Get("companion_memory_edit_save") }, Margin = new Thickness(10, 0, 0, 0), MinWidth = 70 };
         DockPanel.SetDock(SaveButton, Dock.Right);
         row.Children.Add(SaveButton);
-        NameBox = new TextBox { Padding = new Thickness(10, 7, 10, 7), Background = new SolidColorBrush(Color.FromRgb(37, 26, 48)), Foreground = Brushes.White };
+        NameBox = new TextBox { Padding = new Thickness(10, 7, 10, 7), Background = new SolidColorBrush(Color.FromRgb(37, 26, 48)), Foreground = Brushes.White, FontSize = 16 };
         AutomationProperties.SetName(NameBox, Loc.Get("companion_v2_calls_you"));
         App.Brain?.EnsureCurrentAccount();
         _owner = App.Brain?.Memory;
@@ -36,8 +36,8 @@ internal sealed class PreferredNameEditor : StackPanel
         SaveButton.Click += (_, _) => Save();
         row.Children.Add(NameBox);
         Children.Add(row);
-        Children.Add(new TextBlock { Text = Loc.Get("companion_v2_name_hint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), FontSize = 11, HorizontalAlignment = HorizontalAlignment.Stretch });
-        Notice = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), FontSize = 11 };
+        Children.Add(new TextBlock { Text = Loc.Get("companion_v2_name_hint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), FontSize = 14, HorizontalAlignment = HorizontalAlignment.Stretch });
+        Notice = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), FontSize = 14 };
         AutomationProperties.SetLiveSetting(Notice, AutomationLiveSetting.Polite);
         Children.Add(Notice);
     }

@@ -37,132 +37,144 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <StackPanel>
-        <!-- idle interval -->
-        <Grid Theme="{StaticResource OptionRow}">
-            <rows:RowLabel Text="{loc:Str label_idle_giggle_interval}" Emblem="Often" HorizontalAlignment="Left"/>
-            <!-- Plain text, not {loc:Str}: the code-behind writes this value, and a live loc
-                 binding under a local set is re-applied on the next language change. -->
-            <rows:RowValue x:Name="TxtIdleIntervalCompanion" Text="120s"
-                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
-        </Grid>
-        <Slider x:Name="SliderIdleIntervalCompanion" Theme="{DynamicResource PinkSlider}"
-                Minimum="20" Maximum="300" Value="120" Margin="0,4,0,2"/>
-        <!-- Design §6: the caption the Proactivity trait will own once Train 3 lands. Muted and
-             honest until then — it describes where the value comes from today. -->
-        <TextBlock Text="{loc:Str label_how_often_companion_speaks_when_idle}" Theme="{StaticResource CmpCellHintStyle}"
-                   Margin="0,0,0,9"/>
-
-        <!-- bubble duration -->
-        <Grid Theme="{StaticResource OptionRow}">
-            <rows:RowLabel Text="{loc:Str label_bubble_duration}" Emblem="Long" HorizontalAlignment="Left"/>
-            <rows:RowValue x:Name="TxtBubbleDurationCompanion" Text="2s"
-                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
-        </Grid>
-        <Slider x:Name="SliderBubbleDurationCompanion" Theme="{DynamicResource PinkSlider}"
-                Minimum="1" Maximum="10" Value="2" Margin="0,4,0,9"
-                IsSnapToTickEnabled="True" TickFrequency="1"
-                ToolTip.Tip="{loc:Str tooltip_bubble_duration}"/>
-
-        <!-- voice level (7.1.8): the voice's own level on top of master. 80 = the loudness from
-             before the slider. In the open on purpose: people tune it. -->
-        <Grid Theme="{StaticResource OptionRow}">
-            <rows:RowLabel Text="{loc:Str label_companion_voice_level}" Emblem="Loud" HorizontalAlignment="Left" Value="{Binding #SliderVoiceLevelCompanion.Value}"/>
-            <rows:RowValue x:Name="TxtVoiceLevelCompanion" Text="80"
-                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
-        </Grid>
-        <Slider x:Name="SliderVoiceLevelCompanion" Theme="{DynamicResource PinkSlider}"
-                Minimum="0" Maximum="100" Value="80" Margin="0,4,0,2"
-                IsSnapToTickEnabled="True" TickFrequency="1"/>
-        <TextBlock Text="{loc:Str label_companion_voice_level_hint}" Theme="{StaticResource CmpCellHintStyle}"
-                   Margin="0,0,0,9"/>
-
-        <!-- the two shortcut editors (the hero shows the live value; changing it happens here) -->
-        <Grid Margin="0,0,0,5" ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0" Text="{loc:Str tooltip_change_chat_shortcut}" Theme="{StaticResource CmpCellLabelStyle}"
-                       TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
-            <Button x:Name="BtnChatShortcut" Grid.Column="1" Theme="{StaticResource CmpCellButtonStyle}"
-                    ToolTip.Tip="{loc:Str tooltip_change_chat_shortcut}">
-                <TextBlock x:Name="TxtChatShortcutLabel" Text="Ctrl+T"
-                           Foreground="{DynamicResource PinkBrush}" FontWeight="SemiBold" FontSize="14"/>
-            </Button>
-        </Grid>
-        <Grid Margin="0,0,0,9" ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0" Text="{loc:Str tooltip_change_camera_shortcut}" Theme="{StaticResource CmpCellLabelStyle}"
-                       TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
-            <Button x:Name="BtnCameraShortcut" Grid.Column="1" Theme="{StaticResource CmpCellButtonStyle}"
-                    ToolTip.Tip="{loc:Str tooltip_change_camera_shortcut}">
-                <TextBlock x:Name="TxtCameraShortcutLabel" Text="Ctrl+Alt+K"
-                           Foreground="{DynamicResource PinkBrush}" FontWeight="SemiBold" FontSize="14"/>
-            </Button>
-        </Grid>
-
-        <!-- the two switches -->
-        <Grid Margin="0,0,0,6">
-            <StackPanel Margin="0,0,44,0">
-                <rows:RowLabel Text="{loc:Str label_mute_whispers}" Emblem="Loud" IsOn="{Binding #ChkMuteWhispersCompanion.IsChecked}"/>
-                <TextBlock Text="{loc:Str label_mute_subliminal_audio}" Theme="{StaticResource CmpCellHintStyle}"/>
-            </StackPanel>
-            <CheckBox x:Name="ChkMuteWhispersCompanion" Theme="{DynamicResource ToggleStyle}"
-                      HorizontalAlignment="Right" VerticalAlignment="Center"/>
-        </Grid>
-        <Grid Margin="0,0,0,6">
-            <StackPanel Margin="0,0,44,0">
-                <rows:RowLabel Text="{loc:Str label_pause_browser}" Emblem="Loud" IsOn="{Binding #ChkPauseBrowserCompanion.IsChecked}"/>
-                <TextBlock Text="{loc:Str label_pause_embedded_browser_audio}" Theme="{StaticResource CmpCellHintStyle}"/>
-            </StackPanel>
-            <CheckBox x:Name="ChkPauseBrowserCompanion" Theme="{DynamicResource ToggleStyle}"
-                      HorizontalAlignment="Right" VerticalAlignment="Center"/>
-        </Grid>
-
-        <!-- #846: spoken VO only — bubbles, text and giggle cues stay on. Same checked=suppress
-             polarity as its two neighbors. -->
-        <Grid>
-            <StackPanel Margin="0,0,44,0">
-                <rows:RowLabel Text="{loc:Str label_mute_voice_lines}" Emblem="Mic" IsOn="{Binding #ChkVoiceLinesCompanion.IsChecked}"/>
-                <TextBlock Text="{loc:Str label_mute_voice_lines_hint}" Theme="{StaticResource CmpCellHintStyle}"/>
-            </StackPanel>
-            <CheckBox x:Name="ChkVoiceLinesCompanion" Theme="{DynamicResource ToggleStyle}"
-                      HorizontalAlignment="Right" VerticalAlignment="Center"/>
-        </Grid>
-
-        <!-- ccp-bugs #1468: checked = the idle-timer lines speak with the engine off (the old
-             behaviour). Default off: the bubble shows, quietly. Opposite polarity to the mutes
-             above on purpose: the label names what turning it on does. -->
-        <Grid Margin="0,6,0,0">
-            <StackPanel Margin="0,0,44,0">
-                <TextBlock Text="{loc:Str label_idle_voice_engine_off}" Theme="{StaticResource CmpCellLabelStyle}"/>
-                <TextBlock Text="{loc:Str label_idle_voice_engine_off_hint}" Theme="{StaticResource CmpCellHintStyle}"/>
-            </StackPanel>
-            <CheckBox x:Name="ChkIdleVoiceEngineOffCompanion" Theme="{DynamicResource ToggleStyle}"
-                      HorizontalAlignment="Right" VerticalAlignment="Center"/>
-        </Grid>
-
-        <!-- TUBE GLASS: MIDNIGHT (Prize Counter restock, 2026-08-26). Always VISIBLE and greyed
-             out until the counter has sold it - a prize you cannot see is a prize nobody knows
-             to want. Its row seeds and re-arms itself in the code-behind on every reveal rather
-             than once at startup, because the thing that unlocks it is a purchase made in
-             another window while this cell is sitting here. -->
-        <Grid Margin="0,6,0,0">
-            <StackPanel Margin="0,0,44,0">
-                <rows:RowLabel Text="{loc:Str tube_midnight_setting}" Emblem="Colour" IsOn="{Binding #ChkTubeMidnightGlass.IsChecked}"/>
-                <TextBlock Text="{loc:Str tube_midnight_setting_hint}" Theme="{StaticResource CmpCellHintStyle}"/>
-            </StackPanel>
-            <CheckBox x:Name="ChkTubeMidnightGlass" Theme="{DynamicResource ToggleStyle}"
-                      HorizontalAlignment="Right" VerticalAlignment="Center"
-                      ToolTip.Tip="{loc:Str tube_midnight_setting_hint}"/>
-        </Grid>
-
-        <!-- TUBE GLASS: NEON (WPF 7.4.7, 2026-12-02). The original tube art, free for everyone, so the row is
-             always enabled. One glass at a time: switching this on switches Midnight off. -->
-        <Grid Margin="0,6,0,0">
-            <StackPanel Margin="0,0,44,0">
-                <rows:RowLabel Text="{loc:Str tube_neon_setting}" Emblem="Colour" IsOn="{Binding #ChkTubeNeonGlass.IsChecked}"/>
-                <TextBlock Text="{loc:Str tube_neon_setting_hint}" Theme="{StaticResource CmpCellHintStyle}"/>
-            </StackPanel>
-            <CheckBox x:Name="ChkTubeNeonGlass" Theme="{DynamicResource ToggleStyle}"
-                      HorizontalAlignment="Right" VerticalAlignment="Center"
-                      ToolTip.Tip="{loc:Str tube_neon_setting_hint}"/>
-        </Grid>
-    </StackPanel>
+    <rows:RowColumns>
+        <StackPanel Margin="0,0,0,18">
+            <!-- idle interval -->
+            <Grid Theme="{StaticResource OptionRow}">
+                <rows:RowLabel Text="{loc:Str label_idle_giggle_interval}" Emblem="Often" HorizontalAlignment="Left"/>
+                <!-- Plain text, not {loc:Str}: the code-behind writes this value, and a live loc
+                     binding under a local set is re-applied on the next language change. -->
+                <rows:RowValue x:Name="TxtIdleIntervalCompanion" Text="120s"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+            <Slider x:Name="SliderIdleIntervalCompanion" Theme="{DynamicResource RoomySlider}"
+                    Minimum="20" Maximum="300" Value="120" Margin="0,4,0,2"/>
+            <!-- Design §6: the caption the Proactivity trait will own once Train 3 lands. Muted and
+                 honest until then — it describes where the value comes from today. -->
+            <TextBlock Text="{loc:Str label_how_often_companion_speaks_when_idle}" Theme="{StaticResource CmpCellHintStyle}"
+                       Margin="0,0,0,9"/>
+        </StackPanel>
+        <StackPanel Margin="0,0,0,18">
+            <!-- bubble duration -->
+            <Grid Theme="{StaticResource OptionRow}">
+                <rows:RowLabel Text="{loc:Str label_bubble_duration}" Emblem="Long" HorizontalAlignment="Left"/>
+                <rows:RowValue x:Name="TxtBubbleDurationCompanion" Text="2s"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+            <Slider x:Name="SliderBubbleDurationCompanion" Theme="{DynamicResource RoomySlider}"
+                    Minimum="1" Maximum="10" Value="2" Margin="0,4,0,9"
+                    IsSnapToTickEnabled="True" TickFrequency="1"
+                    ToolTip.Tip="{loc:Str tooltip_bubble_duration}"/>
+        </StackPanel>
+        <StackPanel Margin="0,0,0,18">
+            <!-- voice level (7.1.8): the voice's own level on top of master. 80 = the loudness from
+                 before the slider. In the open on purpose: people tune it. -->
+            <Grid Theme="{StaticResource OptionRow}">
+                <rows:RowLabel Text="{loc:Str label_companion_voice_level}" Emblem="Loud" HorizontalAlignment="Left" Value="{Binding #SliderVoiceLevelCompanion.Value}"/>
+                <rows:RowValue x:Name="TxtVoiceLevelCompanion" Text="80"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+            <Slider x:Name="SliderVoiceLevelCompanion" Theme="{DynamicResource RoomySlider}"
+                    Minimum="0" Maximum="100" Value="80" Margin="0,4,0,2"
+                    IsSnapToTickEnabled="True" TickFrequency="1"/>
+            <TextBlock Text="{loc:Str label_companion_voice_level_hint}" Theme="{StaticResource CmpCellHintStyle}"
+                       Margin="0,0,0,9"/>
+        </StackPanel>
+        <StackPanel Margin="0,0,0,18">
+            <!-- the two shortcut editors (the hero shows the live value; changing it happens here) -->
+            <Grid Margin="0,0,0,5" ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{loc:Str tooltip_change_chat_shortcut}" Theme="{StaticResource CmpCellLabelStyle}"
+                           TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
+                <Button x:Name="BtnChatShortcut" Grid.Column="1" Theme="{StaticResource CmpCellButtonStyle}"
+                        ToolTip.Tip="{loc:Str tooltip_change_chat_shortcut}">
+                    <TextBlock x:Name="TxtChatShortcutLabel" Text="Ctrl+T"
+                               Foreground="{DynamicResource PinkBrush}" FontWeight="SemiBold" FontSize="14"/>
+                </Button>
+            </Grid>
+            <Grid Margin="0,0,0,9" ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{loc:Str tooltip_change_camera_shortcut}" Theme="{StaticResource CmpCellLabelStyle}"
+                           TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
+                <Button x:Name="BtnCameraShortcut" Grid.Column="1" Theme="{StaticResource CmpCellButtonStyle}"
+                        ToolTip.Tip="{loc:Str tooltip_change_camera_shortcut}">
+                    <TextBlock x:Name="TxtCameraShortcutLabel" Text="Ctrl+Alt+K"
+                               Foreground="{DynamicResource PinkBrush}" FontWeight="SemiBold" FontSize="14"/>
+                </Button>
+            </Grid>
+        </StackPanel>
+        <StackPanel Margin="0,0,0,18">
+            <!-- the two switches -->
+            <Grid Margin="0,0,0,6">
+                <StackPanel Margin="0,0,44,0">
+                    <rows:RowLabel Text="{loc:Str label_mute_whispers}" Emblem="Loud" IsOn="{Binding #ChkMuteWhispersCompanion.IsChecked}"/>
+                    <TextBlock Text="{loc:Str label_mute_subliminal_audio}" Theme="{StaticResource CmpCellHintStyle}"/>
+                </StackPanel>
+                <CheckBox x:Name="ChkMuteWhispersCompanion" Theme="{DynamicResource ToggleStyle}"
+                          HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+        </StackPanel>
+        <StackPanel Margin="0,0,0,18">
+            <Grid Margin="0,0,0,6">
+                <StackPanel Margin="0,0,44,0">
+                    <rows:RowLabel Text="{loc:Str label_pause_browser}" Emblem="Loud" IsOn="{Binding #ChkPauseBrowserCompanion.IsChecked}"/>
+                    <TextBlock Text="{loc:Str label_pause_embedded_browser_audio}" Theme="{StaticResource CmpCellHintStyle}"/>
+                </StackPanel>
+                <CheckBox x:Name="ChkPauseBrowserCompanion" Theme="{DynamicResource ToggleStyle}"
+                          HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+        </StackPanel>
+        <StackPanel Margin="0,0,0,18">
+            <!-- #846: spoken VO only — bubbles, text and giggle cues stay on. Same checked=suppress
+                 polarity as its two neighbors. -->
+            <Grid>
+                <StackPanel Margin="0,0,44,0">
+                    <rows:RowLabel Text="{loc:Str label_mute_voice_lines}" Emblem="Mic" IsOn="{Binding #ChkVoiceLinesCompanion.IsChecked}"/>
+                    <TextBlock Text="{loc:Str label_mute_voice_lines_hint}" Theme="{StaticResource CmpCellHintStyle}"/>
+                </StackPanel>
+                <CheckBox x:Name="ChkVoiceLinesCompanion" Theme="{DynamicResource ToggleStyle}"
+                          HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+        </StackPanel>
+        <StackPanel Margin="0,0,0,18">
+            <!-- ccp-bugs #1468: checked = the idle-timer lines speak with the engine off (the old
+                 behaviour). Default off: the bubble shows, quietly. Opposite polarity to the mutes
+                 above on purpose: the label names what turning it on does. -->
+            <Grid Margin="0,6,0,0">
+                <StackPanel Margin="0,0,44,0">
+                    <TextBlock Text="{loc:Str label_idle_voice_engine_off}" Theme="{StaticResource CmpCellLabelStyle}"/>
+                    <TextBlock Text="{loc:Str label_idle_voice_engine_off_hint}" Theme="{StaticResource CmpCellHintStyle}"/>
+                </StackPanel>
+                <CheckBox x:Name="ChkIdleVoiceEngineOffCompanion" Theme="{DynamicResource ToggleStyle}"
+                          HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+        </StackPanel>
+        <StackPanel Margin="0,0,0,18">
+            <!-- TUBE GLASS: MIDNIGHT (Prize Counter restock, 2026-08-26). Always VISIBLE and greyed
+                 out until the counter has sold it - a prize you cannot see is a prize nobody knows
+                 to want. Its row seeds and re-arms itself in the code-behind on every reveal rather
+                 than once at startup, because the thing that unlocks it is a purchase made in
+                 another window while this cell is sitting here. -->
+            <Grid Margin="0,6,0,0">
+                <StackPanel Margin="0,0,44,0">
+                    <rows:RowLabel Text="{loc:Str tube_midnight_setting}" Emblem="Colour" IsOn="{Binding #ChkTubeMidnightGlass.IsChecked}"/>
+                    <TextBlock Text="{loc:Str tube_midnight_setting_hint}" Theme="{StaticResource CmpCellHintStyle}"/>
+                </StackPanel>
+                <CheckBox x:Name="ChkTubeMidnightGlass" Theme="{DynamicResource ToggleStyle}"
+                          HorizontalAlignment="Right" VerticalAlignment="Center"
+                          ToolTip.Tip="{loc:Str tube_midnight_setting_hint}"/>
+            </Grid>
+        </StackPanel>
+        <StackPanel Margin="0,0,0,18">
+            <!-- TUBE GLASS: NEON (WPF 7.4.7, 2026-12-02). The original tube art, free for everyone, so the row is
+                 always enabled. One glass at a time: switching this on switches Midnight off. -->
+            <Grid Margin="0,6,0,0">
+                <StackPanel Margin="0,0,44,0">
+                    <rows:RowLabel Text="{loc:Str tube_neon_setting}" Emblem="Colour" IsOn="{Binding #ChkTubeNeonGlass.IsChecked}"/>
+                    <TextBlock Text="{loc:Str tube_neon_setting_hint}" Theme="{StaticResource CmpCellHintStyle}"/>
+                </StackPanel>
+                <CheckBox x:Name="ChkTubeNeonGlass" Theme="{DynamicResource ToggleStyle}"
+                          HorizontalAlignment="Right" VerticalAlignment="Center"
+                          ToolTip.Tip="{loc:Str tube_neon_setting_hint}"/>
+            </Grid>
+        </StackPanel>
+    </rows:RowColumns>
 </UserControl>
