@@ -1,6 +1,8 @@
 <!-- PORTED from ConditioningControlPanel/Views/Tabs/AssetsTabView.xaml.
-     Structure, order, spacing and every resource key are preserved so the two can be compared
-     directly. Documented deviations, all forced by real WPF/Avalonia differences:
+     Owner, 2026-12-24 ("too shallow and uninviting"): the page wears the Studio look. Three big source
+     buttons, then your own media as a wall of folder cards (AssetsTabView.Wall.cs) where WPF had a folder
+     tree and small thumbnails. The page scrolls as one. What stayed close to WPF: the Scrolller details
+     and the hidden packs strip. Documented deviations, all forced by real WPF/Avalonia differences:
 
        Style="{StaticResource X}"           -> Theme="{StaticResource X}"   (keyed styles are ControlThemes)
        <Style x:Key TargetType>             -> <ControlTheme x:Key TargetType>; the Button one keeps a
@@ -15,9 +17,6 @@
        Content="{loc:Str snake_case}"       -> a <TextBlock> child: Avalonia's Button parses `_` in
                                                Content as an access key (CLAUDE.md trap 1)
        Border.Style DataTrigger IsExternal  -> Classes.external + a selector in UserControl.Styles
-       TreeView.Resources <Style TreeViewItem> -> TreeView.Styles selectors; a keyed ControlTheme would
-                                               replace Fluent's template wholesale (trap 4)
-       HierarchicalDataTemplate             -> TreeDataTemplate (same ItemsSource contract)
        ComboBox DisplayMemberPath /          -> ItemTemplate; Avalonia has neither path property, so the
          SelectedValuePath                     preset id stays on the item VM
        MultiBinding StringFormat            -> one VM property (CountsDisplay); the format string was
@@ -27,9 +26,6 @@
                                                convert, and pack:// is WPF-only). Null placeholders.
        pack://…/Resources/discord.png       -> a text glyph; this head ships no image assets yet
        hover:HoverPop.IsEnabled             -> unchanged (Controls/HoverPop.cs)
-       ScrollBar restyle in .Resources      -> the same template as a ScrollBar style in TreeView.Styles; the
-                                               horizontal track runs left to right (WPF reverses both axes)
-       GridSplitter                         -> same control, ResizeDirection stated explicitly
        TxtThumbnailsEmpty                   -> toggled from code-behind (ShowEmpty), as WPF does from MainWindow
        Click / MouseEnter / SelectionChanged-> handled in the code-behind (the WPF one forwards to MainWindow);
                                                the asset browser and presets are wired, packs/remote media are not -->
@@ -40,6 +36,7 @@
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:vm="clr-namespace:ConditioningControlPanel.Avalonia.Views.Tabs"
              xmlns:models="clr-namespace:ConditioningControlPanel.Models;assembly=CCP.Core"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView"
              x:DataType="vm:AssetsTabViewModel">
     <UserControl.Resources>
@@ -76,6 +73,60 @@
                 <Setter Property="Foreground" Value="White"/>
             </Style>
         </ControlTheme>
+        <!-- A step of the path line: plain words that light up. -->
+        <ControlTheme x:Key="PathCrumb" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{DynamicResource SectionInkBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="6,4">
+                        <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#Bd"><Setter Property="Background" Value="#1FFFFFFF"/></Style>
+        </ControlTheme>
+        <!-- A folder card: the whole plate opens the folder. Its switch lies on top (never a control inside a button). -->
+        <ControlTheme x:Key="FolderCardButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentBrush}"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+            <Setter Property="FocusAdorner" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Panel>
+                        <Border Background="{TemplateBinding Background}" CornerRadius="16" ClipToBounds="True">
+                            <ContentPresenter Content="{TemplateBinding Content}"/>
+                        </Border>
+                        <Border x:Name="Rim" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="2" CornerRadius="16" IsHitTestVisible="False"/>
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#Rim"><Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/></Style>
+            <Style Selector="^:focus-visible /template/ Border#Rim"><Setter Property="BorderBrush" Value="White"/></Style>
+        </ControlTheme>
+        <!-- The mark on a picture: a round tick while it is on, an empty ring while it is off. -->
+        <ControlTheme x:Key="PictureTick" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusAdorner" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="CheckBox">
+                    <Border x:Name="Ring" Width="28" Height="28" CornerRadius="14" Background="#B0100C22" BorderBrush="#C8FFFFFF" BorderThickness="2">
+                        <fx:IconGlyph x:Name="Tick" Kind="Checkmark" Variant="Filled" Size="16" Foreground="White" IsVisible="False"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:checked /template/ Border#Ring"><Setter Property="Background" Value="{DynamicResource PinkBrush}"/></Style>
+            <Style Selector="^:checked /template/ fx|IconGlyph#Tick"><Setter Property="IsVisible" Value="True"/></Style>
+            <Style Selector="^:focus-visible /template/ Border#Ring">
+                <Setter Property="BorderBrush" Value="White"/>
+                <Setter Property="BorderThickness" Value="3.5"/>
+            </Style>
+        </ControlTheme>
     </UserControl.Resources>
 
     <UserControl.Styles>
@@ -91,67 +142,71 @@
             <Setter Property="BorderBrush" Value="{DynamicResource SectionInkBrush}"/>
             <Setter Property="BorderThickness" Value="1.5"/>
         </Style>
+        <Style Selector="TextBlock.part">
+            <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Fredoka}"/>
+            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource SectionInkBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TextBlock.said">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <!-- The page's own actions: two strong ones, the rest quiet. -->
+        <Style Selector="Button.strong">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Padding" Value="20,9"/>
+        </Style>
+        <Style Selector="Button.quiet">
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentHoverBrush}"/>
+        </Style>
+        <!-- Once it travels with the page it lies over the tiles, so it gets a ground and an edge. -->
+        <Style Selector="Border#PathBar.held">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentHoverBrush}"/>
+        </Style>
+        <Style Selector="Panel.card.off vm|CoverMosaic"><Setter Property="Opacity" Value=".26"/></Style>
+        <Style Selector="Border.picture.off Image"><Setter Property="Opacity" Value=".24"/></Style>
+        <Style Selector="Border.picture:pointerover"><Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/></Style>
     </UserControl.Styles>
 
-    <Grid x:Name="MediaLayout">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto" MaxHeight="340"/>
-            <RowDefinition Height="5"/>
-            <RowDefinition Height="*" MinHeight="260"/>
-        </Grid.RowDefinitions>
+    <!-- One page, one scroll bar: the buttons, the Scrolller details and the wall move together. -->
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel x:Name="MediaLayout" Margin="0,0,14,12">
 
-        <!-- Header with title and actions -->
-        <Grid Grid.Row="0" Margin="0,0,0,10">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <fx:IconGlyph Kind="Box" Size="13" Margin="0,0,6,8" VerticalAlignment="Center"
-                              Foreground="{DynamicResource SectionInkBrush}"/>
-                <TextBlock Text="{loc:StrBare section_assets_content_packs}" Theme="{StaticResource SectionHeader}" VerticalAlignment="Center"/>
-                <Button x:Name="HelpBtnAssets" Theme="{StaticResource HelpButtonStyle}"
-                        VerticalAlignment="Center" Margin="8,0,0,0" Tag="Assets"/>
-                <!-- LIBRARY > FOLDERS (WPF 7e50c9381): the assets folder picker that used to hide in the
-                     Home System popup, as a chip in the header row; ScrollToZone("folders") glows it
-                     and the preset picker. -->
-                <Border x:Name="ZoneFolders" Margin="14,0,0,0" Padding="10,3,4,3"
-                        CornerRadius="99" VerticalAlignment="Center"
-                        Background="{DynamicResource DarkerBgBrush}" BorderThickness="1"
-                        BorderBrush="{DynamicResource GlassBorderBrush}"
-                        ToolTip.Tip="{loc:Str library_folders_tip}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{loc:Str nav_tab_folders}" Foreground="{StaticResource TextMutedBrush}"
-                                   FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="TxtAssetsFolderPath" MaxWidth="280"
-                                   Foreground="{StaticResource TextLightBrush}" FontSize="11"
-                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                        <Button x:Name="BtnPickAssetsFolder" Theme="{StaticResource OutlineButton}"
-                                Padding="10,3" FontSize="11" Margin="8,0,0,0"
-                                ToolTip.Tip="{loc:Str tooltip_set_custom_assets_folder}">
-                            <TextBlock Text="{loc:Str library_folders_pick}"/>
-                        </Button>
-                    </StackPanel>
-                </Border>
+        <!-- The page's name, and the quiet actions -->
+        <Grid Margin="4,2,0,12" ColumnDefinitions="Auto,*,Auto">
+            <ContentControl x:Name="TitleSign" Margin="0,0,14,0" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <DockPanel HorizontalAlignment="Left">
+                    <Button x:Name="HelpBtnAssets" DockPanel.Dock="Right" Theme="{StaticResource HelpButtonStyle}"
+                            VerticalAlignment="Center" Margin="10,2,0,0" Tag="Assets"/>
+                    <TextBlock Theme="{StaticResource Type.PageTitle}" Text="{loc:Str tab_assets}"/>
+                </DockPanel>
+                <TextBlock Theme="{StaticResource Type.PageSubtitle}" Text="{loc:Str lib2_subtitle}"/>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="BtnRefreshPacks" Theme="{StaticResource OutlineButton}" Margin="0,0,8,0" Padding="12,6"
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="BtnRefreshPacks" Classes="quiet" Theme="{StaticResource OutlineButton}"
                         ToolTip.Tip="{loc:Str tooltip_refresh_available_packs}" IsVisible="False">
                     <fx:IconLabel Key="btn_refresh_2"/>
                 </Button>
-                <Button x:Name="BtnDeleteDownloadedPacks" Theme="{StaticResource OutlineButton}" Margin="0,0,8,0" Padding="12,6"
+                <Button x:Name="BtnDeleteDownloadedPacks" Classes="quiet" Theme="{StaticResource OutlineButton}"
                         ToolTip.Tip="{loc:Str tooltip_delete_all_downloaded_content_packs_your_loca}" IsVisible="False">
                     <fx:IconLabel Key="btn_delete_downloaded_packs"/>
                 </Button>
-                <Button x:Name="BtnRefreshAssets" Theme="{StaticResource OutlineButton}" Margin="0,0,8,0" Padding="12,6"
+                <Button x:Name="BtnRefreshAssets" Classes="quiet" Theme="{StaticResource OutlineButton}"
                         Click="BtnRefreshAssets_Click"
                         ToolTip.Tip="{loc:Str tooltip_refresh_assets}">
                     <fx:IconLabel Key="btn_refresh_2"/>
                 </Button>
-                <Button x:Name="BtnGetPacks" Theme="{StaticResource OutlineButton}" Margin="0,0,8,0" Padding="12,6"
-                        Click="BtnGetPacks_Click"
-                        ToolTip.Tip="{loc:Str tooltip_get_packs}">
-                    <fx:IconLabel Key="btn_get_packs"/>
-                </Button>
-                <Button x:Name="BtnOpenAssetsFolder" Theme="{StaticResource OutlineButton}" Margin="0,0,8,0" Padding="12,6"
+                <Button x:Name="BtnOpenAssetsFolder" Classes="quiet" Theme="{StaticResource OutlineButton}"
                         Click="BtnOpenAssetsFolder_Click"
                         ToolTip.Tip="{loc:Str tooltip_open_assets_folder_in_explorer}">
                     <fx:IconLabel Key="btn_open_folder"/>
@@ -159,7 +214,7 @@
                 <!-- MainWindow.AssetsFx pulses this button when media has been logged since the
                      log was last opened. Event-driven: a fixed 3-cycle animation fired on tab
                      show, never a standing loop. -->
-                <Button x:Name="BtnMediaLog" Theme="{StaticResource OutlineButton}" Padding="12,6"
+                <Button x:Name="BtnMediaLog" Classes="quiet" Theme="{StaticResource OutlineButton}"
                         Click="BtnMediaLog_Click"
                         ToolTip.Tip="{loc:Str tooltip_media_log}">
                     <fx:IconLabel Key="btn_media_log"/>
@@ -167,36 +222,12 @@
             </StackPanel>
         </Grid>
 
-        <!-- MEDIA SOURCE: local folders, Reddit via Scrolller, or both (WPF AssetsTabView.xaml:142-362,
-             main 3e225c963 / 442eee04e / 686f8c960). ONE decision visible at a time: source as a
-             segmented bar, flavour as six cards, everything finer behind one Fine-tune row. Rows,
-             cards and switches are built and painted in AssetsTabView.MediaPicker.cs. The ✓ and the
-             chevron are plain glyphs: Segoe MDL2 does not exist on Linux. -->
-        <Border x:Name="RemoteMediaBlock" Grid.Row="1" VerticalAlignment="Top" Theme="{StaticResource SectionPanel}" Padding="12">
+        <!-- MEDIA SOURCE: your own folders, Scrolller, or both (WPF AssetsTabView.xaml:142-362, main 3e225c963 /
+             442eee04e / 686f8c960). ONE decision visible at a time: the source as three big buttons, flavour as six
+             cards, everything finer behind one Fine-tune row. Buttons, cards and switches are built and painted in
+             AssetsTabView.MediaPicker.cs. -->
+        <Border x:Name="RemoteMediaBlock" Theme="{StaticResource SectionPanel}" Padding="16,12,16,16" Margin="0,0,0,12">
             <Border.Resources>
-                <!-- One segment of the source bar. Lit = solid Pink, dark text. -->
-                <ControlTheme x:Key="RemoteSourceSegment" TargetType="ToggleButton">
-                    <Setter Property="Cursor" Value="Hand"/>
-                    <Setter Property="MinHeight" Value="30"/>
-                    <Setter Property="FontSize" Value="12.5"/>
-                    <Setter Property="FontWeight" Value="SemiBold"/>
-                    <Setter Property="Padding" Value="16,0"/>
-                    <Setter Property="Foreground" Value="#D8FFFFFF"/>
-                    <Setter Property="Template">
-                        <ControlTemplate TargetType="ToggleButton">
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="15"
-                                    Padding="{TemplateBinding Padding}" MinHeight="{TemplateBinding MinHeight}">
-                                <ContentPresenter Content="{TemplateBinding Content}"
-                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
-                                                  Foreground="{TemplateBinding Foreground}"
-                                                  VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            </Border>
-                        </ControlTemplate>
-                    </Setter>
-                    <Style Selector="^:pointerover /template/ Border#Bd"><Setter Property="Background" Value="#1FFFFFFF"/></Style>
-                    <Style Selector="^:checked /template/ Border#Bd"><Setter Property="Background" Value="{DynamicResource PinkBrush}"/></Style>
-                    <Style Selector="^:checked"><Setter Property="Foreground" Value="#FF15121F"/></Style>
-                </ControlTheme>
                 <!-- A flavour card: plate + hover lift. Content is built in code. -->
                 <ControlTheme x:Key="RemoteFlavourTile" TargetType="Button">
                     <Setter Property="Cursor" Value="Hand"/>
@@ -252,7 +283,7 @@
                     <Style Selector="^:pointerover /template/ Border#Bd"><Setter Property="Background" Value="#1CFFFFFF"/></Style>
                 </ControlTheme>
             </Border.Resources>
-            <Grid RowDefinitions="Auto,Auto,*">
+            <Grid RowDefinitions="Auto,Auto,Auto">
                 <!-- The one-time "official" note (WPF AssetsTabView.xaml:273-310): only once the server says official,
                      only while online media is in the source, gone for good after "Nice" (ScrolllerOfficialNoteSeen).
                      Painted in AssetsTabView.OnlineMeter.cs. -->
@@ -281,31 +312,28 @@
                         </Button>
                     </Grid>
                 </Border>
-                <!-- Row 1, SOURCE: header (the hint rides it as a tooltip), the segmented bar and,
-                     in Both only, the share slider. -->
-                <DockPanel Grid.Row="1" LastChildFill="False">
-                    <TextBlock Text="{loc:Str section_media_source}" Theme="{StaticResource SectionHeader}"
-                               DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,16,0"
-                               ToolTip.Tip="{loc:Str label_media_source_hint}"/>
-                    <Border DockPanel.Dock="Left" Background="#14FFFFFF" BorderBrush="#22FFFFFF"
-                            BorderThickness="1" CornerRadius="18" Padding="3" VerticalAlignment="Center">
-                        <WrapPanel x:Name="RemoteSourceChips"/>
-                    </Border>
-                    <StackPanel x:Name="RemoteRatioRow" DockPanel.Dock="Left" Orientation="Horizontal"
-                                Margin="18,0,0,0" VerticalAlignment="Center" IsVisible="False">
-                        <TextBlock Text="{loc:Str label_remote_mix}" Foreground="{DynamicResource TextMutedBrush}"
-                                   FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                        <Slider x:Name="SliderRemoteRatio" Width="220" Theme="{StaticResource PinkSlider}"
-                                Minimum="5" Maximum="95" Value="30" Height="22"
-                                IsSnapToTickEnabled="True" TickFrequency="5" VerticalAlignment="Center"
-                                ToolTip.Tip="{loc:Str tooltip_remote_mix}"/>
-                        <TextBlock x:Name="TxtRemoteRatio" MinWidth="36" Text="30%" Foreground="{DynamicResource PinkBrush}"
-                                   FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                    </StackPanel>
-                </DockPanel>
+                <!-- Row 1, SOURCE: its name (the hint rides it as a tooltip), the three buttons and, in Both only, the share. -->
+                <StackPanel Grid.Row="1">
+                    <TextBlock Classes="part" Text="{loc:Str section_media_source}" HorizontalAlignment="Left"
+                               Margin="2,0,0,8" ToolTip.Tip="{loc:Str label_media_source_hint}"/>
+                    <UniformGrid x:Name="RemoteSourceChips" Rows="1" ColumnSpacing="14"/>
+                    <rows:RoomyRows HorizontalAlignment="Left">
+                        <StackPanel x:Name="RemoteRatioRow" Orientation="Horizontal" Margin="4,12,0,0" IsVisible="False">
+                            <TextBlock Text="{loc:Str label_remote_mix}" Foreground="{DynamicResource TextLightBrush}"
+                                       FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                            <Slider x:Name="SliderRemoteRatio" Width="236"
+                                    Minimum="5" Maximum="95" Value="30"
+                                    IsSnapToTickEnabled="True" TickFrequency="5" VerticalAlignment="Center"
+                                    ToolTip.Tip="{loc:Str tooltip_remote_mix}"/>
+                            <TextBlock x:Name="TxtRemoteRatio" MinWidth="40" Text="30%" Foreground="{DynamicResource PinkBrush}"
+                                       FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                        </StackPanel>
+                    </rows:RoomyRows>
+                </StackPanel>
 
-                <!-- Everything below only unfolds once remote media is in play. -->
-                <Grid Grid.Row="2" RowDefinitions="Auto,Auto,Auto,*" x:Name="RemoteMediaDetails" IsVisible="False">
+                <!-- Everything below only unfolds once remote media is in play, a quarter bigger like a Studio page. -->
+                <rows:RoomyRows Grid.Row="2">
+                <Grid RowDefinitions="Auto,Auto,Auto,Auto" x:Name="RemoteMediaDetails" IsVisible="False">
                     <!-- ONLINE MEDIA TODAY (WPF AssetsTabView.xaml:345-390), the first row of RemoteMediaDetails as in WPF (:350): the day's share as a percent only, never MB.
                          Pink, amber from 80%, grey when used up. Painted in AssetsTabView.OnlineMeter.cs. -->
                     <Border x:Name="OnlineMeterCard" Margin="0,10,0,0" Background="#0FFFFFFF" BorderBrush="#22FFFFFF"
@@ -361,10 +389,9 @@
                         </DockPanel>
                     </Button>
 
-                    <!-- Open, the list borrows the Asset Browser's room (the browser collapses) and
-                         scrolls inside the remaining page height. -->
+                    <!-- Open, the list takes the place of your own media at its full height; the page scrolls it. -->
                     <ScrollViewer Grid.Row="3" x:Name="RemoteFineTuneScroll" IsVisible="False"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="RemoteFineTuneBody" Margin="4,10,12,0">
                             <TextBlock Text="{loc:Str label_remote_niches}" Theme="{StaticResource SettingLabel}"
                                        FontSize="12.5" Margin="0,0,0,2" ToolTip.Tip="{loc:Str label_remote_niches_shared}"/>
@@ -397,11 +424,12 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
+                </rows:RoomyRows>
             </Grid>
         </Border>
 
         <!-- TOP: Content Packs Section (hidden — most packs live outside the app now; use BtnGetPacks instead) -->
-        <Border x:Name="PacksSection" Grid.Row="2" Theme="{StaticResource SectionPanel}" Padding="12" IsVisible="False">
+        <Border x:Name="PacksSection" Theme="{StaticResource SectionPanel}" Padding="12" IsVisible="False">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -604,244 +632,232 @@
             </Grid>
         </Border>
 
-        <!-- Splitter (hidden alongside PacksSection) -->
-        <GridSplitter x:Name="PacksSplitter" Grid.Row="3" Height="5" ResizeDirection="Rows"
-                      HorizontalAlignment="Stretch" Background="Transparent"
-                      Cursor="SizeNorthSouth" IsVisible="False"/>
-
-        <!-- BOTTOM: Interactive File Browser -->
-        <Border x:Name="AssetBrowserSection" Grid.Row="4" Theme="{StaticResource SectionPanel}" Padding="12">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-
-                <!-- Header -->
-                <Grid Grid.Row="0" Margin="0,0,0,8">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <fx:IconGlyph Kind="FolderOpen" Size="13" Margin="0,0,6,8" VerticalAlignment="Center"
-                              Foreground="{DynamicResource SectionInkBrush}"/>
-                <TextBlock Text="{loc:StrBare section_asset_browser}" Theme="{StaticResource SectionHeader}"/>
+        <!-- YOUR OWN MEDIA (AssetsTabView.Wall.cs): folder cards at home, a folder's cards and pictures inside. -->
+        <Border x:Name="AssetBrowserSection" Theme="{StaticResource SectionPanel}" Padding="16,12,16,16" Margin="0">
+            <StackPanel>
+                <Grid ColumnDefinitions="*,Auto" Margin="2,0,2,2">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Classes="part" Text="{loc:Str lib2_yours_title}"/>
                         <Button x:Name="HelpBtnAssetBrowser" Theme="{StaticResource HelpButtonStyle}"
-                                VerticalAlignment="Center" Margin="8,0,0,0" Tag="AssetBrowser"/>
+                                VerticalAlignment="Center" Margin="10,2,0,0" Tag="AssetBrowser"/>
                     </StackPanel>
-                    <TextBlock x:Name="TxtAssetCounts" Text="{loc:Str label_0_images_0_videos}"
-                               Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
-                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="TxtAssetCounts" Grid.Column="1" Text="{loc:Str label_0_images_0_videos}"
+                               Foreground="{DynamicResource TextLightBrush}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
                 </Grid>
+                <TextBlock Classes="said" Text="{loc:Str lib2_yours_hint}" Margin="2,0,2,12"/>
 
-                <!-- Action bar with preset selector -->
-                <Grid Grid.Row="1" Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Left: Select/Deselect buttons -->
-                    <StackPanel Grid.Column="0" Orientation="Horizontal">
-                        <Button x:Name="BtnSelectAllAssets" Theme="{StaticResource OutlineButton}" Padding="10,4" FontSize="11" Margin="0,0,6,0"
-                                Click="BtnSelectAllAssets_Click">
-                            <TextBlock Text="{loc:Str btn_select_all}"/>
-                        </Button>
-                        <Button x:Name="BtnDeselectAllAssets" Theme="{StaticResource OutlineButton}" Padding="10,4" FontSize="11"
-                                Click="BtnDeselectAllAssets_Click">
-                            <TextBlock Text="{loc:Str btn_deselect_all}"/>
-                        </Button>
-                    </StackPanel>
-
-                    <!-- Right: Preset selector -->
-                    <StackPanel Grid.Column="2" Orientation="Horizontal">
-                        <TextBlock Text="{loc:Str label_preset_2}" Foreground="{DynamicResource TextMutedBrush}"
-                                   FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                        <ComboBox x:Name="CmbAssetPresets" Width="180" FontSize="11"
-                                  SelectionChanged="CmbAssetPresets_SelectionChanged">
+                <WrapPanel ItemSpacing="14" LineSpacing="10" Margin="0,0,0,12">
+                    <!-- LIBRARY > FOLDERS (WPF 7e50c9381): the assets folder picker; ScrollToZone("folders") glows it
+                         and the preset picker. -->
+                    <Border x:Name="ZoneFolders" Padding="16,4,4,4" CornerRadius="99" VerticalAlignment="Center"
+                            Background="{DynamicResource DarkerBgBrush}" BorderThickness="1"
+                            BorderBrush="{DynamicResource GlassBorderBrush}"
+                            ToolTip.Tip="{loc:Str library_folders_tip}">
+                        <StackPanel Orientation="Horizontal">
+                            <fx:IconGlyph Kind="Folder" Variant="Filled" Size="20" Margin="0,0,9,0" VerticalAlignment="Center"
+                                          Foreground="{DynamicResource SectionInkBrush}"/>
+                            <TextBlock x:Name="TxtAssetsFolderPath" MaxWidth="330"
+                                       Foreground="{StaticResource TextLightBrush}" FontSize="14"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            <Button x:Name="BtnPickAssetsFolder" Classes="strong pill" Theme="{StaticResource PinkButton}" Margin="14,0,0,0"
+                                    ToolTip.Tip="{loc:Str tooltip_set_custom_assets_folder}">
+                                <TextBlock Text="{loc:Str library_folders_pick}"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <Button x:Name="BtnGetPacks" Classes="strong" Theme="{StaticResource PinkButton}" VerticalAlignment="Center"
+                            Click="BtnGetPacks_Click"
+                            ToolTip.Tip="{loc:Str tooltip_get_packs}">
+                        <fx:IconLabel Key="btn_get_packs"/>
+                    </Button>
+                    <StackPanel x:Name="PresetRow" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Classes="said" Text="{loc:Str label_preset_2}" TextWrapping="NoWrap" Margin="0,0,2,0"/>
+                        <ComboBox x:Name="CmbAssetPresets" Width="270" MinHeight="36" Theme="{StaticResource RowComboBoxStyle}"
+                                  VerticalAlignment="Center" SelectionChanged="CmbAssetPresets_SelectionChanged">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="models:AssetPreset">
-                                    <TextBlock Text="{Binding DisplayText}"/>
+                                    <TextBlock Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis"/>
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
-                        <Button x:Name="BtnSaveAssetPreset" Theme="{StaticResource SmallPinkButton}"
-                                Padding="8,4" FontSize="11" Margin="6,0,0,0" Click="BtnSaveAssetPreset_Click"
+                        <Button x:Name="BtnSaveAssetPreset" Classes="quiet" Theme="{StaticResource OutlineButton}" Click="BtnSaveAssetPreset_Click"
                                 ToolTip.Tip="{loc:Str tooltip_save_current_selection_as_a_new_preset}">
                             <TextBlock Text="{loc:Str btn_save_as}"/>
                         </Button>
-                        <Button x:Name="BtnUpdateAssetPreset" Theme="{StaticResource OutlineButton}" Click="BtnUpdateAssetPreset_Click"
-                                Padding="8,4" FontSize="11" Margin="4,0,0,0"
+                        <Button x:Name="BtnUpdateAssetPreset" Classes="quiet" Theme="{StaticResource OutlineButton}" Click="BtnUpdateAssetPreset_Click"
                                 ToolTip.Tip="{loc:Str tooltip_update_selected_preset_with_current_selection}">
                             <TextBlock Text="{loc:Str btn_update}"/>
                         </Button>
-                        <Button x:Name="BtnDeleteAssetPreset" Theme="{StaticResource OutlineButton}" Click="BtnDeleteAssetPreset_Click"
-                                Padding="8,4" FontSize="11" Margin="4,0,0,0"
+                        <Button x:Name="BtnDeleteAssetPreset" Classes="quiet" Theme="{StaticResource OutlineButton}" Click="BtnDeleteAssetPreset_Click"
                                 ToolTip.Tip="{loc:Str tooltip_delete_selected_preset}">
                             <TextBlock Text="{loc:Str btn_delete}"/>
                         </Button>
                     </StackPanel>
-                </Grid>
+                </WrapPanel>
 
-                <!-- Split view: TreeView on left, Thumbnails on right -->
-                <Grid Grid.Row="2">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="280"/>
-                        <ColumnDefinition Width="5"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-
-                    <!-- LEFT: Folder TreeView -->
-                    <Border Grid.Column="0" Background="{DynamicResource DarkerBgBrush}" CornerRadius="6" Padding="4">
-                        <TreeView x:Name="AssetTreeView" Background="Transparent" BorderThickness="0"
-                                  SelectionChanged="AssetTreeView_SelectionChanged"
-                                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                  ScrollViewer.VerticalScrollBarVisibility="Visible">
-                            <TreeView.Styles>
-                                <!-- WPF AssetsTabView.xaml:799-831: this tree's own scrollbars, 14 px, a #403949 track at
-                                     half opacity with a 2 px inset and radius 7, an always-pink thumb (radius 6, 2 px
-                                     inset), no line or page buttons. -->
-                                <Style Selector="ScrollBar">
-                                    <Setter Property="Background" Value="Transparent"/>
-                                    <Setter Property="Template">
-                                        <ControlTemplate TargetType="ScrollBar">
-                                            <Grid Background="Transparent">
-                                                <Border Background="#403949" CornerRadius="7" Opacity="0.5" Margin="2"/>
-                                                <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}"
-                                                       Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
-                                                       Value="{TemplateBinding Value, Mode=TwoWay}"
-                                                       ViewportSize="{TemplateBinding ViewportSize}">
-                                                    <Thumb Background="{DynamicResource PinkBrush}" Cursor="Hand">
-                                                        <Thumb.Template>
-                                                            <ControlTemplate TargetType="Thumb">
-                                                                <Border Background="{TemplateBinding Background}"
-                                                                        CornerRadius="6" Margin="2"/>
-                                                            </ControlTemplate>
-                                                        </Thumb.Template>
-                                                    </Thumb>
-                                                </Track>
-                                            </Grid>
-                                        </ControlTemplate>
-                                    </Setter>
-                                </Style>
-                                <Style Selector="ScrollBar:vertical"><Setter Property="Width" Value="14"/></Style>
-                                <Style Selector="ScrollBar:vertical /template/ Track#PART_Track"><Setter Property="IsDirectionReversed" Value="True"/></Style>
-                                <Style Selector="ScrollBar:horizontal"><Setter Property="Height" Value="14"/></Style>
-                                <Style Selector="TreeViewItem" x:DataType="models:AssetTreeItem">
-                                    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
-                                    <Setter Property="FontSize" Value="12"/>
-                                    <Setter Property="Padding" Value="2"/>
-                                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
-                                </Style>
-                                <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
-                                    <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
-                                </Style>
-                                <Style Selector="TreeViewItem:pointerover /template/ Border#PART_LayoutRoot">
-                                    <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
-                                </Style>
-                            </TreeView.Styles>
-                            <TreeView.ItemTemplate>
-                                <TreeDataTemplate x:DataType="models:AssetTreeItem" ItemsSource="{Binding Children}">
-                                    <StackPanel Orientation="Horizontal" Margin="2" Background="Transparent"
-                                                PointerEntered="AssetTreeRow_PointerEntered" PointerExited="AssetTreeRow_PointerExited">
-                                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                                  IsThreeState="False" Click="FolderCheckBox_Click"
-                                                  VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                        <fx:IconGlyph Kind="Folder" Variant="Filled" Size="16" Margin="0,0,4,0" VerticalAlignment="Center"
-                                                      IsVisible="{Binding !IsPackRoot}"/>
-                                        <fx:IconGlyph Kind="Box" Variant="Filled" Size="16" Margin="0,0,4,0" VerticalAlignment="Center"
-                                                      IsVisible="{Binding IsPackRoot}"/>
-                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
-                                        <TextBlock Text="{Binding FileCountDisplay}"
-                                                   Foreground="{DynamicResource TextMutedBrush}"
-                                                   FontSize="10" Margin="4,0,0,0" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </TreeDataTemplate>
-                            </TreeView.ItemTemplate>
-                        </TreeView>
-                    </Border>
-
-                    <!-- Splitter -->
-                    <GridSplitter Grid.Column="1" Width="5" ResizeDirection="Columns"
-                                  HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeWestEast"/>
-
-                    <!-- RIGHT: Thumbnail Preview Grid -->
-                    <Border Grid.Column="2" Background="{DynamicResource DarkerBgBrush}" CornerRadius="6" Padding="4">
-                        <Grid>
-                            <ScrollViewer VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled">
-                                <ItemsControl x:Name="ThumbnailsItemsControl">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel/>
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:AssetThumbnailViewModel">
-                                            <Border Width="100" Height="120" Margin="4" CornerRadius="6"
-                                                    Background="{DynamicResource SurfaceBgBrush}"
-                                                    BorderBrush="{DynamicResource PanelAccentBrush}"
-                                                    BorderThickness="2" Cursor="Hand" PointerPressed="ThumbnailItem_PointerPressed">
-                                                <Border.ContextMenu>
-                                                    <ContextMenu>
-                                                        <MenuItem Header="{loc:Str section_preview}" Click="ThumbnailItem_Preview_Click"/>
-                                                        <Separator/>
-                                                        <MenuItem Header="{loc:Str section_open_in_explorer}" Click="ThumbnailItem_OpenInExplorer_Click"/>
-                                                    </ContextMenu>
-                                                </Border.ContextMenu>
-                                                <Grid>
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="*"/>
-                                                        <RowDefinition Height="Auto"/>
-                                                    </Grid.RowDefinitions>
-
-                                                    <!-- Thumbnail image -->
-                                                    <Border Grid.Row="0" CornerRadius="6,6,0,0" ClipToBounds="True"
-                                                            Background="{DynamicResource DarkerBgBrush}">
-                                                        <Grid>
-                                                            <!-- Video placeholder icon (shows when IsVideo and no thumbnail) -->
-                                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                        IsVisible="{Binding IsVideo}">
-                                                                <fx:IconGlyph Kind="Video" Size="36" HorizontalAlignment="Center"/>
-                                                                <TextBlock Text="{loc:Str label_video}" FontSize="9"
-                                                                           Foreground="{DynamicResource TextMutedBrush}"
-                                                                           HorizontalAlignment="Center" Margin="0,4,0,0"/>
-                                                            </StackPanel>
-                                                            <!-- Image thumbnail (for images, or video if we had one) -->
-                                                            <Image hover:HoverPop.IsEnabled="True" Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
-                                                            <!-- Loading indicator -->
-                                                            <fx:IconGlyph Kind="HourglassHalf" Size="14"
-                                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                       IsVisible="{Binding IsLoadingThumbnail}"/>
-                                                        </Grid>
-                                                    </Border>
-
-                                                    <!-- Checkbox overlay -->
-                                                    <CheckBox Grid.Row="0" IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                                              HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                              Margin="4" Click="ThumbnailCheckBox_Click"/>
-
-                                                    <!-- Filename -->
-                                                    <Border Grid.Row="1" Background="#303050" CornerRadius="0,0,6,6" Padding="4,2">
-                                                        <TextBlock Text="{Binding Name}" FontSize="9"
-                                                                   Foreground="{DynamicResource TextLightBrush}"
-                                                                   TextTrimming="CharacterEllipsis"
-                                                                   ToolTip.Tip="{Binding Name}"/>
-                                                    </Border>
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
-
-                            <!-- Empty state -->
-                            <TextBlock x:Name="TxtThumbnailsEmpty"
-                                       Text="{loc:Str label_select_a_folder_to_view_its_contents}"
-                                       Foreground="{DynamicResource TextMutedBrush}" FontSize="13"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <!-- The wall. The name is the old folder tree's: Things to Explore and the first show point at it. -->
+                <StackPanel x:Name="AssetTreeView">
+                    <Border x:Name="PathBar" ZIndex="5" Background="{DynamicResource DarkerBgBrush}" CornerRadius="12" Padding="8,6"
+                            BorderBrush="Transparent" BorderThickness="1" Margin="0,0,0,12">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+                            <Button x:Name="BtnFolderBack" Classes="quiet" Theme="{StaticResource OutlineButton}" Margin="0,0,8,0" IsVisible="False">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <fx:IconGlyph Kind="ArrowLeft" Variant="Filled" Size="16" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{loc:Str btn_back}"/>
+                                </StackPanel>
+                            </Button>
+                            <WrapPanel x:Name="PathCrumbs" Grid.Column="1" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TxtFolderCount" Grid.Column="2" FontSize="15" FontWeight="Bold" Margin="12,0,14,0"
+                                       Foreground="{DynamicResource TextLightBrush}" VerticalAlignment="Center"/>
+                            <Button x:Name="BtnSelectAllAssets" Grid.Column="3" Classes="quiet" Theme="{StaticResource OutlineButton}" Margin="0,0,8,0"
+                                    Click="BtnSelectAllAssets_Click">
+                                <TextBlock Text="{loc:Str lib2_all_on}"/>
+                            </Button>
+                            <Button x:Name="BtnDeselectAllAssets" Grid.Column="4" Classes="quiet" Theme="{StaticResource OutlineButton}"
+                                    Click="BtnDeselectAllAssets_Click">
+                                <TextBlock Text="{loc:Str lib2_all_off}"/>
+                            </Button>
                         </Grid>
                     </Border>
-                </Grid>
-            </Grid>
+
+                    <!-- Folders -->
+                    <vm:VirtualWall x:Name="FolderWall" MinTile="250" Gap="14" Shape="0.6" Below="82" Margin="0,0,0,14">
+                        <vm:VirtualWall.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AssetFolderCard">
+                                <Panel Classes="card" Classes.off="{Binding IsOff}" Background="Transparent"
+                                       PointerEntered="FolderCard_PointerEntered" PointerExited="FolderCard_PointerExited">
+                                    <Panel>
+                                        <Button Theme="{StaticResource FolderCardButton}" Click="FolderCard_Click"
+                                                AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding CountText}">
+                                            <Grid RowDefinitions="*,82">
+                                                <Panel Background="{DynamicResource DarkerBgBrush}">
+                                                    <fx:IconGlyph Kind="{Binding Kind}" Variant="Filled" Size="56" Foreground="{DynamicResource PanelAccentHoverBrush}"
+                                                                  HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasNoPictures}"/>
+                                                    <vm:CoverMosaic Pictures="{Binding Pictures}" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                                                </Panel>
+                                                <StackPanel Grid.Row="1" Margin="14,9,14,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <fx:IconGlyph Kind="{Binding Kind}" Variant="Filled" Size="18" Margin="0,0,7,0" VerticalAlignment="Center"
+                                                                      Foreground="{DynamicResource SectionInkBrush}"/>
+                                                        <TextBlock Text="{Binding Title}" FontFamily="{x:Static rows:RowFonts.Fredoka}" FontSize="18" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextLightBrush}" TextTrimming="CharacterEllipsis"
+                                                                   MaxWidth="190" ToolTip.Tip="{Binding Title}"/>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding CountText}" FontSize="14" Margin="0,3,70,0" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                    <vm:ShareBar Share="{Binding Share}" Height="5" Margin="0,7,0,0"
+                                                                 Fill="{DynamicResource PinkBrush}" Track="{DynamicResource PanelAccentBrush}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Button>
+                                        <rows:RoomyRows HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,21">
+                                            <CheckBox Theme="{StaticResource ToggleStyle}" IsChecked="{Binding IsOn, Mode=OneWay}" IsThreeState="False"
+                                                      Click="FolderSwitch_Click" AutomationProperties.Name="{Binding Title}"/>
+                                        </rows:RoomyRows>
+                                    </Panel>
+                                </Panel>
+                            </DataTemplate>
+                        </vm:VirtualWall.ItemTemplate>
+                    </vm:VirtualWall>
+
+                    <!-- The open folder's pictures and videos -->
+                    <TextBlock x:Name="TxtTileHint" Classes="said" Text="{loc:Str lib2_tile_hint}" Margin="2,0,2,8" IsVisible="False"/>
+                    <vm:VirtualWall x:Name="ThumbnailsItemsControl" MinTile="180" Gap="12" Shape="1" Below="30">
+                        <vm:VirtualWall.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AssetThumbnailViewModel">
+                                <Border Classes="picture" Classes.off="{Binding !IsChecked}" CornerRadius="12"
+                                        Background="{DynamicResource SurfaceBgBrush}"
+                                        BorderBrush="{DynamicResource PanelAccentBrush}"
+                                        BorderThickness="2" Cursor="Hand" PointerPressed="ThumbnailItem_PointerPressed">
+                                    <Border.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="{loc:Str section_preview}" Click="ThumbnailItem_Preview_Click"/>
+                                            <Separator/>
+                                            <MenuItem Header="{loc:Str section_open_in_explorer}" Click="ThumbnailItem_OpenInExplorer_Click"/>
+                                        </ContextMenu>
+                                    </Border.ContextMenu>
+                                    <Grid RowDefinitions="*,28">
+                                        <Border CornerRadius="10,10,0,0" ClipToBounds="True"
+                                                Background="{DynamicResource DarkerBgBrush}">
+                                            <Grid>
+                                                <!-- A video without a picture yet -->
+                                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                            IsVisible="{Binding IsVideo}">
+                                                    <fx:IconGlyph Kind="Video" Size="44" HorizontalAlignment="Center"/>
+                                                    <TextBlock Text="{loc:Str label_video}" FontSize="12"
+                                                               Foreground="{DynamicResource TextMutedBrush}"
+                                                               HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                                <Image hover:HoverPop.IsEnabled="True" Source="{Binding Thumbnail}" Stretch="UniformToFill"
+                                                       RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                                                <fx:IconGlyph Kind="HourglassHalf" Size="22"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                              IsVisible="{Binding IsLoadingThumbnail}"/>
+                                                <Border Background="#C0100C22" CornerRadius="9" Padding="8,3" Margin="8" IsHitTestVisible="False"
+                                                        HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding IsVideo}">
+                                                    <fx:IconGlyph Kind="Play" Variant="Filled" Size="14" Foreground="White"/>
+                                                </Border>
+                                                <Border Background="#D0100C22" CornerRadius="16" Padding="13,6" IsHitTestVisible="False"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsChecked}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                                        <fx:IconGlyph Kind="EyeOff" Variant="Filled" Size="18" Foreground="White" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{loc:Str set2_chip_off}" FontSize="15" FontWeight="Bold" Foreground="White"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                        <!-- For the keyboard and a screen reader; a click anywhere on the tile does the same. -->
+                                        <CheckBox Theme="{StaticResource PictureTick}" IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                  AutomationProperties.Name="{Binding Name}"
+                                                  HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                  Margin="8" Click="ThumbnailCheckBox_Click"/>
+                                        <TextBlock Grid.Row="1" Text="{Binding Name}" FontSize="12.5" Margin="10,0"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding Name}"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </vm:VirtualWall.ItemTemplate>
+                    </vm:VirtualWall>
+
+                    <!-- A folder with nothing to show -->
+                    <TextBlock x:Name="TxtThumbnailsEmpty" IsVisible="False" Foreground="{DynamicResource TextMutedBrush}" FontSize="17"
+                               HorizontalAlignment="Center" TextWrapping="Wrap" Margin="0,46"/>
+
+                    <!-- An empty library: the way in. Files dropped anywhere on the window go through the shell's one drop door. -->
+                    <Panel x:Name="EmptyLibrary" MinHeight="330" IsVisible="False">
+                        <ContentControl x:Name="EmptyScene" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                        <Rectangle RadiusX="18" RadiusY="18" StrokeThickness="3" StrokeDashArray="4,3" Stroke="{DynamicResource PinkBrush}"
+                                   Margin="1.5" IsHitTestVisible="False"/>
+                        <StackPanel Margin="44,30" MaxWidth="620" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <TextBlock Text="{loc:Str lib2_empty_title}" FontFamily="{x:Static rows:RowFonts.Fredoka}" FontSize="32" FontWeight="SemiBold"
+                                       Foreground="White" TextWrapping="Wrap"/>
+                            <TextBlock Text="{loc:Str lib2_empty_text}" FontSize="16" LineHeight="23" Foreground="#E0FFFFFF" TextWrapping="Wrap" Margin="0,8,0,20"/>
+                            <WrapPanel ItemSpacing="12" LineSpacing="10">
+                                <Button x:Name="BtnEmptyPick" Classes="strong" Theme="{StaticResource PinkButton}" Click="BtnPickAssetsFolder_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <fx:IconGlyph Kind="Folder" Variant="Filled" Size="18" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{loc:Str library_folders_pick}"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="BtnEmptyPacks" Classes="strong" Theme="{StaticResource PinkButton}" Click="BtnGetPacks_Click"
+                                        ToolTip.Tip="{loc:Str tooltip_get_packs}">
+                                    <fx:IconLabel Key="btn_get_packs"/>
+                                </Button>
+                                <Button x:Name="BtnEmptyScrolller" Classes="strong" Theme="{StaticResource PinkButton}" Click="BtnEmptyScrolller_Click"
+                                        ToolTip.Tip="{loc:Str lib2_tip_online}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <fx:IconGlyph Kind="Globe" Variant="Filled" Size="18" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{loc:Str lib2_empty_scrolller}"/>
+                                    </StackPanel>
+                                </Button>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Panel>
+                </StackPanel>
+            </StackPanel>
         </Border>
-    </Grid>
+    </StackPanel>
+    </ScrollViewer>
 </UserControl>

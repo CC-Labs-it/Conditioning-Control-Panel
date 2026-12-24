@@ -12,14 +12,17 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// silent frame with the head's existing VLC instead. Missing codecs leave the placeholder.</summary>
 internal static class VideoThumbnail
 {
+    /// <summary>The tiles of Library > Assets are up to 230 wide on a panel that grows with its window (WPF's were 100).</summary>
+    internal const int Side = 360;
+
     internal static Task<Bitmap?> LoadAsync(string path) => LoadAsync(path, TimeSpan.FromSeconds(5));
 
     /// <summary>Test seams for <see cref="LoadForAssetsAsync"/>: the platform and the Windows shell read.</summary>
     internal static Func<bool> IsWindows = OperatingSystem.IsWindows;
-    internal static Func<string, Bitmap?> Shell = path => ShellVideoThumbnail.Load(path, _ => null);
+    internal static Func<string, Bitmap?> Shell = path => ShellVideoThumbnail.Load(path, _ => null, Side);
     internal static Func<string, Task<Bitmap?>> Portable = LoadAsync;
 
-    /// <summary>The Assets tab's video tiles (audit-c23 item 12): on Windows the shell's own 100x100 thumbnail, the
+    /// <summary>The Assets tab's video tiles (audit-c23 item 12): on Windows the shell's own thumbnail, the
     /// frame Explorer shows, as WPF MainWindow.Assets.cs:799-807, 921-925; elsewhere one silent VLC frame.</summary>
     internal static Task<Bitmap?> LoadForAssetsAsync(string path)
         => IsWindows() ? Task.FromResult(Shell(path)) : Portable(path);
@@ -43,10 +46,10 @@ internal static class VideoThumbnail
                 using var png = new MemoryStream();
                 sink!.Bitmap!.Save(png);
                 png.Position = 0;
-                ready.TrySetResult(Bitmap.DecodeToWidth(png, 100));
+                ready.TrySetResult(Bitmap.DecodeToWidth(png, Side));
             }
             catch { ready.TrySetResult(null); }
-        }, decodeWidth: 100);
+        }, decodeWidth: Side);
         Bitmap? result = null;
         try
         {

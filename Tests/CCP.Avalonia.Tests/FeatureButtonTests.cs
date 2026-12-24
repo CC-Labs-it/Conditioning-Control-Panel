@@ -164,7 +164,7 @@ public sealed class FeatureButtonTests
     public Task Sheet() => Run(calm: false, () =>
     {
         var keys = FeatureScenes.Keys.ToArray();
-        Assert.Equal(16, keys.Length);
+        Assert.Equal(19, keys.Length);   // sixteen Studio features and the three sources of Library > Assets
         var grid = new StackPanel { Background = new SolidColorBrush(Color.Parse("#0A0812")) };
         var scenes = new System.Collections.Generic.List<(FeatureScene Scene, int Column)>();
         var clicked = new System.Collections.Generic.List<FeatureButton>();
@@ -181,7 +181,7 @@ public sealed class FeatureButtonTests
                 line.Children.Add(new FeatureScene(key, 8, row: true) { Width = 212, Height = 56, Lit = lit });
             grid.Children.Add(line);
         }
-        var window = new Window { Width = 1810, Height = 16 * 156, Content = grid };
+        var window = new Window { Width = 1810, Height = 19 * 156, Content = grid };
         try
         {
             window.Show();
@@ -195,7 +195,7 @@ public sealed class FeatureButtonTests
             HeadlessFrame.Publish(window);
             if (Environment.GetEnvironmentVariable("CCP_ROWS_DUMP") is not { Length: > 0 } dir) return;
             Directory.CreateDirectory(dir);
-            using var bmp = new RenderTargetBitmap(new PixelSize(1810, 16 * 156), new Vector(96, 96));
+            using var bmp = new RenderTargetBitmap(new PixelSize(1810, 19 * 156), new Vector(96, 96));
             bmp.Render(window);
             bmp.Save(Path.Combine(dir, "scenes.png"), PngBitmapEncoderOptions.Default);
         }

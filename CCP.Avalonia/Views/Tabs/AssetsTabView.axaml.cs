@@ -48,7 +48,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private static readonly string[] CountVideoExtensions = { ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm" };
 
         private readonly ObservableCollection<AssetTreeItem> _assetTree = new();
-        private readonly ObservableCollection<AssetThumbnailViewModel> _currentFolderFiles = new();
+        private readonly List<AssetThumbnailViewModel> _currentFolderFiles = new();
         private readonly SemaphoreSlim _thumbGate = new(4);
         private AssetTreeItem? _selectedFolder;
         private bool _isLoadingPreset;
@@ -76,8 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // field null (CLAUDE.md trap 7).
             InitializeComponent();
             DataContext = new AssetsTabViewModel();
-            AssetTreeView.ItemsSource = _assetTree;
-            ThumbnailsItemsControl.ItemsSource = _currentFolderFiles;
+            InitializeWall();   // AssetsTabView.Wall.cs
             // WPF MainWindow.Assets.cs:1560-1631: its own small accent window, not the generic InputDialog
             // (the prompt is that window's fixed English line, so the prompt argument is not shown).
             AskText = async (title, _, def) =>
@@ -122,7 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>"folders": paints the current folder, highlights the folders chip and browser section,
-        /// brings them into view after layout, focuses the folder tree, and glows the chip and preset picker
+        /// brings them into view after layout, focuses the first folder card, and glows the chip and preset picker
         /// once (NavGlow gates motion). "assets" clears the folders highlight.</summary>
         internal void ScrollToZone(string zone)
         {
@@ -145,7 +144,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     var sage = Views.Controls.NavStripRules.Accent(Services.UI.NavSections.Library);
                     NavGlow.Once(ZoneFolders, sage, why: "library.folders");
                     NavGlow.Once(CmbAssetPresets, sage, why: "library.presets");
-                    AssetTreeView.Focus();
+                    FolderWall.FocusItem(0);
                 }
                 catch (Exception ex) { Log.Debug("Assets ScrollToZone: {E}", ex.Message); }
             }, DispatcherPriority.Loaded);
@@ -212,9 +211,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var openFolder = _selectedFolder;
             var openPath = openFolder?.FullPath;
             _assetTree.Clear();
-            _selectedFolder = null;
-            _currentFolderFiles.Clear();
-            ShowEmpty("label_select_a_folder_to_view_its_contents");
             var assetsPath = CorePaths.EffectiveAssets;
             // Files added to an unticked folder since it was unticked stay unticked (#1231).
             if (AssetFolderExclusion.ExpandFromDisk(S, assetsPath) > 0) InvalidateAssetPoolsAfterSelectionChange();
@@ -229,23 +225,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             AddContentPacksNode();
             UpdateAssetCounts();
-            if (openFolder is { IsPackFolder: true, PackId: not null, PackFileType: not null })
-            {
-                var reopenPack = _assetTree.SelectMany(n => n.Children).SelectMany(n => n.Children)
-                    .FirstOrDefault(n => n.PackId == openFolder.PackId && n.PackFileType == openFolder.PackFileType);
-                if (reopenPack != null)
-                {
-                    for (var p = reopenPack.Parent; p != null; p = p.Parent) p.IsExpanded = true;
-                    AssetTreeView.SelectedItem = reopenPack;
-                    if (!ReferenceEquals(_selectedFolder, reopenPack)) SelectFolder(reopenPack);
-                }
-            }
-            else if (!string.IsNullOrEmpty(openPath) && Find(_assetTree, openPath) is { } reopen)
-            {
-                for (var p = reopen.Parent; p != null; p = p.Parent) p.IsExpanded = true;
-                AssetTreeView.SelectedItem = reopen;
-                if (!ReferenceEquals(_selectedFolder, reopen)) SelectFolder(reopen);
-            }
+            AssetTreeItem? reopen = null;
+            if (openFolder is { IsPackFolder: true })
+                reopen = Everything(_assetTree).FirstOrDefault(n => n.IsPackFolder && KeyOf(n) == KeyOf(openFolder));
+            else if (!string.IsNullOrEmpty(openPath)) reopen = Find(_assetTree, openPath);
+            if (reopen != null) SelectFolder(reopen);
+            else GoHome();
         }
 
         private static AssetTreeItem? Find(IEnumerable<AssetTreeItem> nodes, string path)
@@ -277,26 +262,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             return node;
         }
 
-        private void AssetTreeView_SelectionChanged(object? sender, SelectionChangedEventArgs e)
-        {
-            if (e.AddedItems.Count == 0 || e.AddedItems[0] is not AssetTreeItem folder) return;
-            SelectFolder(folder);
-        }
-
+        /// <summary>Shows a folder: its folders as cards, then its own pictures and videos.</summary>
         internal void SelectFolder(AssetTreeItem folder)
         {
             _selectedFolder = folder;
-            if (TrySelectPackFolder(folder)) { RecalculateFolderCheckState(folder); return; }
-            if (!string.IsNullOrEmpty(folder.FullPath))
-            {
-                LoadFolderThumbnails(folder.FullPath);
-                RecalculateFolderCheckState(folder);
-            }
-            else
-            {
-                _currentFolderFiles.Clear();
-                ShowEmpty("label_select_a_subfolder_to_view_files");
-            }
+            ClearFiles();
+            ShowEmpty(null);
+            if (!TrySelectPackFolder(folder) && !string.IsNullOrEmpty(folder.FullPath)) LoadFolderThumbnails(folder.FullPath);
+            RecalculateFolderCheckState(folder);
+            if (folder.Children.Count > 0) ShowEmpty(null);   // its folders are there to see
+            ShowPlace();
         }
 
         private static void RecalculateFolderCheckState(AssetTreeItem folder)
@@ -320,92 +295,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void LoadFolderThumbnails(string folderPath)
         {
-            _currentFolderFiles.Clear();
-            var generation = ++_thumbGeneration;
-            ShowEmpty(null);
             if (!Directory.Exists(folderPath)) { ShowEmpty("label_folder_does_not_exist"); return; }
             var files = MediaFiles(folderPath).OrderBy(Path.GetFileName).ToList();
             if (files.Count == 0) { ShowEmpty("label_no_media_files_in_this_folder"); return; }
-
-            var loads = new List<Task>(files.Count);
-            foreach (var file in files)
+            ShowFiles(files.Select(file =>
             {
                 var rel = Rel(file);
-                var item = new AssetThumbnailViewModel(file, rel) { IsChecked = !S.DisabledAssetPaths.Contains(rel) };
-                _currentFolderFiles.Add(item);
-                loads.Add(LoadThumbnailAsync(item, generation));
-            }
-            ThumbnailLoads = Task.WhenAll(loads);
-        }
-
-        /// <summary>WPF decodes at DecodePixelWidth 100 off the UI thread; same here, four at a time,
-        /// and a folder switch drops the old folder's queued decodes.</summary>
-        private async Task LoadThumbnailAsync(AssetThumbnailViewModel item, int generation)
-        {
-            if (TryCachedPackThumb(item)) return;
-            item.IsLoadingThumbnail = true;
-            try
-            {
-                var bmp = await Task.Run(async () =>
-                {
-                    await _thumbGate.WaitAsync().ConfigureAwait(false);
-                    try
-                    {
-                        if (generation != Volatile.Read(ref _thumbGeneration)) return null;
-                        // WPF MainWindow.Assets.cs:799-807, 921-925: local and decrypted pack video.
-                        if (item.IsVideo)
-                        {
-                            var path = item.PackFile != null
-                                ? item.PackStore?.GetPackFileTempPath(item.PackId!, item.PackFile)
-                                : item.FullPath;
-                            if (path == null) return null;
-                            try { return await LoadVideoThumbnail(path).ConfigureAwait(false); }
-                            finally
-                            {
-                                if (item.PackFile != null) item.PackStore?.DeleteTempFile(path);
-                            }
-                        }
-                        // WPF Assets.cs:921-937: the shell first for local images too (HEIC/AVIF), direct decode as fallback.
-                        if (item.PackFile == null && OperatingSystem.IsWindows()
-                            && Platform.ShellVideoThumbnail.Load(item.FullPath, _ => null) is { } shell) return shell;
-                        using Stream? fs = item.PackFile != null
-                            ? item.PackStore?.GetPackFileStream(item.PackId!, item.PackFile)
-                            : File.OpenRead(item.FullPath);
-                        return fs == null ? null : Helpers.UprightBitmap.DecodeToWidth(fs, 100);
-                    }
-                    catch { return null; }   // unreadable/unsupported: no thumbnail, as WPF
-                    finally { _thumbGate.Release(); }
-                });
-                if (bmp != null) await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if (item.PackFile != null) CachePackThumb(item, bmp);
-                    if (generation == _thumbGeneration) item.Thumbnail = bmp;
-                    else if (item.PackFile == null) bmp.Dispose();
-                });
-            }
-            finally
-            {
-                await Dispatcher.UIThread.InvokeAsync(() => item.IsLoadingThumbnail = false);
-            }
+                return new AssetThumbnailViewModel(file, rel) { IsChecked = !S.DisabledAssetPaths.Contains(rel) };
+            }));
         }
 
         // ---- Checks (MainWindow.Assets.cs:1018-1404) ---------------------------------------
 
-        /// <summary>Click, not IsCheckedChanged: only a user toggle (pointer or Space) writes the
-        /// disabled set; binding refreshes and our own repaints never do (WPF's re-entrancy flag).</summary>
-        private void FolderCheckBox_Click(object? sender, RoutedEventArgs e)
-        {
-            if (sender is Control { DataContext: AssetTreeItem folder }) SetFolderEnabled(folder, folder.IsChecked);
-        }
+        /// <summary>A folder's switch: the files in it and in every folder inside it, and whether files added later follow.
+        /// Click, not IsCheckedChanged, calls it (AssetsTabView.Wall.cs): only a member's own toggle writes the disabled
+        /// set, never a repaint (WPF's re-entrancy flag).</summary>
+        internal void SetFolderEnabled(AssetTreeItem folder, bool enabled) => SetFoldersEnabled(new[] { folder }, enabled);
 
-        internal void SetFolderEnabled(AssetTreeItem folder, bool enabled)
+        private void SetFoldersEnabled(IEnumerable<AssetTreeItem> folders, bool enabled)
         {
-            UpdateFolderFilesCheckState(folder, enabled);
-            MarkFolderExclusion(folder, enabled);
-            folder.SetCheckedRecursive(enabled);
-            folder.Parent?.UpdateCheckStateFromChildren();
+            foreach (var folder in folders)
+            {
+                UpdateFolderFilesCheckState(folder, enabled);
+                MarkFolderExclusion(folder, enabled);
+                folder.SetCheckedRecursive(enabled);
+                folder.Parent?.UpdateCheckStateFromChildren();
+            }
             RefreshThumbnailCheckboxes();
             UpdateAssetCounts();
+            RepaintCards();
             InvalidateAssetPoolsAfterSelectionChange();
         }
 
@@ -458,7 +376,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             UpdateFileCheckState(file);
         }
 
-        private void UpdateFileCheckState(AssetThumbnailViewModel file)
+        internal void UpdateFileCheckState(AssetThumbnailViewModel file)
         {
             if (file.IsChecked)
             {
@@ -473,6 +391,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 _selectedFolder.UpdateCheckState();
             }
             UpdateAssetCounts();
+            RepaintCards();
         }
 
         private void ThumbnailItem_Preview_Click(object? sender, RoutedEventArgs e)
@@ -545,15 +464,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CoreSettings.Save();
         }
 
-        private void BtnSelectAllAssets_Click(object? sender, RoutedEventArgs e)
-        {
-            if (_selectedFolder != null) SetFolderEnabled(_selectedFolder, true);
-        }
+        // All on, All off: the open folder, or the whole library at home.
+        private void BtnSelectAllAssets_Click(object? sender, RoutedEventArgs e) => SetFoldersEnabled(Here(), true);
 
-        private void BtnDeselectAllAssets_Click(object? sender, RoutedEventArgs e)
-        {
-            if (_selectedFolder != null) SetFolderEnabled(_selectedFolder, false);
-        }
+        private void BtnDeselectAllAssets_Click(object? sender, RoutedEventArgs e) => SetFoldersEnabled(Here(), false);
+
+        private IEnumerable<AssetTreeItem> Here() => _selectedFolder != null ? new[] { _selectedFolder } : _assetTree.ToArray();
 
         /// <summary>WPF MainWindow.UiUpdates.cs:2391-2400: rescan every asset consumer so newly
         /// added/removed files are picked up without a restart, then rebuild the tree and confirm.</summary>
@@ -569,10 +485,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private async void BtnGetPacks_Click(object? sender, RoutedEventArgs e)
             => await Platform.ExternalOpener.OpenAsync(TopLevel.GetTopLevel(this), DiscordLinks.PackCatalogue);
 
+        private (int Images, int Videos) _activeNow;
+
         private void UpdateAssetCounts()
         {
-            var (images, videos) = ActiveCounts(_assetTree);
+            var (images, videos) = _activeNow = ActiveCounts(_assetTree);
             TxtAssetCounts.Text = Loc.GetF("label_0_images_1_videos_active", images, videos);
+            PaintSourceLines();
         }
 
         /// <summary>CountAssetsRecursive's active half (MainWindow.Assets.cs:1983).</summary>
@@ -738,25 +657,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // ---- FX (MainWindow.AssetsFx.cs) -----------------------------------------------------
 
-        /// <summary>AssetsFx OnAssetTreeRowHover: a 3 px, 130 ms ease-out slide.</summary>
-        private void AssetTreeRow_PointerEntered(object? sender, PointerEventArgs e) => NudgeRow(sender as Control, true);
-        private void AssetTreeRow_PointerExited(object? sender, PointerEventArgs e) => NudgeRow(sender as Control, false);
-
-        internal static void NudgeRow(Control? row, bool on)
-        {
-            if (row == null) return;
-            if (row.RenderTransform is not TranslateTransform slide)
-            {
-                if (row.RenderTransform != null) return;   // someone else's transform: leave it
-                slide = new TranslateTransform();
-                row.RenderTransform = slide;
-            }
-            slide.Transitions = MotionAllowed()
-                ? new Transitions { new DoubleTransition { Property = TranslateTransform.XProperty, Duration = TimeSpan.FromMilliseconds(130), Easing = new QuadraticEaseOut() } }
-                : null;
-            slide.X = on ? 3.0 : 0;
-        }
-
         /// <summary>AssetsFx PulseMediaLogIfUnseen: three 0.45 s dips to 0.45 opacity and back,
         /// only when the log grew since it was last opened. Finite; stopped on hide or click.</summary>
         private void PulseMediaLogIfUnseen()
@@ -902,7 +802,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// <summary>One tile in the thumbnail grid (WPF Models/AssetFileItem, with an Avalonia bitmap).</summary>
     public sealed class AssetThumbnailViewModel : INotifyPropertyChanged
     {
-        private static readonly string[] VideoExtensions = { ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm", ".m4v", ".flv" };
+        internal static readonly string[] VideoExtensions = { ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm", ".m4v", ".flv" };
         private bool _isChecked;
         private bool _isLoadingThumbnail;
         private IImage? _thumbnail;
@@ -936,6 +836,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         public bool IsChecked { get => _isChecked; set => Set(ref _isChecked, value); }
         public bool IsLoadingThumbnail { get => _isLoadingThumbnail; set => Set(ref _isLoadingThumbnail, value); }
         public IImage? Thumbnail { get => _thumbnail; set => Set(ref _thumbnail, value); }
+
+        /// <summary>Near the window, or among the first of an opened folder. Read by the loaders off the UI thread.</summary>
+        internal bool Wanted { get => Volatile.Read(ref _wanted); set => Volatile.Write(ref _wanted, value); }
+        private bool _wanted;
+        /// <summary>The file gave no picture: its tile keeps the placeholder.</summary>
+        internal bool Failed { get; set; }
+
+        /// <summary>Lets the picture go; the tile asks again when it comes back. A pack's picture belongs to the pack cache.</summary>
+        internal void Drop()
+        {
+            var old = Thumbnail;
+            Thumbnail = null;
+            if (PackFile == null) (old as IDisposable)?.Dispose();
+        }
 
         public event PropertyChangedEventHandler? PropertyChanged;
 

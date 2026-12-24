@@ -247,7 +247,7 @@ public sealed partial class FirstShowStageTests
             shell = new MainShellWindow { OpenWelcomeShow = _ => false };
             shell.Show(); shell.ShowTab("assets"); Dispatcher.UIThread.RunJobs();
             var tab = shell.Named<ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView>("AssetsTab")!;
-            var chips = tab.FindControl<WrapPanel>("RemoteSourceChips")!;
+            var chips = tab.FindControl<Panel>("RemoteSourceChips")!;
             global::Avalonia.Controls.Primitives.ToggleButton Chip(string name) => chips.Children
                 .OfType<global::Avalonia.Controls.Primitives.ToggleButton>().Single(c => (string?)c.Tag == name);
             Assert.True(Chip("local").IsChecked);

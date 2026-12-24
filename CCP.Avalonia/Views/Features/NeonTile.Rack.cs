@@ -57,7 +57,7 @@ internal sealed partial class NeonTile
     /// <summary>The same picture, large enough for a page's big button on a scaled screen.</summary>
     internal static Bitmap Big(string key) => Bigs.TryGetValue(key, out var made) ? made : Bigs[key] = Square(SignOf(key), 240);
 
-    private static Design SignOf(string key) => DashboardDesign(key) ?? StreetDesign(key) ?? RackDesign(key) ?? RailDesign(key)
+    private static Design SignOf(string key) => DashboardDesign(key) ?? StreetDesign(key) ?? RackDesign(key) ?? RailDesign(key) ?? LibraryDesign(key)
         ?? throw new ArgumentException($"No sign for {key}", nameof(key));
 
     private static Bitmap Square(Design design, int side)

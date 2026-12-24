@@ -12,7 +12,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features;
 /// instead). Drawn from ready painted sprites, so a frame costs a few scaled pictures and no blur. The same scene plays in
 /// the picked rack row and in the page's big button; a resting feature holds one dim, still pose.
 /// </summary>
-internal static class FeatureScenes
+internal static partial class FeatureScenes
 {
     internal sealed record Look(string Sign, string Hue, string WashLeft, string WashRight, Action<Stage> Draw, float RowLeft = .45f, float ButtonLeft = .46f);
 
@@ -43,6 +43,10 @@ internal static class FeatureScenes
         ["haptics"] = new("haptics", "#ff5ccf", "#45114a", "#152f58", Haptics),
         ["scheduler"] = new("scheduler", "#5fb0ff", "#14305a", "#2c1f5c", Schedule),
         ["ramp"] = new("ramp", "#ff8f45", "#4a2310", "#4a1440", Ramp),
+        // Library > Assets: where the media comes from (FeatureScenes.Library.cs).
+        ["media.own"] = new("media", "#6f8dff", "#18245c", "#33206a", OwnMedia, .45f, .5f),
+        ["media.online"] = new("feed", "#ff8a3d", "#4a2312", "#45133f", Feed, .45f, .5f),
+        ["media.both"] = new("mixed", "#ff5cc4", "#23205e", "#4a1a3c", Mixed, .45f, .5f),
     };
 
     internal static IEnumerable<string> Keys => Looks.Keys;
