@@ -49,10 +49,10 @@ public sealed partial class WinterLayer
     internal const float GapPad = 2f;
 
     // anchors in layer DIP, refreshed on tick and layout (WPF WinterLayer.cs:602-615); null = not on screen
-    private Rect? _topBar, _marquee, _wallet;
+    private Rect? _topBar, _marquee, _wallet, _back;
     private readonly Dictionary<string, Control> _anchors = new();
     private double _lastFind = -100;
-    private static readonly string[] PanelAnchors = { "TitleBarBorder", "MarqueeBanner", "HeaderSparkleWallet" }, LauncherAnchors = { "ContentRoot" };
+    private static readonly string[] PanelAnchors = { "TitleBarBorder", "MarqueeBanner", "HeaderSparkleWallet", "BtnNavBack" }, LauncherAnchors = { "ContentRoot" };
     private string[] AnchorNames => _kind == WinterWindowKind.Panel ? PanelAnchors : LauncherAnchors;
 
     internal float LightsAlpha => _aLights;
@@ -94,13 +94,13 @@ public sealed partial class WinterLayer
 
     private static SKRect Sk(Rect r) => SKRect.Create((float)r.X, (float)r.Y, (float)r.Width, (float)r.Height);
 
-    /// <summary>WPF Paint.cs:106-125: the top string under the title bar (launcher: the very top) clear of the wallet, one along the marquee.</summary>
+    /// <summary>WPF Paint.cs:106-125: the top string under the title bar (launcher: the very top) clear of the wallet and of the Back button while it shows, one along the marquee.</summary>
     private void RebuildStrings()
     {
         _stringsDirty = false; _strings.Clear();
         if (_w <= 0) return;
         float topY = _topBar is { } tb ? (float)tb.Bottom - 1 : 2 * P;
-        var clear = _wallet is { } wl ? new[] { Sk(wl) } : null;
+        var clear = new[] { _wallet, _back }.Where(k => k != null).Select(k => Sk(k!.Value)).ToArray();
         _strings.Add(MakeString(0, _w, topY, 22 * P, Math.Max(3, (int)Math.Round(_w / 230.0)), 11, clear));
         if (_marquee is { Width: > 120 } mq)
         {
@@ -120,17 +120,18 @@ public sealed partial class WinterLayer
             _lastFind = now; _anchors.Clear();
             foreach (var c in _root.GetVisualDescendants().OfType<Control>()) if (c.Name is { } n && names.Contains(n)) _anchors.TryAdd(n, c);
         }
-        Rect? top = null, mq = null, wl = null;
+        Rect? top = null, mq = null, wl = null, bk = null;
         if (_kind == WinterWindowKind.Panel)
         {
             top = BoundsIn(_anchors.GetValueOrDefault("TitleBarBorder")); mq = BoundsIn(_anchors.GetValueOrDefault("MarqueeBanner")); wl = BoundsIn(_anchors.GetValueOrDefault("HeaderSparkleWallet"));
+            bk = BoundsIn(_anchors.GetValueOrDefault("BtnNavBack"));
         }
         else if (BoundsIn(_anchors.GetValueOrDefault("ContentRoot")) is { } b) mq = new Rect(b.Left + 28, b.Bottom - 52, Math.Max(0, b.Width - 56), 0); // launcher footer row (LauncherWindow.axaml row 2)
         float w = (float)(Bounds.Width > 0 ? Bounds.Width : _win.Bounds.Width), h = (float)(Bounds.Height > 0 ? Bounds.Height : _win.Bounds.Height);
         lock (_gate)
         {
-            if (top == _topBar && mq == _marquee && wl == _wallet && w == _w && h == _h) return false;
-            (_topBar, _marquee, _wallet) = (top, mq, wl);
+            if (top == _topBar && mq == _marquee && wl == _wallet && bk == _back && w == _w && h == _h) return false;
+            (_topBar, _marquee, _wallet, _back) = (top, mq, wl, bk);
             if (w > 0 && h > 0) (_w, _h) = (w, h);
             _stringsDirty = true; return true;
         }

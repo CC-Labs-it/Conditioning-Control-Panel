@@ -520,8 +520,7 @@
                                 </ControlTemplate>
                             </Button.Template>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                <Path Data="M7,1 L1,7 L7,13 M1.5,7 L14,7" Stroke="White" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"
-                                      Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <fx:IconGlyph Kind="ArrowLeft" Size="17" Foreground="White" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="TxtNavBackLabel" Text="{loc:Str nav_back_label}" FontSize="12.5" FontWeight="Bold"
                                            Foreground="White" VerticalAlignment="Center"/>
                             </StackPanel>
