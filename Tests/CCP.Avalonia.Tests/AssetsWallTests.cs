@@ -376,6 +376,12 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
         p.Window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         Assert.Null(p.Tab.OpenedFolder);
         Assert.Equal("beach", Here()!.Title);        // back on the folder it came from
+
+        // Opened from its parent instead, Back returns to the parent.
+        p.Tab.OpenFolder(p.Card("All pictures").Node);
+        p.Tab.OpenFolder(p.Card("beach").Node);
+        p.Tab.BtnFolderBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("images", p.Tab.OpenedFolder!.Name);
         await Task.CompletedTask;
     });
 
