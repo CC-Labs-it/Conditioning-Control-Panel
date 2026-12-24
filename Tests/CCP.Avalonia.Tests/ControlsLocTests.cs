@@ -80,7 +80,7 @@ public sealed class ControlsLocTests
         Assert.Equal(Loc.Get("setting_speed"), ((Grid)c.FindControl<Slider>("SliderSpeed")!.Parent!).Children.OfType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>().First().Text);
         var triggerRow = (Grid)c.FindControl<CheckBox>("ChkTriggers")!.Parent!;
         Assert.Equal(Loc.Get("tooltip_trigger_bubbles"), ToolTip.GetTip(triggerRow));
-        Assert.Equal(Loc.Get("setting_trigger_bubbles"), triggerRow.Children.OfType<StackPanel>().First().Children.OfType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>().First().Text);
+        Assert.Equal(Loc.Get("setting_trigger_bubbles"), triggerRow.Children.OfType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>().First().Text);
         Assert.StartsWith("Vorsicht,", c.FindControl<TextBlock>("TxtTriggerEggHint")!.Text);
         Assert.Equal(Loc.Get("label_pink_filter_2"), ContentText(c.FindControl<CheckBox>("ChkTypePink")!));
         Assert.Equal(Loc.Get("label_spiral"), ContentText(c.FindControl<CheckBox>("ChkTypeSpiral")!));

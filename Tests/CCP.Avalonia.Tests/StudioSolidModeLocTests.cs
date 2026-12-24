@@ -22,7 +22,7 @@ public sealed class StudioSolidModeLocTests
             {
                 localization.SetLanguage("de");
                 UserControl panel = bubblePop ? new BubblePopFeatureControl() : new SubliminalFeatureControl();
-                var row = Assert.IsType<Grid>(panel.FindControl<Control>(option)!.Parent);
+                var row = Assert.IsAssignableFrom<Grid>(panel.FindControl<Control>(option)!.Parent);
                 // Readable Rows (WPF 7.4.5): the label is a RowLabel on both pages.
                 var text = Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>(row.Children[0]).Text;
 

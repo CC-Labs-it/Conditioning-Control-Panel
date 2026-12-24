@@ -303,13 +303,18 @@ public sealed class ExploreGuideTests
             // The hand sits on a real bubble, and the click still goes through to it.
             var tip=stage.HandAt(out _,out _)!.Value;
             Assert.Same(preview,shell.InputHitTest(stage.TranslatePoint(tip,shell)!.Value));
-            var host=preview.FindAncestorOfType<ScrollViewer>()!;
+            // Roomy page: the options scroll, the preview (and the light on it) stays.
+            var host=bubbles.FindControl<ScrollViewer>("OptionsScroll")!;
+            var lit=stage.TargetBox!.Value;
             var initialOffset=host.Offset;
             host.Offset=new Vector(0,200);
             HeadlessFrame.Publish(shell);
             Assert.True(host.Offset.Y>initialOffset.Y);
-            var seen=new Rect(host.Bounds.Size).TransformToAABB(host.TransformToVisual(stage)!.Value);
+            var page=bubbles.FindAncestorOfType<ScrollViewer>()!;
+            var seen=new Rect(page.Bounds.Size).TransformToAABB(page.TransformToVisual(stage)!.Value);
             Assert.True(seen.Inflate(1).Contains(stage.TargetBox!.Value),"the light leaves the page's own view");
+            Assert.Equal(lit,stage.TargetBox!.Value);
+            Assert.Same(preview,shell.InputHitTest(stage.TranslatePoint(stage.HandAt(out _,out _)!.Value,shell)!.Value));
             host.Offset=initialOffset;
             HeadlessFrame.Publish(shell);
             preview.Click(new Point(-1,-1));
@@ -317,7 +322,7 @@ public sealed class ExploreGuideTests
             async Task PopOne()
             {
                 PreviewBubbleGlass.BubbleItem? ready=null;
-                for (int i=0;i<200 && (ready=scene.Items.FirstOrDefault(b=>b.Opacity>.1))==null;i++) { scene.Tick(1/30d); if (i%20==19) await Task.Delay(5); }
+                for (int i=0;i<200 && (ready=scene.Items.FirstOrDefault(b=>b.Opacity>.1 && b.CenterYPx<preview.ScreenRect.Height))==null;i++) { scene.Tick(1/30d); if (i%20==19) await Task.Delay(5); }
                 preview.Click(new Point(preview.ScreenRect.X+ready!.CenterXPx,preview.ScreenRect.Y+ready.CenterYPx));
                 HeadlessFrame.Publish(shell);
             }
@@ -349,7 +354,10 @@ public sealed class ExploreGuideTests
             Assert.Equal("bubbles",shell.StudioRack.SelectedRackKey);
             var slider=shell.StudioRack.FindControl<Control>("PanelBubblePop")!.FindControl<Slider>("SliderFreq")!;
             stage=Assert.Single(Stages());
-            Assert.True(stage.TargetBox is { Height: <90 });
+            // The light holds that one row (a roomy row is a quarter bigger), nothing around it.
+            var row=slider.FindAncestorOfType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowCell>()!;
+            var rowBox=new Rect(row.Bounds.Size).TransformToAABB(row.TransformToVisual(stage)!.Value);
+            Assert.True(stage.TargetBox is { Height: <115 } light && rowBox.Inflate(12).Contains(light),$"{stage.TargetBox} for {rowBox}");
             void Move()
             {
                 slider.Focus();

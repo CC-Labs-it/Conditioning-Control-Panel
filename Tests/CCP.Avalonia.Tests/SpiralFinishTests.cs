@@ -257,7 +257,7 @@ public sealed class SpiralFinishTests
         });
 
     [Fact]
-    public Task Mod_switch_repaints_spiral_plates_and_default_thumbnail_while_attached()
+    public Task Mod_switch_repaints_the_default_thumbnail_while_attached()
         => Run(() =>
         {
             var root = Directory.CreateTempSubdirectory("spiral-art-");
@@ -269,31 +269,25 @@ public sealed class SpiralFinishTests
             try
             {
                 window.Show();
-                Assert.IsType<ImageBrush>(card.FindControl<Border>("HeroArt")!.Background);
-                CoreModArt.OverridePathProvider = p => p is "features/spiral_overlay.png" or "spirals/spiral.gif" ? png : null;
+                CoreModArt.OverridePathProvider = p => p is "spirals/spiral.gif" ? png : null;
                 CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
                 Dispatcher.UIThread.RunJobs();
-                var hero = (ImageBrush)card.FindControl<Border>("HeroArt")!.Background!;
-                var side = (ImageBrush)card.FindControl<Border>("SideArtPlate")!.Background!;
-                Assert.Equal(400, ((Bitmap)hero.Source!).PixelSize.Height);
-                Assert.Same(hero.Source, side.Source);
                 var gallery = card.FindControl<WrapPanel>("SpiralLibraryPanel")!;
                 var defaultCard = (Border)gallery.Children[0];
                 var image = (Image)((Border)((StackPanel)defaultCard.Child!).Children[0]).Child!;
                 Assert.Equal(new PixelSize(120, 60), ((Bitmap)image.Source!).PixelSize);
                 window.Content = null;
-                var brush = hero;
                 CoreModArt.OverridePathProvider = null;
                 CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
                 Dispatcher.UIThread.RunJobs();
-                Assert.Same(brush, card.FindControl<Border>("HeroArt")!.Background);
+                Assert.Same(defaultCard, gallery.Children[0]);
             }
             finally { window.Close(); CoreModArt.OverridePathProvider = previous; root.Delete(true); }
             return Task.CompletedTask;
         });
 
     [Fact]
-    public Task Narrow_card_hides_side_art_with_hysteresis_and_picker_confirms_the_filename()
+    public Task Narrow_card_hides_the_preview_and_picker_confirms_the_filename()
         => Run(async () =>
         {
             var root = Directory.CreateTempSubdirectory("spiral-pick-");
@@ -307,12 +301,14 @@ public sealed class SpiralFinishTests
             try
             {
                 window.Show();
-                var grid = card.FindControl<Grid>("SettingsAndArt")!;
-                foreach (var (width, visible) in new[] { (699, false), (720, false), (748, true), (700, true), (699, false) })
+                // The roomy page has no scroll bar of its own to flip its width, so the 700 rule needs no hysteresis.
+                foreach (var (width, visible) in new[] { (699, false), (720, true), (700, true), (699, false) })
                 {
-                    grid.Arrange(new Rect(0, 0, width, 700));
-                    Assert.Equal(visible, card.FindControl<Border>("SideArt")!.IsVisible);
-                    Assert.Equal(visible ? 780 : double.PositiveInfinity, grid.ColumnDefinitions[0].MaxWidth);
+                    window.Width = width;
+                    Dispatcher.UIThread.RunJobs();
+                    var preview = (global::Avalonia.Visual)card.FindControl<Border>("SideArt")!.Parent!;
+                    Assert.Equal(visible, preview.Bounds.Width > 200);
+                    Assert.Equal(visible, preview.Bounds.Height > 100);
                 }
                 var picked = card.SelectPickedSpiral(gif);
                 await Task.Yield();

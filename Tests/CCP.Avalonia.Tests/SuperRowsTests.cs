@@ -213,7 +213,7 @@ public class SuperRowsTests
             window = new Window { Content = page, Width = 800, Height = 800 };
             window.Show(); Dispatcher.UIThread.RunJobs();
             var rows = SuperBodyRows.Of(Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>()));
-            var row = rows.Children.OfType<Grid>().First();
+            var row = rows.GetLogicalDescendants().OfType<Grid>().First();
             var title = Assert.IsType<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>(row.Children[0]);
             string englishTitle = title.Text!;
             string englishTip = Assert.IsType<string>(ToolTip.GetTip(row));
