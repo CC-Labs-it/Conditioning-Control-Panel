@@ -6634,7 +6634,7 @@
   "btn_devices_privacy_info": "개인정보 안내",
   "btn_devices_calibrate": "보정",
   "btn_devices_quick_recal": "빠른 보정",
-  "tooltip_devices_quick_recal": "약 10초면 되는 빠른 보정입니다. 버블 다섯 개를 터질 때까지 바라보면 시선 점이 보고 있는 곳으로 돌아옵니다. 전체 보정은 필요 없습니다.",
+  "tooltip_devices_quick_recal": "15초 안에 끝나는 빠른 보정입니다. 버블을 눈으로 따라가면 시선 점이 보고 있는 곳으로 돌아옵니다. 전체 보정은 필요 없습니다.",
   "label_devices_advanced": "고급",
   "btn_devices_tracker_test": "추적 테스트",
   "btn_devices_revoke_consent": "동의 철회",

@@ -6634,7 +6634,7 @@
   "btn_devices_privacy_info": "Confidentialité",
   "btn_devices_calibrate": "Calibrer",
   "btn_devices_quick_recal": "Recal. rapide",
-  "tooltip_devices_quick_recal": "Une correction rapide, environ 10 secondes. Regarde cinq bulles jusqu'à ce qu'elles éclatent, et le point du regard revient là où tu regardes. Pas besoin de tout recalibrer.",
+  "tooltip_devices_quick_recal": "Une correction rapide, moins de 15 secondes. Suis la bulle des yeux, et le point du regard revient là où tu regardes. Pas besoin de tout recalibrer.",
   "label_devices_advanced": "Avancé",
   "btn_devices_tracker_test": "Test du suivi",
   "btn_devices_revoke_consent": "Retirer le consentement",

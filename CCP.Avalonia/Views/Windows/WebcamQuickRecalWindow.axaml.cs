@@ -26,7 +26,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// </summary>
     public partial class WebcamQuickRecalWindow : Window
     {
-        private const int LearnMs = 2000, SettleMs = 400;
+        private const int LearnMs = 2000, LoadMs = 3000, SettleMs = 400;
 
         private bool _cancelled, _completedOk;
         private static readonly HashSet<WebcamQuickRecalWindow> Active = new();
@@ -41,6 +41,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal BubbleStage Stage { get; } = new();
         private readonly TextBlock _txtErrorDetail;
         private readonly Border _errorPanel;
+        private readonly StackPanel _heading;
 
         /// <summary>Set by the shell while its global Quick Recal and camera chords are armed.</summary>
         internal static Func<string?> HotkeyHint = () => null;
@@ -51,6 +52,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             _txtErrorDetail = this.FindControl<TextBlock>("TxtErrorDetail")!;
             _errorPanel = this.FindControl<Border>("ErrorPanel")!;
+            _heading = this.FindControl<StackPanel>("Heading")!;
             this.FindControl<Grid>("Root")!.Children.Insert(0, Stage);
 
             // WPF QuickRecalHotkeyHint quotes both webcam chords; hidden while either is not armed here.
@@ -139,10 +141,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 double Inside(double mine, int? its) => its > 0 ? Math.Min(mine, its.Value / points) : mine;
                 return (Inside(w, on?.Width), Inside(h, on?.Height));
             }
-            bool its = Tracker.Remembers;                          // which dot there is to put right
-            bool seen = ItsPoints() != null && await (its          // else nobody has to read about bubbles
-                ? Stage.FollowAsync(Room)
-                : Stage.RunAsync((w, h) => Room(w, h) is var (rw, rh) ? CalibrationBubbles.Few(rw, rh) : Array.Empty<(double, double)>()));
+            (double, double)[] Five(double w, double h) => Room(w, h) is var (rw, rh) ? CalibrationBubbles.Few(rw, rh) : Array.Empty<(double, double)>();
+            // Whoever opens this right after the webcam came on: what is remembered may still be loading.
+            await Task.WhenAny(Tracker.Remembered.Settled(), Task.Delay(TimeSpan.FromMilliseconds(LoadMs), WebcamCalibrationWindow.Time));
+            if (Over) return;
+            bool its = Tracker.Remembers, seen = false;            // which dot there is to put right
+            if (ItsPoints() != null)                               // else nobody has to read about bubbles
+            {
+                double from = WebcamTracker.Seconds;
+                seen = its
+                    ? await Stage.FollowAsync((w, h) => { _heading.IsVisible = false; return Room(w, h); })   // the bubble comes by there, and eyes stay on words
+                    : await Stage.RunAsync(Five);
+                _heading.IsVisible = true;
+                if (its && !seen && !Over && points > 0 && Tracker.Remembered.Slow(from)) seen = await Stage.RunAsync(Five);
+            }
             if (Over) return;
             if (points == 0)
             {

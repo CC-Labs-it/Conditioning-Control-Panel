@@ -495,6 +495,8 @@ public sealed partial class WebcamCalibrationTests
     [InlineData("hardly seen")]       // on the first third of the bubble's way
     [InlineData("half seen")]         // looked away in the middle of it, and came back
     [InlineData("slow webcam")]
+    [InlineData("very slow webcam")]  // too slow for a floating bubble: the five come up after all
+    [InlineData("still loading")]     // opened right after the webcam came on
     [InlineData("stares")]            // at one place, while the bubble floats on
     [InlineData("somebody else")]
     public void QuickRecal_WithTheDotThatRemembers_TeachesIt_AndKeepsTheOldOffset(string how) => WithEyes((tracker, eyes) =>
@@ -516,17 +518,25 @@ public sealed partial class WebcamCalibrationTests
         double off = how == "well off" ? .15 : 0;                   // of the width
         long from = Clock.GetTimestamp();
         var win = new WebcamQuickRecalWindow();
+        if (how == "still loading")
+        {
+            var its = tracker.Remembered.Screen!;
+            tracker.Remembered.UseScreen(its with { Key = "another" });
+            tracker.Remembered.UseScreen(its);
+        }
         win.Show();
+        var heading = win.FindControl<StackPanel>("Heading")!;
         if (how == "odd size") (win.Width, win.Height) = (tracker.Calibration!.MonitorBounds!.Width, tracker.Calibration.MonitorBounds.Height);
         bool late = how == "scale comes late";
         string? last = null, first = null;
-        long read = 0;
+        long? up = null, read = null;
         var who = how == "somebody else" ? new MadeUpEyes(2) : eyes;
         bool Done()
         {
             last = win.Stage.Words ?? last;
-            if (first == null && last != null) (first, read) = (last, Clock.GetTimestamp());
-            if (read > 0 && win.Stage.Active == 0) read = -(Clock.GetTimestamp() - read);
+            if (first == null && last != null) (first, up) = (last, Clock.GetTimestamp());
+            Assert.False(win.Stage.Places.Length == 1 && win.Stage.Active == 0 && heading.IsVisible, "words where the bubble comes by");
+            if (win.Stage.Active == 0) read ??= Clock.GetTimestamp() - up;
             if (late && last != null)
             {
                 late = false;
@@ -542,18 +552,18 @@ public sealed partial class WebcamCalibrationTests
             "half seen" => ms is < 3000 or > 5000 ? bubble : -1,
             _ => bubble,
         };
-        Assert.True(Gaze(win.Stage, Done, 60000, Seen, how == "slow webcam" ? 100 : 30,
+        Assert.True(Gaze(win.Stage, Done, 60000, Seen, how == "slow webcam" ? 100 : how == "very slow webcam" ? 300 : 30,
             at => See(tracker, who, how == "stares" ? new Point(win.Bounds.Width * .4, win.Bounds.Height * .4) : new Point(at.X - off * win.Bounds.Width, at.Y), win.Bounds.Size)));
         Assert.Equal((5.0, 7.0), (tracker.Calibration!.RuntimeOffset!.Dx, tracker.Calibration.RuntimeOffset.Dy));
-        bool learned = how is "a little off" or "well off" or "other scale" or "scale comes late" or "odd size" or "a panel" or "half seen" or "slow webcam";
+        bool learned = how is "a little off" or "well off" or "other scale" or "scale comes late" or "odd size" or "a panel" or "half seen" or "slow webcam" or "very slow webcam" or "still loading";
         Assert.Equal(learned, !win.IsVisible);
-        if (learned) Assert.InRange(Known(tracker).Count - 16, how is "half seen" or "slow webcam" ? 9 : 14, 16); else Assert.Equal(16, Known(tracker).Count);
+        if (learned) Assert.InRange(Known(tracker).Count - 16, how switch { "half seen" or "slow webcam" => 9, "very slow webcam" => 5, _ => 14 }, how == "very slow webcam" ? 5 : 16); else Assert.Equal(16, Known(tracker).Count);
         if (learned)
         {
             Assert.Equal(("Follow the bubble with your eyes", "Done."), (first, last));
-            Assert.InRange(-read, 2000, 2500);                     // time to read that
+            Assert.InRange(read!.Value, 2000, 2500);                     // time to read that
             Assert.Equal(how == "other scale" ? .8 : 1, win.Stage.Points, 6);
-            Assert.InRange(Clock.GetTimestamp() - from, 11800, 13000);
+            Assert.InRange(Clock.GetTimestamp() - from, 11800, how == "very slow webcam" ? 30000 : 13000);
         }
         else
         {

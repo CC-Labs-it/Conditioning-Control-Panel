@@ -6634,7 +6634,7 @@
   "btn_devices_privacy_info": "プライバシー情報",
   "btn_devices_calibrate": "キャリブレーション",
   "btn_devices_quick_recal": "クイック補正",
-  "tooltip_devices_quick_recal": "約10秒の簡単な補正です。5つのバブルを割れるまで見つめると、視線のドットが見ている場所に戻ります。フルキャリブレーションは不要。",
+  "tooltip_devices_quick_recal": "15秒以内の簡単な補正です。バブルを目で追うと、視線のドットが見ている場所に戻ります。フルキャリブレーションは不要。",
   "label_devices_advanced": "詳細設定",
   "btn_devices_tracker_test": "トラッカーテスト",
   "btn_devices_revoke_consent": "同意を取り消す",

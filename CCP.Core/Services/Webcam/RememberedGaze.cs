@@ -218,29 +218,40 @@ namespace ConditioningControlPanel.Services.Webcam
         }
 
         /// <summary>The eyes followed a bubble on its way: that way in looks of its own, each with the places where the bubble
-        /// was when the eyes were there. Empty when they were seen on less than half of it.</summary>
+        /// was when the eyes were there. Empty when they were seen on less than half of it, or too seldom (<see cref="Slow"/>).</summary>
         /// <param name="place">Where the bubble was at a given second, in DIPs of the screen.</param>
         public IReadOnlyList<Taken> Followed(double from, double to, Func<double, (double X, double Y)> place)
         {
-            if (_screen is not { } screen) return Array.Empty<Taken>();
+            if (_screen is not { } screen || Slow(from)) return Array.Empty<Taken>();
             List<Shot> shots;
             lock (_gate) shots = _recent.Where(s => s.At >= from && s.At <= to && s.New != null).ToList();
             double late = Delay(shots, s => { var (x, y) = place(s); return (x / screen.Width * screen.WidthCm, y / screen.Height * screen.HeightCm); });
             var looks = new List<Taken>();
-            double seen = 0;
+            double seen = shots.Zip(shots.Skip(1), (a, b) => Math.Min(b.At - a.At, PieceSeconds)).Sum();   // a gap longer than that: they were away
             for (double at = from; at + PieceSeconds <= to + .001;)
             {
                 double length = PieceSeconds;
                 Taken? look;
                 while ((look = Take(at, Math.Min(to, at + length), s => place(s - late))) == null && length < LongestPiece && at + length < to) length += .1;
                 if (look == null) { at += PieceSeconds; continue; }
-                looks.Add(look);
-                seen += length;
+                // The calibrated way trails the bubble by more, so how far it was off here is no fair comparison.
+                looks.Add(new Taken(look.Look, look.Before, null));
                 at += length + .0001;                               // a frame belongs to one of them
             }
             Log.Information("[Webcam] a followed bubble: {Looks} looks, the eyes trailed it by {Late:0.00} s", looks.Count, late);
             return seen < Followable * (to - from) ? Array.Empty<Taken>() : looks;
         }
+
+        /// <summary>The webcam gives so few pictures that a followed bubble cannot be cut into looks.</summary>
+        internal bool Slow(double since)
+        {
+            double[] at;
+            lock (_gate) at = _recent.Where(s => s.At >= since).Select(s => s.At).ToArray();
+            return at.Length > 2 && Dense.Median(at.Zip(at.Skip(1), (a, b) => b - a)) > LongestPiece / (GazeLook.Frames + 1);
+        }
+
+        /// <summary>Ends when everything asked for until now is done, such as loading what is remembered for this screen.</summary>
+        internal Task Settled() => Ask(true, () => true);
 
         /// <summary>By how much the eyes trail the bubble. With the right delay the dot is off by the same all along the way,
         /// however far that is.</summary>

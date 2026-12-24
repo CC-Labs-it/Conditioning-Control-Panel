@@ -15,7 +15,7 @@
         ShowInTaskbar="False"
         WindowStartupLocation="CenterScreen">
     <Grid x:Name="Root">
-        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,40,0,0">
+        <StackPanel x:Name="Heading" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,40,0,0">
             <TextBlock Text="Quick Recalibrate" Foreground="White"
                        FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
             <TextBlock Text="ESC to cancel."

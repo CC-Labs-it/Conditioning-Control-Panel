@@ -6634,7 +6634,7 @@
   "btn_devices_privacy_info": "Datenschutz",
   "btn_devices_calibrate": "Kalibrieren",
   "btn_devices_quick_recal": "Schnellkorrektur",
-  "tooltip_devices_quick_recal": "Eine schnelle Korrektur, etwa 10 Sekunden. Schau fünf Blasen an, bis sie platzen, und der Blickpunkt kommt dorthin zurück, wo du hinschaust. Eine volle Neukalibrierung braucht es nicht.",
+  "tooltip_devices_quick_recal": "Eine schnelle Korrektur, unter 15 Sekunden. Folge der Blase mit den Augen, und der Blickpunkt kommt dorthin zurück, wo du hinschaust. Eine volle Neukalibrierung braucht es nicht.",
   "label_devices_advanced": "Erweitert",
   "btn_devices_tracker_test": "Tracker-Test",
   "btn_devices_revoke_consent": "Zustimmung zurückziehen",

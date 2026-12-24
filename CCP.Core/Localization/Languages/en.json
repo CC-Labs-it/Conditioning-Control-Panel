@@ -7195,7 +7195,7 @@
   "btn_devices_privacy_info": "Privacy info",
   "btn_devices_calibrate": "Calibrate",
   "btn_devices_quick_recal": "Quick Recal",
-  "tooltip_devices_quick_recal": "A quick correction, about 10 seconds. Look at five bubbles until they pop, and the gaze dot comes back to where you are looking. No full recalibration needed.",
+  "tooltip_devices_quick_recal": "A quick correction, under 15 seconds. Follow the bubble with your eyes, and the gaze dot comes back to where you are looking. No full recalibration needed.",
   "label_devices_advanced": "Advanced",
   "btn_devices_tracker_test": "Tracker Test",
   "btn_devices_revoke_consent": "Revoke consent",

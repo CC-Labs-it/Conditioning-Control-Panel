@@ -6634,7 +6634,7 @@
   "btn_devices_privacy_info": "Privacidad",
   "btn_devices_calibrate": "Calibrar",
   "btn_devices_quick_recal": "Recal. rápida",
-  "tooltip_devices_quick_recal": "Una corrección rápida, unos 10 segundos. Mira cinco burbujas hasta que revienten y el punto de la mirada vuelve adonde estás mirando. No hace falta recalibrar del todo.",
+  "tooltip_devices_quick_recal": "Una corrección rápida, menos de 15 segundos. Sigue la burbuja con los ojos y el punto de la mirada vuelve adonde estás mirando. No hace falta recalibrar del todo.",
   "label_devices_advanced": "Avanzado",
   "btn_devices_tracker_test": "Prueba del rastreador",
   "btn_devices_revoke_consent": "Retirar el consentimiento",

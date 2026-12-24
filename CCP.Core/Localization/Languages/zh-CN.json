@@ -7136,7 +7136,7 @@
   "btn_devices_privacy_info": "隐私说明",
   "btn_devices_calibrate": "校准",
   "btn_devices_quick_recal": "快速校正",
-  "tooltip_devices_quick_recal": "快速校正，大约 10 秒。看着五个泡泡直到它们破掉，视线点就会回到你正在看的地方。不用整套重校。",
+  "tooltip_devices_quick_recal": "快速校正，不到 15 秒。用眼睛跟着泡泡，视线点就会回到你正在看的地方。不用整套重校。",
   "label_devices_advanced": "高级",
   "btn_devices_tracker_test": "追踪测试",
   "btn_devices_revoke_consent": "撤回授权",

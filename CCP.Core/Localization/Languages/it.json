@@ -6813,7 +6813,7 @@
   "btn_devices_privacy_info": "Info privacy",
   "btn_devices_calibrate": "Calibra",
   "btn_devices_quick_recal": "Ricalibra al volo",
-  "tooltip_devices_quick_recal": "Una correzione veloce, circa 10 secondi. Guarda cinque bolle finché non scoppiano e il puntino dello sguardo torna dove stai guardando. Niente ricalibrazione completa.",
+  "tooltip_devices_quick_recal": "Una correzione veloce, meno di 15 secondi. Segui la bolla con gli occhi e il puntino dello sguardo torna dove stai guardando. Niente ricalibrazione completa.",
   "label_devices_advanced": "Avanzate",
   "btn_devices_tracker_test": "Test del tracker",
   "btn_devices_revoke_consent": "Revoca consenso",
