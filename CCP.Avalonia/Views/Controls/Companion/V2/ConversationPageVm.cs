@@ -91,8 +91,21 @@ internal sealed class ConversationPageVm : CompanionObservable
     public bool CompanionShown => Hero?.IsCompanionShown == true;
     public bool CompanionHidden => !CompanionShown;
     public string VoiceLabel => Loc.Get(Hero?.IsMuted == true ? "companion_v2_unmute" : "companion_v2_mute");
+    public string ShownTip => Loc.Get(CompanionShown ? "companion_v2_hide" : "companion_v2_show");
+    public bool VoiceOn => Hero is { IsMuted: false };
+    public IconKind VoiceIcon => VoiceOn ? IconKind.Speaker2 : IconKind.SpeakerMute;
+    public bool PoppedOut => CompanionShown && AvatarTube.AvatarTubeWindow.Live?.IsDetached == true;
+    public string ShownWord => OnOff(CompanionShown);
+    public string VoiceWord => OnOff(VoiceOn);
+    public string PoppedWord => OnOff(PoppedOut);
+    private static string OnOff(bool on) => Loc.Get(on ? "set2_chip_on" : "set2_chip_off");
+    /// <summary>The section strip's own rule: a paying account sees no tier sign on pages it owns.</summary>
+    public bool PremiumLocked => !CoreAccount.HasPremiumAccess;
+    public string StartTitle => Loc.Get(NeedsSignIn ? "comp2_signin_title" : "companion_v2_off");
+    public string ComposerHint => Loc.Get(NeedsSignIn ? "comp2_wait_signin" : NeedsStart ? "comp2_wait_off" : "companion_v2_input");
+    internal void RefreshSwitches() { foreach (var name in Derived) Raise(name); }
     public string StartLabel => Loc.Get(NeedsSignIn ? "companion_v2_signin" : "companion_v2_start");
-    public IBrush StatusColor => Brush.Parse(HasNotice || NeedsSignIn || DailyExhausted ? "#FFCD83" : NeedsStart ? "#BFAEC9" : "#F2A8D4");
+    public IBrush StatusColor => Brush.Parse(HasNotice || NeedsSignIn || DailyExhausted ? "#FFCD83" : NeedsStart ? "#BFAEC9" : "#5EE6A8");
     public string Status => Busy ? Loc.Get("companion_v2_replying") : HasNotice ? Loc.Get("companion_v2_reply_failed") : NeedsStart ? Loc.Get("companion_v2_off")
         : NeedsSignIn ? Loc.Get("companion_v2_signin_status") : DailyExhausted ? Loc.Get("companion_v2_error_limit")
         : _engine() is { IsHealthy: false, StatusLine: { Length: > 0 } line } ? line : Loc.Get("companion_v2_ready");
@@ -100,7 +113,8 @@ internal sealed class ConversationPageVm : CompanionObservable
         ? "companion_v2_privacy_endpoint" : "companion_v2_privacy_cloud");
     private static readonly string[] Derived = { nameof(NeedsStart), nameof(NeedsSignIn), nameof(ShowStart), nameof(StartLabel), nameof(Status),
         nameof(Privacy), nameof(Name), nameof(Flavor), nameof(StatusColor), nameof(PerkCost), nameof(HasPerkCost), nameof(VoiceLabel),
-        nameof(CompanionShown), nameof(CompanionHidden), nameof(Hero) };
+        nameof(CompanionShown), nameof(CompanionHidden), nameof(Hero), nameof(ShownTip), nameof(VoiceOn), nameof(VoiceIcon), nameof(PoppedOut),
+        nameof(ShownWord), nameof(VoiceWord), nameof(PoppedWord), nameof(PremiumLocked), nameof(StartTitle), nameof(ComposerHint) };
     /// <summary>WPF Refresh: an account switch drops the send in flight, the draft and the notice.</summary>
     public void Refresh()
     {

@@ -7,153 +7,251 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:snow="clr-namespace:ConditioningControlPanel.Avalonia.Views.Overlays"
              xmlns:v2="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion.V2"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Companion.V2.ConversationPage" FontFamily="Segoe UI"
              x:DataType="v2:ConversationPageVm"
-             Foreground="#FFF8FF" FontSize="14" MinHeight="560">
+             Foreground="{DynamicResource TextLightBrush}" FontSize="15" MinHeight="560">
+  <!-- 24 December 2026: the companion and its doors on the left, the chat in its own panel on the right.
+       Colours come from the mod's brushes. CompInk is the readable ink on the mod's accent (code-behind). -->
+  <UserControl.Resources><SolidColorBrush x:Key="CompInk" Color="#1B0A18"/></UserControl.Resources>
   <UserControl.Styles>
     <Style Selector="Button">
-      <Setter Property="Foreground" Value="#FFF8FF"/><Setter Property="Background" Value="#2B2138"/>
-      <Setter Property="Padding" Value="13,8"/><Setter Property="Margin" Value="0,0,8,6"/>
-      <Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#685077"/>
-      <Setter Property="CornerRadius" Value="8"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/><Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+      <Setter Property="Padding" Value="16,9"/><Setter Property="Margin" Value="0,0,8,6"/>
+      <Setter Property="BorderThickness" Value="1.5"/><Setter Property="BorderBrush" Value="{DynamicResource PanelAccentHoverBrush}"/>
+      <Setter Property="CornerRadius" Value="12"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
-    <!-- WPF's template keeps its own Background/Foreground on hover and when disabled (opacity 0.45);
-         Fluent's states swap in grey brushes, so each state re-binds the button's own. -->
+    <!-- Fluent's states swap in grey brushes, so each state re-binds the button's own. -->
     <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{TemplateBinding Background}"/><Setter Property="Foreground" Value="{TemplateBinding Foreground}"/><Setter Property="BorderBrush" Value="#F68BC8"/>
+      <Setter Property="Background" Value="{TemplateBinding Background}"/><Setter Property="Foreground" Value="{TemplateBinding Foreground}"/><Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
     </Style>
-    <Style Selector="Button:focus-visible /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BorderBrush" Value="#F5A3D3"/></Style>
-    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#B52A7C"/></Style>
+    <Style Selector="Button:focus-visible /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BorderBrush" Value="{DynamicResource TextLightBrush}"/></Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{TemplateBinding Background}"/><Setter Property="Foreground" Value="{TemplateBinding Foreground}"/><Setter Property="Opacity" Value="0.8"/></Style>
     <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{TemplateBinding Background}"/><Setter Property="Foreground" Value="{TemplateBinding Foreground}"/><Setter Property="BorderBrush" Value="{TemplateBinding BorderBrush}"/>
     </Style>
     <Style Selector="Button:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
-    <!-- WPF's template has no press shrink (ConversationPage.xaml:16-26); Fluent scales a pressed button to 0.98. -->
     <Style Selector="Button:pressed"><Setter Property="RenderTransform" Value="{x:Null}"/></Style>
-    <Style Selector="TextBox#Composer:pointerover /template/ Border#PART_BorderElement"><Setter Property="Background" Value="#231B30"/></Style>
-    <Style Selector="TextBox#Composer:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="#231B30"/><Setter Property="BorderBrush" Value="#F5A3D3"/></Style>
+    <Style Selector="TextBox#Composer:pointerover /template/ Border#PART_BorderElement"><Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/></Style>
+    <Style Selector="TextBox#Composer:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/></Style>
     <Style Selector="Button.primary">
-      <Setter Property="Background"><LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%"><GradientStop Color="#C82D86" Offset="0"/><GradientStop Color="#8E43BC" Offset="1"/></LinearGradientBrush></Setter>
-      <Setter Property="BorderBrush" Value="#F087C6"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Background" Value="{DynamicResource PinkBrush}"/><Setter Property="Foreground" Value="{DynamicResource CompInk}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/><Setter Property="FontWeight" Value="Bold"/>
     </Style>
-    <Style Selector="Button.quiet"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="#D5BFDF"/></Style>
-  </UserControl.Styles>
-  <Border CornerRadius="20" Padding="24,20" BorderBrush="#4C355C" BorderThickness="1">
-    <Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%"><GradientStop Color="#201329" Offset="0"/><GradientStop Color="#140F1C" Offset="0.5"/></LinearGradientBrush></Border.Background>
-    <Grid RowDefinitions="Auto,*,Auto">
-      <Border BorderBrush="#49304F" BorderThickness="0,0,0,1" Padding="0,0,0,16" Margin="0,0,0,16">
-        <Grid ColumnDefinitions="84,*,Auto">
-          <Border Width="66" Height="80" CornerRadius="18" Margin="0,0,18,0" BorderBrush="#62406B" BorderThickness="1" ClipToBounds="True">
-            <Border.Background><RadialGradientBrush><GradientStop Color="#53365F" Offset="0"/><GradientStop Color="#211429" Offset="1"/></RadialGradientBrush></Border.Background>
-            <Grid>
-              <fx:AmbientFxCanvas x:Name="StageDust" IsHitTestVisible="False"/>
-              <Image Source="{Binding Hero.Portrait}" Height="68" Stretch="Uniform" IsHitTestVisible="False"/>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BorderBrush" Value="{DynamicResource TextLightBrush}"/></Style>
+    <Style Selector="Button.quiet"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/></Style>
+    <Style Selector="Border.panel">
+      <Setter Property="CornerRadius" Value="18"/><Setter Property="BorderThickness" Value="1.5"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelAccentHoverBrush}"/><Setter Property="Background" Value="{DynamicResource PanelBgTransparentBrush}"/>
+    </Style>
+
+    <!-- The sign button: a row (sign, name, line, tier sign) or, with the class "tall", a square one. -->
+    <Style Selector="v2|SignButton">
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusAdorner" Value="{x:Null}"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="snow:SnowEdges.Room" Value="7"/>
+      <Setter Property="Template">
+        <ControlTemplate TargetType="v2:SignButton">
+          <Panel>
+            <Border x:Name="Plate" CornerRadius="14" Background="{DynamicResource SurfaceBgBrush}"/>
+            <Border x:Name="Wash" CornerRadius="14" Background="{TemplateBinding Hue}" Opacity="0.05"/>
+            <Border x:Name="Rim" CornerRadius="14" BorderThickness="1.5" BorderBrush="{TemplateBinding Hue}" Opacity="0.35"/>
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="9,8,12,8">
+              <Panel Width="44" Height="44" VerticalAlignment="Center">
+                <Border CornerRadius="12" Background="{DynamicResource DarkerBgBrush}"/>
+                <Border CornerRadius="12" Background="{TemplateBinding Hue}" Opacity="0.14"/>
+                <Border CornerRadius="12" BorderThickness="2" BorderBrush="{TemplateBinding Hue}"/>
+                <fx:IconGlyph Kind="{TemplateBinding Kind}" Brand="{TemplateBinding Brand}" Size="25" Foreground="{TemplateBinding Hue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Panel>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
+                <TextBlock Text="{TemplateBinding Label}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" Foreground="{DynamicResource TextLightBrush}"/>
+                <TextBlock x:Name="LineText" Text="{TemplateBinding Line}" FontSize="13" TextWrapping="Wrap" Margin="0,1,0,0" IsVisible="False" Foreground="{DynamicResource TextSecondaryBrush}"/>
+              </StackPanel>
+              <Border x:Name="Tier" Grid.Column="2" Width="52" Height="24" CornerRadius="7" Margin="8,0,0,0" IsVisible="False" VerticalAlignment="Center" Background="{DynamicResource DarkerBgBrush}">
+                <fx:TierBadge Tier="1" MaxWidthOverride="50" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
             </Grid>
-          </Border>
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,18,0">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="{Binding Name}" FontSize="25" FontWeight="SemiBold" Margin="0,0,16,0"/>
-              <TextBlock x:Name="StatusText" Text="{Binding Status}" Foreground="{Binding StatusColor}" FontSize="12" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="v2|SignButton.tall">
+      <Setter Property="Template">
+        <ControlTemplate TargetType="v2:SignButton">
+          <Panel>
+            <Border x:Name="Plate" CornerRadius="14" Background="{DynamicResource SurfaceBgBrush}"/>
+            <Border x:Name="Wash" CornerRadius="14" Background="{TemplateBinding Hue}" Opacity="0.05"/>
+            <Border x:Name="Rim" CornerRadius="14" BorderThickness="1.5" BorderBrush="{TemplateBinding Hue}" Opacity="0.35"/>
+            <StackPanel Margin="6,11,6,10" VerticalAlignment="Center">
+              <Panel x:Name="Coin" Width="46" Height="46" HorizontalAlignment="Center">
+                <Border CornerRadius="13" Background="{DynamicResource DarkerBgBrush}"/>
+                <Border CornerRadius="13" Background="{TemplateBinding Hue}" Opacity="0.16"/>
+                <Border CornerRadius="13" BorderThickness="2" BorderBrush="{TemplateBinding Hue}"/>
+                <fx:IconGlyph Kind="{TemplateBinding Kind}" Size="27" Foreground="{TemplateBinding Hue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Panel>
+              <TextBlock x:Name="LabelText" Text="{TemplateBinding Label}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0" Foreground="{DynamicResource TextLightBrush}"/>
+              <TextBlock x:Name="LineText" Text="{TemplateBinding Line}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" Margin="0,2,0,0" IsVisible="False" Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
-            <TextBlock Text="{Binding Flavor}" Foreground="#D7C9E2" FontSize="13" TextTrimming="CharacterEllipsis" Margin="0,5,0,0"/>
-            <TextBlock Text="{Binding PerkCost}" IsVisible="{Binding HasPerkCost}" Foreground="#FF9999" FontSize="12" FontWeight="SemiBold"/>
-          </StackPanel>
-          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button Classes="primary" Command="{Binding Hero.ToggleShownCommand}" IsVisible="{Binding CompanionHidden}" Margin="0,0,8,0"><TextBlock Text="{loc:Str companion_v2_show}"/></Button>
-            <Button Classes="quiet" Command="{Binding Hero.DetachCommand}" Margin="0,0,4,0"><TextBlock Text="{loc:Str companion_v2_popout}"/></Button>
-            <Button Classes="quiet" Command="{Binding Hero.ToggleMuteCommand}" Margin="0,0,4,0"><TextBlock Text="{Binding VoiceLabel}"/></Button>
-            <Button Classes="quiet" Command="{Binding Hero.ToggleShownCommand}" IsVisible="{Binding CompanionShown}" Margin="0,0,8,0"><TextBlock Text="{loc:Str companion_v2_hide}"/></Button>
-            <Button x:Name="SettingsButton" Padding="12,9" Margin="0" Tag="who" Click="Sheet_Click" ToolTip.Tip="{loc:Str companion_v2_who}" AutomationProperties.Name="{loc:Str tab_settings}">
-              <StackPanel Orientation="Horizontal"><fx:IconGlyph Kind="Settings" Size="19" Foreground="#F5A3D3" Margin="0,0,8,0"/><TextBlock Text="{loc:Str tab_settings}" VerticalAlignment="Center"/></StackPanel>
-            </Button>
-          </StackPanel>
-        </Grid>
-      </Border>
-      <Grid Grid.Row="1" MinHeight="220">
-        <StackPanel IsVisible="{Binding HasNoTurns}" MaxWidth="640" VerticalAlignment="Center" Margin="20,30">
-          <TextBlock Text="{loc:Str companion_v2_intro}" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"/>
-          <TextBlock Text="{loc:Str companion_v2_hello}" Foreground="#CBB5D8" Margin="0,12,0,24" TextWrapping="Wrap" TextAlignment="Center"/>
-          <WrapPanel HorizontalAlignment="Center">
-            <Button Classes="primary" Click="Starter_Click"><TextBlock Text="{loc:Str companion_v2_chat}"/></Button>
-            <Button Click="Starter_Click"><TextBlock Text="{loc:Str companion_v2_pick}"/></Button>
-            <Button Classes="quiet" Click="Starter_Click"><TextBlock Text="{loc:Str companion_v2_capabilities}"/></Button>
-          </WrapPanel>
-        </StackPanel>
-        <!-- WPF ConversationPage.xaml:82: the transcript fills the star row (the tab host is a Grid, not a scroller). -->
-        <ScrollViewer x:Name="Transcript" IsVisible="{Binding HasTurns}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <ItemsControl x:Name="Messages" ItemsSource="{Binding Turns}" MaxWidth="920">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="v2:ConversationLine">
-                <Border CornerRadius="6" Padding="18,14" BorderThickness="3,0,0,0" Classes="line" Classes.user="{Binding IsUser}">
-                  <Border.Styles>
-                    <Style Selector="Border.line"><Setter Property="BorderBrush" Value="#F27BBF"/><Setter Property="Background" Value="#231B30"/><Setter Property="Margin" Value="0,0,44,16"/></Style>
-                    <Style Selector="Border.line.user"><Setter Property="BorderBrush" Value="#C5A4EE"/><Setter Property="Background" Value="#342344"/><Setter Property="Margin" Value="72,0,6,16"/></Style>
-                  </Border.Styles>
-                  <StackPanel>
-                    <DockPanel Margin="0,0,0,6">
-                      <Button DockPanel.Dock="Right" Classes="quiet" Tag="{Binding Text}" Click="Copy_Click" FontSize="11" Padding="7,3" Margin="0"><TextBlock Text="{loc:Str companion_v2_copy}"/></Button>
-                      <TextBlock Text="{Binding Time}" FontSize="11" DockPanel.Dock="Right" Foreground="#BBA7C9" Margin="8,0"/>
-                      <TextBlock Text="{Binding Speaker}" FontSize="12" FontWeight="SemiBold" Foreground="#F5A3D3"/>
-                    </DockPanel>
-                    <SelectableTextBlock Text="{Binding Text}" Foreground="#FFF8FF" TextWrapping="Wrap" FontSize="17" SelectionBrush="#965198"/>
-                    <Button Classes="primary" Click="Link_Click" Margin="0,12,8,0" HorizontalAlignment="Left" IsVisible="{Binding HasLink}" ToolTip.Tip="{Binding LinkTitle}" AutomationProperties.Name="{Binding LinkTitle}">
-                      <StackPanel Orientation="Horizontal"><fx:IconGlyph Kind="Play" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding LinkTitle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520"/></StackPanel>
-                    </Button>
-                    <ItemsControl ItemsSource="{Binding Actions}">
-                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate><DataTemplate x:DataType="v2:ConversationAction">
-                        <Button Classes="primary" Click="Activity_Click" Margin="0,12,8,0"><TextBlock Text="{Binding Label}"/></Button>
-                      </DataTemplate></ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <ItemsControl ItemsSource="{Binding AskChoices}" IsVisible="{Binding HasAsk}">
-                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate><DataTemplate x:DataType="v2:ConversationAskChoice">
-                        <Button Click="AskChoice_Click" IsEnabled="{Binding Enabled}" Margin="0,12,8,0" FontWeight="SemiBold"
-                                Background="{Binding Background}" BorderBrush="{Binding BorderColor}" Foreground="{Binding Foreground}"><StackPanel Orientation="Horizontal"><fx:IconGlyph Kind="Checkmark" IsVisible="{Binding Chosen}" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Label}"/></StackPanel></Button>
-                      </DataTemplate></ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
-      </Grid>
-      <StackPanel Grid.Row="2" Margin="0,14,0,0" MaxWidth="920">
-        <Border Background="#2C1F3B" BorderBrush="#664270" BorderThickness="1" Padding="16" CornerRadius="12" Margin="0,0,0,12" IsVisible="{Binding ShowStart}">
-          <StackPanel>
-            <WrapPanel>
-              <Button x:Name="StartButton" Classes="primary" Click="Start_Click"><TextBlock Text="{Binding StartLabel}"/></Button>
-              <Button Classes="quiet" Tag="connection" Click="Sheet_Click"><TextBlock Text="{loc:Str companion_v2_local}"/></Button>
-            </WrapPanel>
-            <TextBlock Text="{Binding Privacy}" TextWrapping="Wrap" Margin="0,5,0,0" Foreground="#D7C9E2" FontSize="12"/>
-          </StackPanel>
-        </Border>
-        <Border Background="#40311F" CornerRadius="9" Padding="10" Margin="0,0,0,10" IsVisible="{Binding HasNotice}">
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Click="Send_Click" IsVisible="{Binding CanRetry}" Margin="10,0,0,0"><TextBlock Text="{loc:Str companion_v2_retry}"/></Button>
-            <TextBlock x:Name="NoticeText" Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
-          </DockPanel>
-        </Border>
-        <Grid ColumnDefinitions="*,Auto">
-          <Grid>
-            <TextBox x:Name="Composer" Text="{Binding Draft}" IsReadOnly="{Binding Busy}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="50" MaxHeight="130"
-                     Background="#231B30" Foreground="#FFF8FF" CaretBrush="#FFF8FF" BorderBrush="#765689" Padding="12" FontSize="17"
-                     AutomationProperties.Name="{loc:Str companion_v2_input}"/>
-            <TextBlock Text="{loc:Str companion_v2_input}" IsVisible="{Binding DraftEmpty}" Foreground="#BDAACA" Margin="13,11,13,0" VerticalAlignment="Top" IsHitTestVisible="False"/>
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="v2|SignButton:line /template/ TextBlock#LineText"><Setter Property="IsVisible" Value="True"/></Style>
+    <Style Selector="v2|SignButton:locked /template/ Border#Tier"><Setter Property="IsVisible" Value="True"/></Style>
+    <!-- On and off at a glance: a lit rim, wash and sign, or a dim one. -->
+    <Style Selector="v2|SignButton.switch /template/ Panel#Coin"><Setter Property="Opacity" Value="0.4"/></Style>
+    <Style Selector="v2|SignButton.switch /template/ TextBlock#LabelText"><Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/></Style>
+    <Style Selector="v2|SignButton.switch /template/ Border#Rim"><Setter Property="Opacity" Value="0.18"/></Style>
+    <Style Selector="v2|SignButton:lit /template/ Panel#Coin"><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="v2|SignButton:lit /template/ TextBlock#LabelText"><Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/></Style>
+    <Style Selector="v2|SignButton:lit /template/ TextBlock#LineText"><Setter Property="Foreground" Value="{TemplateBinding Hue}"/></Style>
+    <Style Selector="v2|SignButton:lit /template/ Border#Rim"><Setter Property="Opacity" Value="1"/><Setter Property="BorderThickness" Value="2.5"/></Style>
+    <Style Selector="v2|SignButton:lit /template/ Border#Wash"><Setter Property="Opacity" Value="0.2"/></Style>
+    <Style Selector="v2|SignButton.starter /template/ TextBlock#LabelText"><Setter Property="FontSize" Value="17"/></Style>
+    <Style Selector="v2|SignButton:pointerover /template/ Border#Rim"><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="v2|SignButton:pointerover /template/ Border#Wash"><Setter Property="Opacity" Value="0.14"/></Style>
+    <Style Selector="v2|SignButton:pressed /template/ Border#Wash"><Setter Property="Opacity" Value="0.28"/></Style>
+    <Style Selector="v2|SignButton:focus-visible /template/ Border#Rim"><Setter Property="Opacity" Value="1"/><Setter Property="BorderThickness" Value="2.5"/><Setter Property="BorderBrush" Value="{DynamicResource TextLightBrush}"/></Style>
+  </UserControl.Styles>
+
+  <Grid x:Name="Halves" ColumnDefinitions="340,*">
+    <!-- LEFT: the companion, its three switches and the doors to its settings. -->
+    <Border Classes="panel" ClipToBounds="True" Margin="0,0,14,0">
+      <ScrollViewer x:Name="SideScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="14">
+          <Grid Height="236">
+            <Ellipse Width="270" Height="236" Fill="{DynamicResource PinkBrush}" Opacity="0.5" IsHitTestVisible="False">
+              <Ellipse.OpacityMask><RadialGradientBrush><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#59FFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/></RadialGradientBrush></Ellipse.OpacityMask>
+            </Ellipse>
+            <fx:AmbientFxCanvas x:Name="StageDust" IsHitTestVisible="False"/>
+            <Image x:Name="Portrait" Source="{Binding Hero.Portrait}" Height="228" Stretch="Uniform" IsHitTestVisible="False" RenderOptions.BitmapInterpolationMode="HighQuality"/>
           </Grid>
-          <StackPanel Grid.Column="1" Margin="10,0,0,0">
-            <Button x:Name="SendButton" Classes="primary" Click="Send_Click" IsEnabled="{Binding CanSend}" MinWidth="76" MinHeight="50" Margin="0"><TextBlock Text="{loc:Str companion_v2_send}"/></Button>
-            <Button Click="Stop_Click" IsVisible="{Binding Busy}" Margin="0,4,0,0"><TextBlock Text="{loc:Str companion_v2_stop}"/></Button>
+          <TextBlock Text="{Binding Name}" FontFamily="Fredoka, Segoe UI" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"/>
+          <TextBlock Text="{Binding Flavor}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="15" TextWrapping="Wrap" TextAlignment="Center" Margin="0,2,0,0"/>
+          <TextBlock Text="{Binding PerkCost}" IsVisible="{Binding HasPerkCost}" Foreground="{DynamicResource IconDangerBrush}" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" Margin="0,4,0,0"/>
+          <Grid ColumnDefinitions="Auto,Auto" HorizontalAlignment="Center" Margin="0,8,0,0">
+            <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" VerticalAlignment="Center" Margin="0,1,8,0"/>
+            <TextBlock x:Name="StatusText" Grid.Column="1" MaxWidth="260" Text="{Binding Status}" Foreground="{Binding StatusColor}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+          </Grid>
+          <UniformGrid Columns="3" Margin="-4,14,-4,0">
+            <v2:SignButton x:Name="ShownSwitch" Classes="tall switch" Margin="4,0" Kind="Person" Hue="{DynamicResource PinkBrush}" Label="{loc:Str comp2_on_screen}" Line="{Binding ShownWord}" Lit="{Binding CompanionShown}" Command="{Binding Hero.ToggleShownCommand}" ToolTip.Tip="{Binding ShownTip}"/>
+            <v2:SignButton x:Name="VoiceSwitch" Classes="tall switch" Margin="4,0" Kind="{Binding VoiceIcon}" Hue="{DynamicResource PinkBrush}" Label="{loc:Str comp2_voice}" Line="{Binding VoiceWord}" Lit="{Binding VoiceOn}" Command="{Binding Hero.ToggleMuteCommand}" ToolTip.Tip="{Binding VoiceLabel}"/>
+            <v2:SignButton x:Name="PopOutSwitch" Classes="tall switch" Margin="4,0" Kind="Open" Hue="{DynamicResource PinkBrush}" Label="{loc:Str companion_v2_popout}" Line="{Binding PoppedWord}" Lit="{Binding PoppedOut}" Command="{Binding Hero.DetachCommand}" Click="PopOut_Click"/>
+          </UniformGrid>
+          <TextBlock Text="{loc:Str comp2_doors}" FontFamily="Fredoka, Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PinkBrush}" Margin="2,20,0,8"/>
+          <StackPanel x:Name="Doors" Spacing="8">
+            <v2:SignButton x:Name="SettingsButton" Tag="who" Click="Sheet_Click" Kind="Emoji" Hue="#FF7FD0" Label="{loc:Str nav_tab_personality}" Line="{loc:Str comp2_door_personality}"/>
+            <v2:SignButton Tag="permissions" Click="Sheet_Click" Kind="Shield" Hue="#5FB4FF" Label="{loc:Str nav_tab_permissions}" Line="{loc:Str comp2_door_permissions}"/>
+            <v2:SignButton Tag="companionlinks" Click="Sheet_Click" Kind="Link" Hue="#5EE6A8" Label="{loc:Str nav_tab_companionlinks}" Line="{loc:Str comp2_door_links}"/>
+            <v2:SignButton Tag="companionai" Click="Sheet_Click" Kind="Bot" Hue="#DD8BFF" Label="{loc:Str label_ai_badge}" Line="{loc:Str comp2_door_ai}"/>
+            <v2:SignButton Tag="bambitakeover" Click="Sheet_Click" Brand="Spiral" Hue="#B794FF" Label="{loc:Str tab_takeover}" Line="{loc:Str comp2_door_takeover}" Locked="{Binding PremiumLocked}"/>
+            <v2:SignButton Tag="shelistening" Click="Sheet_Click" Kind="Mic" Hue="#FFC531" Label="{loc:Str tab_shelistening}" Line="{loc:Str comp2_door_listening}" Locked="{Binding PremiumLocked}"/>
+            <v2:SignButton Tag="awareness" Click="Sheet_Click" Kind="Lightbulb" Hue="#5FF2FF" Label="{loc:Str tab_awareness}" Line="{loc:Str comp2_door_awareness}" Locked="{Binding PremiumLocked}"/>
           </StackPanel>
-        </Grid>
-        <DockPanel Margin="0,8,0,0">
-          <Button x:Name="NewButton" Classes="quiet" Click="New_Click" ToolTip.Tip="{loc:Str companion_v2_history_note}" DockPanel.Dock="Right" Padding="7,3" FontSize="11" Margin="8,0,0,0" IsEnabled="{Binding CanCompose}"><TextBlock Text="{loc:Str companion_v2_new}"/></Button>
-          <TextBlock Text="{loc:Str companion_v2_keyboard}" Foreground="#BDAACA" FontSize="11" VerticalAlignment="Center"/>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <!-- RIGHT: the chat. -->
+    <Border Grid.Column="1" Classes="panel" Padding="20,16">
+      <Grid x:Name="Chat" RowDefinitions="Auto,*,Auto">
+        <DockPanel Margin="0,0,0,12">
+          <Button x:Name="NewButton" DockPanel.Dock="Right" Click="New_Click" ToolTip.Tip="{loc:Str companion_v2_history_note}" Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="{Binding HasTurns}" IsEnabled="{Binding CanCompose}"><TextBlock Text="{loc:Str companion_v2_new}"/></Button>
+          <fx:IconGlyph Kind="Chat" Size="28" Foreground="{DynamicResource PinkBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <TextBlock Theme="{StaticResource Type.PageTitle}" Text="{loc:Str nav_tab_chat}" VerticalAlignment="Center"/>
         </DockPanel>
-      </StackPanel>
-    </Grid>
-  </Border>
+        <Grid Grid.Row="1" MinHeight="150">
+          <ScrollViewer IsVisible="{Binding HasNoTurns}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel MaxWidth="760" VerticalAlignment="Center" Margin="4,8">
+              <TextBlock Text="{loc:Str companion_v2_intro}" FontFamily="Fredoka, Segoe UI" FontSize="26" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"/>
+              <TextBlock Text="{loc:Str companion_v2_hello}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="16" Margin="0,8,0,18" TextWrapping="Wrap" TextAlignment="Center"/>
+              <UniformGrid x:Name="Starters" Columns="3" Margin="-5,0">
+                <v2:SignButton Classes="tall starter" Margin="5" Click="Starter_Click" Kind="Chat" Hue="{DynamicResource PinkBrush}" Label="{loc:Str companion_v2_chat}"/>
+                <v2:SignButton Classes="tall starter" Margin="5" Click="Starter_Click" Kind="Sparkle" Hue="#FFC531" Label="{loc:Str companion_v2_pick}"/>
+                <v2:SignButton Classes="tall starter" Margin="5" Click="Starter_Click" Kind="QuestionCircle" Hue="#5FF2FF" Label="{loc:Str companion_v2_capabilities}"/>
+              </UniformGrid>
+            </StackPanel>
+          </ScrollViewer>
+          <!-- WPF ConversationPage.xaml:82: the transcript fills the star row (the tab host is a Grid, not a scroller). -->
+          <ScrollViewer x:Name="Transcript" IsVisible="{Binding HasTurns}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="Messages" ItemsSource="{Binding Turns}" MaxWidth="980">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="v2:ConversationLine">
+                  <Border CornerRadius="16" Padding="18,12" BorderThickness="1.5" Classes="line" Classes.user="{Binding IsUser}">
+                    <Border.Styles>
+                      <Style Selector="Border.line"><Setter Property="BorderBrush" Value="{DynamicResource PanelAccentHoverBrush}"/><Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/><Setter Property="Margin" Value="0,0,44,16"/></Style>
+                      <Style Selector="Border.line.user"><Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/><Setter Property="Background" Value="{DynamicResource AccentTintedBgBrush}"/><Setter Property="Margin" Value="72,0,6,16"/></Style>
+                    </Border.Styles>
+                    <StackPanel>
+                      <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Classes="quiet" Tag="{Binding Text}" Click="Copy_Click" FontSize="12" Padding="9,4" Margin="0"><TextBlock Text="{loc:Str companion_v2_copy}"/></Button>
+                        <TextBlock Text="{Binding Time}" FontSize="12" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" Margin="8,0"/>
+                        <TextBlock Text="{Binding Speaker}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"/>
+                      </DockPanel>
+                      <SelectableTextBlock Text="{Binding Text}" Foreground="{DynamicResource TextLightBrush}" TextWrapping="Wrap" FontSize="18" SelectionBrush="{DynamicResource SelectionPinkBrush}"/>
+                      <Button Classes="primary" Click="Link_Click" Margin="0,12,8,0" HorizontalAlignment="Left" IsVisible="{Binding HasLink}" ToolTip.Tip="{Binding LinkTitle}" AutomationProperties.Name="{Binding LinkTitle}">
+                        <StackPanel Orientation="Horizontal"><fx:IconGlyph Kind="Play" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding LinkTitle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520"/></StackPanel>
+                      </Button>
+                      <ItemsControl ItemsSource="{Binding Actions}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate><DataTemplate x:DataType="v2:ConversationAction">
+                          <Button Classes="primary" Click="Activity_Click" Margin="0,12,8,0"><TextBlock Text="{Binding Label}"/></Button>
+                        </DataTemplate></ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <ItemsControl ItemsSource="{Binding AskChoices}" IsVisible="{Binding HasAsk}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate><DataTemplate x:DataType="v2:ConversationAskChoice">
+                          <Button Click="AskChoice_Click" IsEnabled="{Binding Enabled}" Margin="0,12,8,0" FontWeight="SemiBold"
+                                  Background="{Binding Background}" BorderBrush="{Binding BorderColor}" Foreground="{Binding Foreground}"><StackPanel Orientation="Horizontal"><fx:IconGlyph Kind="Checkmark" IsVisible="{Binding Chosen}" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Label}"/></StackPanel></Button>
+                        </DataTemplate></ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+        <StackPanel Grid.Row="2" Margin="0,12,0,0">
+          <Panel Margin="0,0,0,12" IsVisible="{Binding ShowStart}">
+            <Border CornerRadius="16" Background="{DynamicResource DarkerBgBrush}"/>
+            <Border CornerRadius="16" Background="{DynamicResource PinkBrush}" Opacity="0.12"/>
+            <Border CornerRadius="16" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="2" Padding="18,14">
+              <StackPanel>
+                <TextBlock Text="{Binding StartTitle}" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Privacy}" TextWrapping="Wrap" Margin="0,4,0,12" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="15"/>
+                <WrapPanel>
+                  <Button x:Name="StartButton" Classes="primary" Click="Start_Click" FontSize="17" Padding="24,11" Margin="0,0,12,4"><TextBlock Text="{Binding StartLabel}"/></Button>
+                  <Button Tag="connection" Click="Sheet_Click" FontSize="16" Padding="18,11" Margin="0,0,0,4"><TextBlock Text="{loc:Str companion_v2_local}"/></Button>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+          </Panel>
+          <Border Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource IconWarnBrush}" BorderThickness="1.5" CornerRadius="12" Padding="14,10" Margin="0,0,0,12" IsVisible="{Binding HasNotice}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Click="Send_Click" IsVisible="{Binding CanRetry}" Margin="12,0,0,0"><TextBlock Text="{loc:Str companion_v2_retry}"/></Button>
+              <TextBlock x:Name="NoticeText" Text="{Binding Notice}" FontSize="15" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+          </Border>
+          <Grid ColumnDefinitions="*,Auto">
+            <Grid>
+              <TextBox x:Name="Composer" Text="{Binding Draft}" IsReadOnly="{Binding Busy}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="140"
+                       Background="{DynamicResource DarkerBgBrush}" Foreground="{DynamicResource TextLightBrush}" CaretBrush="{DynamicResource TextLightBrush}" BorderBrush="{DynamicResource PanelAccentHoverBrush}"
+                       BorderThickness="2" CornerRadius="14" Padding="15,14" FontSize="18" AutomationProperties.Name="{loc:Str companion_v2_input}"/>
+              <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding DraftEmpty}" Margin="17,15,17,0" VerticalAlignment="Top" IsHitTestVisible="False">
+                <fx:IconGlyph Kind="LockClosed" Size="19" IsVisible="{Binding ShowStart}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,3,9,0" VerticalAlignment="Top"/>
+                <TextBlock Grid.Column="1" Text="{Binding ComposerHint}" FontSize="18" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextMutedBrush}"/>
+              </Grid>
+            </Grid>
+            <StackPanel Grid.Column="1" Margin="12,0,0,0" IsVisible="{Binding !ShowStart}">
+              <Button x:Name="SendButton" Classes="primary" Click="Send_Click" IsEnabled="{Binding CanSend}" MinWidth="96" MinHeight="56" FontSize="17" Margin="0"><TextBlock Text="{loc:Str companion_v2_send}"/></Button>
+              <Button Click="Stop_Click" IsVisible="{Binding Busy}" Margin="0,6,0,0"><TextBlock Text="{loc:Str companion_v2_stop}"/></Button>
+            </StackPanel>
+          </Grid>
+          <TextBlock Text="{loc:Str companion_v2_keyboard}" IsVisible="{Binding !ShowStart}" Foreground="{DynamicResource TextMutedBrush}" FontSize="13" TextWrapping="Wrap" Margin="4,8,0,0"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
 </UserControl>
