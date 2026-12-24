@@ -116,6 +116,8 @@ internal sealed class StreetStage : Panel
         if (_target != null)
         {
             if (_preview is { PageWideEnough: true }) preview = Seen(Box(_preview, _preview.RasterBand));
+            // A roomy page scrolls its options inside the host, beside a preview that stands still.
+            if (_target.FindAncestorOfType<ScrollViewer>() is { } own && own != _host) view = Box(own, new Rect(own.Bounds.Size));
             if (_target is not EffectPreview) row = Seen(Box(_row, new Rect(_row!.Bounds.Size)))?.Inflate(new Thickness(6 * _k, 3 * _k));
         }
         var place = Matrix.CreateScale(_k, to.M22) * Matrix.CreateTranslation(to.Transform(new Point(158, -90)));

@@ -9,7 +9,7 @@
     <StackPanel Margin="0,2,0,2" AutomationProperties.AutomationId="V2GetRow">
         <TextBlock x:Name="TxtBlurb" TextWrapping="Wrap" FontSize="12" Opacity="0.85"
                    Foreground="{DynamicResource TextLightBrush}"/>
-        <Grid Margin="0,6,0,0" ColumnDefinitions="*,Auto,Auto">
+        <Grid Classes="optionline" Margin="0,6,0,0" ColumnDefinitions="*,Auto,Auto">
             <TextBlock Grid.Column="0" x:Name="TxtStatus" TextWrapping="Wrap" FontSize="11.5"
                        VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.82"
                        Foreground="{DynamicResource TextLightBrush}"

@@ -154,6 +154,7 @@ public sealed class SuperBox : Border
         _v2Toggle.Click += (_, _) => OnToggleClicked();
         var toggleText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { _v2ToggleLabel, _v2ToggleLine } };
         Grid.SetColumn(_v2Toggle, 1);
+        _v2Row.Classes.Add("optionline");   // Theme/RoomyRows.axaml puts the switch beside its words on a roomy page
         _v2Row.Children.Add(toggleText);
         _v2Row.Children.Add(_v2Toggle);
 
