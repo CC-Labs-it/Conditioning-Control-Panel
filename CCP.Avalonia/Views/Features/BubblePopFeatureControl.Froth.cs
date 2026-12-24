@@ -9,7 +9,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features;
 /// merge, pop reach, cursor push. Clamps in Core <see cref="FrothOptions"/>.</summary>
 public partial class BubblePopFeatureControl
 {
-    private readonly SuperOptionRows _frothRows = new(SuperEffect.InnerBloom, "FrothRows");
+    private readonly SuperOptionRows _frothRows = new(SuperEffect.InnerBloom, "FrothRows") { Cells = true };
 
     private void InitFrothRows()
     {

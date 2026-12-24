@@ -48,7 +48,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 Children =
                 {
                     _fogTwoTone,
-                    global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Steam(),
+                    global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Steam(cells: true),
                 },
             };
 
@@ -60,8 +60,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             BtnChooseColor.Click += BtnChooseColor_Click;
             BtnResetColor.Click += BtnResetColor_Click;
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/Pink_filter.png", HeroArt, SideArtPlate); // 7.4.5: the side card shows the live preview; the art is parked
-
             LoadFromSettings();
         }
 
@@ -71,7 +69,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += RebindToCurrentSettings;
             // The swatch falls through to the mod's filter colour when the user has no custom hex, and the
             // rack hosts this page for good, so a mod switch repaints it and the Two-tone "too close" line
-            // (WPF PinkFilterFeatureControl.xaml.cs:35, :57-60). The plates follow through ModArt.
+            // (WPF PinkFilterFeatureControl.xaml.cs:35, :57-60).
             CoreMods.ModChanged += OnModChanged;
             RebindToCurrentSettings();
         }

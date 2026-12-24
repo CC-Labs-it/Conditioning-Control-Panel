@@ -38,7 +38,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         public BouncingTextFeatureControl()
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
-            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Scrawl();   // the gold box's own rows (WPF SuperRows)
+            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Scrawl(cells: true);   // the gold box's own rows (WPF SuperRows)
 
             // WPF FontPickerHelper.cs:246-249 + 283-287 (ApplySelectedFamily): the CLOSED picker shows the chosen
             // name in its own face. Scoped to the text so sibling icons keep their inherited font (as Subliminal).
@@ -66,9 +66,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             ChkSecondText.IsCheckedChanged += ChkSecondText_Changed;
             ChkAlwaysOnTop.IsCheckedChanged += ChkAlwaysOnTop_Changed;
             BtnEditPhrases.Click += BtnEditPhrases_Click;
-
-            // WPF ApplyFeatureArt: the hero strip and side plate, repainted on a mod switch.
-            Helpers.ModArt.BindFeaturePlates(this, "features/bouncing_text.png", HeroArt, null);   // WPF 7.4.5: the side card hosts the Live Preview, its art is parked
 
             LoadFromSettings();
         }

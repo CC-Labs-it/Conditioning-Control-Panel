@@ -1,20 +1,15 @@
 <!-- PORTED from ConditioningControlPanel/Features/LockCardFeatureControl.xaml (7.4.5, Readable Rows).
-     Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
-     directly. Deviations, all forced by real WPF/Avalonia differences:
+     Order, every x:Name and every loc key are preserved; the layout is the roomy page of 2026-12-24, as
+     FlashFeatureControl.axaml. Deviations, all forced by real WPF/Avalonia differences:
 
        Style="{StaticResource X}"        -> Theme="{StaticResource X}"
        ToolTip="..."                     -> ToolTip.Tip="..."
        helpers:EmojiTextBlock            -> TextBlock
        Content="{loc:Str btn_x}"         -> a TextBlock child (Avalonia parses "_" as an access key)
-       ImageBrush x:Name HeroArtBrush/SideArtBrush -> named plate Borders HeroArt/SideArt painted by
-                                            ModArt.BindFeaturePlates (features/Phrase_Lock.png, mod override first)
        feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
-       feat:AdaptiveSideArt.CollapseBelow-> sideart:AdaptiveSideArt (Helpers/AdaptiveSideArt.cs), same threshold as WPF
-       LinearGradientBrush "0,1"/"0,0"   -> "0%,100%"/"0%,0%"
-       <Slider> (unstyled)               -> Theme="{StaticResource PinkSlider}" (the WPF theme applies
-                                            PinkSlider implicitly to every Slider: Resources/Theme/MainWindow.xaml:341)
+       feat:AdaptiveSideArt.CollapseBelow -> rows:RoomyPage, same 700 threshold as WPF
        Checked/Unchecked/Click/...       -> wired in the constructor -->
-<UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
@@ -25,67 +20,30 @@
              rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.LockCardFeatureControl">
 
-    <Grid Grid.IsSharedSizeScope="True">
-        <StackPanel>
-            <!-- HERO. The enable checkbox lives in the pill on the right and the description is
-                 the subtitle. -->
-            <Border Height="72" CornerRadius="16" Margin="0,0,0,10"
-                    Background="{DynamicResource SurfaceBgBrush}"
-                    BorderBrush="{StaticResource SectionHueStudioBorderBrush}" BorderThickness="2">
-                <Grid ClipToBounds="True">
-                    <Border x:Name="HeroArt" Width="240" HorizontalAlignment="Right" CornerRadius="0,16,16,0">
-                        <Border.OpacityMask>
-                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-                                <GradientStop Color="#00000000" Offset="0"/>
-                                <GradientStop Color="#E6000000" Offset="0.55"/>
-                            </LinearGradientBrush>
-                        </Border.OpacityMask>
-                    </Border>
+    <!-- Roomy page (owner 2026-12-24), the same look as Flash Images: Controls/Rows/RowColumns.cs + Theme/RoomyRows.axaml.
+         The root stays a Panel: MainWindow.SessionFeatureLock.cs inserts the session-lock banner at index 0. -->
+    <rows:RoomyPage Grid.IsSharedSizeScope="True">
 
-                    <StackPanel VerticalAlignment="Center" Margin="16,0,0,0">
-                        <fx:IconLabel Key="label_lock_card" TextElement.FontSize="17" TextElement.FontWeight="Bold" TextElement.Foreground="{StaticResource TextLightBrush}"/>
-                        <TextBlock Text="{loc:Str tooltip_show_lock_cards_that_require_typing_to_dismis}"
-                                   FontSize="11.5" Foreground="{StaticResource TextMutedBrush}"
-                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
-                    </StackPanel>
+        <!-- One big on and off button: dimmed and still while off, lit with the feature's scene while on. -->
+        <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="lockcard" sessionLock:SessionLock.Owned="True"
+                            Content="{loc:Str label_lock_card}" ToolTip.Tip="{loc:Str tooltip_show_lock_cards_that_require_typing_to_dismis}"/>
 
-                    <Border HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"
-                            CornerRadius="9999" Padding="12,6"
-                            Background="#8C131320" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{loc:Str btn_enable}" FontSize="11.5" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <CheckBox x:Name="ChkEnable" sessionLock:SessionLock.Owned="True"
-                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-            </Border>
-
-            <Grid sideart:AdaptiveSideArt.CollapseBelow="700">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*" MaxWidth="780"/>
-                    <ColumnDefinition Width="2*"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0">
+        <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <rows:RoomyRows>
+                <StackPanel>
                     <!-- ONE dense controls card: two dials, then the two switches. -->
                     <Border Theme="{StaticResource SettingCardStyle}">
                         <Grid>
                             <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
                             <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
                                     Background="{StaticResource SectionHueStudioBrush}"/>
-                            <StackPanel Margin="16,8,16,8">
+                            <StackPanel Margin="14,6,12,8">
                                 <feat:OptionSection Key="lockcard.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
+                                <rows:RowColumns>
                                 <!-- Per hour -->
-                                <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_lock_card_frequency_1_10_per_hour}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_per_hour}" Emblem="Often">
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_lock_card_frequency_1_10_per_hour}">
+                                    <rows:RowLabel Text="{loc:Str setting_per_hour}" Emblem="Often">
                                         <rows:RowLabel.Value>
                                             <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
                                                 <Binding Path="Value" ElementName="SliderFreq"/>
@@ -93,127 +51,90 @@
                                             </MultiBinding>
                                         </rows:RowLabel.Value>
                                     </rows:RowLabel>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderFreq" feat:OptionSection.Setting="LockCardFrequency" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="2"
-                                            VerticalAlignment="Center" Margin="10,0"/>
-                                    <rows:RowValue Grid.Column="2" x:Name="TxtFreq" Text="2" Unit="{loc:Str row_unit_an_hour}"/>
-                                </Grid>
+                                    <Slider x:Name="SliderFreq" feat:OptionSection.Setting="LockCardFrequency" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="2"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtFreq" Text="2" Unit="{loc:Str row_unit_an_hour}"/>
+                                </rows:RowCell>
 
                                 <!-- Repeats -->
-                                <Grid x:Name="RowRepeats" Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_number_of_times_to_type_the_phrase_1_10}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_repeats}" Emblem="Card"/>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderRepeats" feat:OptionSection.Setting="LockCardRepeats" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="3"
-                                            VerticalAlignment="Center" Margin="10,0"/>
-                                    <rows:RowValue Grid.Column="2" x:Name="TxtRepeats" Text="3x"/>
-                                </Grid>
+                                <rows:RowCell x:Name="RowRepeats" Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_number_of_times_to_type_the_phrase_1_10}">
+                                    <rows:RowLabel Text="{loc:Str setting_repeats}" Emblem="Card"/>
+                                    <Slider x:Name="SliderRepeats" feat:OptionSection.Setting="LockCardRepeats" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="3"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtRepeats" Text="3x"/>
+                                </rows:RowCell>
 
                                 <!-- Repeat shape (WPF :113-195): "Match by length" derives the count, so it
                                      hides Repeats and the random switch; each switch reveals its own dials. -->
-                                <Grid x:Name="RowRandomRepeats" Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_lock_card_random_repeats}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lock_card_random_repeats}" Emblem="Random"
+                                <rows:RowCell x:Name="RowRandomRepeats" Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_lock_card_random_repeats}">
+                                    <rows:RowLabel Text="{loc:Str setting_lock_card_random_repeats}" Emblem="Random"
                                                    IsOn="{Binding #ChkRandomRepeats.IsChecked}"/>
-                                    <CheckBox Grid.Column="1" x:Name="ChkRandomRepeats" sessionLock:SessionLock.Owned="True"
+                                    <CheckBox x:Name="ChkRandomRepeats" sessionLock:SessionLock.Owned="True"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                                </Grid>
-                                <Grid x:Name="RowRepeatsMin" Theme="{StaticResource OptionRow}" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_lock_card_fewest_repeats}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lock_card_fewest_repeats}" Emblem="Card"/>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderRepeatsMin" feat:OptionSection.Setting="LockCardRepeatsMin" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="1"
-                                            VerticalAlignment="Center" Margin="10,0"/>
-                                    <rows:RowValue Grid.Column="2" x:Name="TxtRepeatsMin" Text="1x"/>
-                                </Grid>
-                                <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_lock_card_match_by_length}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lock_card_match_by_length}" Emblem="Words"
+                                </rows:RowCell>
+                                <rows:RowCell x:Name="RowRepeatsMin" Theme="{StaticResource OptionRow}" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_lock_card_fewest_repeats}">
+                                    <rows:RowLabel Text="{loc:Str setting_lock_card_fewest_repeats}" Emblem="Card"/>
+                                    <Slider x:Name="SliderRepeatsMin" feat:OptionSection.Setting="LockCardRepeatsMin" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="1"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtRepeatsMin" Text="1x"/>
+                                </rows:RowCell>
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_lock_card_match_by_length}">
+                                    <rows:RowLabel Text="{loc:Str setting_lock_card_match_by_length}" Emblem="Words"
                                                    IsOn="{Binding #ChkTargetLength.IsChecked}"/>
-                                    <CheckBox Grid.Column="1" x:Name="ChkTargetLength" sessionLock:SessionLock.Owned="True"
+                                    <CheckBox x:Name="ChkTargetLength" sessionLock:SessionLock.Owned="True"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                                </Grid>
-                                <Grid x:Name="RowTargetLength" Theme="{StaticResource OptionRow}" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_lock_card_target_characters}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lock_card_target_characters}" Emblem="Words"/>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderTargetLength" feat:OptionSection.Setting="LockCardTargetLength" sessionLock:SessionLock.Owned="True" Minimum="20" Maximum="600" Value="120" TickFrequency="10" IsSnapToTickEnabled="True"
-                                            VerticalAlignment="Center" Margin="10,0"/>
-                                    <rows:RowValue Grid.Column="2" x:Name="TxtTargetLength" Text="120"/>
-                                </Grid>
-                                <Grid x:Name="RowTargetVariance" Theme="{StaticResource OptionRow}" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_lock_card_length_variance}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lock_card_length_variance}" Emblem="Random"/>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderTargetVariance" feat:OptionSection.Setting="LockCardTargetLengthVariance" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="200" Value="20" TickFrequency="5" IsSnapToTickEnabled="True"
-                                            VerticalAlignment="Center" Margin="10,0"/>
-                                    <rows:RowValue Grid.Column="2" x:Name="TxtTargetVariance" Text="&#177;20"/>
-                                </Grid>
-
+                                </rows:RowCell>
+                                <rows:RowCell x:Name="RowTargetLength" Theme="{StaticResource OptionRow}" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_lock_card_target_characters}">
+                                    <rows:RowLabel Text="{loc:Str setting_lock_card_target_characters}" Emblem="Words"/>
+                                    <Slider x:Name="SliderTargetLength" feat:OptionSection.Setting="LockCardTargetLength" sessionLock:SessionLock.Owned="True" Minimum="20" Maximum="600" Value="120" TickFrequency="10" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtTargetLength" Text="120"/>
+                                </rows:RowCell>
+                                <rows:RowCell x:Name="RowTargetVariance" Theme="{StaticResource OptionRow}" IsVisible="False" ToolTip.Tip="{loc:Str tooltip_lock_card_length_variance}">
+                                    <rows:RowLabel Text="{loc:Str setting_lock_card_length_variance}" Emblem="Random"/>
+                                    <Slider x:Name="SliderTargetVariance" feat:OptionSection.Setting="LockCardTargetLengthVariance" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="200" Value="20" TickFrequency="5" IsSnapToTickEnabled="True"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtTargetVariance" Text="&#177;20"/>
+                                </rows:RowCell>
+                                </rows:RowColumns>
                                 </feat:OptionSection>
 
                                 <feat:OptionSection Key="lockcard.rules" Title="{loc:Str studio_section_rules}" Theme="Interaction">
+                                <rows:RowColumns>
                                 <!-- Strict lock -->
-                                <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:StrBare tooltip_cannot_escape_must_complete_typing}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_strict_lock}" Emblem="Lock"
+                                <rows:RowCell Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:StrBare tooltip_cannot_escape_must_complete_typing}">
+                                    <rows:RowLabel Text="{loc:Str setting_strict_lock}" Emblem="Lock"
                                                    IsOn="{Binding #ChkStrict.IsChecked}"/>
-                                    <CheckBox Grid.Column="1" x:Name="ChkStrict"
+                                    <CheckBox x:Name="ChkStrict"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                                </Grid>
+                                </rows:RowCell>
 
                                 <!-- Solve by voice. TxtVoiceHint stays VISIBLE, not a ToolTip: code-behind
                                      repaints it with the mic / speech-model status. -->
-                                <Grid Theme="{StaticResource OptionRow}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lockcard_solve_by_voice}" Emblem="Mic"
+                                <StackPanel>
+                                <rows:RowCell Theme="{StaticResource OptionRow}">
+                                    <rows:RowLabel Text="{loc:Str setting_lockcard_solve_by_voice}" Emblem="Mic"
                                                    IsOn="{Binding #ChkVoiceMode.IsChecked}"/>
-                                    <CheckBox Grid.Column="1" x:Name="ChkVoiceMode"
+                                    <CheckBox x:Name="ChkVoiceMode"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                                </Grid>
+                                </rows:RowCell>
                                 <TextBlock x:Name="TxtVoiceHint"
                                            Text="{loc:Str lockcard_voice_hint_off}"
-                                           Foreground="{StaticResource TextMutedBrush}" FontSize="10.5" FontStyle="Italic"
-                                           TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                           Foreground="{StaticResource TextMutedBrush}" FontSize="11" FontStyle="Italic"
+                                           TextWrapping="Wrap" Margin="44,-2,0,4"/>
+                                </StackPanel>
 
                                 <!-- Power-user rows, folded (house rule: progressive disclosure; WPF :230). -->
-                                <sessionLock:MoreFold x:Name="FoldMore">
+                                <sessionLock:MoreFold x:Name="FoldMore" rows:RowColumns.Wide="True">
                                     <!-- Reset on typo (ccp-bugs #1163): a mistake wipes the line. -->
-                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_lockcard_reset_on_typo}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lockcard_reset_on_typo}" Emblem="Lock"
+                                    <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_lockcard_reset_on_typo}">
+                                        <rows:RowLabel Text="{loc:Str setting_lockcard_reset_on_typo}" Emblem="Lock"
                                                        IsOn="{Binding #ChkResetOnTypo.IsChecked}"/>
-                                        <CheckBox Grid.Column="1" x:Name="ChkResetOnTypo"
+                                        <CheckBox x:Name="ChkResetOnTypo"
                                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                                    </Grid>
+                                    </rows:RowCell>
                                 </sessionLock:MoreFold>
-
+                                </rows:RowColumns>
                                 </feat:OptionSection>
                             </StackPanel>
                         </Grid>
@@ -241,21 +162,18 @@
                         </Button>
                     </Grid>
                 </StackPanel>
+            </rows:RoomyRows>
+        </ScrollViewer>
 
-                <!-- SIDE ART -> LIVE PREVIEW (WPF 7.4.5, owner 2026-11-24): the card is a framed slice of a desktop
-                     where the effect plays with fake content (Controls/Preview/EffectPreview.cs). The mod art is still
-                     painted (ModArt), but into the plate parked in Tag, so nothing shows behind the preview; the card
-                     keeps its name, size and its AdaptiveSideArt collapse. -->
-                <Border Grid.Column="1" x:Name="SideArt" Margin="10,0,0,0" CornerRadius="14"
-                        BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                        Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
-                    <Border.Tag>
-                        <Border x:Name="SideArtPlate"/>
-                    </Border.Tag>
-                    <pv:EffectPreview Scene="lockcard"/>
-                </Border>
-            </Grid>
+        <!-- LIVE PREVIEW (WPF 7.4.5, owner 2026-11-24): a small whole desktop where the effect plays with fake content.
+             It stands still while the options scroll. Gone under 700, as before. -->
+        <rows:RoomyPreview rows:RoomyPage.Place="Preview">
+            <Border x:Name="SideArt" CornerRadius="14"
+                    BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
+                    Background="#06050D">
+                <pv:EffectPreview Scene="lockcard" WholeDesktop="True"/>
+            </Border>
+        </rows:RoomyPreview>
 
-        </StackPanel>
-    </Grid>
+    </rows:RoomyPage>
 </UserControl>
