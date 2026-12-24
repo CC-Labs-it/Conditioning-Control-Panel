@@ -126,7 +126,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>The tab a section returns to (its remembered tab, else its default). WPF :97.</summary>
         internal static string NavLastTabFor(string section) =>
-            NavStripTable.LastTabFor(CoreSettings.Current.NavLastTabBySection, section)
+            // The companion's doors stand on its own page, so its row always opens there.
+            section == NavSections.Companion ? NavSections.DefaultTab(section)!
+            : NavStripTable.LastTabFor(CoreSettings.Current.NavLastTabBySection, section)
             ?? NavSections.DefaultTab(section) ?? "settings";
 
         /// <summary>Sync the strip, breadcrumb and last-tab memory to the tab on screen. WPF :102.</summary>
