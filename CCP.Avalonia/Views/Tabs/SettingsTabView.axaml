@@ -530,14 +530,15 @@
     <!-- VELVET MOSAIC DASHBOARD - 4x4 hybrid wall (col 1)             -->
     <!--                                                              -->
     <!--   Flash      | Video/BubbleCount | Subliminals | BouncingText -->
-    <!--   Just Drop  | [ LOGO 2x2                    ] | Spiral/Pink  -->
-    <!--   ? BOX      | [                              ] | Wipe/Drain  -->
+    <!--   ? BOX      | [ LOGO 2x2                    ] | Spiral/Pink  -->
+    <!--   Sessions   | [                              ] | Wipe/Drain  -->
     <!--   VAULT (2w) |                   | Bubble Pop  | Lock Card    -->
     <!--                                                              -->
     <!-- * The three DIAGONAL tiles carry two features each. GESTURE:  -->
     <!--   left-click on a half opens that half's Studio module,       -->
     <!--   right-click toggles it - the same grammar as the rail chips.-->
     <!-- * ? BOX = the daily free feature (DailyFreeService).          -->
+    <!-- * Sessions = a door to Presets and sessions, never a switch.  -->
     <!-- * VAULT = the Exclusives/Velvet Vault storefront, double-wide.-->
     <!-- ============================================================ -->
     <!-- WPF SettingsTabView.xaml:555-558 (commits 25e75c1d3d, dd3fea759e): the outer section grid
@@ -591,7 +592,7 @@
            no on/off), no DimWhenInactive, no price tag. The click is ShowTab("deeper") and
            nothing else - navigate, never launch (WPF MainWindow.Presets.cs:1121). -->
       <!-- Declutter wave 2 (2026-11-15): collapsed, not deleted (the Deeper editor is a launcher
-           Tools door now); the daily gift plate below spans its slot. -->
+           Tools door now); the daily gift plate below has its slot. -->
       <features:FeatureCard Grid.Row="1" Grid.Column="0" x:Name="CardDeeperEditor" DashboardDepth="True" IsVisible="False"
                             Title="{loc:Str dash_deeper_editor_title}"
                             Icon="/Resources/features/deeper_editor.png">
@@ -812,7 +813,7 @@
       <features:SplitFeatureCard Grid.Row="1" Grid.Column="3" x:Name="ComboSpiralPink" IconB="/Resources/features/Pink_filter.png" IconA="/Resources/features/spiral_overlay.png"
                                  TitleA="Spiral Overlay" TitleB="Pink Filter" DashboardDepth="True" HelpSectionIdA="SpiralOverlay" HelpSectionIdB="PinkFilter" SuperA="Vortex" SuperB="Creep"/>
 
-      <!-- Row 3: the ? box + the immersion pair -->
+      <!-- Row 2, far left: the ? box -->
       <!-- The ? BOX: today's premium feature, free for the day (DailyFreeService). The title is
            painted by RefreshMysteryTile() and is ALWAYS the offer ("FREE TODAY"), never the
            day's feature - naming it on this face would spend the reveal before the plate ever
@@ -821,7 +822,7 @@
            visibility mid-turn, so a handler on a face would see leaves the pointer never made),
            and the host stays untransformed: the flip lives on the inner MysteryPlate that both
            faces share, so an edge-on plate cannot manufacture a leave under a still pointer. -->
-      <Grid Grid.Row="1" Grid.RowSpan="2" Grid.Column="0" x:Name="MysteryFlipHost" Background="Transparent">
+      <Grid Grid.Row="1" Grid.Column="0" x:Name="MysteryFlipHost" Background="Transparent">
        <Grid x:Name="MysteryPlate" RenderTransformOrigin="50%,50%">
         <Grid.RenderTransform>
           <TransformGroup>
@@ -839,28 +840,29 @@
              plate, not two sizes of plate. -->
         <Border x:Name="MysteryRevealFace"
                 IsVisible="False" Margin="6" CornerRadius="12" ClipToBounds="True"
-                Background="{DynamicResource ElevatedSurfaceBrush}"
+                Background="#0B0A1C"
                 BorderBrush="#FFD54A" BorderThickness="1.5"
                 Cursor="Hand">
           <Grid>
             <Border CornerRadius="11" RenderOptions.BitmapInterpolationMode="HighQuality">
               <Border.Background>
-                <!-- Uniform: the plate is two rows tall since the declutter strip-out, and a
-                     filled picture lost its sides there. Show it whole. -->
+                <!-- Uniform: the wide pictures carry their name, and a filled one loses its sides.
+                     The plate is as dark as the pictures, so the space above and below reads as part of them. -->
                 <ImageBrush Stretch="Uniform"/>
               </Border.Background>
             </Border>
             <Border CornerRadius="0,0,11,11" VerticalAlignment="Bottom" IsHitTestVisible="False">
               <Border.Background>
                 <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                  <GradientStop Color="Transparent" Offset="0"/>
-                  <GradientStop Color="#B3000000" Offset="1"/>
+                  <GradientStop Color="#0005040E" Offset="0"/>
+                  <GradientStop Color="#C005040E" Offset="0.4"/>
+                  <GradientStop Color="#F005040E" Offset="1"/>
                 </LinearGradientBrush>
               </Border.Background>
               <StackPanel Margin="8,20,8,8">
                 <TextBlock Text="{loc:Str mosaic_daily_gift}"
                            HorizontalAlignment="Center" TextAlignment="Center"
-                           Foreground="#FFD54A" FontSize="9" FontWeight="Bold"/>
+                           Foreground="#FFD54A" FontSize="10" FontWeight="Bold"/>
                 <TextBlock x:Name="MysteryRevealName"
                            Text="Feature"
                            HorizontalAlignment="Center" TextAlignment="Center"
@@ -872,8 +874,8 @@
             <!-- The gift's price, re-stamped. On the REVEAL face only: this is the side that
                  names today's feature, so it is the side that can say what the feature normally
                  costs and that today it does not. Painted by RefreshMysteryTile; collapsed for
-                 premium accounts, who own the whole pool. -->
-            <fx:TierBadge x:Name="MysteryRevealBadge"
+                 premium accounts, who own the whole pool. Capped, so the stamp leaves the picture's face free. -->
+            <fx:TierBadge x:Name="MysteryRevealBadge" MaxWidthOverride="70"
                           HorizontalAlignment="Right" VerticalAlignment="Top"
                           Margin="0,-4,-4,0" ZIndex="9"/>
           </Grid>
@@ -916,6 +918,12 @@
         <TextBlock Text="{loc:Str mosaic_new_today}"
                    Foreground="#3A2A00" FontSize="10" FontWeight="Black"/>
       </Border>
+
+      <!-- Row 3: the Presets and sessions door + the immersion pair -->
+      <!-- A DOOR (owner, 2026-12-24): the click is ShowTab("presets"). Nothing to switch, so no
+           ToggleRequested handler and no DimWhenInactive, like the Vault. The picture shows only while the neon signs are off. -->
+      <features:FeatureCard Grid.Row="2" Grid.Column="0" x:Name="CardSessions" DashboardDepth="True" Icon="/Resources/features/deeper_editor.png"
+                            Title="Presets and sessions" ToolTip.Tip="{loc:Str tooltip_presets_sessions}"/>
       <features:SplitFeatureCard Grid.Row="2" Grid.Column="3" x:Name="ComboMindDrain" IconB="/Resources/features/brain_drain.png" IconA="/Resources/features/Mind_Wipers.png"
                                  TitleA="Mind Wipe" TitleB="Brain Drain" DashboardDepth="True" HelpSectionIdA="MindWipe" HelpSectionIdB="BrainDrain" SuperB="Undertow"/>
 
@@ -1041,8 +1049,9 @@
           <!-- The bezel's LIP (WPF SettingsTabView.xaml:1228): a raised strip behind the header row. -->
           <Border x:Name="BrowserLip" Grid.Row="0" Margin="-4,-4,-4,1" CornerRadius="9" BorderThickness="1" IsHitTestVisible="False"
                   BorderBrush="{DynamicResource DepthRaisedBevel}" Background="{DynamicResource DepthRaisedSheen}"/>
-          <!-- Browser header: site, page controls, fold, status and pop-out. -->
-          <Grid Grid.Row="0" Margin="0,0,0,4">
+          <!-- Browser header: site, page controls, fold, status and pop-out. While the card is folded only the
+               label, its "?" and the fold pill stay (SettingsTabView.BrowserHeader.cs). -->
+          <Grid x:Name="BrowserHeader" Grid.Row="0" Margin="0,0,0,4">
             <!-- WPF SettingsTabView.xaml:1231-1244: label, site toggle, reload + zoom (their own Auto column,
                  #1694), the fold arrow's star column (MinWidth 136 = its MinWidth + margins), pop out, webcam,
                  mute and a flexible status column so localized status cannot displace the buttons (#1935). -->
@@ -1064,7 +1073,7 @@
               <Button x:Name="HelpBtnBrowser" Theme="{StaticResource HelpButtonStyle}" Tag="Browser"/>
             </StackPanel>
             <!-- Site Toggle - inline -->
-            <Border Grid.Column="1" Background="{DynamicResource PanelAccentBrush}" CornerRadius="10" Padding="1" Margin="10,0,0,0" VerticalAlignment="Center"
+            <Border x:Name="BrowserSites" Grid.Column="1" Background="{DynamicResource PanelAccentBrush}" CornerRadius="10" Padding="1" Margin="10,0,0,0" VerticalAlignment="Center"
                     BorderBrush="{DynamicResource DepthPressedBevel}" BorderThickness="1">
               <StackPanel Orientation="Horizontal">
                 <!-- #867: Click, not Checked. A RadioButton raises Checked only when it CHANGES,
@@ -1082,7 +1091,7 @@
             <!-- Reload / Home button - sits just right of the site toggle. Reloads the current
                  site's homepage; gives a way out of a stuck/blank page, since re-clicking an
                  already-selected site radio won't reload. -->
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <StackPanel x:Name="BrowserPageTools" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="BtnReloadBrowser"
                     Theme="{StaticResource BrowserPillButton}"
                     HorizontalAlignment="Left" VerticalAlignment="Center"
@@ -1135,14 +1144,15 @@
             </Button>
             </Panel>
             </Panel>
-            <!-- Status indicator -->
-            <TextBlock Grid.Column="7" x:Name="TxtBrowserStatus" TextTrimming="CharacterEllipsis"
+            <!-- Status indicator and badge: one slot, so the fold can hide both and each keeps its own rule. -->
+            <Panel x:Name="BrowserStatusSlot" Grid.Column="7">
+            <TextBlock x:Name="TxtBrowserStatus" TextTrimming="CharacterEllipsis"
                        IsVisible="{Binding !#DeeperBrowserBadge.IsVisible}" Text="{loc:Str label_loading}"
                        Foreground="{DynamicResource PinkBrush}" FontSize="10"
                        VerticalAlignment="Center" Margin="0,0,8,0"/>
             <!-- Deeper auto-bind badge (Phase 9). Shows when an enhancement is active for the
                  current page. -->
-            <Border Grid.Column="7" x:Name="DeeperBrowserBadge" ClipToBounds="True" IsVisible="False"
+            <Border x:Name="DeeperBrowserBadge" ClipToBounds="True" IsVisible="False"
                     Background="{DynamicResource DeeperAccentTransparent20Brush}"
                     BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1"
                     CornerRadius="3" Padding="6,1" Margin="0,0,8,0"
@@ -1152,6 +1162,7 @@
                             TextElement.Foreground="{DynamicResource DeeperAccentBrush}"
                             TextElement.FontSize="9" TextElement.FontWeight="SemiBold"/>
             </Border>
+            </Panel>
             <!-- Webcam Tracking toggle - inline, between pop-out and mute.
                  Off: "📷 Webcam"  On: "📷 Webcam On" (label updated in code-behind from
                  OnTrackingStateChanged). Click runs the consent → calibrate → start flow if

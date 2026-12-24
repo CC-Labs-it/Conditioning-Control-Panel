@@ -113,6 +113,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void BeginRemixMediaWatch()
         {
             _remixMediaId = null;
+            NoteBrowserAudible(false);   // the next report says otherwise
             _frameMedia.Clear(); _topMediaActive = _topMediaInterrupting = false;
             InterruptionAudioTick = 0;
             var hasEngine = BrowserWebHost.HasEngine;
@@ -164,6 +165,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 }
                 Views.Windows.LockCardWindow.NoteWebVideo(interrupting);
                 InterruptingBrowserMedia = interrupting;
+                NoteBrowserAudible(interrupting);
                 if (active) RemixBrowserMediaBusy = true;
                 System.Threading.Interlocked.Exchange(ref RemixMediaTick, System.Diagnostics.Stopwatch.GetTimestamp());
                 if (!active) RemixBrowserMediaBusy = false;
@@ -203,7 +205,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var claim = Views.Windows.LockCardWindow.WebVideoClaimGeneration;
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (!BrowserWebHost.IsAttachedToVisualTree()) { Views.Windows.LockCardWindow.EndWebVideo(claim); _remixMediaId = null; _remixWatchActive = false; RemixBrowserMediaBusy = InterruptingBrowserMedia = false; }
+                    if (!BrowserWebHost.IsAttachedToVisualTree()) { Views.Windows.LockCardWindow.EndWebVideo(claim); _remixMediaId = null; _remixWatchActive = false; RemixBrowserMediaBusy = InterruptingBrowserMedia = false; NoteBrowserAudible(false); }
                 });
             };
             BrowserWebHost.NavigationFinished += (url, success) =>
@@ -267,6 +269,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             var s = CoreSettings.Current;
             s.BrowserVideoMuted = !s.BrowserVideoMuted;
+            _browserMuteHeld = _browserFolded;   // on a folded card the same button must undo it
             ApplyBrowserMute();
             CoreSettings.Save();
             SyncBrowserMuteIcon();
@@ -281,8 +284,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         /// <summary>WPF SyncBrowserMuteIcon: the header glyph matches the saved preference.</summary>
-        internal void SyncBrowserMuteIcon() =>
+        internal void SyncBrowserMuteIcon()
+        {
             TxtBrowserMute.Kind = CoreSettings.Current.BrowserVideoMuted ? IconKind.SpeakerMute : IconKind.Speaker2;
+            SyncBrowserHeader();
+        }
 
         // ------------------------------------------------------------------ webcam
 
@@ -330,6 +336,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             bool on = Platform.WebcamTracker.Instance.IsRunning;
             TxtWebcamTracking.Key = on ? "btn_browser_webcam_tracking_on" : "btn_browser_webcam_tracking_off";
             BtnWebcamTracking.Bind(ToolTip.TipProperty, LocBinding(on ? "tooltip_browser_webcam_tracking_on" : "tooltip_browser_webcam_tracking_off"));
+            SyncBrowserHeader();
         }
 
         // ------------------------------------------------------------------ BambiCloud override
@@ -463,6 +470,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 popped ? "btn_focus" : "btn_pop_out").ProvideValue(null!));
             BtnPopOutBrowser.Bind(ToolTip.TipProperty, LocBinding(popped
                 ? "tooltip_browser_is_popped_out_click_to_focus" : "tooltip_pop_out_browser_to_resizable_window"));
+            SyncBrowserHeader();
             SyncBrowserPrompt();
         }
 

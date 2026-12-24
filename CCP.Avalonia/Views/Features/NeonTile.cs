@@ -23,6 +23,7 @@ internal sealed partial class NeonTile : Panel
     private readonly Layer _light, _tubes;
     private readonly BeatLoop _beat;
     private readonly int _half;
+    private readonly bool _street;   // a sign borrowed from the tutorial street, with that street's own motion
     private double _seconds, _opening;
     internal string Key { get; }
     internal bool IsHoverPlaying => _beat.IsTicking;
@@ -31,6 +32,7 @@ internal sealed partial class NeonTile : Panel
     {
         Key = key;
         _half = half;
+        _street = DashboardDesign(key) == null;
         IsHitTestVisible = false;
         Children.Add(_light = new Layer(DrawLight) { ClipToBounds = true });
         Children.Add(_tubes = new Layer(DrawTubes));
@@ -57,6 +59,7 @@ internal sealed partial class NeonTile : Panel
             ("CardBouncingText", 0) => "bounce",
             ("CardSubliminal", 0) => "sub",
             ("CardLockCard", 0) => "lock",
+            ("CardSessions", 0) => "session",
             ("ComboVideoBubble", 1) => "video",
             ("ComboVideoBubble", -1) => "count",
             ("ComboSpiralPink", 1) => "spiral",
@@ -94,6 +97,9 @@ internal sealed partial class NeonTile : Panel
         }
     }
 
+    /// <summary>How far a street sign's parts move under the pointer: wider than on the street, to match its neighbours.</summary>
+    private const double StreetHover = 2;
+
     internal void RenderAt(double seconds)
     {
         _seconds = seconds;
@@ -114,6 +120,7 @@ internal sealed partial class NeonTile : Panel
     {
         double w = Bounds.Width, h = Bounds.Height;
         double x = w * .5, y = h * .445, scale = Math.Min(w * .86 / 120, h * .695 / 100);
+        if (_street) { y = h * .385; scale *= .93; }   // the door's name takes two lines
         if (_half != 0)
         {
             double grow = Math.Max(0, _opening), shrink = Math.Max(0, -_opening);
@@ -135,6 +142,11 @@ internal sealed partial class NeonTile : Panel
     {
         var (x,y,scale) = LayoutSign();
         if (scale<=0) return;
+        if (_street)
+        {
+            DrawStreet(dc, Key, x, y, 120 * scale, 1, _seconds, _seconds > 0 ? StreetHover : 0);
+            return;
+        }
         using var fit = dc.PushTransform(Matrix.CreateScale(scale, scale) *
             Matrix.CreateTranslation(x - 60 * scale, y - 50 * scale));
         foreach (var piece in Sign(Key))
