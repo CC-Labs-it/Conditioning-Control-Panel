@@ -109,6 +109,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Closed += (_, _) => { _navLabelsClosed = true; ClearNavLabelBindings(); };
                 CoreMods.ModChanged += OnModChangedDoorArt;
                 Closed += (_, _) => CoreMods.ModChanged -= OnModChangedDoorArt;
+                global::ConditioningControlPanel.Services.UI.NeonIcons.Changed += OnNeonIconsDoorArt;
+                Closed += (_, _) => global::ConditioningControlPanel.Services.UI.NeonIcons.Changed -= OnNeonIconsDoorArt;
                 _navRailReady = true;
                 RefreshSectionRail(CurrentTab);
             }
@@ -122,43 +124,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ApplyModToNavRailLabels();
         });
 
+        private void OnNeonIconsDoorArt() => Dispatcher.UIThread.Post(() => { if (!_navLabelsClosed) ApplyDoorArt(); });
+
         /// <summary>Decode cap for a medallion: 64px native art in a 40px icon, 2x headroom (WPF :816).</summary>
         private const int NavDoorArtDecodeWidth = 128;
 
         /// <summary>How far a sign stays inside the medallion, clear of the coin's ring.</summary>
         private const double NavSignInset = 5;
 
-        /// <summary>Every door wears its neon sign (owner, 2026-12-24). The paths nav/door_*.png stay the mod
-        /// compatibility surface: a mod someone made that ships one keeps its own picture on that door. Built-in mods
-        /// use the signs, whatever their packs carry. Runs again on a mod switch.</summary>
+        /// <summary>The doors wear neon signs or the pictures, by the one switch Home and Studio follow (NeonIcons; owner,
+        /// 2026-12-24: mods keep the look they had, neon is an extra). The paths nav/door_*.png are the mod compatibility
+        /// surface: the mod's own picture first, then its built-in twin, then ours. Runs again on a mod switch.</summary>
         internal void ApplyDoorArt()
         {
             try
             {
+                bool neon = global::ConditioningControlPanel.Services.UI.NeonIcons.IsOn;
                 foreach (var key in new[] { "home", "studio", "companion", "play", "social", "you", "library", "settings" })
                 {
                     var img = Named<Image>("ImgDoor" + char.ToUpperInvariant(key[0]) + key.Substring(1));
                     if (img == null) continue;
-                    var art = OwnDoorPicture($"nav/door_{key}.png");
+                    var art = neon ? null : Helpers.ModArt.TryLoad($"nav/door_{key}.png", NavDoorArtDecodeWidth);
                     if (art != null) img.Source = art;
-                    WearDoorSign(img, key, art == null);
-                    if (key == "social" && Named<Border>("ShadeDoorSocial") is { } shade) shade.IsVisible = false;
+                    else if (!neon && key == "social") img.Source = Helpers.ModArt.TryLoadBuiltIn("skills/hive_mind.png", NavDoorArtDecodeWidth);
+                    WearDoorSign(img, key, neon);
+                    if (key == "social" && Named<Border>("ShadeDoorSocial") is { } shade) shade.IsVisible = !neon && art == null;
                 }
                 var glow = AmbientFxCanvas.Env.GlowColor;
                 foreach (var row in _navSectionRows)
                     if (row.Label?.Effect is DropShadowEffect fx) fx.Color = glow;
             }
             catch (Exception ex) { Log.Warning(ex, "ApplyDoorArt failed; nav rail keeps its embedded medallions"); }
-        }
-
-        /// <summary>The picture a mod someone made carries for this door, else null.</summary>
-        private static Bitmap? OwnDoorPicture(string path)
-        {
-            if (CoreMods.ActiveModPackage is not { IsBuiltIn: false }) return null;
-            var art = Helpers.ModArt.TryLoad(path, out bool own, NavDoorArtDecodeWidth);
-            if (own) return art;
-            art?.Dispose();
-            return null;
         }
 
         /// <summary>The sign lies over the picture inside the medallion, so it takes the hover nudge and the hue wash.</summary>

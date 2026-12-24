@@ -26,8 +26,8 @@ using AvApp = ConditioningControlPanel.Avalonia.App;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>Owner, 2026-12-24: the main rail wears simple neon signs in place of its small paintings. A mod someone made
-/// that ships nav/door_*.png keeps its own picture. With CCP_ROWS_DUMP set the rail is drawn for the eye check.</summary>
+/// <summary>Owner, 2026-12-24: the main rail wears simple neon signs in place of its small paintings, by the same switch
+/// as Home and Studio. Every mod opens on its pictures, nav/door_*.png first; neon is an extra its wearer can switch on. With CCP_ROWS_DUMP set the rail is drawn for the eye check.</summary>
 public sealed class RailSignsTests
 {
     private static readonly string[] Doors = { "Home", "Studio", "Companion", "Play", "Social", "You", "Library", "Settings" };
@@ -44,9 +44,16 @@ public sealed class RailSignsTests
     [InlineData(BuiltInMods.DronificationId, "drone")]
     [InlineData(BuiltInMods.LockedId, null)]
     [InlineData(BuiltInMods.InfectionControlId, null)]
-    public Task Every_door_wears_its_sign_on_every_built_in_mod(string mod, string? shot) => Run(mod, shell =>
+    public Task A_mod_opens_on_its_pictures_and_the_switch_brings_every_sign(string mod, string? shot) => Run(mod, shell =>
     {
         Assert.Equal(Doors.Length, shell.NavSectionRowsForTests.Count);
+        Assert.Equal(mod == BuiltInMods.CCPDefaultId, NeonIcons.IsOn);
+        if (!NeonIcons.IsOn)
+        {
+            Pictures(shell);
+            NeonIcons.Set(true);
+            Settle(shell);
+        }
         foreach (var door in Doors)
         {
             var sign = Sign(shell, door);
@@ -69,10 +76,20 @@ public sealed class RailSignsTests
             Hover(shell, "Play");
             Rail(shell, $"rail-{shot}-{scale * 100:0}", scale);
         }
+        NeonIcons.Set(false);
+        Settle(shell);
+        Pictures(shell);
+    });
+
+    private static void Pictures(MainShellWindow shell) => Assert.All(Doors, door =>
+    {
+        Assert.Null(Sign(shell, door));
+        Assert.True(Picture(shell, door).IsVisible);
+        Assert.NotNull(Picture(shell, door).Source);
     });
 
     [Fact]
-    public Task A_picture_from_a_mod_someone_made_stays_on_its_door() => Run(BuiltInMods.CCPDefaultId, shell =>
+    public Task A_mod_someone_made_opens_on_its_own_pictures() => Run(BuiltInMods.CCPDefaultId, shell =>
     {
         var dir = Directory.CreateTempSubdirectory("ccp-rail-");
         try
@@ -88,27 +105,26 @@ public sealed class RailSignsTests
                 Settle(shell);
             }
 
+            CoreMods.ActiveModIdProvider = () => "someones-mod";
             Wear(builtIn: false);
-            foreach (var door in Doors)
-            {
-                bool own = door is "Play" or "Social";
-                Assert.Equal(own, Picture(shell, door).IsVisible);
-                Assert.Equal(own, Sign(shell, door) is null);
-            }
+            Pictures(shell);
             Assert.Equal(new PixelSize(128, 64), ((Bitmap)Picture(shell, "Play").Source!).PixelSize);
             Assert.Equal(new PixelSize(128, 64), ((Bitmap)Picture(shell, "Social").Source!).PixelSize);
             Assert.False(shell.Named<Border>("ShadeDoorSocial")!.IsVisible);
 
-            // A picture that will not open leaves the sign, never an empty door.
+            // A picture that will not open leaves ours, never an empty door.
             File.WriteAllText(png, "not a picture");
             Wear(builtIn: false);
-            Assert.All(Doors, d => Assert.NotNull(Sign(shell, d)));
+            Pictures(shell);
 
-            // A built-in mod's pack may carry door pictures; the signs stay.
-            using (var bmp = new WriteableBitmap(new PixelSize(6, 3), new Vector(96, 96))) bmp.Save(png);
-            Wear(builtIn: true);
+            // Its wearer asks for neon: every sign, over the mod's own pictures too.
+            NeonIcons.Set(true);
+            Settle(shell);
             Assert.All(Doors, d => Assert.NotNull(Sign(shell, d)));
             Assert.All(Doors, d => Assert.False(Picture(shell, d).IsVisible));
+            NeonIcons.Set(false);
+            Settle(shell);
+            Pictures(shell);
         }
         finally { dir.Delete(true); }
     });
@@ -193,6 +209,8 @@ public sealed class RailSignsTests
         using var coreMods = new CoreModsSnapshot();
         var oldArt = CoreModArt.OverridePathProvider;
         var oldMotion = CoreSettings.Current.MotionLevel;
+        var oldNeon = (CoreSettings.Current.NeonIconsOnDefault, CoreSettings.Current.NeonIconsMod);
+        (CoreSettings.Current.NeonIconsOnDefault, CoreSettings.Current.NeonIconsMod) = (true, "");
         var oldMods = AvApp.Mods;
         if (oldMods is null) AvApp.StartMods();
         var mods = AvApp.Mods!;
@@ -213,6 +231,7 @@ public sealed class RailSignsTests
             shell.Close();
             CoreModArt.OverridePathProvider = oldArt;
             CoreSettings.Current.MotionLevel = oldMotion;
+            (CoreSettings.Current.NeonIconsOnDefault, CoreSettings.Current.NeonIconsMod) = oldNeon;
             if (mods.ActiveModId != startId) mods.ActivateMod(startId);
             Dispatcher.UIThread.RunJobs();
             typeof(AvApp).GetProperty(nameof(AvApp.Mods), BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, oldMods);

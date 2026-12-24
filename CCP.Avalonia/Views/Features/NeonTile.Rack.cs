@@ -90,6 +90,7 @@ internal sealed class NeonChip : Border
     internal const double RestOpacity = .5;
     private static readonly IBrush PlateBrush = new ImmutableSolidColorBrush(Color.Parse("#FF130E22"));
     private readonly Face _face;
+    private global::ConditioningControlPanel.Avalonia.Controls.IconGlyph? _glyph;
     private readonly double _inset;
     private bool _lit = true;
 
@@ -104,8 +105,40 @@ internal sealed class NeonChip : Border
         CornerRadius = new CornerRadius(round);
         Background = PlateBrush;
         IsHitTestVisible = false;
-        Child = _face = new Face(this, round);
+        _face = new Face(this, round);
         RenderOptions.SetBitmapInterpolationMode(_face, BitmapInterpolationMode.MediumQuality);
+        Dress();
+    }
+
+    /// <summary>The sign, the mod's picture (both drawn by the face), or the plain icon of a page that never had a picture.</summary>
+    private void Dress()
+    {
+        if (FeaturePictures.Wears(Key) && FeaturePictures.For(Key) == null)
+        {
+            _glyph ??= new global::ConditioningControlPanel.Avalonia.Controls.IconGlyph
+            {
+                Kind = FeaturePictures.Glyph(Key), Size = Width * .5, Foreground = Brushes.White,
+                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+            };
+            if (Child != _glyph) Child = _glyph;
+        }
+        else if (Child != _face) Child = _face;
+        _face.InvalidateVisual();
+    }
+
+    private void OnIconsChanged() => global::Avalonia.Threading.Dispatcher.UIThread.Post(Dress);
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Services.UI.NeonIcons.Changed += OnIconsChanged;
+        Dress();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        Services.UI.NeonIcons.Changed -= OnIconsChanged;
+        base.OnDetachedFromVisualTree(e);
     }
 
     internal bool Lit
@@ -127,6 +160,12 @@ internal sealed class NeonChip : Border
         {
             var box = new Rect(Bounds.Size);
             if (box.Width <= 0 || box.Height <= 0) return;
+            if (FeaturePictures.Wears(chip.Key) && FeaturePictures.For(chip.Key) is { } picture)
+            {
+                using var corners = dc.PushClip(new RoundedRect(box, round));
+                dc.DrawImage(picture, FeaturePictures.Crop(picture, box.Size), box);
+                return;
+            }
             var (image, light) = NeonTile.Chip(chip.Key);
             if (chip._lit)
                 dc.DrawRectangle(_glow ??= new RadialGradientBrush

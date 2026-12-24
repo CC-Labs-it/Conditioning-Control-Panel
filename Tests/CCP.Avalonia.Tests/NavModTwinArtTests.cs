@@ -94,7 +94,7 @@ public class NavModTwinArtTests
     });
 
     [Fact]
-    public void TheRailWearsItsSignOverEveryShippedSocialPicture() => Run(() =>
+    public void AModsRailShowsItsSocialPictureWithoutTheShade() => Run(() =>
     {
         var id = "drone-mode";
         CoreMods.ActiveModIdProvider = () => id;
@@ -106,13 +106,14 @@ public class NavModTwinArtTests
             var image = w.FindControl<Image>("ImgDoorSocial")!;
             var shade = w.FindControl<Border>("ShadeDoorSocial")!;
             Assert.False(shade.IsVisible);
-            Assert.False(image.IsVisible);
+            Assert.True(image.IsVisible);
+            Assert.NotNull(image.Source);
             id = "unknown";
             CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, true));
             Dispatcher.UIThread.RunJobs();
             Assert.False(shade.IsVisible);
-            Assert.False(image.IsVisible);
-            Assert.Single(((Panel)image.Parent!).Children, c => c is ConditioningControlPanel.Avalonia.Views.Features.NeonChip { IsVisible: true });
+            Assert.True(image.IsVisible);
+            Assert.NotNull(image.Source);
         }
         finally { w.Close(); Dispatcher.UIThread.RunJobs(); }
     });

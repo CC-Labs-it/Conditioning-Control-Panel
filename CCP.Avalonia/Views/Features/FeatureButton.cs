@@ -76,6 +76,7 @@ internal sealed class FeatureScene : Control
         _on = _lit ? 1 : 0;   // a page that opens is already in its state
         _watch = EffectiveVisibility.Watch(this, Refresh);
         AmbientFxCanvas.Env.MotionGateChanged += Refresh;
+        Services.UI.NeonIcons.Changed += OnIconsChanged;
         Refresh();
     }
 
@@ -84,9 +85,12 @@ internal sealed class FeatureScene : Control
         _watch?.Dispose();
         _watch = null;
         AmbientFxCanvas.Env.MotionGateChanged -= Refresh;
+        Services.UI.NeonIcons.Changed -= OnIconsChanged;
         Rest();
         base.OnDetachedFromVisualTree(e);
     }
+
+    private void OnIconsChanged() => global::Avalonia.Threading.Dispatcher.UIThread.Post(Refresh);
 
     private void Rest()
     {
@@ -98,7 +102,7 @@ internal sealed class FeatureScene : Control
     /// <summary>Runs the clock only for a scene somebody can see move.</summary>
     internal void Refresh()
     {
-        bool seen = _watch != null && IsEffectivelyVisible, calm = StreetClock.Calm;
+        bool seen = _watch != null && IsEffectivelyVisible, calm = StreetClock.Calm || FeaturePictures.Wears(Key);   // a picture stands still
         if (calm || !seen) _on = _lit ? 1 : 0;
         if (seen && !calm && (_lit || _on > 0))
         {
@@ -131,6 +135,7 @@ internal sealed class FeatureScene : Control
     {
         float w = (float)Bounds.Width, h = (float)Bounds.Height, on = (float)_on;
         if (w < 1 || h < 1) return;
+        if (FeaturePictures.Wears(Key)) { DrawPicture(context); return; }
         var look = FeatureScenes.For(Key);
         using var recorder = new SKPictureRecorder();
         var c = recorder.BeginRecording(new SKRect(0, 0, w, h));
@@ -175,6 +180,32 @@ internal sealed class FeatureScene : Control
         context.Custom(new Chaos.ChaosHubLogoFx.PictureOp(recorder.EndRecording(), new Rect(Bounds.Size)));
     }
 
+    private static readonly IBrush Still = new ImmutableLinearGradientBrush(
+        [new ImmutableGradientStop(0, Color.Parse("#1B1730")), new ImmutableGradientStop(1, Color.Parse("#15122A"))], startPoint: RelativePoint.TopLeft, endPoint: new RelativePoint(1, 0, RelativeUnit.Relative));
+
+    /// <summary>The picture comes out of the dark on its left, so no edge stands beside the name.</summary>
+    private static readonly IBrush FadeIn = new ImmutableLinearGradientBrush(
+        [new ImmutableGradientStop(0, Colors.Transparent), new ImmutableGradientStop(.38, Colors.White)],
+        startPoint: RelativePoint.TopLeft, endPoint: new RelativePoint(1, 0, RelativeUnit.Relative));
+
+    /// <summary>The face from before the scenes: the feature's picture, from the mod if it has one. It never moves.</summary>
+    private void DrawPicture(DrawingContext context)
+    {
+        var box = new Rect(Bounds.Size);
+        using var corners = context.PushClip(new RoundedRect(box, _round));
+        context.DrawRectangle(Still, null, box);
+        if (FeaturePictures.For(Key) is { } picture)
+        {
+            using var smooth = context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = global::Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality });
+            using var fade = context.PushOpacity(_lit ? 1 : .4);
+            // Filling the whole width would show a thin slice of it: it takes the right side and keeps its subject.
+            double w = Math.Max(box.Width * .6, box.Height * picture.Size.AspectRatio), h = w / picture.Size.AspectRatio;
+            var place = new Rect(box.Width - w, (box.Height - h) * .4, w, h);
+            using var mask = context.PushOpacityMask(FadeIn, place);
+            context.DrawImage(picture, new Rect(picture.Size), place);
+        }
+    }
+
     private static SKColor Ground(float a) => new(16, 12, 34, (byte)(255 * a));
 
     private static void Wash(SKCanvas c, float w, float h, string from, string to, float alpha)
@@ -203,6 +234,7 @@ internal sealed class FeatureFace : Panel
     private readonly Border _rim;
     private readonly IBrush _hue;
     private readonly bool _narrow;
+    private readonly string _key;
     internal FeatureScene Scene { get; }
     internal TextBlock Title => _title;
 
@@ -213,6 +245,7 @@ internal sealed class FeatureFace : Panel
         _hue = new ImmutableSolidColorBrush(hue);
         Height = height;
         _narrow = height < FaceHeight;
+        _key = key;
         Children.Add(Scene = new FeatureScene(key, Round));
         Children.Add(_sign = new FeatureSign(look.Sign));
         _shade.Foreground = new ImmutableSolidColorBrush(Color.Parse("#B0100C22"));
@@ -258,7 +291,30 @@ internal sealed class FeatureFace : Panel
         _rim.BorderThickness = new Thickness(lit ? 3 : 2);
     }
 
-    private (double Sign, double Text) Sides(double width) => width < 400 ? (76, 98) : (96, 134);
+    /// <summary>With the pictures on there is no sign: the words move into its place.</summary>
+    private void Dress()
+    {
+        _sign.IsVisible = !FeaturePictures.Wears(_key);
+        InvalidateMeasure();
+        InvalidateArrange();
+    }
+
+    private void OnIconsChanged() => global::Avalonia.Threading.Dispatcher.UIThread.Post(Dress);
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Services.UI.NeonIcons.Changed += OnIconsChanged;
+        Dress();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        Services.UI.NeonIcons.Changed -= OnIconsChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private (double Sign, double Text) Sides(double width) => !_sign.IsVisible ? (0, 30) : width < 400 ? (76, 98) : (96, 134);
 
     /// <summary>What the name may use. Four choices share a row, so there it keeps to the middle and leaves the scene its corner.</summary>
     private double Room(double width) => Math.Max(60, _narrow ? width * .4 : width - Sides(width).Text - 14);

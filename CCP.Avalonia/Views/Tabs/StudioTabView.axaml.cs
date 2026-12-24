@@ -147,7 +147,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             public Features.FeatureScene? Scene;
 
             /// <summary>The module's neon sign, on the resting strip and on the tile. Lit while the
-            /// module is on (<see cref="RefreshDots"/>), and the same on every mod.</summary>
+            /// module is on (<see cref="RefreshDots"/>), or the mod's picture while the neon icons are off.</summary>
             public Features.NeonChip? Sign, TileSign;
 
             /// <summary>The champagne v2 pills on the strip and the tile (flash and bubbles rows
@@ -682,7 +682,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private const double TileSignLeft = 5, TileLabelLeft = TileSignLeft + SignSize + 9;
 
         /// <summary>Rack key to neon sign. The signs are the dashboard's own, so a feature looks the
-        /// same on Home and here, whatever mod is on and whatever "Neon icons on Home" says.</summary>
+        /// same on Home and here. With the neon icons off the chip shows the mod's picture instead.</summary>
         internal static string SignFor(string rackKey) => rackKey switch
         {
             "subliminal" => "sub",

@@ -167,10 +167,16 @@ public sealed class StudioMenuTests
     [Theory]
     [InlineData(BuiltInMods.CCPDefaultId, "default")]
     [InlineData(BuiltInMods.SissyHypnoId, "sissy")]
-    public Task Every_row_wears_its_neon_sign_on_every_mod(string mod, string name) => Run(mod, 1131, (shell, rack) =>
+    public Task Every_row_keeps_its_place_with_neon_or_with_pictures(string mod, string name) => Run(mod, 1131, (shell, rack) =>
     {
         var s = CoreSettings.Current;
-        NeonIcons.Set(false); // Home's switch does not reach the rack
+        NeonIcons.Set(false); // one switch for Home, the side rail and Studio: the chips turn, nothing moves
+        foreach (var key in Rows)
+        {
+            Assert.True(FeaturePictures.Wears(key) && FeaturePictures.Wears(StudioTabView.SignFor(key)), key);
+            Assert.Same(FeaturePictures.For(key), FeaturePictures.For(StudioTabView.SignFor(key)));
+            Assert.Equal(key is "visuals" or "scheduler" or "ramp", FeaturePictures.For(key) == null);
+        }
         (s.FlashEnabled, s.SubliminalEnabled, s.BubblesEnabled, s.BrainDrainEnabled, s.SchedulerEnabled) = (true, true, true, true, false);
         rack.OnTabShown();
         Settle(shell);
