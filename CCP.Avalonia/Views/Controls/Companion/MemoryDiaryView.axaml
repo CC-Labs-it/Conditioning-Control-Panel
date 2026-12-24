@@ -107,13 +107,13 @@
                                          Text="{Binding EditText, Mode=TwoWay}"
                                          PropertyChanged="FactEdit_PropertyChanged"
                                          KeyDown="FactEdit_KeyDown"/>
-                                <Button Grid.Column="1" Margin="6,0,0,0" FontSize="10.5"
+                                <Button Grid.Column="1" Margin="6,0,0,0" FontSize="13.5"
                                         Foreground="{StaticResource CmpDimBrush}"
                                         Theme="{StaticResource CmpFactActionStyle}"
                                         Command="{Binding CommitEditCommand}">
                                     <TextBlock Text="{loc:Str companion_memory_edit_save}"/>
                                 </Button>
-                                <Button Grid.Column="2" FontSize="10.5"
+                                <Button Grid.Column="2" FontSize="13.5"
                                         Foreground="{StaticResource CmpFaintBrush}"
                                         Theme="{StaticResource CmpFactActionStyle}"
                                         Click="FactEditCancel_Click">
@@ -187,7 +187,7 @@
             <Setter Property="Padding" Value="14"/>
         </Style>
         <Style Selector="Grid.fact.dormant TextBlock#FactText">
-            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontSize" Value="14.5"/>
             <Setter Property="FontStyle" Value="Italic"/>
             <Setter Property="Foreground" Value="#FFC9B8EC"/>
             <Setter Property="LineHeight" Value="18"/>
@@ -245,7 +245,7 @@
                     Padding="12,10,12,10">
                 <DockPanel LastChildFill="True">
                     <TextBlock DockPanel.Dock="Left" Text="{Binding ProfileStripLabel}"
-                               FontSize="11" FontWeight="Bold" VerticalAlignment="Center"
+                               FontSize="14" FontWeight="Bold" VerticalAlignment="Center"
                                Foreground="{StaticResource CmpMutedBrush}" Margin="0,0,8,0"/>
                     <ItemsControl ItemsSource="{Binding ProfileStats}"
                                   ItemTemplate="{StaticResource CmpSurfProfileStatTemplate}">
@@ -269,7 +269,7 @@
             </ItemsControl>
 
             <!-- ========== the fact wall ========== -->
-            <Grid Grid.Row="3" MinHeight="90">
+            <Grid Grid.Row="3" MinHeight="64">
                 <ItemsControl Name="FactWall" ItemsSource="{Binding Facts}"
                               ItemTemplate="{StaticResource CmpSurfFactCardTemplate}"
                               Theme="{StaticResource CmpVirtualizedItemsControlStyle}"
@@ -293,7 +293,7 @@
 
                 <Grid IsVisible="{Binding !#Root.ForgetConfirm.IsArmed}"
                       ColumnDefinitions="Auto,Auto,*">
-                    <TextBlock Grid.Column="0" Text="{Binding StorageNote}" FontSize="11"
+                    <TextBlock Grid.Column="0" Text="{Binding StorageNote}" FontSize="14"
                                Foreground="{StaticResource CmpFaintBrush}" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
                     <!-- string Content on purpose: CmpLinkButtonStyle's template is a TextBlock bound
@@ -312,7 +312,7 @@
                         IsVisible="{Binding #Root.ForgetConfirm.IsArmed}">
                     <Grid ColumnDefinitions="*,Auto,Auto">
                         <TextBlock x:Name="ForgetQuestion" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"
-                                   Margin="0,0,10,0" FontSize="11.5" FontStyle="Italic"
+                                   Margin="0,0,10,0" FontSize="14.5" FontStyle="Italic"
                                    Foreground="#FFF2DEED"
                                    Text="{loc:Str companion_memory_forget_confirm}"/>
                         <Button Grid.Column="1" Theme="{StaticResource CmpDangerButtonStyle}"

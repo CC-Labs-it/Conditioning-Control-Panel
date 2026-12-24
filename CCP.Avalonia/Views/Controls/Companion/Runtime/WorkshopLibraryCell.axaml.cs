@@ -108,7 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
         {
             // The VR tag's column is one width on every row (shared in VideoLinkPoolPanel's size scope): a tag that
             // showed on one row only used to squeeze that row's name and address boxes out of line (preview bug 29).
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 4), ColumnDefinitions = new ColumnDefinitions("*,8,2*,Auto,Auto,Auto") };
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 8), ColumnDefinitions = new ColumnDefinitions("*,10,2*,Auto,Auto,Auto") };
             row.ColumnDefinitions[3].SharedSizeGroup = VrTagColumn;
 
             var nameBox = MakeBox(name, isUrl: false);
@@ -181,17 +181,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             Foreground = isUrl ? UrlBrush : Brushes.White,
             BorderBrush = BoxBorder,
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(6, 4, 6, 4),
+            Padding = new Thickness(12, 9, 12, 9),
             VerticalContentAlignment = VerticalAlignment.Center,
-            FontSize = 12,
+            FontSize = 15,
         };
 
         private static Button MakeGlyphButton(IconKind kind, IBrush fg, string tip)
         {
             var b = new Button
             {
-                Content = new IconGlyph { Kind = kind, Size = 13 },
-                Width = 28, Height = 28,
+                Content = new IconGlyph { Kind = kind, Size = 18 },
+                Width = 36, Height = 36,
                 Background = Brushes.Transparent,
                 Foreground = fg,
                 BorderThickness = new Thickness(0),

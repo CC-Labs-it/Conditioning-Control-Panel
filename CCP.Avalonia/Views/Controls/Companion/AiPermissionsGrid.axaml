@@ -46,18 +46,20 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceInclude Source="avares://CCP.Avalonia/Views/Controls/Companion/Themes/CompanionTheme.axaml"/>
+                <ResourceInclude Source="avares://CCP.Avalonia/Views/Controls/Companion/Pages/CompanionPageTheme.axaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
 
     <Border Theme="{StaticResource CmpVioletCardStyle}">
-        <StackPanel rows:RowHue.Hue="{StaticResource CmpPurpleColor}">
+        <StackPanel>
 
             <!-- ========== hero header ==========
                  The negative margin cancels the card's own 20,18 padding so the art reaches the
                  card edges. The CmpElevBrush tile is the no-art fallback;
+                 The band stands down since 24 Dec 2026 (the page has its own sign);
                  LabAiMemoryHeroArt is painted from code (features/lab_aimemory_hero.png, mod override first). -->
-            <Border CornerRadius="14,14,0,0" Height="138" Margin="-20,-18,-20,16" ClipToBounds="True">
+            <Border CornerRadius="14,14,0,0" Height="138" Margin="-20,-18,-20,16" ClipToBounds="True" IsVisible="False">
                 <Grid>
                     <Border CornerRadius="14,14,0,0" Background="{StaticResource CmpElevBrush}"/>
                     <Border x:Name="LabAiMemoryHeroArt" CornerRadius="14,14,0,0"/>
@@ -79,7 +81,7 @@
                         BorderBrush="{StaticResource CmpHairlineBrush}" BorderThickness="1">
                     <fx:IconGlyph Kind="BrainCircuit" Size="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
-                <TextBlock Text="{loc:Str lab_ai_effects_memory_title}" Theme="{StaticResource CmpSectionTitleStyle}"/>
+                <TextBlock Text="{loc:Str lab_ai_effects_memory_title}" Theme="{StaticResource PageHeading}" VerticalAlignment="Center"/>
                 <Border x:Name="PreviewBetaTag" Theme="{StaticResource CmpTrainTagStyle}" Margin="9,0,0,0">
                     <TextBlock Text="{loc:Str label_beta_2}" Theme="{StaticResource CmpTrainTagTextStyle}"/>
                 </Border>
@@ -98,11 +100,11 @@
                  Ollama or a BYO endpoint. Written by UpdateAiBrainPills on the WPF host. -->
             <Border x:Name="LabEffectsNeedsLocalNotice" IsVisible="False"
                     Theme="{StaticResource CmpInsetPanelStyle}"
-                    BorderBrush="{StaticResource CmpPinkBrush}" Margin="0,0,0,12">
+                    BorderBrush="{DynamicResource PinkBrush}" Padding="18,14" Margin="0,0,0,14">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
                         <TextBlock Text="{loc:Str lab_ai_effects_needs_local_title}"
-                                   Foreground="{StaticResource CmpPinkBrush}" FontWeight="SemiBold" FontSize="13"/>
+                                   Foreground="{DynamicResource SectionInkBrush}" FontWeight="SemiBold" FontSize="16"/>
                         <TextBlock Text="{loc:Str lab_ai_effects_needs_local_body}"
                                    Theme="{StaticResource CmpDimTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                     </StackPanel>
@@ -126,7 +128,7 @@
                         <Grid Margin="0,0,0,8">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
                                 <TextBlock Text="{loc:Str label_capability_effects}"
-                                           Foreground="{StaticResource CmpTextBrush}" FontSize="15" VerticalAlignment="Center"/>
+                                           Foreground="{DynamicResource TextLightBrush}" FontFamily="{x:Static rows:RowFonts.Nunito}" FontWeight="Bold" FontSize="19" VerticalAlignment="Center"/>
                                 <Button Theme="{DynamicResource HelpButtonStyle}" ToolTip.Tip="{loc:Str tooltip_lab_ai_effects}"
                                         AutomationProperties.Name="{loc:Str tooltip_lab_ai_effects}"/>
                             </StackPanel>
@@ -136,40 +138,117 @@
                                       IsCheckedChanged="ChkCapEffects_Changed"/>
                         </Grid>
 
-                        <!-- effect permissions panel -->
-                        <Border x:Name="EffectPermsPanel" IsVisible="False"
-                                Theme="{StaticResource CmpInsetPanelStyle}"
-                                BorderBrush="{StaticResource CmpDangerBrush}" Margin="0,0,0,12">
+                        <!-- effect permissions, grouped by what they touch: a big row and one switch each -->
+                        <Border x:Name="EffectPermsPanel" IsVisible="False" Margin="0,0,0,12">
+                            <!-- Ten switches, one handler: each names its own setting through Tag, so
+                                 re-ordering these rows can never remap a saved permission. -->
                             <StackPanel>
-                                <TextBlock Text="{loc:Str label_effect_permissions}"
-                                           Foreground="{StaticResource CmpDangerBrush}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                                <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,8">
-                                    <rows:RowLabel Text="{loc:Str label_max_haptic_intensity}" Emblem="Most" HorizontalAlignment="Left"
-                                                   Value="{Binding #SliderMaxHapticIntensity.Value}"/>
-                                    <rows:RowValue x:Name="TxtMaxHapticIntensity" Text="60%"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </Grid>
-                                <Slider x:Name="SliderMaxHapticIntensity" Theme="{DynamicResource PinkSlider}"
-                                        Minimum="0" Maximum="1" Value="0.6" Margin="0,0,0,10"
-                                        ValueChanged="SliderMaxHapticIntensity_ValueChanged"/>
-                                <!-- Ten switches, one handler: each names its own setting through Tag, so
-                                     re-ordering this grid can never remap a saved permission. -->
-                                <UniformGrid Columns="2" Rows="5">
-                                    <CheckBox x:Name="ChkAllowFlash" Theme="{DynamicResource DotCheckBoxStyle}" Foreground="White" FontSize="13" Margin="0,2,4,2" IsCheckedChanged="ChkAllowEffect_Changed" Tag="Flash" VerticalContentAlignment="Center"><rows:RowLabel Text="{loc:Str label_allow_flash}" Emblem="Many" Subject="Image" IsOn="{Binding #ChkAllowFlash.IsChecked}"/></CheckBox>
-                                    <CheckBox x:Name="ChkAllowVideo" Theme="{DynamicResource DotCheckBoxStyle}" Foreground="White" FontSize="13" Margin="4,2,0,2" IsCheckedChanged="ChkAllowEffect_Changed" Tag="Video" VerticalContentAlignment="Center"><rows:RowLabel Text="{loc:Str label_allow_video}" Emblem="Many" Subject="Video" IsOn="{Binding #ChkAllowVideo.IsChecked}"/></CheckBox>
-                                    <CheckBox x:Name="ChkAllowAudio" Theme="{DynamicResource DotCheckBoxStyle}" Foreground="White" FontSize="13" Margin="0,2,4,2" IsCheckedChanged="ChkAllowEffect_Changed" Tag="Audio" VerticalContentAlignment="Center"><rows:RowLabel Text="{loc:Str label_allow_audio}" Emblem="Loud" IsOn="{Binding #ChkAllowAudio.IsChecked}"/></CheckBox>
-                                    <CheckBox x:Name="ChkAllowBubbles" Theme="{DynamicResource DotCheckBoxStyle}" Foreground="White" FontSize="13" Margin="4,2,0,2" IsCheckedChanged="ChkAllowEffect_Changed" Tag="Bubbles" VerticalContentAlignment="Center"><rows:RowLabel Text="{loc:Str label_allow_bubbles}" Emblem="Many" Subject="Bubble" IsOn="{Binding #ChkAllowBubbles.IsChecked}"/></CheckBox>
-                                    <CheckBox x:Name="ChkAllowSubliminal" Theme="{DynamicResource DotCheckBoxStyle}" Foreground="White" FontSize="13" Margin="0,2,4,2" IsCheckedChanged="ChkAllowEffect_Changed" Tag="Subliminal" VerticalContentAlignment="Center"><rows:RowLabel Text="{loc:Str label_allow_subliminal}" Emblem="Words" IsOn="{Binding #ChkAllowSubliminal.IsChecked}"/></CheckBox>
-                                    <CheckBox x:Name="ChkAllowOverlay" Theme="{DynamicResource DotCheckBoxStyle}" Foreground="White" FontSize="13" Margin="4,2,0,2" IsCheckedChanged="ChkAllowEffect_Changed" Tag="Overlay" VerticalContentAlignment="Center"><rows:RowLabel Text="{loc:Str label_allow_overlay}" Emblem="Layers" IsOn="{Binding #ChkAllowOverlay.IsChecked}"/></CheckBox>
-                                    <CheckBox x:Name="ChkAllowLockCard" Theme="{DynamicResource DotCheckBoxStyle}" Foreground="White" FontSize="13" Margin="0,2,4,2" IsCheckedChanged="ChkAllowEffect_Changed" Tag="LockCard" VerticalContentAlignment="Center"><rows:RowLabel Text="{loc:Str label_allow_lockcard}" Emblem="Card" IsOn="{Binding #ChkAllowLockCard.IsChecked}"/></CheckBox>
-                                    <CheckBox x:Name="ChkAllowBounce" Theme="{DynamicResource DotCheckBoxStyle}" Foreground="White" FontSize="13" Margin="4,2,0,2" IsCheckedChanged="ChkAllowEffect_Changed" Tag="Bounce" VerticalContentAlignment="Center"><rows:RowLabel Text="{loc:Str label_allow_bounce}" Emblem="Words" IsOn="{Binding #ChkAllowBounce.IsChecked}"/></CheckBox>
-                                    <CheckBox x:Name="ChkAllowHaptic" Theme="{DynamicResource DotCheckBoxStyle}" Foreground="White" FontSize="13" Margin="0,2,4,2" IsCheckedChanged="ChkAllowEffect_Changed" Tag="Haptic" VerticalContentAlignment="Center"><rows:RowLabel Text="{loc:Str label_allow_haptic}" Emblem="Plug" IsOn="{Binding #ChkAllowHaptic.IsChecked}"/></CheckBox>
-                                    <StackPanel Orientation="Horizontal" Margin="4,2,0,2">
-                                        <CheckBox x:Name="ChkAllowGetBackToMe" Theme="{DynamicResource DotCheckBoxStyle}" Foreground="White" FontSize="13" IsCheckedChanged="ChkAllowEffect_Changed" Tag="GetBackToMe" VerticalContentAlignment="Center"><rows:RowLabel Text="{loc:Str label_allow_get_back_to_me}" Emblem="Bell" IsOn="{Binding #ChkAllowGetBackToMe.IsChecked}"/></CheckBox>
-                                        <!-- Named: MainWindow.Presets.cs hangs the help-registry popup on it. -->
-                                        <Button x:Name="HelpBtnGetBackToMe" Theme="{DynamicResource HelpButtonStyle}" Tag="GetBackToMe"/>
+                                <TextBlock Text="{loc:Str comp3_perm_screen}" Theme="{StaticResource PageHeading}" FontSize="20" Margin="0,14,0,4"/>
+                                <rows:RowColumns>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,7">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <rows:RowLabel Text="{loc:Str label_allow_flash}" Emblem="Many" Subject="Image" IsOn="{Binding #ChkAllowFlash.IsChecked}" HorizontalAlignment="Left"/>
+                                            <TextBlock Text="{loc:Str comp3_perm_flash}" Theme="{StaticResource PageHint}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAllowFlash" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" VerticalAlignment="Center"
+                                                  IsCheckedChanged="ChkAllowEffect_Changed" Tag="Flash" AutomationProperties.Name="{loc:Str label_allow_flash}"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,7">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <rows:RowLabel Text="{loc:Str label_allow_video}" Emblem="Many" Subject="Video" IsOn="{Binding #ChkAllowVideo.IsChecked}" HorizontalAlignment="Left"/>
+                                            <TextBlock Text="{loc:Str comp3_perm_video}" Theme="{StaticResource PageHint}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAllowVideo" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" VerticalAlignment="Center"
+                                                  IsCheckedChanged="ChkAllowEffect_Changed" Tag="Video" AutomationProperties.Name="{loc:Str label_allow_video}"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,7">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <rows:RowLabel Text="{loc:Str label_allow_bubbles}" Emblem="Many" Subject="Bubble" IsOn="{Binding #ChkAllowBubbles.IsChecked}" HorizontalAlignment="Left"/>
+                                            <TextBlock Text="{loc:Str comp3_perm_bubbles}" Theme="{StaticResource PageHint}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAllowBubbles" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" VerticalAlignment="Center"
+                                                  IsCheckedChanged="ChkAllowEffect_Changed" Tag="Bubbles" AutomationProperties.Name="{loc:Str label_allow_bubbles}"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,7">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <rows:RowLabel Text="{loc:Str label_allow_subliminal}" Emblem="Words" IsOn="{Binding #ChkAllowSubliminal.IsChecked}" HorizontalAlignment="Left"/>
+                                            <TextBlock Text="{loc:Str comp3_perm_subliminal}" Theme="{StaticResource PageHint}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAllowSubliminal" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" VerticalAlignment="Center"
+                                                  IsCheckedChanged="ChkAllowEffect_Changed" Tag="Subliminal" AutomationProperties.Name="{loc:Str label_allow_subliminal}"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,7">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <rows:RowLabel Text="{loc:Str label_allow_overlay}" Emblem="Layers" IsOn="{Binding #ChkAllowOverlay.IsChecked}" HorizontalAlignment="Left"/>
+                                            <TextBlock Text="{loc:Str comp3_perm_overlay}" Theme="{StaticResource PageHint}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAllowOverlay" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" VerticalAlignment="Center"
+                                                  IsCheckedChanged="ChkAllowEffect_Changed" Tag="Overlay" AutomationProperties.Name="{loc:Str label_allow_overlay}"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,7">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <rows:RowLabel Text="{loc:Str label_allow_lockcard}" Emblem="Card" IsOn="{Binding #ChkAllowLockCard.IsChecked}" HorizontalAlignment="Left"/>
+                                            <TextBlock Text="{loc:Str comp3_perm_lockcard}" Theme="{StaticResource PageHint}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAllowLockCard" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" VerticalAlignment="Center"
+                                                  IsCheckedChanged="ChkAllowEffect_Changed" Tag="LockCard" AutomationProperties.Name="{loc:Str label_allow_lockcard}"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,7">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <rows:RowLabel Text="{loc:Str label_allow_bounce}" Emblem="Words" IsOn="{Binding #ChkAllowBounce.IsChecked}" HorizontalAlignment="Left"/>
+                                            <TextBlock Text="{loc:Str comp3_perm_bounce}" Theme="{StaticResource PageHint}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAllowBounce" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" VerticalAlignment="Center"
+                                                  IsCheckedChanged="ChkAllowEffect_Changed" Tag="Bounce" AutomationProperties.Name="{loc:Str label_allow_bounce}"/>
+                                    </Grid>
+                                </rows:RowColumns>
+                                <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,12,0,0"/>
+                                <TextBlock Text="{loc:Str comp3_perm_sound}" Theme="{StaticResource PageHeading}" FontSize="20" Foreground="#4FE0A0" Margin="0,14,0,4"/>
+                                <rows:RowColumns rows:RowHue.Hue="#4FE0A0">
+                                    <StackPanel rows:RowColumns.Wide="True" Margin="0,7">
+                                        <Grid Theme="{StaticResource OptionRow}">
+                                            <rows:RowLabel Text="{loc:Str label_max_haptic_intensity}" Emblem="Most" HorizontalAlignment="Left"
+                                                           Value="{Binding #SliderMaxHapticIntensity.Value}"/>
+                                            <rows:RowValue x:Name="TxtMaxHapticIntensity" Text="60%"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <Slider x:Name="SliderMaxHapticIntensity" Theme="{StaticResource RoomySlider}"
+                                                Minimum="0" Maximum="1" Value="0.6" Margin="44,0,0,0"
+                                                ValueChanged="SliderMaxHapticIntensity_ValueChanged"/>
                                     </StackPanel>
-                                </UniformGrid>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,7">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <rows:RowLabel Text="{loc:Str label_allow_haptic}" Emblem="Plug" IsOn="{Binding #ChkAllowHaptic.IsChecked}" HorizontalAlignment="Left"/>
+                                            <TextBlock Text="{loc:Str comp3_perm_haptic}" Theme="{StaticResource PageHint}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAllowHaptic" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" VerticalAlignment="Center"
+                                                  IsCheckedChanged="ChkAllowEffect_Changed" Tag="Haptic" AutomationProperties.Name="{loc:Str label_allow_haptic}"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,7">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <rows:RowLabel Text="{loc:Str label_allow_audio}" Emblem="Loud" IsOn="{Binding #ChkAllowAudio.IsChecked}" HorizontalAlignment="Left"/>
+                                            <TextBlock Text="{loc:Str comp3_perm_audio}" Theme="{StaticResource PageHint}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAllowAudio" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" VerticalAlignment="Center"
+                                                  IsCheckedChanged="ChkAllowEffect_Changed" Tag="Audio" AutomationProperties.Name="{loc:Str label_allow_audio}"/>
+                                    </Grid>
+                                </rows:RowColumns>
+                                <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,12,0,0"/>
+                                <TextBlock Text="{loc:Str comp3_perm_words}" Theme="{StaticResource PageHeading}" FontSize="20" Foreground="#6FB2FF" Margin="0,14,0,4"/>
+                                <rows:RowColumns rows:RowHue.Hue="#6FB2FF">
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,7" rows:RowColumns.Wide="True">
+                                        <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <rows:RowLabel Text="{loc:Str label_allow_get_back_to_me}" Emblem="Bell" IsOn="{Binding #ChkAllowGetBackToMe.IsChecked}" HorizontalAlignment="Left"/>
+                                                <!-- Named: MainWindow.Presets.cs hangs the help-registry popup on it. -->
+                                                <Button x:Name="HelpBtnGetBackToMe" Theme="{DynamicResource HelpButtonStyle}" Tag="GetBackToMe"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{loc:Str comp3_perm_back}" Theme="{StaticResource PageHint}"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAllowGetBackToMe" Grid.Column="1" Theme="{DynamicResource ToggleStyle}" VerticalAlignment="Center"
+                                                  IsCheckedChanged="ChkAllowEffect_Changed" Tag="GetBackToMe" AutomationProperties.Name="{loc:Str label_allow_get_back_to_me}"/>
+                                    </Grid>
+                                </rows:RowColumns>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -198,7 +277,7 @@
 
                 <!-- ===== right: chat memory (Tier 1, NOT gated) ===== -->
                 <Border x:Name="MemoryPane" Grid.Column="2" Theme="{StaticResource CmpInsetPanelStyle}"
-                        BorderBrush="{StaticResource CmpVioletBrush}" VerticalAlignment="Top">
+                        BorderBrush="{DynamicResource SectionOutlineBrush}" Padding="18,14" VerticalAlignment="Top">
                     <StackPanel>
                         <!-- WPF AiPermissionsGrid.xaml:234-251: a * column for the label and hint, an Auto
                              column for the switch, so the wrapped hint never runs under the switch. -->

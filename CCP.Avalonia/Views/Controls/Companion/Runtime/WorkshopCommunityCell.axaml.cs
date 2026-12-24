@@ -103,19 +103,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             int shown = 0;
             foreach (var prompt in Service.GetInstalledPrompts())
             {
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 2) };
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 6) };
                 var name = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                if (prompt.IsActive) name.Children.Add(new global::Avalonia.Controls.Shapes.Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Fill = new SolidColorBrush(Color.FromRgb(147, 112, 219)) }); // WPF "● " active dot, drawn (IconGuard)
-                name.Children.Add(new TextBlock { Text = prompt.Name, FontSize = 10, Foreground = Brushes.White, FontWeight = prompt.IsActive ? FontWeight.SemiBold : FontWeight.Normal });
-                name.Children.Add(new TextBlock { Text = " " + Loc.GetF("label_by_author", prompt.Author), FontSize = 9, Foreground = new SolidColorBrush(Color.FromRgb(96, 96, 96)) });
+                if (prompt.IsActive) name.Children.Add(new global::Avalonia.Controls.Shapes.Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, Fill = new SolidColorBrush(Color.FromRgb(196, 176, 240)) }); // WPF "● " active dot, drawn (IconGuard)
+                name.Children.Add(new TextBlock { Text = prompt.Name, FontSize = 13, Foreground = Brushes.White, FontWeight = prompt.IsActive ? FontWeight.SemiBold : FontWeight.Normal });
+                name.Children.Add(new TextBlock { Text = " " + Loc.GetF("label_by_author", prompt.Author), FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(160, 154, 184)) });
                 var actions = new StackPanel { Orientation = Orientation.Horizontal };
                 if (!prompt.IsActive)
                 {
-                    var activate = new Button { Name = "ActivatePrompt", Content = new TextBlock { Text = Loc.Get("btn_activate") }, Tag = prompt.Id, Background = Brushes.Transparent, BorderThickness = default, FontSize = 9, Padding = new Thickness(6, 2), Foreground = new SolidColorBrush(Color.FromRgb(147, 112, 219)), Cursor = new Cursor(StandardCursorType.Hand) };
+                    var activate = new Button { Name = "ActivatePrompt", Content = new TextBlock { Text = Loc.Get("btn_activate") }, Tag = prompt.Id, Background = Brushes.Transparent, BorderThickness = default, FontSize = 12, Padding = new Thickness(6, 2), Foreground = new SolidColorBrush(Color.FromRgb(196, 176, 240)), Cursor = new Cursor(StandardCursorType.Hand) };
                     activate.Click += async (_, _) => await ActivateAsync(prompt.Id);
                     actions.Children.Add(activate);
                 }
-                var remove = new Button { Name = "RemovePrompt", Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 12 }, Tag = prompt.Id, Background = Brushes.Transparent, BorderThickness = default, Padding = new Thickness(4, 0), Foreground = Brushes.Gray, Cursor = new Cursor(StandardCursorType.Hand) };
+                var remove = new Button { Name = "RemovePrompt", Content = new IconGlyph { Kind = IconKind.Dismiss, Size = 16 }, Tag = prompt.Id, Background = Brushes.Transparent, BorderThickness = default, Padding = new Thickness(4, 0), Foreground = Brushes.Gray, Cursor = new Cursor(StandardCursorType.Hand) };
                 ToolTip.SetTip(remove, Loc.Get("btn_uninstall"));
                 global::Avalonia.Automation.AutomationProperties.SetName(remove, Loc.Get("btn_uninstall"));
                 remove.Click += (_, _) => { Service.RemovePrompt(prompt.Id); RefreshInstalledPrompts(); };

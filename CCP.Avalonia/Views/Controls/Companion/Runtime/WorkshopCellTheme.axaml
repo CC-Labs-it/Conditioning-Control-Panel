@@ -33,42 +33,44 @@
          ================================================================ -->
 
     <ControlTheme x:Key="CmpCellLabelStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="11"/>
-        <Setter Property="Foreground" Value="#FFD8D2EA"/>
+        <Setter Property="FontFamily" Value="avares://CCP.Avalonia/Resources/fonts/nunito#Nunito"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
     </ControlTheme>
 
     <ControlTheme x:Key="CmpCellHintStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="10"/>
-        <Setter Property="Foreground" Value="#FF8F88AD"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
-        <Setter Property="Margin" Value="0,1,0,0"/>
+        <Setter Property="Margin" Value="0,2,0,0"/>
     </ControlTheme>
 
     <ControlTheme x:Key="CmpCellValueStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontSize" Value="16"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="#FFFF8FD0"/>
+        <Setter Property="Foreground" Value="{DynamicResource SectionInkBrush}"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="HorizontalAlignment" Value="Right"/>
     </ControlTheme>
 
     <!-- A quiet, full-width action button — the Workshop's own idiom for "this opens a dialog". -->
     <ControlTheme x:Key="CmpCellButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="#FF1C1A2E"/>
-        <Setter Property="Foreground" Value="#FFD8D2EA"/>
-        <Setter Property="BorderBrush" Value="#33FFFFFF"/>
+        <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Padding" Value="8,4"/>
-        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Padding" Value="18,10"/>
+        <Setter Property="FontSize" Value="15"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
             <ControlTemplate TargetType="Button">
                 <Border x:Name="Chrome" Background="{TemplateBinding Background}"
                         BorderBrush="{TemplateBinding BorderBrush}"
                         BorderThickness="{TemplateBinding BorderThickness}"
-                        CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        CornerRadius="10" Padding="{TemplateBinding Padding}">
                     <ContentPresenter Name="PART_ContentPresenter"
                                       Content="{TemplateBinding Content}"
                                       ContentTemplate="{TemplateBinding ContentTemplate}"
@@ -77,7 +79,7 @@
             </ControlTemplate>
         </Setter>
         <Style Selector="^:pointerover /template/ Border#Chrome">
-            <Setter Property="Background" Value="#FF2A2440"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
         </Style>
         <Style Selector="^:disabled">
             <Setter Property="Opacity" Value="0.45"/>
