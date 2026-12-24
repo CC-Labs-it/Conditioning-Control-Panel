@@ -39,7 +39,9 @@ internal sealed class StreetMap : Window
     private readonly Panel _goSeat = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly StreetButton _back, _on;
     private readonly (Border Frame, StreetSign Sign)[] _tabs = new (Border, StreetSign)[5];
+    private readonly Border[] _won = new Border[5];
     private readonly bool _pays;
+    private RenderTargetBitmap? _beams;
     private readonly int _gate;
     private readonly int? _asked;
     private static StreetMap? _shown;
@@ -80,7 +82,7 @@ internal sealed class StreetMap : Window
         _clock = new StreetClock(this);
         _scene = new StreetScene(_clock, book, plan) { Focusable = true, Cursor = new Cursor(StandardCursorType.SizeWestEast) };
         _fx = new StreetFx(_clock) { Width = StreetScene.W, Height = StreetScene.H };
-        _emi = new StreetEmi(_clock, 104, gate > 0 ? StreetPlan.Chapters[gate].Outfit : gate == 0 ? "plain" : StreetPlan.Outfit(book));
+        _emi = new StreetEmi(_clock, 104, StreetPlan.Outfit(book, gate));
         _pays = Enumerable.Range(0, 30).Any(i => DiscoveryRewards.Worth(book, i) > 0);
         var canvas = new Canvas { Width = StreetScene.W, Height = StreetScene.H, Children = { _scene } };
         RenderOptions.SetBitmapInterpolationMode(canvas, BitmapInterpolationMode.HighQuality);
@@ -167,7 +169,7 @@ internal sealed class StreetMap : Window
         _scene.PointerWheelChanged += Wheel;
         _clock.Frame += Tick;
         Opened += (_, _) => { _shown = this; _clock.Open(); Dispatcher.UIThread.Post(() => { Cover(); StreetClock.Play(Enter); }, DispatcherPriority.Loaded); };
-        Closed += (_, _) => { if (_shown == this) _shown = null; _clock.Dispose(); StreetSfx.StopAll(); NeonTile.ForgetStreet(); };
+        Closed += (_, _) => { if (_shown == this) _shown = null; _clock.Dispose(); _beams?.Dispose(); StreetSfx.StopAll(); NeonTile.ForgetStreet(); };
     }
 
     // Lies exactly over the panel, on whichever screen that is.
@@ -179,11 +181,22 @@ internal sealed class StreetMap : Window
         Height = owner.ClientSize.Height;
     }
 
+    // What some steps brought and what they bring in all. The second is 0 when nothing more can come just now, so the
+    // map never names a sum that will not be paid.
+    private (int Got, int All) Score(int first, int count)
+    {
+        var steps = Enumerable.Range(first, count).ToArray();
+        int got = steps.Where(i => DiscoveryRewards.Paid(_book, i)).Sum(DiscoveryRewards.Amount), all = steps.Sum(i => DiscoveryRewards.Worth(_book, i));
+        return (got, all > got || steps.All(i => DiscoveryRewards.Paid(_book, i)) ? all : 0);
+    }
+
     /// <summary>What the whole tour has brought so far, and how many steps are done.</summary>
     private Border Total()
     {
-        int got = Enumerable.Range(0, 30).Where(i => DiscoveryRewards.Paid(_book, i)).Sum(DiscoveryRewards.Amount), all = Enumerable.Range(0, 30).Sum(DiscoveryRewards.Amount);
-        double share = _pays ? got / (double)all : _book.Count / 30d;
+        var (got, all) = Score(0, 30);
+        double share = _pays ? got / (double)Enumerable.Range(0, 30).Sum(DiscoveryRewards.Amount) : _book.Count / 30d;
+        var words = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { StreetPay.Words($"{got:N0}", 25, "#FFD95E", FontWeight.Bold) } };
+        if (all > 0) words.Children.Add(StreetPay.Words($"/ {all:N0}", 18, "#E8DCC0"));
         var bar = new Border
         {
             Width = 268, Height = 13, CornerRadius = new CornerRadius(7), Background = StreetGlass.Ink("#332A4D"), ClipToBounds = true, VerticalAlignment = VerticalAlignment.Center,
@@ -206,7 +219,7 @@ internal sealed class StreetMap : Window
                 Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { StreetPay.Words($"{got:N0}", 25, "#FFD95E", FontWeight.Bold), StreetPay.Words($"/ {all:N0}", 18, "#E8DCC0") } },
+                    words,
                     bar
                 }
             });
@@ -240,9 +253,10 @@ internal sealed class StreetMap : Window
         var sign = new StreetSign(_clock, own.Sign, 45) { Rest = .55, VerticalAlignment = VerticalAlignment.Center };
         sign.Set(sign.Key, lit / 6d);
         var middle = new StackPanel { Spacing = 5, Width = 72, VerticalAlignment = VerticalAlignment.Center, Children = { Bulbs(_book, chapter, 9, 3) } };
-        if (_pays)
+        var (got, all) = Score(chapter * 6, 6);
+        if (_pays && Math.Max(got, all) > 0)
         {
-            var chip = StreetPay.Chip((6 * DiscoveryRewards.Amount(chapter * 6)).ToString(), 17, 20);
+            var chip = StreetPay.Chip(Math.Max(got, all).ToString(), 17, 20);
             chip.HorizontalAlignment = HorizontalAlignment.Center;
             middle.Children.Add(chip);
         }
@@ -258,10 +272,9 @@ internal sealed class StreetMap : Window
                 }
             }
         };
-        if (_book.IsChapterComplete(chapter) && chapter != _gate)
-            well.Children.Add(new Border
+        well.Children.Add(_won[chapter] = new Border
             {
-                Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = StreetGlass.Ink("#23B566"), BorderBrush = Brushes.White, BorderThickness = new Thickness(2),
+                IsVisible = _book.IsChapterComplete(chapter) && chapter != _gate, Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = StreetGlass.Ink("#23B566"), BorderBrush = Brushes.White, BorderThickness = new Thickness(2),
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -6, -6, 0),
                 Child = new IconGlyph { Kind = IconKind.Checkmark, Size = 13, Foreground = Brushes.White }
             });
@@ -370,7 +383,9 @@ internal sealed class StreetMap : Window
     {
         if (_drag == null)
         {
-            if (_target is { } to)
+            // Motion went off in the middle of the way: arrive at once.
+            if (StreetClock.Calm) { _scene.Camera = _target ?? _scene.Chapter * StreetScene.W; _target = null; _velocity = 0; }
+            else if (_target is { } to)
             {
                 _scene.Camera = Ease.Chase(_scene.Camera, to, 7, dt);
                 if (Math.Abs(_scene.Camera - to) < .4) { _scene.Camera = to; _target = null; }
@@ -400,9 +415,10 @@ internal sealed class StreetMap : Window
         _chapter = chapter;
         var light = StreetGlass.Ink(StreetPlan.Chapters[chapter].Light);
         _title.Say(StreetPlan.Chapters[chapter].Title, light);
-        int each = DiscoveryRewards.Amount(chapter * 6);
+        var (got, all) = Score(chapter * 6, 6);
+        _chip.IsVisible = _pays && Math.Max(got, all) > 0;
         _chip.BorderBrush = light;
-        _chip.Child = StreetPay.Chip($"{each * Enumerable.Range(chapter * 6, 6).Count(i => DiscoveryRewards.Paid(_book, i))} / {each * 6}", 20, 28);
+        _chip.Child = StreetPay.Chip(all > 0 ? $"{got} / {all}" : $"{got}", 20, 28);
         _back.IsEnabled = chapter > 0;
         _on.IsEnabled = chapter < 4;
         for (int c = 0; c < 5; c++) Ring(c);
@@ -481,7 +497,7 @@ internal sealed class StreetMap : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (!e.Handled && e.Key == Key.Escape) { e.Handled = true; if (_shut != null) _shut(); else Leave(); return; }
+        if (!e.Handled && e.Key == Key.Escape) { e.Handled = true; if (_shut is { } away) { _shut = null; away(); } else Leave(); return; }
         if (e.Handled || _scene.Busy || Showing != null) return;
         if (e.Key is Key.Left or Key.Right)
         {
@@ -498,6 +514,7 @@ internal sealed class StreetMap : Window
     {
         if (_scene.Busy || Showing != null) return;
         StreetSfx.Note(StreetSfx.Rung(slot));
+        Pan(slot / 6);
         if (slot == _scene.Selected) { await _emi.Hop(18, 340); return; }
         _scene.Selected = slot;
         Choose();
@@ -550,6 +567,7 @@ internal sealed class StreetMap : Window
     {
         var arch = _scene.Arches[c];
         var own = StreetPlan.Chapters[c];
+        bool all = _book.Count == 30;
         double gate = StreetScene.GateX(c);
         await _clock.Wait(160);
         // The chapter's phrase once more, step by step.
@@ -568,35 +586,37 @@ internal sealed class StreetMap : Window
         _fx.Ring(at, 230, own.Light, 12, 760);
         await _clock.Tween(760, Ease.Both, p => { arch.Open = p; arch.Ready = 1 - p; });
         _book.OpenGate(c);
+        _won[c].IsVisible = true;
         _fx.Burst(at + new Vector(0, 70), 30, [own.Light, Colors.White], 460, 7, StreetFx.Spark.Tube, 1.2);
         await _clock.Wait(320);
-        if (c == 4) StreetSfx.Street();
+        if (all) StreetSfx.Street();
         await Reveal(c, true);
 
-        if (own.Prize != _emi.Outfit)
+        var outfit = StreetPlan.Outfit(_book);
+        if (outfit != _emi.Outfit)
         {
             await _clock.Tween(240, Ease.In, p => _emi.Squeeze = 1 - p);
-            _emi.Wear(own.Prize);
+            _emi.Wear(outfit);
             StreetSfx.Dress();
             await _clock.Tween(420, Ease.Thud, p => _emi.Squeeze = p);
             _emi.Squeeze = 1;
         }
         _emi.Stand("up");
-        _emi.Feel(c < 4 ? "^_^" : "\\o/");
+        _emi.Feel(all ? "\\o/" : "^_^");
         _fx.Burst(new Point(_walked - _scene.Camera, 210), 14, [Colors.White], 340, 8, StreetFx.Spark.Star);
         await _emi.Hop(44, 520);
         await _clock.Wait(650);
         _emi.Settle();
         int first = c < 4 ? Enumerable.Range((c + 1) * 6, 6).FirstOrDefault(i => !_book.IsComplete(i), -1) : -1;
         if (_asked is >= 0 and < 30) first = _asked.Value;
-        else if (first < 0) first = Enumerable.Range(0, 30).FirstOrDefault(i => !_book.IsComplete(i), c < 4 ? (c + 1) * 6 : 29);
+        else if (first < 0) first = Enumerable.Range(0, 30).FirstOrDefault(i => !_book.IsComplete(i), c * 6 + 5);
         Pan(first / 6);
         _scene.Selected = first;
         Choose();
         await Walk(StreetScene.XOf(first), 1250);
         _scene.Busy = false;
-        _emi.React("up", c < 4 ? "o_o" : "^_^", c < 4 ? 900 : 4000);
-        if (c == 4) StreetSfx.Last();
+        _emi.React("up", all ? "^_^" : "o_o", all ? 4000 : 900);
+        if (all) StreetSfx.Last();
         Place();
     }
 
@@ -621,7 +641,7 @@ internal sealed class StreetMap : Window
         const double middle = 372, size = 356;
         Showing = own.Prize;
         var done = new TaskCompletionSource();
-        var word = ExploreArt.T(!won ? "back" : c < 4 ? "next" : "finish");
+        var word = ExploreArt.T(!won ? "back" : _book.Count < 30 ? "next" : "finish");
         var button = new StreetButton(word, word, won ? StreetButton.Look.Main : StreetButton.Look.Dark, () => { StreetSfx.Click(); done.TrySetResult(); }, 22)
             { Height = 56, MinWidth = 118 };
         _shut = () => done.TrySetResult();
@@ -641,7 +661,7 @@ internal sealed class StreetMap : Window
         _show.Children.Clear();
         _show.Children.Add(new Image
         {
-            Source = Beams(own.Light), Width = 1800, Height = 1800, Opacity = .16, IsHitTestVisible = false, Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Left,
+            Source = _beams = Beams(own.Light), Width = 1800, Height = 1800, Opacity = .16, IsHitTestVisible = false, Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(StreetScene.W / 2 - 900, middle - 900, -900, -900), RenderTransform = _rays, RenderTransformOrigin = RelativePoint.Center
         });
         _show.Children.Add(At(new Border
@@ -656,7 +676,7 @@ internal sealed class StreetMap : Window
             Width = size, Height = size * 869 / 859, RenderTransformOrigin = RelativePoint.Center, IsHitTestVisible = false,
             RenderTransform = new TransformGroup { Children = { grow, spot } }, Children = { figure }
         }, middle - 184));
-        if (won && c == 4)
+        if (won && _book.Count == 30)
         {
             var head = new StreetText(_clock, 46, FontWeight.Bold) { Width = 1200, Height = 60, Centered = true };
             head.Say(ExploreArt.T("all_lit"), StreetGlass.Ink("#FFE08A"));
@@ -664,6 +684,11 @@ internal sealed class StreetMap : Window
         }
         _show.Children.Add(At(name, 636));
         _show.Children.Add(At(row, 726));
+        // The way out of the whole map stays where it always is.
+        var close = Round(Loc.Get("btn_close"), IconKind.Dismiss, Leave);
+        At(close, 20).HorizontalAlignment = HorizontalAlignment.Right;
+        close.Margin = new Thickness(0, 20, 26, 0);
+        _show.Children.Add(close);
         AutomationProperties.SetName(_show, own.PrizeName);
         _show.IsVisible = true;
         double from = won ? StreetScene.GateX(c) - _scene.Camera - StreetScene.W / 2 : 0;
@@ -687,6 +712,8 @@ internal sealed class StreetMap : Window
         await _clock.Tween(200, Ease.In, p => _show.Opacity = 1 - p);
         _show.IsVisible = false;
         _show.Children.Clear();
+        _beams?.Dispose();
+        _beams = null;
         _rays = null;
         Showing = null;
         Place();

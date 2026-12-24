@@ -743,6 +743,41 @@ public sealed class ExploreGuideTests
     });
 
     [Fact]
+    public Task TheStreetIsOnlyLitAfterAllThirtyWhateverTheOrder() => Ceremony(async owner =>
+    {
+        // The last chapter first: her golden suit, but the street goes on.
+        var book=DiscoveryBook.Load("");
+        for (int i=24;i<30;i++) book.Complete(i);
+        var map=OpenMap(owner,book,book.NextGate());
+        Assert.Equal("plain",map.Emi.Outfit);
+        await Play(map.Clock,5.6);
+        Assert.Equal("gold",map.Showing);
+        Assert.Equal(ExploreArt.T("next"),Held(map));
+        await PutAway(map);
+        await Play(map.Clock,6);
+        Assert.False(map.Busy);
+        Assert.Equal(0,map.Scene.Selected);
+        map.Leave();
+        await Play(map.Clock,.3);
+        // The first chapter last: that is the end of the tour, and she keeps the gold.
+        for (int i=0;i<24;i++) book.Complete(i);
+        for (int i=1;i<4;i++) book.OpenGate(i);
+        map=OpenMap(owner,book,0);
+        Assert.Equal("gold",map.Emi.Outfit);
+        await Play(map.Clock,5.6);
+        Assert.Equal("varsity",map.Showing);
+        Assert.Equal(ExploreArt.T("finish"),Held(map));
+        Proof(map,"finale-first-chapter-last");
+        // Twice Escape is out, also while a prize is on.
+        map.KeyPress(Key.Escape,RawInputModifiers.None,PhysicalKey.Escape,null);
+        map.KeyPress(Key.Escape,RawInputModifiers.None,PhysicalKey.Escape,null);
+        await Play(map.Clock,.4);
+        Assert.False(map.IsVisible);
+    });
+
+    private static string? Held(Window window) => global::Avalonia.Automation.AutomationProperties.GetName(Assert.IsType<StreetButton>(window.FocusManager!.GetFocusedElement()));
+
+    [Fact]
     public Task TheLastGateEndsInTheGoldenStreet() => Ceremony(async owner =>
     {
         var book=DiscoveryBook.Load("");

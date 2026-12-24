@@ -28,11 +28,11 @@ internal static class StreetPlan
     internal static StreetChapter ChapterOf(int slot) => Chapters[slot / 6];
     internal static int Lit(DiscoveryBook book, int chapter) => Enumerable.Range(chapter * 6, 6).Count(book.IsComplete);
 
-    /// <summary>EMI keeps the prize of the last gate she walked through.</summary>
-    internal static string Outfit(DiscoveryBook book)
+    /// <summary>EMI wears the prize of the furthest finished chapter. A gate that is about to open does not count yet.</summary>
+    internal static string Outfit(DiscoveryBook book, int except = -1)
     {
         var outfit = "plain";
-        for (int c = 0; c < 5; c++) if (book.IsChapterComplete(c)) outfit = Chapters[c].Prize;
+        for (int c = 0; c < 5; c++) if (c != except && book.IsChapterComplete(c)) outfit = Chapters[c].Prize;
         return outfit;
     }
 

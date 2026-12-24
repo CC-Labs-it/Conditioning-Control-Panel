@@ -31,6 +31,7 @@ internal sealed class StreetEmi : Panel
     private string _pose = "", _outfit = "plain", _mood = "0_0";
     private double _sway, _step, _reactUntil = -1, _hop, _stretch, _settle = 1;
     private bool _walking;
+    private int _turn;
 
     /// <summary>A lean in degrees, a sideways squeeze (1 = none) and whether she is walking.</summary>
     internal double Lean { get; set; }
@@ -95,9 +96,12 @@ internal sealed class StreetEmi : Panel
         Stand(pose);
         Feel(face);
         _reactUntil = StreetClock.Calm ? -1 : _clock.Now + ms / 1000;
+        // Without motion the clock stands still, so the way back to rest needs its own.
+        int turn = ++_turn;
+        if (StreetClock.Calm) global::Avalonia.Threading.DispatcherTimer.RunOnce(() => { if (turn == _turn) Settle(); }, TimeSpan.FromMilliseconds(ms));
     }
 
-    internal void Settle() { _reactUntil = -1; Stand("idle"); Feel("0_0"); }
+    internal void Settle() { _turn++; _reactUntil = -1; Stand("idle"); Feel("0_0"); }
 
     internal void Walk(bool on)
     {
@@ -197,11 +201,19 @@ internal sealed class StreetEmi : Panel
         return Art[id] = art;
     }
 
+    // The shape of a face, made once: she is drawn on every frame.
+    private static readonly Dictionary<string, (Geometry? Shape, Matrix Spot)> Faces = new();
+
     /// <summary>Draws her standing still with her arms up, for a surface that paints itself.</summary>
     internal static void Draw(DrawingContext dc, string outfit, Rect place, string face)
     {
         if (Load("up", outfit, false) is { } body) dc.DrawImage(body, place);
-        var (shape, _, spot, _) = EmiFace.Layout(face, false, false);
+        if (!Faces.TryGetValue(face, out var made))
+        {
+            var (geo, _, at, _) = EmiFace.Layout(face, false, false);
+            Faces[face] = made = (geo, at);
+        }
+        var (shape, spot) = made;
         if (shape != null)
             using (dc.PushTransform(spot * Matrix.CreateScale(place.Width * Glass.Width / EmiFace.VirtualWidth, place.Height * Glass.Height / EmiFace.VirtualHeight)
                 * Matrix.CreateTranslation(place.X + place.Width * Glass.X, place.Y + place.Height * Glass.Y)))

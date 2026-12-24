@@ -136,10 +136,13 @@ public sealed class DiscoveryClaimTests : IDisposable
         _server.On = false;
         Assert.Equal(0,await DiscoveryRewards.EarnAsync(book,"u_me",3));
         Assert.All(Enumerable.Range(0,30),i => Assert.Equal(0,DiscoveryRewards.Pending(book,i)));
+        Assert.All(Enumerable.Range(0,30),i => Assert.Equal(0,DiscoveryRewards.Worth(book,i))); // the map names no amount either
+        Assert.All(Enumerable.Range(0,30),i => Assert.False(DiscoveryRewards.Paid(book,i)));
         Assert.Equal(100,Wallet);
         _server.On = true;
         await DiscoveryRewards.SettleAsync(book,"u_me");
         Assert.Equal(130,Wallet);
+        Assert.Equal(30,DiscoveryRewards.Worth(book,3));
 
         // A server that does not know the route yet counts as off too.
         _server.Before.Enqueue(() => Server.Json("nope",HttpStatusCode.NotFound));

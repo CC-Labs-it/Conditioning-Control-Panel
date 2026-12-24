@@ -38,10 +38,12 @@ internal static class DiscoveryRewards
     /// <summary>This step has brought its Sparkles, or they wait for the sign-in.</summary>
     internal static bool Paid(DiscoveryBook book, int slot) => Offline
         ? (CoreSettings.Current.SandboxDiscoveryClaims & (1 << slot)) != 0
-        : book.IsClaimed(slot) || book.IsOwed(slot);
+        : book.Paying && (book.IsClaimed(slot) || book.IsOwed(slot));
 
-    /// <summary>The number a step wears on the map: what it brought or still brings, 0 where nothing is paid.</summary>
-    internal static int Worth(DiscoveryBook book, int slot) => Paid(book,slot) ? Amount(slot) : Pending(book,slot);
+    /// <summary>The number a step wears on the map: what it brought or still brings, 0 where nothing is paid. While the
+    /// server does not pay the tour no step wears one, also not a finished step that is kept for later.</summary>
+    internal static int Worth(DiscoveryBook book, int slot) =>
+        Paid(book,slot) ? Amount(slot) : Pending(book,slot);
 
     /// <summary>The number beside the star: the wallet, or what waits for the sign-in.</summary>
     internal static int Balance(DiscoveryBook book) => SignedOut ? book.Owed.Sum(Amount) : CoreSettings.Current.SkillPoints;
