@@ -117,6 +117,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         //  public surface — what the shell calls
         // =====================================================================================
 
+        /// <summary>How often a section was asked for by name; a plain click on the Settings door asks for none.</summary>
+        internal int FocusRequests { get; private set; }
+
         /// <summary>
         /// Scrolls the page to a section and lights its pill. An unknown key is a no-op rather
         /// than a throw, because every caller is a navigation and none of them should be able to
@@ -124,6 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// </summary>
         internal void FocusSection(string? sectionKey)
         {
+            FocusRequests++;
             try
             {
                 var key = (sectionKey ?? string.Empty).ToLowerInvariant();

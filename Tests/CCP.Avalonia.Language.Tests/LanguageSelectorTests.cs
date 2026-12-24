@@ -510,6 +510,8 @@ public sealed class LanguageSelectorTests
         // Likewise the assets nudge (WPF MainWindow.xaml.cs:621, offered at launch on an upgrade with an empty library)
         // spends AssetsNudgeShown when its cards open (WPF MainWindow.AssetsNudge.cs:41-48) and walks to Library.
         settings.Current.AssetsNudgeShown = true;
+        // And the neon icons hint, offered at the first launch after the update (MainShellWindow.NeonNudge.cs).
+        settings.Current.NeonIconsNudgeShown = true;
         // The first Presets visit speaks her one-shot tutorial bark and latches it (a real save, WPF CommitFire).
         settings.Current.MarkBarkFired("tut_presets");
         // A returning profile has had its one-shot launch migrations (a real save, WPF App.xaml.cs:2612-2624, 2787).

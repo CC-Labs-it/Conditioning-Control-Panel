@@ -44,10 +44,10 @@
                 FontSize="30" Foreground="White" GlowColor="#FF69B4" GlowRadius="16" GlowOpacity="0.6"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                 <Button x:Name="BtnUndo" ToolTip.Tip="{loc:Str btn_undo}" AutomationProperties.Name="{loc:Str btn_undo}">
-                    <Path Data="M 7,1 L 1,7 L 7,13 M 2,7 H 13 C 23,7 23,19 13,19 H 6" Stroke="White" StrokeThickness="2"/>
+                    <fx:IconGlyph Kind="ArrowUndo" Size="20" Foreground="White"/>
                 </Button>
                 <Button x:Name="BtnRedo" ToolTip.Tip="{loc:Str profile_studio_redo}" AutomationProperties.Name="{loc:Str profile_studio_redo}">
-                    <Path Data="M 14,1 L 20,7 L 14,13 M 19,7 H 8 C -2,7 -2,19 8,19 H 15" Stroke="White" StrokeThickness="2"/>
+                    <fx:IconGlyph Kind="ArrowRedo" Size="20" Foreground="White"/>
                 </Button>
                 <Button x:Name="BtnCancel" Margin="6,0,0,0"><TextBlock Text="{loc:Str btn_cancel}"/></Button>
                 <Button x:Name="BtnSave" Foreground="#080F1A" FontWeight="Bold" Padding="20,8">

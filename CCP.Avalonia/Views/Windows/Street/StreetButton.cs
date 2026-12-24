@@ -5,7 +5,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
-using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -51,20 +50,24 @@ internal sealed class StreetButton : Button
         AutomationProperties.SetName(this, name);
         ToolTip.SetTip(this, name);
         var corner = new CornerRadius(round);
-        var words = new ContentPresenter { RecognizesAccessKey = false };
-        words.Bind(ContentPresenter.ContentProperty, new Binding(nameof(Content)) { Source = this });
-        words.Bind(ContentPresenter.PaddingProperty, new Binding(nameof(Padding)) { Source = this });
-        words.Bind(ContentPresenter.ForegroundProperty, new Binding(nameof(Foreground)) { Source = this });
-        words.Bind(ContentPresenter.HorizontalContentAlignmentProperty, new Binding(nameof(HorizontalContentAlignment)) { Source = this });
-        words.Bind(ContentPresenter.VerticalContentAlignmentProperty, new Binding(nameof(VerticalContentAlignment)) { Source = this });
         _lip = new Border { Background = Solid(lip), CornerRadius = corner, Margin = new Thickness(0, 6, 0, 0) };
         _face = new Border
         {
             Background = _rest, CornerRadius = corner, Margin = new Thickness(0, 0, 0, look == Look.Quiet ? 0 : 6),
             BoxShadow = look == Look.Quiet ? default : BoxShadows.Parse("inset 0 3 0 0 #50FFFFFF"),
-            Child = words, RenderTransform = _down
+            RenderTransform = _down
         };
-        Template = new FuncControlTemplate<StreetButton>((_, _) => new Panel { Background = Brushes.Transparent, Children = { _lip, _face } });
+        Template = new FuncControlTemplate<StreetButton>((b, _) =>
+        {
+            _face.Child = new ContentPresenter
+            {
+                [!ContentPresenter.ContentProperty] = b[!ContentProperty], [!ContentPresenter.PaddingProperty] = b[!PaddingProperty],
+                [!ContentPresenter.ForegroundProperty] = b[!ForegroundProperty],
+                [!ContentPresenter.HorizontalContentAlignmentProperty] = b[!HorizontalContentAlignmentProperty],
+                [!ContentPresenter.VerticalContentAlignmentProperty] = b[!VerticalContentAlignmentProperty]
+            };
+            return new Panel { Background = Brushes.Transparent, Children = { _lip, _face } };
+        });
         Click += (_, _) => click();
     }
 

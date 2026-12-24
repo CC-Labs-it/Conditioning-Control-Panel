@@ -8,7 +8,7 @@ namespace ConditioningControlPanel
             "\n" +
             "- Try scenes, arrange your card and save looks in Profile Studio. When signed in, choose Share Profile on your profile to save a picture with or without your name.\n" +
             "- Home has a Things to explore card, where EMI shows you one feature at a time with a short hint. You can skip any of them or try them again later.\n" +
-            "- The tiles on Home are neon signs now, and they light up when their feature is on.\n" +
+            "- The tiles on Home can be neon signs now, and they light up when their feature is on. CCP Default starts with them, every other mod starts with its own pictures, and a switch in Settings changes between the two.\n" +
             "- The Tonight Board and Year One card fit on screens with larger Windows scaling, EMI is whole again at the top of the Year One card, and photos follow their camera orientation.\n" +
             "- Flash Images handles long GIFs and busy bursts more smoothly, and picture frames fade with the image.\n" +
             "- Device tests respect travel limits, and switching browser videos stops the previous haptic track.\n" +

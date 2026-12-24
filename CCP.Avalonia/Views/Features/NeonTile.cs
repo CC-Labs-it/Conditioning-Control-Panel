@@ -5,12 +5,13 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Services.Safety;
+using ConditioningControlPanel.Services.UI;
 using Env = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env;
 
 namespace ConditioningControlPanel.Avalonia.Views.Features;
 
 // A sibling of the cached stock image. Card and split face still own the clipping, labels,
-// presses and hit testing, and a mod picture on one half leaves the other half independent.
+// presses and hit testing. NeonIcons decides whether the board wears these or the pictures.
 internal sealed partial class NeonTile : Panel
 {
     // Keep the tube bitmap layer independent of the continually changing backlight.
@@ -48,22 +49,22 @@ internal sealed partial class NeonTile : Panel
 
     internal static void Apply(ref NeonTile? tile, Border photo, string? name, int half = 0)
     {
-        var (key, file) = (name, half) switch
+        // One switch for the whole board: never half a mod's pictures and half neon signs.
+        string key = !NeonIcons.IsOn ? "" : (name, half) switch
         {
-            ("CardFlash", 0) => ("flash", "flash"),
-            ("CardBubblePop", 0) => ("pop", "Bubble_pop"),
-            ("CardBouncingText", 0) => ("bounce", "bouncing_text"),
-            ("CardSubliminal", 0) => ("sub", "subliminal"),
-            ("CardLockCard", 0) => ("lock", "Phrase_Lock"),
-            ("ComboVideoBubble", 1) => ("video", "mandatory_videos"),
-            ("ComboVideoBubble", -1) => ("count", "Bubble_count"),
-            ("ComboSpiralPink", 1) => ("spiral", "spiral_overlay"),
-            ("ComboSpiralPink", -1) => ("pink", "Pink_filter"),
-            ("ComboMindDrain", 1) => ("wipe", "Mind_Wipers"),
-            ("ComboMindDrain", -1) => ("drain", "brain_drain"),
-            _ => ("", "")
+            ("CardFlash", 0) => "flash",
+            ("CardBubblePop", 0) => "pop",
+            ("CardBouncingText", 0) => "bounce",
+            ("CardSubliminal", 0) => "sub",
+            ("CardLockCard", 0) => "lock",
+            ("ComboVideoBubble", 1) => "video",
+            ("ComboVideoBubble", -1) => "count",
+            ("ComboSpiralPink", 1) => "spiral",
+            ("ComboSpiralPink", -1) => "pink",
+            ("ComboMindDrain", 1) => "wipe",
+            ("ComboMindDrain", -1) => "drain",
+            _ => ""
         };
-        if (key.Length != 0 && CoreModArt.HasOverride($"features/{file}.png")) key = "";
         if (photo.Parent is not Grid parent) return;
         if (tile != null && tile.Key == key)
         {

@@ -224,6 +224,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 _visibilityWatch?.Dispose();
                 _visibilityWatch = null;
                 UnhookWindow();
+                Services.UI.NeonIcons.Changed -= OnNeonIconsChanged;
                 ApplyActiveBreath(false);
                 ResetSplit();
                 HelpPopover.Clear(_btnHelpA);
@@ -232,6 +233,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Loaded += (_, _) =>
             {
                 RefreshSigns();
+                Services.UI.NeonIcons.Changed -= OnNeonIconsChanged;
+                Services.UI.NeonIcons.Changed += OnNeonIconsChanged;
                 // Improvement over WPF: the breath parks while a hidden tab holds the tile.
                 _visibilityWatch = EffectiveVisibility.Watch(this, ApplyActiveState);
                 HookWindow(TopLevel.GetTopLevel(this) as Window);
@@ -376,6 +379,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             else if (change.Property == IsVisibleProperty && !IsVisible)
             { _pressedHalf = null; ResetSplit(); RefreshDepth(); }
         }
+
+        private void OnNeonIconsChanged() =>
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (IsLoaded) RefreshSigns(); });
 
         private void RefreshSigns()
         {

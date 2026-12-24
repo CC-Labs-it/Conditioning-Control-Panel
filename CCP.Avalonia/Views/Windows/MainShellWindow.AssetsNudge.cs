@@ -125,6 +125,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Games.DressingRoomHost.Opened -= stepAside;
                     if (ReferenceEquals(_assetsNudgeCard, card)) _assetsNudgeCard = null;
                 };
+                card.WentHidden += () => LeaveAssetsNudge(card);
                 _assetsNudgeCard = card;
                 _assetsNudgeOffered = offered;
                 // Owned, so it closes with its owner and never holds the app open at shutdown. Avalonia
@@ -145,6 +146,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void AssetsNudgePageChanged(string tab)
         {
             if (_assetsNudgeCard is not { } card || TabPanels[card.StepTab] == TabPanels[tab]) return;
+            LeaveAssetsNudge(card);
+        }
+
+        private void LeaveAssetsNudge(AssetsNudgeCard card)
+        {
             card.Close();
             if (_assetsNudgeOffered && card.Index < AssetsNudgePlan.Steps.Count - 1) Platform.StartupLadder.Inbox.File(AssetsNudgeItem());
         }
