@@ -32,6 +32,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         public const double ActiveGlowBlur = 16, ActiveGlowOpacity = 0.75;
         public const double ActiveRingTopAlpha = 0.80, ActiveRingFootAlpha = 0.30;
         public const double PillHeight = 38, PillFontSize = 14.5, PillPadding = 16;
+        // The section's second door (NavTab.Big): a button as tall as the whole tray, never two pills in one.
+        public const double BigHeight = 46, BigFontSize = 19, BigSignSize = 34, BigGap = 12;
+        public const double BigFillAlpha = 0.34, BigHoverAlpha = 0.52;
         public const double BadgeMaxWidth = 50, BadgePlateWidth = 52, BadgePlateHeight = 24, BadgeGap = 8, BadgePadExtra = 4;
 
         // ---- declutter wave 1 (WPF f04bd6a52e): the rules are Core's NavStripTable ----

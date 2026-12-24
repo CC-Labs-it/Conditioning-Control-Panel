@@ -135,6 +135,12 @@ internal sealed partial class NeonTile
         canvas.Clear(SKColors.Transparent);
         canvas.Scale(scale);
         canvas.Translate(10, 10);
+        Ink(canvas, light, tubes);
+        return Freeze(bitmap);
+    }
+
+    private static void Ink(SKCanvas canvas, string[] light, Tube[] tubes)
+    {
         var colors = Array.ConvertAll(light, SKColor.Parse);
         using var gradient = SKShader.CreateLinearGradient(new SKPoint(20, 12), new SKPoint(53, 91),
             colors, new[] { 0f, .58f, 1f }, SKShaderTileMode.Clamp);
@@ -165,7 +171,6 @@ internal sealed partial class NeonTile
             ink.StrokeWidth = t.Width * .425f;
             canvas.DrawPath(path, ink);
         }
-        return Freeze(bitmap);
     }
 
     private static Bitmap Freeze(SKBitmap bitmap) => new(PixelFormat.Bgra8888, AlphaFormat.Premul, bitmap.GetPixels(),

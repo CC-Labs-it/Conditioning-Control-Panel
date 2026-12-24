@@ -38,8 +38,8 @@
              pseudo-class setter is not one, so there is nothing here for a motion kill-switch to
              gate or stop.
 
-             HEIGHT IS A MINIMUM, NOT A FIXED SIZE. The resting row is 38 - tall enough for the
-             28px chip RenderRackRows builds - but the CHECKED row of a module that has a tile
+             HEIGHT IS A MINIMUM, NOT A FIXED SIZE. The resting row is 48 - tall enough for the
+             42px neon sign RenderRackRows builds - but the CHECKED row of a module that has a tile
              swaps its content for a 56px full-bleed tile, and the row has to grow into it. The
              Height setter below is what the code-behind overrides on Checked and ClearValue()s on
              Unchecked; the template's MinHeight is the floor that keeps every other row honest. -->
@@ -50,7 +50,7 @@
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="True"/>
             <Setter Property="Margin" Value="0,1"/>
-            <Setter Property="MinHeight" Value="38"/>
+            <Setter Property="MinHeight" Value="48"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <!-- Null, not the RadioButton default: TierRim below paints whatever sits in
                  BorderBrush, and only BuildRack's tiered rows put a brush there (gold = Tier 1,
@@ -58,7 +58,7 @@
             <Setter Property="BorderBrush" Value="{x:Null}"/>
             <Setter Property="Template">
                 <ControlTemplate TargetType="RadioButton">
-                    <Grid Background="Transparent" MinHeight="38">
+                    <Grid Background="Transparent" MinHeight="48">
                         <!-- Selected = the detail pane's own surface (StudioRackRules), so the row
                              and the pane beside it read as one object. Not a hue tint: the hue
                              is spent on the bar and on the dots. -->
@@ -76,7 +76,7 @@
                         <ContentPresenter Name="PART_ContentPresenter"
                                           Content="{TemplateBinding Content}"
                                           ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          Margin="12,0,10,0" VerticalAlignment="Center"/>
+                                          Margin="8,0,6,0" VerticalAlignment="Center"/>
                     </Grid>
                 </ControlTemplate>
             </Setter>
