@@ -410,10 +410,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (TryCachedPackThumb(item)) return;
             item.IsLoadingThumbnail = true;
             bool skipped = false;
+            Bitmap? bmp = null;
             try
             {
                 var source = new PictureSource(item.FullPath, item.IsVideo, item.PackStore, item.PackId, item.PackFile);
-                var bmp = await Task.Run(() => MakePictureAsync(source, PictureSide, () =>
+                bmp = await Task.Run(() => MakePictureAsync(source, PictureSide, () =>
                 {
                     skipped = generation != Volatile.Read(ref _thumbGeneration) || !item.Wanted;
                     return !skipped;
@@ -431,7 +432,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 {
                     item.IsLoadingThumbnail = false;
                     if (generation != _thumbGeneration) return;
-                    item.Failed = !skipped && item.Thumbnail == null;   // unreadable: not asked for again on every scroll
+                    item.Failed = !skipped && bmp == null;   // unreadable: not asked for again on every scroll
                     if (skipped && item.Wanted) ShowPicture(item);      // it came back while its turn was being skipped
                 });
             }
