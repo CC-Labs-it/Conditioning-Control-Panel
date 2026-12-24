@@ -171,26 +171,7 @@ internal sealed class StreetStrip : Viewbox
 
     /// <summary>The strip wears its chapter's light: frame and wall in that colour lift it off the purple panels around it
     /// (owner, 2026-12-24). Painted once per chapter, never per frame.</summary>
-    private void Paint()
-    {
-        var light = StreetPlan.Chapters[_chapter].Light;
-        Color Tint(double share)
-        {
-            var ink = Color.Parse("#130E24");
-            byte Of(byte a, byte b) => (byte)Math.Round(a + (b - a) * share);
-            return Color.FromRgb(Of(ink.R, light.R), Of(ink.G, light.G), Of(ink.B, light.B));
-        }
-        _plate.Background = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-            GradientStops = { new GradientStop(Tint(.34), 0), new GradientStop(Tint(.2), .55), new GradientStop(Tint(.28), 1) }
-        }.ToImmutable();
-        _plate.BorderBrush = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            GradientStops = { new GradientStop(light, 0), new GradientStop(Tint(.6), 1) }
-        }.ToImmutable();
-    }
+    private void Paint() => StreetGlass.Coat(_plate, StreetPlan.Chapters[_chapter].Light);
 
     private void Dress()
     {

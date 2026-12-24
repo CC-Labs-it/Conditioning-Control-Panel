@@ -30,6 +30,22 @@ internal static class StreetGlass
         return Color.FromRgb(M(a.R, b.R), M(a.G, b.G), M(a.B, b.B));
     }
 
+    /// <summary>A panel in the chapter's light, so it stands apart from the purple ones around it (owner, 2026-12-24).</summary>
+    internal static void Coat(Border plate, Color light)
+    {
+        Color Tint(double share) => Mix(Color.Parse("#130E24"), light, share);
+        plate.Background = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Tint(.34), 0), new GradientStop(Tint(.2), .55), new GradientStop(Tint(.28), 1) }
+        }.ToImmutable();
+        plate.BorderBrush = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(light, 0), new GradientStop(Tint(.6), 1) }
+        }.ToImmutable();
+    }
+
     internal static IPen Line(IBrush ink, double width) => new ImmutablePen((IImmutableBrush)ink, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
     internal static Geometry Path(IReadOnlyList<Point> points)

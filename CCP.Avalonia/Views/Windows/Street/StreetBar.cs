@@ -53,16 +53,18 @@ internal sealed class StreetBar : Viewbox
         row.Children.Add(Sign);
         row.Children.Add(middle);
         row.Children.Add(_buttons);
+        var plate = new Border
+        {
+            Height = H, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new CornerRadius(28), BorderThickness = new Thickness(3),
+            BoxShadow = BoxShadows.Parse("0 7 0 0 #0B0818, inset 0 3 0 0 #1CFFFFFF")
+        };
+        StreetGlass.Coat(plate, light);
         Body = new Panel
         {
             Width = W, Height = H + Lip, RenderTransform = _slide,
             Children =
             {
-                new Border
-                {
-                    Height = H, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new CornerRadius(28), Background = StreetGlass.Ink("#1B1532"),
-                    BoxShadow = BoxShadows.Parse("0 7 0 0 #0B0818, inset 0 3 0 0 #1CFFFFFF")
-                },
+                plate,
                 new Wall(Sign, light) { Height = H, VerticalAlignment = VerticalAlignment.Top }, row
             }
         };
