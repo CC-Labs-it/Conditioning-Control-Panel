@@ -2626,7 +2626,7 @@
   "setting_lock_card_length_variance": "浮动范围",
   "tooltip_lock_card_length_variance": "卡片允许高于或低于目标多少。",
   "setting_strict_lock": "严格锁定",
-  "setting_bubble_count_pause_effects": "Pause other effects during Bubble Count",
+  "setting_bubble_count_pause_effects": "泡泡计数期间暂停其他效果",
   "tooltip_bubble_count_pause_effects": "Flashes, spirals and overlays hold while you count, the way they do during a mandatory video.",
   "bubblecount_no_videos": "Bubble Count 需要视频，但一个也没找到。请把视频放进素材文件夹，或启用一个带视频的内容包。",
   "bubblecount_no_videos_packs_off": "Bubble Count 需要视频。你的内容包都已关闭：启用一个，或把视频放进素材文件夹。",

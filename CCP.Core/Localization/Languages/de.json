@@ -1987,7 +1987,7 @@
   "setting_lock_card_length_variance": "Abweichung",
   "tooltip_lock_card_length_variance": "Wie weit eine Karte über oder unter dem Ziel liegen darf.",
   "setting_strict_lock": "Strenge Sperre",
-  "setting_bubble_count_pause_effects": "Pause other effects during Bubble Count",
+  "setting_bubble_count_pause_effects": "Andere Effekte beim Blasenzählen pausieren",
   "tooltip_bubble_count_pause_effects": "Flashes, spirals and overlays hold while you count, the way they do during a mandatory video.",
   "bubblecount_no_videos": "Bubble Count braucht ein Video und hat keins gefunden. Leg Videos in deinen Assets-Ordner oder schalte ein Pack mit Videos ein.",
   "bubblecount_no_videos_packs_off": "Bubble Count braucht ein Video. Deine Packs sind aus: schalte eins ein oder leg Videos in deinen Assets-Ordner.",

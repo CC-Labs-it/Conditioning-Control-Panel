@@ -1987,7 +1987,7 @@
   "setting_lock_card_length_variance": "Variación",
   "tooltip_lock_card_length_variance": "Cuánto puede quedar una tarjeta por encima o por debajo del objetivo.",
   "setting_strict_lock": "Bloqueo Estricto",
-  "setting_bubble_count_pause_effects": "Pause other effects during Bubble Count",
+  "setting_bubble_count_pause_effects": "Pausar otros efectos durante Cuenta Burbujas",
   "tooltip_bubble_count_pause_effects": "Flashes, spirals and overlays hold while you count, the way they do during a mandatory video.",
   "bubblecount_no_videos": "Bubble Count necesita un video y no encontró ninguno. Añade videos a tu carpeta de assets o activa un pack que tenga.",
   "bubblecount_no_videos_packs_off": "Bubble Count necesita un video. Tus packs están desactivados: activa uno o añade videos a tu carpeta de assets.",

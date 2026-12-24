@@ -1987,7 +1987,7 @@
   "setting_lock_card_length_variance": "편차",
   "tooltip_lock_card_length_variance": "카드가 목표보다 얼마나 많거나 적어도 되는지입니다.",
   "setting_strict_lock": "엄격 잠금",
-  "setting_bubble_count_pause_effects": "Pause other effects during Bubble Count",
+  "setting_bubble_count_pause_effects": "버블 카운트 중 다른 효과 일시 정지",
   "tooltip_bubble_count_pause_effects": "Flashes, spirals and overlays hold while you count, the way they do during a mandatory video.",
   "bubblecount_no_videos": "Bubble Count에는 동영상이 필요한데 찾지 못했어요. 에셋 폴더에 동영상을 넣거나 동영상이 있는 팩을 켜세요.",
   "bubblecount_no_videos_packs_off": "Bubble Count에는 동영상이 필요해요. 팩이 모두 꺼져 있어요: 하나를 켜거나 에셋 폴더에 동영상을 넣으세요.",

@@ -1987,7 +1987,7 @@
   "setting_lock_card_length_variance": "Variation",
   "tooltip_lock_card_length_variance": "De combien une carte peut dépasser la cible ou rester en dessous.",
   "setting_strict_lock": "Verrouillage Strict",
-  "setting_bubble_count_pause_effects": "Pause other effects during Bubble Count",
+  "setting_bubble_count_pause_effects": "Mettre les autres effets en pause pendant le Comptage de Bulles",
   "tooltip_bubble_count_pause_effects": "Flashes, spirals and overlays hold while you count, the way they do during a mandatory video.",
   "bubblecount_no_videos": "Bubble Count a besoin d'une vidéo et n'en a trouvé aucune. Ajoute des vidéos dans ton dossier d'assets ou active un pack qui en contient.",
   "bubblecount_no_videos_packs_off": "Bubble Count a besoin d'une vidéo. Tes packs sont désactivés : actives-en un ou ajoute des vidéos dans ton dossier d'assets.",

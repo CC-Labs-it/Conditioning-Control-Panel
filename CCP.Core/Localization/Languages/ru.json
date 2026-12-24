@@ -1987,7 +1987,7 @@
   "setting_lock_card_length_variance": "Разброс",
   "tooltip_lock_card_length_variance": "Насколько карточка может оказаться выше или ниже цели.",
   "setting_strict_lock": "Строгий замок",
-  "setting_bubble_count_pause_effects": "Pause other effects during Bubble Count",
+  "setting_bubble_count_pause_effects": "Приостанавливать другие эффекты во время подсчёта пузырьков",
   "tooltip_bubble_count_pause_effects": "Flashes, spirals and overlays hold while you count, the way they do during a mandatory video.",
   "bubblecount_no_videos": "Bubble Count нужно видео, но ни одного не нашлось. Добавь видео в папку ассетов или включи пак с видео.",
   "bubblecount_no_videos_packs_off": "Bubble Count нужно видео. Твои паки выключены: включи один или добавь видео в папку ассетов.",
