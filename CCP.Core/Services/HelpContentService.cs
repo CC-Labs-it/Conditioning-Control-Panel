@@ -1212,20 +1212,20 @@ namespace ConditioningControlPanel.Services
                 Title = "Webcam Games",
                 WhatItDoes = "Two **webcam-driven games** that use the position of your eyes to interact: " +
                              "**Gaze Minigame** (look-at-target conditioning) and **Focus Gaze** (dwell-to-pop). " +
-                             "Both require a one-time **16-point calibration** and explicit camera consent. " +
+                             "Both require a short **gaze calibration** and explicit camera consent. " +
                              "Frames are processed locally by MediaPipe - nothing is recorded, uploaded, or sent anywhere.",
                 Tips = new List<string>
                 {
                     "Calibrate in **even, frontal lighting** - hard side-light from a window throws iris detection off",
                     "Sit roughly **50\u201370 cm** from the camera so your whole face is comfortably in frame",
-                    "**Re-run calibration** if you change seating, monitor height, or move the laptop - it's posture-specific",
+                    "Run **Quick Recal** if you moved the screen or the webcam and the gaze dot is off, or calibrate again",
                     "You don't need to stop blinking; **blinks are filtered out** of the gaze signal",
                     "If hits feel inconsistent, run **Tracker Test** first to verify face/iris detection before blaming the game"
                 },
                 HowItWorks = "**MediaPipe FaceMesh** runs locally on each webcam frame to track **478 facial landmarks** " +
                              "including the iris contours. Head pose is estimated and used to compensate small movements " +
-                             "so the gaze stays stable when you tilt your head. The iris position is mapped to screen " +
-                             "coordinates via the polynomial fit captured during **16-point calibration**. Game targets use " +
+                             "so the gaze stays stable when you tilt your head. How your eyes are turned is mapped to screen " +
+                             "coordinates with what was learned during **calibration**. Game targets use " +
                              "an enlarged hitbox (\u00d73 of their visual size) for forgiveness, and dwell timers ensure " +
                              "a quick glance doesn't count as a deliberate look."
             },
@@ -1235,23 +1235,23 @@ namespace ConditioningControlPanel.Services
                 SectionId = "WebcamCalibration",
                 CaptionKey = "help_caption_calibration",
                 FullTutorialUrl = null, // docs page not live yet; button hides while null
-                Icon = "\ud83c\udfaf", // \ud83c\udfaf target - "look at the dot"
+                Icon = "\ud83c\udfaf", // \ud83c\udfaf target - "look at the middle"
                 Title = "Webcam Calibration",
-                WhatItDoes = "A **one-time setup** that teaches the app where you're looking. You follow a **pink dot** " +
-                             "through **16 points** so it can map your eye position to the screen. Frames are processed " +
+                WhatItDoes = "A **15-second setup** that teaches the app where you're looking. **Bubbles** come up one by " +
+                             "one. Look right at the little dot in the middle of each one until it pops. Frames are processed " +
                              "locally - nothing is recorded or uploaded.",
                 Tips = new List<string>
                 {
                     "Calibrate in **even, frontal lighting** - hard side-light from a window throws iris detection off",
                     "Sit roughly **50-70 cm** from the camera so your whole face is comfortably in frame",
-                    "**Hold your head fairly still** and move your eyes to follow the dot",
-                    "**Re-run calibration** if you change seating, monitor height, or move the laptop - it's posture-specific",
+                    "**Sit the way you usually sit** and look at each bubble with your eyes",
+                    "Run **Quick Recal** if you moved the screen or the webcam and the gaze dot is off, or calibrate again",
                     "Press **ESC** at any time to cancel and start over"
                 },
                 HowItWorks = "**MediaPipe FaceMesh** tracks your facial landmarks on each local webcam frame. During " +
-                             "calibration you fixate **16 known on-screen points**; the app records the iris position for " +
-                             "each and fits a polynomial mapping from eye position to screen coordinates that the gaze " +
-                             "games then use."
+                             "calibration you look at **13 bubbles** in known places; the app learns how your eyes are turned " +
+                             "for each and works out from that where you look anywhere else on the screen. Bubbles you pop " +
+                             "with your eyes afterwards make it more exact."
             },
 
             ["GazeMinigame"] = new HelpContent

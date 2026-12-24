@@ -41,11 +41,11 @@ public sealed class GazeDebugCursorOverlayTests
             GazeDebugCursor.Hide(GazeDebugCursor.VerifyKey);
             Assert.Null(GazeDebugCursor.Active);
 
-            GazeDebugCursor.Show(GazeDebugCursor.BubbleTestKey);
+            GazeDebugCursor.Show("another");
             GazeDebugCursor.Show(GazeDebugCursor.DebugToggleKey);
             GazeDebugCursor.CloseActive();   // panic and revoke
             Assert.Null(GazeDebugCursor.Active);
-            Assert.False(GazeDebugCursor.IsShowing(GazeDebugCursor.BubbleTestKey));
+            Assert.False(GazeDebugCursor.IsShowing("another"));
             Assert.False(GazeDebugCursor.IsShowing(GazeDebugCursor.DebugToggleKey));
 
             bool opened = false;

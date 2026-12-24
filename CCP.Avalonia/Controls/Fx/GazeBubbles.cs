@@ -1,0 +1,89 @@
+using System;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
+using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Services.Safety;
+
+namespace ConditioningControlPanel.Avalonia.Controls.Fx;
+
+/// <summary>The bubble of both calibrations. It comes up big and closes in on the little dot in its middle, so that the
+/// eyes end up on one point; then it pops. CCP's own bubble picture, or the mod's.</summary>
+internal sealed class GazeBubbles : Control
+{
+    /// <summary>How long a bubble takes to close in.</summary>
+    internal const int CloseMs = 500;
+    private const int SplashMs = 400, LeaveMs = 250, GlideMs = 70;
+    private const double Tall = 1050, Big = 150, Small = 46;   // all sizes are for a window this tall
+    private static readonly Color Pink = Color.FromRgb(0xFF, 0x69, 0xB4);
+    private static readonly IBrush Rim = new ImmutableSolidColorBrush(Color.FromRgb(30, 10, 40)), Splash = new ImmutableSolidColorBrush(Pink),
+        Plain = new ImmutableSolidColorBrush(Pink, .55);       // no picture at all
+
+    private readonly FrameClock _frames;
+    private readonly Bitmap? _art = ModArt.TryLoad("bubble.png", 320);
+    private (Point At, long Since)? _bubble, _splash;
+    private long? _left;
+    private double? _closed;
+    private double _glided;
+    private long _frameAt;
+
+    public GazeBubbles()
+    {
+        IsHitTestVisible = false;
+        RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.HighQuality);
+        _frames = new FrameClock(this);
+        _frames.Tick += (_, _) =>
+        {
+            if (_closed is { } goal) _glided += (goal - _glided) * (1 - Math.Exp(-Ms(_frameAt) / GlideMs));
+            _frameAt = Time.GetTimestamp();
+            InvalidateVisual();
+            if (!Moving) _frames.Stop();
+        };
+    }
+
+    /// <summary>The window's clock.</summary>
+    internal TimeProvider Time { get; set; } = TimeProvider.System;
+    internal Point? At => _left == null ? _bubble?.At : null;
+
+    /// <summary>How far the bubble shall have closed in, 0 to 1; it glides there. Null: it closes in by itself.</summary>
+    internal double? Closed { set => _closed = value; }
+
+    internal void Rise(Point at, double? closed = null) => Change(() => (_bubble, _left, _closed, _glided, _frameAt) = ((at, Time.GetTimestamp()), null, closed, closed ?? 0, Time.GetTimestamp()));
+    internal void Pop() => Change(() => (_splash, _bubble) = (_bubble is { } b ? (b.At, Time.GetTimestamp()) : null, null));
+    /// <summary>It goes without a pop.</summary>
+    internal void Leave() => Change(() => _left = Time.GetTimestamp());
+
+    private void Change(Action change) { change(); InvalidateVisual(); _frames.Start(); }
+
+    private double Ms(long since) => Time.GetElapsedTime(since).TotalMilliseconds;
+    private bool Moving => _splash is { } s && Ms(s.Since) < GentleVisuals.FadeMs(SplashMs)
+        || _bubble is { } b && (_left is { } l ? Ms(l) < GentleVisuals.FadeMs(LeaveMs) : _closed != null || Ms(b.Since) < CloseMs + 50);
+
+    public override void Render(DrawingContext dc)
+    {
+        double u = Bounds.Height / Tall;
+        void Disc(Point at, double radius, IBrush fill) => dc.DrawEllipse(fill, null, at, radius * u, radius * u);
+
+        if (_splash is { } s && Ms(s.Since) / GentleVisuals.FadeMs(SplashMs) is var k and < 1)
+            using (dc.PushOpacity((1 - k) * (GentleVisuals.On ? Math.Min(1, Ms(s.Since) / GentleVisuals.RiseMs(0)) : 1)))
+            {
+                Disc(s.At, 13, Splash);
+                double ring = (18 + 34 * k) * u;
+                dc.DrawEllipse(null, new Pen(Splash, 3 * u), s.At, ring, ring);
+            }
+
+        if (_bubble is not { } b) return;
+        double age = Ms(b.Since), seen = Math.Clamp(GentleVisuals.On ? age / GentleVisuals.RiseMs(100) : .5 + age / 200, 0, 1);
+        if (_left is { } left) seen *= Math.Max(0, 1 - Ms(left) / GentleVisuals.FadeMs(LeaveMs));
+        double open = 1 - Math.Clamp(_closed != null ? _glided : age / CloseMs, 0, 1), size = (Small + (Big - Small) * open * open) * u;
+        using (dc.PushOpacity(seen))
+        {
+            if (_art != null) dc.DrawImage(_art, new Rect(b.At.X - size / 2, b.At.Y - size / 2, size, size));
+            else dc.DrawEllipse(Plain, null, b.At, size * .36, size * .36);
+            Disc(b.At, 8, Rim);
+            Disc(b.At, 5, Brushes.White);
+        }
+    }
+}

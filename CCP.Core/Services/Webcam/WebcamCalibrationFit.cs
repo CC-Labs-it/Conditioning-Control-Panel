@@ -7,8 +7,8 @@ using Serilog;
 namespace ConditioningControlPanel.Services
 {
     /// <summary>
-    /// The 16-point calibration maths, moved verbatim out of WebcamCalibrationWindow.xaml.cs so the
-    /// WPF and Avalonia windows run one fit: grid layout, pose-gated per-dot robust means, inverse-
+    /// The calibration maths, moved out of WebcamCalibrationWindow.xaml.cs so the WPF window (16 dots) and
+    /// the Avalonia one (13 bubbles, CalibrationBubbles) run one fit: grid layout, pose-gated per-dot robust means, inverse-
     /// spread weights, homography, the ridge Cerrolaza polynomial with outlier-dot rejection, the
     /// left/right reference vectors, iris range and the axis residual correction. Pure: no window,
     /// no camera. Callers fill MonitorBounds' identity (DeviceName, X, Y, DpiScale) themselves.
@@ -43,9 +43,8 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>Result of <see cref="Fit"/>. <see cref="Data"/> is null when no homography could be
-        /// fitted (the caller shows its error); <see cref="TooInaccurate"/> drives the redo prompt;
-        /// <see cref="Dropped"/> are the dots that did not fit the others, so the eyes were probably elsewhere.</summary>
-        public sealed record Result(WebcamCalibrationData? Data, double RmsX, double RmsY, bool TooInaccurate, IReadOnlyList<int> Dropped);
+        /// fitted (the caller shows its error); <see cref="TooInaccurate"/> drives the redo prompt.</summary>
+        public sealed record Result(WebcamCalibrationData? Data, double RmsX, double RmsY, bool TooInaccurate);
 
         /// <summary>Where in one dot's samples the eyes came to rest: the ones before were still on their way to it
         /// (or on the dot before). 0 when they rested all along. Four samples at a time are compared with the last four.
@@ -134,20 +133,18 @@ namespace ConditioningControlPanel.Services
                     homography = Enumerable.Range(0, 3).Select(r => Enumerable.Range(0, 3).Select(c => hMat.At<double>(r, c)).ToArray()).ToArray();
             }
             catch (Exception ex) { Log.Warning(ex, "WebcamCalibrationWindow: FindHomography threw"); }
-            if (homography == null) return new Result(null, double.PositiveInfinity, double.PositiveInfinity, false, Array.Empty<int>());
+            if (homography == null) return new Result(null, double.PositiveInfinity, double.PositiveInfinity, false);
 
             var dropped = new List<int>();
             var polynomial = FitCerrolazaPolynomial(srcMeans, dstPoints, dotWeights, outlierFloorDip, out double rmsX, out double rmsY, dropped);
             bool tooInaccurate = polynomial != null
                 && (rmsX > w * MaxFitResidualFraction || rmsY > h * MaxFitResidualFraction);
 
-            // Left/right column averages feed ClassifyGazeSide.
-            double lx = 0, ly = 0, rx = 0, ry = 0;
-            for (int i = 0; i < GridSize; i++)
+            // The averages of the columns at both sides feed ClassifyGazeSide.
+            double[] Column(double x)
             {
-                int leftIdx = i * GridSize, rightIdx = i * GridSize + (GridSize - 1);
-                lx += srcMeans[leftIdx].X; ly += srcMeans[leftIdx].Y;
-                rx += srcMeans[rightIdx].X; ry += srcMeans[rightIdx].Y;
+                var its = Enumerable.Range(0, n).Where(i => Math.Abs(dstPoints[i].X - x) < 1).ToList();
+                return new[] { its.Average(i => srcMeans[i].X), its.Average(i => srcMeans[i].Y) };
             }
 
             var data = new WebcamCalibrationData
@@ -157,8 +154,8 @@ namespace ConditioningControlPanel.Services
                 // The window's own size, not the primary screen's: the dots were placed against it.
                 MonitorBounds = new MonitorBoundsRecord { Width = (int)w, Height = (int)h },
                 PrimaryDeviceId = "",
-                LeftRefVec = new[] { lx / GridSize, ly / GridSize },
-                RightRefVec = new[] { rx / GridSize, ry / GridSize },
+                LeftRefVec = Column(dstPoints.Min(p => p.X)),
+                RightRefVec = Column(dstPoints.Max(p => p.X)),
                 Homography = homography,
                 Polynomial = polynomial,
                 // Head-pose comp retired: new calibrations write null so no comp ever engages.
@@ -171,7 +168,7 @@ namespace ConditioningControlPanel.Services
                 },
                 AxisCorrection = BuildAxisCorrection(polynomial, srcMeans, dstPoints, dropped),
             };
-            return new Result(data, rmsX, rmsY, tooInaccurate, dropped);
+            return new Result(data, rmsX, rmsY, tooInaccurate);
         }
 
         // Saccade-settle drop (first ~210ms, Salvucci & Goldberg I-DT 2000) then median ± 3·MAD/0.6745
@@ -306,7 +303,7 @@ namespace ConditioningControlPanel.Services
                         var ey = DotProduct(coeffsY, designY[i]) - targetsY[i];
                         mags.Add((i, Math.Sqrt(ex * ex + ey * ey)));
                     }
-                    if (mags.Count < 12) break;   // don't trim a small grid into instability
+                    if (mags.Count < GridSize * GridSize) break;   // fewer bend towards an outlier and give up good corners instead (measured: 17 cm off with this, 12 without); RememberedGaze.Judge knows better who was elsewhere
 
                     var rs = mags.Select(m => m.R).OrderBy(v => v).ToList();
                     double med = rs[rs.Count / 2];
@@ -359,7 +356,7 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        // Piecewise-linear post-polynomial warp from the grid's own rows/columns: where the polynomial
+        // Piecewise-linear post-polynomial warp from the places' own rows/columns: where the polynomial
         // put each row (column) on average vs where it is. Null when the polynomial is missing or both
         // axes fold/crush space; a single bad axis keeps identity anchors. The dots the polynomial left out (the eyes
         // were elsewhere) say nothing here either: one of them would bend its whole row and column.
@@ -370,18 +367,13 @@ namespace ConditioningControlPanel.Services
             try
             {
                 var bare = new WebcamCalibrationData { Polynomial = poly };   // no AxisCorrection: the raw polynomial
-                int n = GridSize;
-                var srcY = new double[n]; var dstY = new double[n];
-                var srcX = new double[n]; var dstX = new double[n];
-                for (int a = 0; a < n; a++)
-                {
-                    var row = Enumerable.Range(0, n).Select(b => a * n + b).Except(dropped).ToList();
-                    var col = Enumerable.Range(0, n).Select(b => b * n + a).Except(dropped).ToList();
-                    srcY[a] = row.Average(i => GazeEngine.Project(bare, srcMeans[i].X, srcMeans[i].Y)!.Value.Y);
-                    dstY[a] = row.Average(i => dstPoints[i].Y);
-                    srcX[a] = col.Average(i => GazeEngine.Project(bare, srcMeans[i].X, srcMeans[i].Y)!.Value.X);
-                    dstX[a] = col.Average(i => dstPoints[i].X);
-                }
+                var kept = Enumerable.Range(0, dstPoints.Length).Except(dropped).ToList();
+                var rows = kept.GroupBy(i => Math.Round(dstPoints[i].Y)).OrderBy(g => g.Key).ToList();
+                var cols = kept.GroupBy(i => Math.Round(dstPoints[i].X)).OrderBy(g => g.Key).ToList();
+                var srcY = rows.Select(row => row.Average(i => GazeEngine.Project(bare, srcMeans[i].X, srcMeans[i].Y)!.Value.Y)).ToArray();
+                var dstY = rows.Select(row => row.Average(i => dstPoints[i].Y)).ToArray();
+                var srcX = cols.Select(col => col.Average(i => GazeEngine.Project(bare, srcMeans[i].X, srcMeans[i].Y)!.Value.X)).ToArray();
+                var dstX = cols.Select(col => col.Average(i => dstPoints[i].X)).ToArray();
 
                 static bool Usable(double[] src, double[] dst)
                 {
@@ -403,11 +395,9 @@ namespace ConditioningControlPanel.Services
                 }
                 if (!xOk) srcX = (double[])dstX.Clone();
                 if (!yOk) srcY = (double[])dstY.Clone();
-                Log.Information(
-                    "WebcamCalibration: axis correction built | rowY Δ=[{Y0:F0},{Y1:F0},{Y2:F0},{Y3:F0}] colX Δ=[{X0:F0},{X1:F0},{X2:F0},{X3:F0}] (DIPs, dst−src){Note}",
-                    dstY[0] - srcY[0], dstY[1] - srcY[1], dstY[2] - srcY[2], dstY[3] - srcY[3],
-                    dstX[0] - srcX[0], dstX[1] - srcX[1], dstX[2] - srcX[2], dstX[3] - srcX[3],
-                    xOk && yOk ? "" : (xOk ? " [Y axis identity]" : " [X axis identity]"));
+                static string Moved(double[] src, double[] dst) => string.Join(",", dst.Zip(src, (d, s) => $"{d - s:F0}"));
+                Log.Information("WebcamCalibration: axis correction built | rowY Δ=[{Y}] colX Δ=[{X}] (DIPs, dst−src){Note}",
+                    Moved(srcY, dstY), Moved(srcX, dstX), xOk && yOk ? "" : (xOk ? " [Y axis identity]" : " [X axis identity]"));
                 return new AxisCorrectionData { SrcX = srcX, DstX = dstX, SrcY = srcY, DstY = dstY };
             }
             catch (Exception ex)

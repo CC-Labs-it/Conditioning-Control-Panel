@@ -112,7 +112,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// Translational nudge in screen DIPs, applied after the polynomial
         /// projection. Set by the Quick Recal flow when the user wants to
-        /// correct overall drift without redoing the full 16-point calibration.
+        /// correct overall drift without redoing the full calibration.
         /// Null on calibrations from older app versions or when the user has
         /// never run quick-recal — projection path skips the nudge.
         /// </summary>

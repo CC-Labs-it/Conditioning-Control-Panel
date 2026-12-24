@@ -47,8 +47,48 @@ namespace ConditioningControlPanel.Services.Webcam
 
         /// <summary>Learns everything from scratch. Null when there is nothing to learn from.</summary>
         public static GazeModel? Learn(IReadOnlyList<GazeLook> looks, double screenWidthCm)
-            => looks.Count == 0 ? null : new GazeModel(looks, screenWidthCm);
+        {
+            if (looks.Count == 0) return null;
+            var model = new GazeModel(looks, screenWidthCm);
+            var (s, answer) = model.Believed();
+            model.Sum(looks, s, answer);
+            model.Solve(s, answer);
+            return model;
+        }
 
+        /// <summary>Looks asked of each other. What each adds to the sums is kept apart, so leaving some out costs next to nothing.</summary>
+        public sealed class Among
+        {
+            private readonly IReadOnlyList<GazeLook> _looks;
+            private readonly GazeModel _model;
+            private readonly double[] _believed;
+            private readonly (double[] S, double[] Answer)[] _adds;
+
+            public Among(IReadOnlyList<GazeLook> looks, double screenWidthCm)
+            {
+                (_looks, _model) = (looks, new GazeModel(looks, screenWidthCm));
+                _believed = _model.Believed().S;
+                _adds = looks.Select(look =>
+                {
+                    var (s, answer) = (new double[_model.Size * _model.Size], new double[_model.Size * 2]);
+                    _model.Sum(new[] { look }, s, answer);
+                    return (s, answer);
+                }).ToArray();
+            }
+
+            /// <summary>How far each of these looks is off, in degrees, when only the others of them are known.</summary>
+            public double[] Off(IReadOnlyList<int> these) => these.Select(i =>
+            {
+                var (s, answer) = ((double[])_believed.Clone(), new double[_model.Size * 2]);
+                foreach (int j in these)
+                    if (j != i) { Dense.Add(s, _adds[j].S, 1); Dense.Add(answer, _adds[j].Answer, 1); }
+                _model.Solve(s, answer);
+                var (side, up) = _model.Off(_looks[i]);
+                return Math.Sqrt(side * side + up * up);
+            }).ToArray();
+        }
+
+        /// <summary>Everything but the weights.</summary>
         private GazeModel(IReadOnlyList<GazeLook> looks, double width)
         {
             _width = width;
@@ -73,13 +113,17 @@ namespace ConditioningControlPanel.Services.Webcam
                     _knownLength[e][m] = Dense.Dot(row, row);
                 }
             }
+        }
 
-            // Sums over all pictures and their copies, a block at a time.
+        private int Size => 2 * (Flat + _models);
+
+        /// <summary>Adds these looks to the sums, over all pictures and their copies, a block at a time.</summary>
+        private void Sum(IReadOnlyList<GazeLook> looks, double[] s, double[] answer)
+        {
             const int Block = 256;
-            int d = Flat + _models, n = 2 * d;
+            int dim = SharedView.Length, d = Flat + _models, n = 2 * d;
             var p = new[] { new double[d * Block], new double[d * Block] };
             var want = new double[2 * Block];
-            var s = new double[n * n]; var answer = new double[n * 2];
             double own = 1 / (4 * Spot * Spot) + 1 / (Agree * Agree), both = 1 / (4 * Spot * Spot) - 1 / (Agree * Agree), known = 1 / (2 * Spot * Spot);
             var seen = new float[dim]; var like = new float[_models]; Span<double> flat = stackalloc double[Flat];
             int at = 0;
@@ -99,12 +143,12 @@ namespace ConditioningControlPanel.Services.Webcam
                             for (int m = 0; m < _models; m++) p[e][(Flat + m) * Block + at] = like[m] * root;
                         }
                         want[at] = side * root; want[Block + at] = up * root;
-                        if (++at == Block) { Sum(p, want, at); at = 0; }
+                        if (++at == Block) { Add(at); at = 0; }
                     }
                 }
-            if (at > 0) Sum(p, want, at);
+            if (at > 0) Add(at);
 
-            void Sum(double[][] p, double[] want, int rows)
+            void Add(int rows)
             {
                 for (int i = 0; i < d; i++)
                 {
@@ -122,8 +166,13 @@ namespace ConditioningControlPanel.Services.Webcam
                     }
                 }
             }
+        }
 
-            // What is believed before any look: small weights, and alike pictures mean alike answers.
+        /// <summary>The sums before any look: small weights, and alike pictures mean alike answers.</summary>
+        private (double[] S, double[] Answer) Believed()
+        {
+            int dim = SharedView.Length, d = Flat + _models, n = 2 * d;
+            var s = new double[n * n]; var like = new float[_models];
             for (int e = 0; e < 2; e++)
             {
                 int o = e * d;
@@ -134,6 +183,12 @@ namespace ConditioningControlPanel.Services.Webcam
                     for (int j = 0; j <= i; j++) s[(o + Flat + i) * n + o + Flat + j] += (like[j] + (i == j ? 1e-4 : 0)) / Strong;
                 }
             }
+            return (s, new double[n * 2]);
+        }
+
+        private void Solve(double[] s, double[] answer)
+        {
+            int d = Flat + _models, n = 2 * d;
             if (!Dense.Cholesky(s, n)) throw new InvalidOperationException("the known looks could not be learned");
             Dense.Solve(s, n, answer, 2);
             for (int e = 0; e < 2; e++)

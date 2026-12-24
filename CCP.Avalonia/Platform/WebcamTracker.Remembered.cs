@@ -73,13 +73,6 @@ internal sealed partial class WebcamTracker
         if (Remembered.Take(from, to, place) is { } look) Remembered.LookedAt(look, asked);
     }
 
-    /// <summary>Quick Recal: the eyes rest on its dot, and the gaze dot has to come to where they are. False when too little was seen of them.</summary>
-    internal bool PutRight(double from, double to, (double X, double Y) place)
-    {
-        if (Remembered.Take(from, to, _ => place) is not { } look) return false;
-        Remembered.PutRight(look);
-        return true;
-    }
 
     /// <summary>App start, and right before a new consent: what could not be deleted when the consent was taken back (a
     /// virus scanner had it open) goes now.</summary>

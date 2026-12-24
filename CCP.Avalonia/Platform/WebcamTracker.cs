@@ -859,7 +859,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return true;
         }
 
-        /// <summary>WPF SetCalibrationLive: in memory only (calibration's verify phase); null clears.</summary>
+        /// <summary>WPF SetCalibrationLive: in memory only; null clears.</summary>
         public void SetCalibrationLive(WebcamCalibrationData? data)
         {
             Calibration = data;

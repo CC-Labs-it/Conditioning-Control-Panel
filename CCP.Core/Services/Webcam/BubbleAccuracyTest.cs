@@ -124,8 +124,9 @@ namespace ConditioningControlPanel.Services
             public bool Popped => DwellMs >= DwellNeededMs;
 
             /// <summary><paramref name="gaze"/> is the cursor (locked) point, null when not fresh;
-            /// <paramref name="raw"/> the pre-lock point of the same frame.</summary>
-            public void Tick(long nowMs, (double X, double Y)? gaze, (double X, double Y) raw)
+            /// <paramref name="raw"/> the pre-lock point of the same frame; <paramref name="reach"/> how many times
+            /// as far off as usual still counts as on it.</summary>
+            public void Tick(long nowMs, (double X, double Y)? gaze, (double X, double Y) raw, double reach = 1)
             {
                 if (gaze is { } g)
                 {
@@ -145,7 +146,7 @@ namespace ConditioningControlPanel.Services
                 // Real time since the last lap, not TickMs: Task.Delay(33) lands every ~47 ms or later,
                 // so counting laps made the 700 ms dwell take ~1 s of the timeout (main a4a5aa43b).
                 var stepMs = Services.Timing.TickStep.Ms(ref _lastMs, nowMs, Services.Timing.TickStep.DwellMaxStepMs);
-                if (onTarget <= 1.0) { DwellMs += stepMs; _inside.Add(raw); }
+                if (onTarget <= reach) { DwellMs += stepMs; _inside.Add(raw); }
                 else DwellMs = Math.Max(0, DwellMs - stepMs);
             }
 

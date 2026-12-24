@@ -11,7 +11,7 @@
 // (Views/Overlays/BlinkTrainerSession: click-through overlays per screen, swap per blink, duration
 // auto-stop, haptic pulse, quest credit; panic and exit stop it), the live stage preview (images and,
 // through a VlcFrameSink, muted looping video), consent manage/revoke (WebcamTracker.RevokeConsent,
-// the seeded CoreWebcam verb), Quick Recal over the gaze feed, the 16-point calibration
+// the seeded CoreWebcam verb), Quick Recal over the gaze feed, the calibration
 // (WebcamCalibrationWindow), the help popover, and the status pulse (the page calls
 // SetBlinkTrainerStatusPulse in MainShellWindow.TabFxTakeoverLabStatus.cs). The global camera hotkey
 // (ToggleWebcamFromHotkey, its 2 s toasts) is MainShellWindow.CameraHotkey.cs; the mix-mode aspect warm-up is in

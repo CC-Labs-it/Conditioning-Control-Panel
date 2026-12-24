@@ -16,7 +16,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
 // WPF Services/Tracking/GazeDebugCursorService.cs, whole: a translucent click-through "where am I looking" cursor on ONE
 // overlay over the whole virtual screen (:168-187, :258-261), reference-counted by key (:91-121: the Lab "debug-toggle",
-// the calibration window's "calibration-verify" and "calibration-bubbletest"), hidden while the face is lost (:270-281),
+// the calibration window's "calibration-verify"), hidden while the face is lost (:270-281),
 // re-asserted topmost every 200 ms without activation (:316-329), drawn as WPF's Skia sprite dot and additive comet
 // (:387-445). Focus Gaze only tints it (GazeFocusService SetLocked), as GazeFocus.cs does here. The Skia drawing runs on
 // the render thread from an immutable per-frame snapshot, so no Skia object is shared with the UI thread except the
@@ -25,7 +25,6 @@ internal sealed class GazeDebugCursor : Window
 {
     internal const string DebugToggleKey = "debug-toggle";
     internal const string VerifyKey = "calibration-verify";
-    internal const string BubbleTestKey = "calibration-bubbletest";
 
     internal static GazeDebugCursor? Active { get; private set; }
     private static readonly HashSet<string> Requesters = new(StringComparer.Ordinal);
@@ -94,6 +93,14 @@ internal sealed class GazeDebugCursor : Window
 
     internal static bool IsShowing(string key) => Requesters.Contains(key);
 
+    private static bool s_quiet;
+    /// <summary>Not drawn for now, whoever holds it: a calibration bubble wants the eyes on its own middle.</summary>
+    internal static bool Quiet
+    {
+        get => s_quiet;
+        set { s_quiet = value; if (Active is { } w) w._drawing.IsVisible = !value; }
+    }
+
     /// <summary>The Lab / Devices toggle (WPF MainWindow.LabTab.cs: Show("debug-toggle")).</summary>
     internal static void ShowCursor() => Show(DebugToggleKey);
 
@@ -113,6 +120,7 @@ internal sealed class GazeDebugCursor : Window
             var win32 = X11Overlay.BackendOf(w.TryGetPlatformHandle()) == OverlayBackend.Win32;
             if (!win32 && !MakeClickThrough(w)) { w.Close(); return; }
             Active = w;
+            w._drawing.IsVisible = !s_quiet;
             w.Show();
             w.Span(w._span);   // again after the map, as ScrolllerCreditChip does: Show may re-apply the XAML size
             if ((win32 && !MakeClickThrough(w)) || !IsTransparent(w)) { w.Close(); return; }

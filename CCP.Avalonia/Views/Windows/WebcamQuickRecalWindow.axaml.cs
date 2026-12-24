@@ -1,38 +1,33 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Webcam;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     /// <summary>
-    /// One-dot quick recal: shows a center pink dot, samples ~2 s of gaze projections while the
-    /// user stares at it, computes the mean drift from screen center and persists it as the
-    /// webcam calibration's runtime offset. At runtime the offset is added after the polynomial
-    /// projection so the cursor lands where the user is actually looking - no full 16-point
-    /// recalibration needed. The remembering gaze dot (WebcamTracker.Remembered) always learns this look and comes to
-    /// it; while it is the one shown, the offset stays as it was.
+    /// Quick Recal: five bubbles to look at (<see cref="BubbleStage"/>), and the gaze dot comes back to where the eyes are.
+    /// The dot that remembers (WebcamTracker.Remembered) learns them, and everything it knows moves along when it was off
+    /// everywhere. While the calibrated way is the one shown, what it was usually off by becomes the calibration's runtime
+    /// offset, as in WPF, which looks at one dot in the middle for that. No full recalibration needed.
     ///
-    /// PORTED from ConditioningControlPanel/Windows/WebcamQuickRecalWindow.xaml.cs over
-    /// Platform/WebcamTracker (OnGazeMove / Calibration / SetRuntimeOffset); the median maths is
-    /// Core GazeEngine.MedianAfterSaccadeSettle, which WPF also calls. Deviations: DialogResult
-    /// becomes Close(x) (ShowDialog&lt;bool?&gt;); the hotkey hint requires both global chords to be armed.
+    /// PORTED from ConditioningControlPanel/Windows/WebcamQuickRecalWindow.xaml.cs over Platform/WebcamTracker. Deviations
+    /// beside the bubbles: DialogResult becomes Close(x) (ShowDialog&lt;bool?&gt;); the hotkey hint requires both global
+    /// chords to be armed.
     /// </summary>
     public partial class WebcamQuickRecalWindow : Window
     {
-        private const int ReadyMs = 600;
-        private const int SampleMs = 2000;
-        private const int FinishHoldMs = 350;
-        private const double RestS = 1.5;   // the end of the sampling, when the eyes have settled on the dot
+        private const int LearnMs = 2000;
 
-        private readonly List<(double X, double Y)> _samples = new();
-        private bool _collecting, _cancelled, _completedOk, _offsetParked;
+        private bool _cancelled, _completedOk;
         private static readonly HashSet<WebcamQuickRecalWindow> Active = new();
         internal static bool IsShowing => Active.Count != 0;
 
@@ -40,11 +35,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             foreach (var window in new List<WebcamQuickRecalWindow>(Active)) window.Close(false);
         }
-        private RuntimeOffsetData? _savedOffset;
         private static WebcamTracker Tracker => WebcamTracker.Instance;
 
-        private readonly Ellipse _dot;
-        private readonly TextBlock _txtStatus, _txtHotkeyHint, _txtErrorDetail;
+        internal BubbleStage Stage { get; } = new();
+        private readonly TextBlock _txtErrorDetail;
         private readonly Border _errorPanel;
 
         /// <summary>Set by the shell while its global Quick Recal and camera chords are armed.</summary>
@@ -54,21 +48,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             AvaloniaXamlLoader.Load(this);
 
-            _dot = this.FindControl<Ellipse>("Dot")!;
-            _txtStatus = this.FindControl<TextBlock>("TxtStatus")!;
-            _txtHotkeyHint = this.FindControl<TextBlock>("TxtHotkeyHint")!;
             _txtErrorDetail = this.FindControl<TextBlock>("TxtErrorDetail")!;
             _errorPanel = this.FindControl<Border>("ErrorPanel")!;
+            this.FindControl<Grid>("Root")!.Children.Insert(0, Stage);
 
             // WPF QuickRecalHotkeyHint quotes both webcam chords; hidden while either is not armed here.
             var hint = HotkeyHint();
-            _txtHotkeyHint.Text = hint ?? "";
-            _txtHotkeyHint.IsVisible = hint != null;
-            // WPF openers call App.ApplyCalibrationScreenPlacement: the dot must sit on the calibrated monitor.
+            var hotkeyHint = this.FindControl<TextBlock>("TxtHotkeyHint")!;
+            hotkeyHint.Text = hint ?? "";
+            hotkeyHint.IsVisible = hint != null;
+            // WPF openers call App.ApplyCalibrationScreenPlacement: the bubbles must sit on the calibrated monitor.
             WebcamCalibrationWindow.PlaceOnCalibratedScreen(this);
 
             this.FindControl<Button>("BtnErrorClose")!.Click += (_, _) => Close(_completedOk);
-            KeyDown += (_, e) => { if (e.Key == Key.Escape) { _cancelled = true; _collecting = false; Close(false); } };
+            KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(_completedOk); };
         }
 
         protected override async void OnOpened(EventArgs e)
@@ -85,12 +78,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ShowError(NoCalibration);
                 return;
             }
-            // Sample the raw projection: park the old offset, restore it unless we finish.
-            _savedOffset = Tracker.Calibration.RuntimeOffset;
-            _offsetParked = true;
-            Tracker.SetRuntimeOffset(null, persist: false);
-            Tracker.OnGazeMove += OnGazeMove;
             Tracker.StateChanged += OnTrackerStateChanged;
+            Tracker.Remembered.Collecting = true;
             try { await RunSequenceAsync(); }
             catch (Exception ex)
             {
@@ -102,87 +91,55 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         protected override void OnClosed(EventArgs e)
         {
             _cancelled = true;
-            _collecting = false;
             Active.Remove(this);
             base.OnClosed(e);
-            Tracker.OnGazeMove -= OnGazeMove;
+            Stage.Cancel();
             Tracker.StateChanged -= OnTrackerStateChanged;
-            if (!_completedOk && _offsetParked) Tracker.SetRuntimeOffset(_savedOffset, persist: false);
+            Tracker.Remembered.Collecting = false;
         }
 
         private void OnTrackerStateChanged()
         {
-            if (Tracker.IsRunning) return;
-            _cancelled = true;
-            _collecting = false;
-            Close(false);
+            if (!Tracker.IsRunning) Close(false);
         }
 
-        private void OnGazeMove(global::Avalonia.Point p)
-        {
-            if (_collecting) _samples.Add((p.X, p.Y));
-        }
-
-        private const string NoCalibration = "No calibration loaded. Run the full Calibrate (16-point) flow first — quick recal only nudges an existing calibration.";
-        private string NotEnough() => $"Didn't capture enough gaze samples ({_samples.Count}). Make sure your face is visible and try again.";
+        internal const string NoCalibration = "This screen isn't calibrated yet. Run Calibrate first: Quick Recal only corrects a calibration.";
 
         private async Task RunSequenceAsync()
         {
-            _dot.IsVisible = true;
-            _txtStatus.Text = "Get comfortable, then look at the pink dot.";
-            await Task.Delay(ReadyMs);
+            bool seen = await Stage.RunAsync(CalibrationBubbles.Few);
             if (_cancelled) return;
-
-            _txtStatus.Text = "Hold your gaze on the dot…";
-            _samples.Clear();
-            Play("lvup.mp3", 0.25f);   // CalibrationSoundService.DotSampleStart
-            _collecting = true;
-            await Task.Delay(SampleMs);
-            _collecting = false;
-            if (_cancelled) return;
-
-            if (_samples.Count < 15)
+            if (!seen)
             {
-                ShowError(NotEnough());
+                ShowError(WebcamCalibrationWindow.EyesNotSeen);
                 return;
             }
-            string done;
-            double now = WebcamTracker.Seconds;
-            bool its = Tracker.Remembered.Trusted, here = Tracker.Calibration?.MonitorBounds is { } on
-                && Screens.ScreenFromWindow(this)?.Bounds.Position == new global::Avalonia.PixelPoint(on.X, on.Y);   // else this dot is on another monitor than the calibration
-            bool learned = here && Tracker.PutRight(now - RestS, now, (Bounds.Width / 2, Bounds.Height / 2));
-            if (its)
+
+            var calibration = Tracker.Calibration;
+            bool its = Tracker.Remembered.Trusted, here = calibration?.MonitorBounds is { } on
+                && Screens.ScreenFromWindow(this)?.Bounds.Position == new PixelPoint(on.X, on.Y);   // else these bubbles are on another monitor than the calibration
+            if (its && !here)
             {
-                // The dot comes from the remembered eyes, which learned this look; the calibrated way keeps the offset it had.
-                Tracker.SetRuntimeOffset(_savedOffset, persist: false);
-                if (!learned)
-                {
-                    ShowError(here ? NotEnough() : NoCalibration);
-                    return;
-                }
-                done = "Done.";
+                ShowError(NoCalibration);
+                return;
             }
-            else
+            if (here)
             {
-                var (dx, dy) = OffsetFor(Bounds.Size, _samples);
+                var learned = Tracker.Remembered.PutRight(Stage.Looks.Select(l => l.Look).ToList());
+                await Task.WhenAny(learned, Task.Delay(TimeSpan.FromMilliseconds(LearnMs), WebcamCalibrationWindow.Time));
+                if (_cancelled) return;
+            }
+            // While the dot comes from the remembered eyes, the calibrated way keeps the offset it had.
+            if (!its && GazeEngine.OffsetFor(calibration, Stage.Samples.Select((s, i) => (WebcamCalibrationFit.RestOf(s), (Stage.Places[i].X, Stage.Places[i].Y))).ToList()) is var (dx, dy))
+            {
                 Tracker.SetRuntimeOffset(new RuntimeOffsetData { Dx = dx, Dy = dy, CapturedAt = DateTime.UtcNow }, persist: true);
-                Log.Information("WebcamQuickRecalWindow: offset captured dx={Dx:F1} dy={Dy:F1} from {N} samples", dx, dy, _samples.Count);
-                done = $"Done. Cursor nudged by ({dx:F0}, {dy:F0}) px.";
+                Log.Information("WebcamQuickRecalWindow: offset captured dx={Dx:F1} dy={Dy:F1}", dx, dy);
             }
 
             _completedOk = true;
             Play("chime3.mp3", 0.55f);   // CalibrationSoundService.QuickRecalComplete
-            _txtStatus.Text = done;
-            await Task.Delay(FinishHoldMs);
-            Close(true);
-        }
-
-        /// <summary>WPF WebcamQuickRecalWindow.xaml.cs:168-176: target the displayed dot at the
-        /// current window's DIP center, even when saved monitor dimensions are stale.</summary>
-        internal static (double Dx, double Dy) OffsetFor(global::Avalonia.Size window, IReadOnlyList<(double X, double Y)> samples)
-        {
-            var (mx, my) = GazeEngine.MedianAfterSaccadeSettle(samples, dropFirst: 10);
-            return (window.Width / 2.0 - mx, window.Height / 2.0 - my);
+            await Stage.SayAsync("Done.");
+            if (!_cancelled) Close(true);
         }
 
         /// <summary>CalibrationSoundService.Play: master volume on the ^1.5 curve, silence when missing.</summary>
@@ -201,11 +158,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF CalibrationSoundService.cs:38: ModResourceResolver.ResolveAudioPath, so a mod's cue wins.</summary>
         internal static string CuePath(string file) => SoundPath.Resolve(file);
 
-        /// <summary>The WPF original's error path: no tracking, or no calibration to nudge.</summary>
+        /// <summary>The WPF original's error path: no tracking, or no calibration to correct.</summary>
         private void ShowError(string detail)
         {
-            _dot.IsVisible = false;
-            _txtStatus.IsVisible = false;
             _txtErrorDetail.Text = detail;
             _errorPanel.IsVisible = true;
         }

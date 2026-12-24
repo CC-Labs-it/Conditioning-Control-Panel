@@ -6,7 +6,8 @@ using ConditioningControlPanel.Services.Webcam;
 namespace CCP.Testing;
 
 /// <summary>Eyes that never existed, for tests of the remembering gaze dot: rows of numbers that change smoothly with
-/// where they look, on a 70 x 39 cm screen of 2000 x 1100 DIPs. No camera and no picture of anybody.</summary>
+/// where they look, about as fast as real ones do, on a 70 x 39 cm screen of 2000 x 1100 DIPs. No camera and no picture
+/// of anybody.</summary>
 internal sealed class MadeUpEyes
 {
     public const double WidthCm = 70, HeightCm = 39, Width = 2000, Height = 1100;
@@ -20,7 +21,7 @@ internal sealed class MadeUpEyes
     {
         var r = new Random(person);
         double Bell() => Math.Sqrt(-2 * Math.Log(1 - r.NextDouble())) * Math.Cos(2 * Math.PI * r.NextDouble());
-        for (int k = 0; k < _ways.Length; k++) _ways[k] = (Bell() / 12, Bell() / 9, r.NextDouble() * 2 * Math.PI);
+        for (int k = 0; k < _ways.Length; k++) _ways[k] = (Bell() / 18, Bell() / 13.5, r.NextDouble() * 2 * Math.PI);
     }
 
     /// <summary>One frame of these eyes looking at a place in DIPs.</summary>
@@ -65,16 +66,17 @@ internal sealed class MadeUpEyes
         return gaze.Take(from, from + 1, _ => said ?? (x, y)) ?? throw new InvalidOperationException("no look was taken");
     }
 
-    /// <summary>The first <paramref name="count"/> dots of a 4 x 4 calibration.</summary>
+    /// <summary>The first <paramref name="count"/> dots of a 4 x 4 calibration, on whatever screen it is about.</summary>
     public IReadOnlyList<RememberedGaze.Taken> Dots(RememberedGaze gaze, int count = 16) => Enumerable.Range(0, count)
-        .Select(i => Take(gaze, Width * (.05 + .3 * (i * 7 % 16 % 4)), Height * (.05 + .3 * (i * 7 % 16 / 4)))).ToList();
+        .Select(i => (X: .05 + .3 * (i * 7 % 16 % 4), Y: .05 + .3 * (i * 7 % 16 / 4)))
+        .Select(p => Take(gaze, Width * p.X, Height * p.Y, (p.X * gaze.Screen!.Width, p.Y * gaze.Screen.Height))).ToList();
 
     /// <summary>Known and trusted on <paramref name="screen"/> when this returns.</summary>
     public void Teach(RememberedGaze gaze, GazeScreen? screen = null)
     {
         gaze.UseScreen(screen ?? Screen());
         gaze.Collecting = true;
-        gaze.Calibrated(Dots(gaze));
+        gaze.Calibrated(gaze.Judge(Dots(gaze)).Result);
         gaze.WaitUntilIdle(TimeSpan.FromSeconds(30));
         gaze.Collecting = false;
     }

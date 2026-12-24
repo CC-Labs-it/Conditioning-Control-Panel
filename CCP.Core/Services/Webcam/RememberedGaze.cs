@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Serilog;
 
 namespace ConditioningControlPanel.Services.Webcam
@@ -24,8 +25,9 @@ namespace ConditioningControlPanel.Services.Webcam
     /// </summary>
     public sealed class RememberedGaze
     {
-        /// <summary>Known looks before the dot is shown: one calibration, of which a few dots may have been missed.</summary>
-        public const int FirstLooks = 12;
+        /// <summary>Different places that must be known before the dot is shown: one calibration, of which a few bubbles may have been missed.</summary>
+        public const int FirstLooks = 8;
+        private const double SamePlace = 3;       // cm: looking at one place twice teaches little about the rest of the screen
         /// <summary>Known looks kept. When there are more, the oldest in the most crowded place goes.</summary>
         public const int MostLooks = 240;
         private const double KeepSeconds = 5;
@@ -34,10 +36,14 @@ namespace ConditioningControlPanel.Services.Webcam
         private const int FewLooks = 40;
         private const double Jump = 3;            // cm the eyes must have come from to a place nobody asked them to look at,
         private const double CameFrom = .9, CameBy = .3;   // between these many seconds before the look
-        private const double SomebodyElse = 8;    // degrees the dots of a calibration are usually off, beside what all are off alike: other eyes
+        private const double SomebodyElse = 8;    // degrees the looks of a calibration are usually off, beside what all are off alike: other eyes
+        private const double Loose = 10;          // degrees each of them is usually off when only the others are known: the eyes were elsewhere on several (measured 4 to 8 when they never were)
+        private const double Stray = 15;          // degrees one look is off, beside what all are off alike: the eyes were elsewhere
+        private const double Alone = 12, Spoilt = .85;   // the same when nothing but the other looks is known: it is off by this, and without it the others are off by so much less
+        private const int MostStray = 4;          // more than these missed: no good calibration
         private const double Alike = 3;           // three looks off in the same way within this: the world has changed, not the eyes
-        private const double PutAside = 4;        // cm the dot must be off when the person stops to put it right, before all moves: one look alone may be off by less
-        private const double Elsewhere = 12;      // cm: a way of finding the dot that is this far from a place they were asked to look at was wrong, however far it was; when both are, the eyes were elsewhere
+        private const double PutAside = 1.5;      // cm the dot must usually be off when the person stops to put it right, before all moves
+        private const double Elsewhere = 12;      // cm: a way of finding the dot that is this far from a place they were asked to look at was wrong, however far it was; when both are, the eyes were not there
         private const double SaveEverySeconds = 60;
 
         /// <summary>What one frame said: the head, and both eyes as numbers together with their slightly wrong copies.</summary>
@@ -80,7 +86,7 @@ namespace ConditioningControlPanel.Services.Webcam
         public int Looks { get; private set; }
         /// <summary>The dot is good enough to be shown: a whole calibration is known, and on the last known looks it was no worse than the calibrated way.</summary>
         public bool Trusted => _trusted && _model != null;
-        /// <summary>A calibration or a bubble test is running, so frames are kept even while nothing is known yet.</summary>
+        /// <summary>A calibration is running, so frames are kept even while nothing is known yet.</summary>
         public bool Collecting { get => _collecting; set => _collecting = value; }
         public GazeScreen? Screen => _screen;
 
@@ -227,33 +233,85 @@ namespace ConditioningControlPanel.Services.Webcam
             Learn();
         });
 
-        /// <summary>The person stopped to put the dot right (Quick Recal). Always believed: when it was well off,
-        /// everything remembered moves along with it, as a small push to the camera or the screen would have it.</summary>
-        public void PutRight(Taken taken) => Work(() =>
+        /// <summary>The person stopped to put the dot right (Quick Recal). Always believed: when it was off, everything
+        /// remembered moves along with it, as a small push to the camera or the screen would have it. A place the eyes
+        /// never came to is left out.</summary>
+        public Task PutRight(IReadOnlyList<Taken> taken) => Ask(false, () =>
         {
-            if (_model is { } model && Missed(model, taken.Look) is var off && Distance(off.X, off.Y) > PutAside) Move(new[] { off });
-            _waiting.Clear();
-            Keep(taken.Look);
-            Learn();
-        });
-
-        /// <summary>A finished calibration. It is always believed: everything remembered moves to where its dots say it
-        /// belongs. When it does not fit even then, somebody else sits here, and everything older is forgotten.</summary>
-        public void Calibrated(IReadOnlyList<Taken> dots) => Work(() =>
-        {
-            var looks = dots.Select(d => d.Look).ToArray();
-            if (looks.Length == 0) return;
+            var there = taken;
             if (_model is { } model)
             {
-                var off = looks.Select(model.Off).ToList();
-                double side = Dense.Median(off.Select(o => o.Side)), up = Dense.Median(off.Select(o => o.Up));
-                if (Dense.Median(off.Select(o => Distance(o.Side - side, o.Up - up))) > SomebodyElse) _looks.Clear();
-                else Move(looks.Select(l => Missed(model, l)).ToList());
+                var beside = Beside(model, taken);
+                there = taken.Where((_, i) => beside[i] <= Stray).ToList();
+                var missed = there.Select(t => Missed(model, t.Look)).ToList();
+                if (Distance(Dense.Median(missed.Select(m => m.X)), Dense.Median(missed.Select(m => m.Y))) > PutAside) Move(missed);
+            }
+            _waiting.Clear();
+            Keep(there.Select(t => t.Look).ToArray());
+            Learn();
+            return true;
+        });
+
+        /// <summary>What a calibration is worth.</summary>
+        /// <param name="Good">Its looks fit what is remembered, or at least each other, all but a few. Otherwise the eyes were
+        /// often elsewhere or could not be seen well. Null: there are too few of them to tell.</param>
+        /// <param name="There">The looks with the eyes on their place, as far as can be told.</param>
+        public sealed record Verdict(bool? Good, IReadOnlyList<Taken> There)
+        {
+            /// <summary>These are the eyes that are remembered.</summary>
+            internal bool Known { get; init; }
+        }
+
+        /// <summary>Looks at a finished calibration, and changes nothing yet.</summary>
+        public Task<Verdict> Judge(IReadOnlyList<Taken> looked) => Ask(new Verdict(null, looked), () =>
+        {
+            if (_learned is not { } screen || looked.Count < FirstLooks) return new Verdict(null, looked);
+            if (_model is { } model && Beside(model, looked) is var beside && Dense.Median(beside) <= SomebodyElse)
+            {
+                var on = looked.Where((_, i) => beside[i] <= Stray).ToList();
+                Log.Information("[Webcam] calibration: {There} of {All} looks fit what is remembered, usually to {Off:0.0} degrees", on.Count, looked.Count, Dense.Median(beside));
+                return new Verdict(looked.Count - on.Count <= MostStray, on) { Known = true };
+            }
+            // Nothing is known of these eyes, so the looks are asked of each other. A wrong one spoils the others around it,
+            // and a good one in a corner is often far off as well. What tells them apart is how the others do without it.
+            var looks = looked.Select(t => t.Look).ToList();
+            var there = Enumerable.Range(0, looks.Count).ToList();
+            for (var among = new GazeModel.Among(looks, screen.WidthCm); looks.Count - there.Count < MostStray;)
+            {
+                var off = among.Off(there);
+                double Without(int i) => among.Off(there.Where(o => o != there[i]).ToList()).Sum() / (off.Sum() - off[i]);
+                var worst = Enumerable.Range(0, there.Count).Where(i => off[i] > Alone).Select(i => (At: i, Spoils: Without(i))).DefaultIfEmpty((At: -1, Spoils: 1)).MinBy(w => w.Spoils);
+                if (!(worst.Spoils <= Spoilt)) break;
+                there.RemoveAt(worst.At);
+            }
+            double usual = Dense.Median(there.Select(i => GazeModel.Learn(there.Where(o => o != i).Select(o => looks[o]).ToList(), screen.WidthCm)!.Off(looks[i])).Select(o => Distance(o.Side, o.Up)));
+            Log.Information("[Webcam] calibration: {There} of {All} looks fit each other, usually to {Off:0.0} degrees", there.Count, looked.Count, usual);
+            return new Verdict(usual <= Loose, there.Select(i => looked[i]).ToList());
+        });
+
+        /// <summary>Learns a finished calibration. Everything remembered moves to where its looks say it belongs. When they
+        /// fit each other but not what is remembered, somebody else sits here, and everything older is forgotten.</summary>
+        public Task Calibrated(Verdict verdict) => Ask(false, () =>
+        {
+            if (_model is { } model)
+            {
+                if (verdict.Known) Move(verdict.There.Select(t => Missed(model, t.Look)).ToList());
+                else if (verdict.Good != true) return false;        // cannot be told from a bad calibration
+                else _looks.Clear();
             }
             _misses.Clear(); _waiting.Clear();
-            Keep(looks);
+            Keep(verdict.There.Select(t => t.Look).ToArray());
             Learn();
+            return true;
         });
+
+        /// <summary>How far each of these looks is from where it belongs, in degrees, beside what all are off alike.</summary>
+        private static List<double> Beside(GazeModel model, IReadOnlyList<Taken> looked)
+        {
+            var off = looked.Select(t => model.Off(t.Look)).ToList();
+            double side = Dense.Median(off.Select(o => o.Side)), up = Dense.Median(off.Select(o => o.Up));
+            return off.Select(o => Distance(o.Side - side, o.Up - up)).ToList();
+        }
 
         /// <summary>The eyes jumped to this place just before. A bubble also pops when it floats by where they had been
         /// resting on something else; learning those would slowly pull the dot after the bubbles.</summary>
@@ -318,9 +376,18 @@ namespace ConditioningControlPanel.Services.Webcam
             if (_unsaved && (_savedAt == long.MinValue || Environment.TickCount64 - _savedAt > SaveEverySeconds * 1000)) Save();
         }
 
+        /// <summary>How many different places were looked at.</summary>
+        private int Places()
+        {
+            var places = new List<GazeLook.Frame>();
+            foreach (var look in _looks)
+                if (look.Seen[0] is var p && places.All(q => Distance(p.X - q.X, p.Y - q.Y) > SamePlace)) places.Add(p);
+            return places.Count;
+        }
+
         private void Trust()
         {
-            bool trusted = _looks.Count >= FirstLooks && !(_misses.Count >= 3 && _misses.Sum(m => m.New) > _misses.Sum(m => m.Old));
+            bool trusted = Places() >= FirstLooks && !(_misses.Count >= 3 && _misses.Sum(m => m.New) > _misses.Sum(m => m.Old));
             lock (_gate)
             {
                 if (_itsEra != _era || trusted == _trusted) return;
@@ -382,6 +449,20 @@ namespace ConditioningControlPanel.Services.Webcam
 
         private readonly Queue<Action> _jobs = new();
         private bool _working;
+
+        /// <summary>A job somebody waits for. It ends with its answer, or with <paramref name="failed"/>; it never ends when
+        /// all was forgotten before its turn (then the windows that wait are closed too).</summary>
+        private Task<T> Ask<T>(T failed, Func<T> job)
+        {
+            var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);   // whoever waits must not go on on the worker
+            Work(() =>
+            {
+                T answer = failed;
+                try { answer = job(); }
+                finally { done.SetResult(answer); }
+            });
+            return done.Task;
+        }
 
         private void Work(Action job)
         {

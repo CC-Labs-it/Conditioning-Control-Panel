@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using ConditioningControlPanel.Models;
 using OpenCvSharp;
 
@@ -314,15 +315,20 @@ namespace ConditioningControlPanel.Services
             return v;
         }
 
-        /// <summary>Quick recal's centre estimate: drop the saccade onto the dot (first
-        /// <paramref name="dropFirst"/> samples, when enough remain), then the per-axis median.</summary>
-        public static (double X, double Y) MedianAfterSaccadeSettle(IReadOnlyList<(double X, double Y)> samples, int dropFirst)
+        /// <summary>What Quick Recal's bubbles say about the calibrated way: the offset that takes away what it was usually
+        /// off by, on the irises that rested on each place. Null without a usable calibration.</summary>
+        public static (double Dx, double Dy)? OffsetFor(WebcamCalibrationData? cal, IReadOnlyList<((double X, double Y) Iris, (double X, double Y) Place)> looks)
         {
-            int start = samples.Count - dropFirst >= 15 ? dropFirst : 0;
-            var xs = new List<double>(); var ys = new List<double>();
-            for (int i = start; i < samples.Count; i++) { xs.Add(samples[i].X); ys.Add(samples[i].Y); }
-            xs.Sort(); ys.Sort();
-            return (xs[xs.Count / 2], ys[ys.Count / 2]);
+            var off = new List<(double X, double Y)>();
+            foreach (var (iris, place) in looks)
+            {
+                if (Project(cal, iris.X, iris.Y) is not { } p) return null;
+                var aim = place;                          // where it has to land before the trim comes on top (see Step)
+                if (cal!.GazeTrim is { } trim)
+                    aim = ((place.X - trim.X0 + trim.X1 * trim.CenterX) / (1 + trim.X1), (place.Y - trim.Y0 + trim.Y1 * trim.CenterY) / (1 + trim.Y1));
+                off.Add((aim.X - p.X, aim.Y - p.Y));
+            }
+            return off.Count == 0 ? null : (Webcam.Dense.Median(off.Select(o => o.X)), Webcam.Dense.Median(off.Select(o => o.Y)));
         }
 
         public static double MedianFilter(Queue<double> buffer, double value, int window)

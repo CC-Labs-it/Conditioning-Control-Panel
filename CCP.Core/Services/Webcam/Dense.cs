@@ -39,7 +39,7 @@ namespace ConditioningControlPanel.Services.Webcam
         }
 
         /// <summary>to += by * from</summary>
-        private static void Add(Span<double> to, ReadOnlySpan<double> from, double by)
+        public static void Add(Span<double> to, ReadOnlySpan<double> from, double by)
         {
             var vt = MemoryMarshal.Cast<double, Vector<double>>(to); var vf = MemoryMarshal.Cast<double, Vector<double>>(from); var v = new Vector<double>(by);
             for (int i = 0; i < vt.Length; i++) vt[i] += v * vf[i];

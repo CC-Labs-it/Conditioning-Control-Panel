@@ -162,7 +162,7 @@ public sealed class DrawnFaceGazeTests : IDisposable
             dots.Add(gaze.Take(from, t, _ => (x, y))!);
         }
         Assert.DoesNotContain(null, dots);
-        gaze.Calibrated(dots);
+        gaze.Calibrated(gaze.Judge(dots).Result);
         Assert.True(gaze.WaitUntilIdle(Long));
         Assert.True(gaze.Trusted);
 
