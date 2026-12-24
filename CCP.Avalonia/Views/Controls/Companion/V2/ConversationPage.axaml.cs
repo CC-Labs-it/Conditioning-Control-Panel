@@ -34,11 +34,33 @@ public partial class ConversationPage : UserControl
         });
         Vm = new ConversationPageVm(() => Room?.HeroZone.ViewModel, () => Room?.EngineZone.DataContext as EngineRoomVm);
         Vm.Turns.CollectionChanged += TurnsChanged;
+        SizeChanged += (_, e) => Fit(e.NewSize.Width);
+        // The one ink that reads on the mod's accent: near black on a light accent, white on a deep one.
+        this.GetResourceObservable("PinkBrush").Subscribe(new global::Avalonia.Reactive.AnonymousObserver<object?>(brush =>
+        {
+            if (brush is not global::Avalonia.Media.ISolidColorBrush { Color: var c }) return;
+            Resources["CompInk"] = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(InkOn(c));
+        }));
         Composer.AddHandler(KeyDownEvent, Composer_KeyDown, RoutingStrategies.Tunnel);
         Transcript.ScrollChanged += (_, e) =>
         {
             if (Math.Abs(e.ExtentDelta.Y) < .1) _followBottom = Transcript.Offset.Y >= Transcript.ScrollBarMaximum.Y - 24;
         };
+    }
+    /// <summary>A narrow page narrows the companion's half, and the starters stand under each other when three do not fit.</summary>
+    private void Fit(double width)
+    {
+        double side = width >= 900 ? 340 : width >= 760 ? 280 : 240;
+        Halves.ColumnDefinitions[0].Width = new GridLength(side);
+        bool row = width - side < 560;
+        Starters.Columns = row ? 1 : 3;
+        foreach (var starter in Starters.Children) starter.Classes.Set("tall", !row);
+    }
+    internal static global::Avalonia.Media.Color InkOn(global::Avalonia.Media.Color back)
+    {
+        static double Part(byte v) { double c = v / 255d; return c <= .03928 ? c / 12.92 : Math.Pow((c + .055) / 1.055, 2.4); }
+        double light = .2126 * Part(back.R) + .7152 * Part(back.G) + .0722 * Part(back.B);
+        return light > .18 ? global::Avalonia.Media.Color.FromRgb(0x1B, 0x0A, 0x18) : global::Avalonia.Media.Colors.White;
     }
     internal void Resume() { StageDust.Resume(); Vm.Resume(); }
     internal void Park() { StageDust.Pause(); Vm.Detach(); }
@@ -84,11 +106,13 @@ public partial class ConversationPage : UserControl
     }
     private void Starter_Click(object? sender, RoutedEventArgs e)
     {
-        if (Vm.Busy || sender is not Button { Content: TextBlock label }) return;
-        Vm.Draft = label.Text ?? string.Empty;
+        if (Vm.Busy || sender is not SignButton { Label: { Length: > 0 } label }) return;
+        Vm.Draft = label;
         Composer.Focus();
     }
     private void Start_Click(object? sender, RoutedEventArgs e) { Vm.Start(); Composer.Focus(); }
+    // The companion's window flips after the command; the button shows where it ended up.
+    private void PopOut_Click(object? sender, RoutedEventArgs e) => Dispatcher.UIThread.Post(Vm.RefreshSwitches, DispatcherPriority.Background);
     private void Stop_Click(object? sender, RoutedEventArgs e) => Vm.Stop();
     private async void New_Click(object? sender, RoutedEventArgs e)
     {
@@ -121,6 +145,7 @@ public partial class ConversationPage : UserControl
         "permissions" => "permissions",
         "videos" => "companionlinks",
         "memory" or "connection" => "companionai",
+        "companionlinks" or "companionai" or "bambitakeover" or "shelistening" or "awareness" => kind,
         _ => null
     };
     private void Sheet_Click(object? sender, RoutedEventArgs e)
