@@ -49,6 +49,8 @@ internal sealed class StreetButton : Button
         // The round letters sit high in their line.
         if (content is string && look != Look.Quiet) Padding = new Thickness(22, 8 + size * .26, 22, 8);
         RenderTransform = _swell;
+        // No body, no ledge: snow would settle on the word or the icon itself.
+        if (look == Look.Quiet) Overlays.SnowEdges.SetLedge(this, false);
         AutomationProperties.SetName(this, name);
         ToolTip.SetTip(this, name);
         var corner = new CornerRadius(round);

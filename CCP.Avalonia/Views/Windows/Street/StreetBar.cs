@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -15,7 +17,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.Street;
 /// <summary>The bar under a guided page: the sign being lit, its name, the chapter's six bulbs and the buttons.</summary>
 internal sealed class StreetBar : Viewbox
 {
-    internal const double W = 980, H = 104, Lip = 12;
+    internal const double W = 980, H = 132, Lip = 12;
     private readonly StreetClock _clock;
     private readonly TranslateTransform _slide = new();
     private readonly ScaleTransform _bump = new();
@@ -28,6 +30,15 @@ internal sealed class StreetBar : Viewbox
     internal StreetSign Sign { get; }
     internal StreetText Title { get; }
     internal StreetBulbs Bulbs { get; }
+    /// <summary>One click area over each small tube: any sign of the chapter can be opened again from here.</summary>
+    internal IReadOnlyList<Button> Stops => _stops;
+    internal string Hint => _hint.Text ?? "";
+    private readonly Button[] _stops = new Button[6];
+    private readonly TextBlock _hint = new()
+    {
+        FontFamily = StreetText.Face, FontSize = 15, LineHeight = 18, FontWeight = FontWeight.Medium, Foreground = StreetGlass.Ink("#F1EBFF"),
+        TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false
+    };
     internal Control Counter => _score;
     internal IReadOnlyList<Control> Buttons => _buttons.Children;
 
@@ -44,8 +55,8 @@ internal sealed class StreetBar : Viewbox
         _score.Children.Add(_count);
         var middle = new StackPanel
         {
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 4), Spacing = 3,
-            Children = { Title, new StackPanel { Orientation = Orientation.Horizontal, Height = 30, Children = { Bulbs, _score } } }
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 4), Spacing = 2,
+            Children = { Title, _hint, new StackPanel { Orientation = Orientation.Horizontal, Height = 30, Children = { new Panel { Children = { Bulbs, Taps() } }, _score } } }
         };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("158,*,Auto"), Height = H, VerticalAlignment = VerticalAlignment.Top };
         Grid.SetColumn(middle, 1);
@@ -69,6 +80,34 @@ internal sealed class StreetBar : Viewbox
             }
         };
         Child = Body;
+    }
+
+    /// <summary>What this step is about, under its name.</summary>
+    internal void Explain(string text)
+    {
+        _hint.Text = text;
+        _hint.IsVisible = text.Length > 0;
+        AutomationProperties.SetHelpText(this, text);
+    }
+
+    private StackPanel Taps()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        for (int j = 0; j < 6; j++)
+        {
+            int n = j;
+            var tap = _stops[j] = new Button
+            {
+                Width = 29, Height = 30, Padding = default, Cursor = new Cursor(StandardCursorType.Hand),
+                Template = new FuncControlTemplate<Button>((_, _) => new Border { Background = Brushes.Transparent })
+            };
+            tap.PointerEntered += (_, _) => Bulbs.Hover(n);
+            tap.PointerExited += (_, _) => Bulbs.Hover(-1);
+            tap.GotFocus += (_, _) => { if (tap.Classes.Contains(":focus-visible")) Bulbs.Hover(n); };
+            tap.LostFocus += (_, _) => Bulbs.Hover(-1);
+            row.Children.Add(tap);
+        }
+        return row;
     }
 
     /// <summary>The lit sign throws its light on the bar's bricks.</summary>
@@ -132,7 +171,7 @@ internal sealed class StreetBulbs : Control
     private readonly Color _light;
     private readonly bool[] _lit = new bool[6];
     private readonly double[] _bump = new double[6];
-    private int _here = -1;
+    private int _here = -1, _near = -1;
 
     internal StreetBulbs(StreetClock clock, Color light)
     {
@@ -153,6 +192,13 @@ internal sealed class StreetBulbs : Control
         InvalidateVisual();
     }
 
+    internal void Hover(int j)
+    {
+        if (_near == j) return;
+        _near = j;
+        InvalidateVisual();
+    }
+
     internal void Light(int j)
     {
         _lit[j] = true;
@@ -164,11 +210,11 @@ internal sealed class StreetBulbs : Control
     {
         for (int j = 0; j < 6; j++)
         {
-            double w = 11.5 * (1 + _bump[j]), h = 5.5 * (1 + _bump[j]);
+            double big = 1 + _bump[j] + (j == _near ? .18 : 0), w = 11.5 * big, h = 5.5 * big;
             var at = At(j);
             Rect Box(double more) => new(at.X - w - more, at.Y - h - more, (w + more) * 2, (h + more) * 2);
             void Pill(IBrush ink, double more) => dc.DrawRectangle(ink, null, Box(more), h + more, h + more);
-            if (j == _here) Pill(StreetGlass.Ink("#88FFFFFF"), 4);
+            if (j == _here || j == _near) Pill(StreetGlass.Ink("#88FFFFFF"), 4);
             else if (_lit[j]) Pill(StreetGlass.Ink(StreetGlass.Fade(_light, .28)), 5);
             Pill(StreetGlass.Dark, 2);
             Pill(_lit[j] ? StreetGlass.Ink(_light) : StreetGlass.Dead, 0);

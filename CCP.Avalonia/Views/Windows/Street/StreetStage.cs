@@ -33,7 +33,8 @@ internal sealed class StreetStage : Panel
     private ScrollViewer? _host;
     private EffectPreview? _preview;
     private PreviewBubbleGlass.BubbleItem? _bubble;
-    private Rect? _rowBox, _previewBox;
+    private Rect? _rowBox, _previewBox, _frameBox;
+    private string? _label;
     private Rect _barBox;
     private double _k = 1, _shade, _shake, _on, _handTime = -.75, _swing;
     private bool _touched, _lit;
@@ -45,6 +46,9 @@ internal sealed class StreetStage : Panel
     internal bool Touched => _touched;
     internal Rect? TargetBox => _rowBox ?? _previewBox;
     internal double Shade => _shade;
+    /// <summary>The preview's glowing frame and its name, while a step has something to show there.</summary>
+    internal Rect? FrameBox => _label == null ? null : _frameBox;
+    internal string? Label => _label;
 
     internal StreetStage(StreetClock clock, StreetBar bar, Color light, string outfit)
     {
@@ -74,9 +78,10 @@ internal sealed class StreetStage : Panel
     }
 
     /// <summary>Plugs the cable into a control. The lit area is its whole row, not only the thumb.</summary>
-    internal void Aim(Control target, ScrollViewer? host, EffectPreview? preview)
+    internal void Aim(Control target, ScrollViewer? host, EffectPreview? preview, string? label = null)
     {
         Drop();
+        _label = label;
         _target = target;
         _host = host ?? target.FindAncestorOfType<ScrollViewer>();
         _preview = target as EffectPreview ?? preview;
@@ -111,19 +116,19 @@ internal sealed class StreetStage : Panel
         if (!this.IsAttachedToVisualTree() || _bar.Body.TransformToVisual(this) is not { } to) return;
         _k = to.M11;
         var bar = new Rect(0, 0, StreetBar.W, StreetBar.H).TransformToAABB(to);
-        Rect? view = Box(_host, new Rect(_host?.Bounds.Size ?? default)), row = null, preview = null;
+        Rect? view = Box(_host, new Rect(_host?.Bounds.Size ?? default)), row = null, preview = null, frame = null;
         Rect? Seen(Rect? box) => box is not { } b ? null : view is not { } v ? b : b.Intersect(v) is { Width: > 24, Height: > 14 } cut ? cut : null;
         if (_target != null)
         {
-            if (_preview is { PageWideEnough: true }) preview = Seen(Box(_preview, _preview.RasterBand));
+            if (_preview is { PageWideEnough: true }) (preview, frame) = (Seen(Box(_preview, _preview.RasterBand)), Seen(Box(_preview, new Rect(_preview.Bounds.Size))));
             // A roomy page scrolls its options inside the host, beside a preview that stands still.
             if (_target.FindAncestorOfType<ScrollViewer>() is { } own && own != _host) view = Box(own, new Rect(own.Bounds.Size));
             if (_target is not EffectPreview) row = Seen(Box(_row, new Rect(_row!.Bounds.Size)))?.Inflate(new Thickness(6 * _k, 3 * _k));
         }
         var place = Matrix.CreateScale(_k, to.M22) * Matrix.CreateTranslation(to.Transform(new Point(158, -90)));
         if (_emiAt.Matrix != place) _emiAt.Matrix = place;
-        if (bar == _barBox && row == _rowBox && preview == _previewBox) return;
-        (_barBox, _rowBox, _previewBox) = (bar, row, preview);
+        if (bar == _barBox && row == _rowBox && preview == _previewBox && frame == _frameBox) return;
+        (_barBox, _rowBox, _previewBox, _frameBox) = (bar, row, preview, frame);
         _dim.InvalidateVisual();
         _wire.InvalidateVisual();
         _hand.InvalidateVisual();
@@ -182,7 +187,7 @@ internal sealed class StreetStage : Panel
     {
         if (_shade < .005) return;
         Geometry shade = new RectangleGeometry(new Rect(Bounds.Size));
-        foreach (var (box, round) in new[] { (_rowBox, 14d), (_previewBox, 16d), (_barBox.Width > 0 ? _barBox : (Rect?)null, 28d) })
+        foreach (var (box, round) in new[] { (_rowBox, 14d), (FrameBox ?? _previewBox, 16d), (_barBox.Width > 0 ? _barBox : (Rect?)null, 28d) })
             if (box is { } hole)
                 shade = new CombinedGeometry(GeometryCombineMode.Exclude, shade, new RectangleGeometry(hole) { RadiusX = round * _k, RadiusY = round * _k });
         dc.DrawGeometry(StreetGlass.Ink(StreetGlass.Fade(Color.Parse("#080612"), _shade)), null, shade);
@@ -243,6 +248,7 @@ internal sealed class StreetStage : Panel
             foreach (var (width, alpha) in new[] { (11d, .22), (4d, 1d) })
                 dc.DrawRectangle(null, StreetGlass.Line(StreetGlass.Ink(StreetGlass.Fade(_light, alpha * beat)), width * s), box, 14 * s, 14 * s);
         }
+        if (FrameBox is { } screen) DrawFrame(dc, screen);
         if (Curve() is not { } wire) return;
         double tube = 7 * s;
         StreetGlass.Tube(dc, Part(wire, 0, 1), tube);
@@ -261,6 +267,20 @@ internal sealed class StreetStage : Panel
         var plug = _touched || _lit ? _light : Color.Parse("#6B618F");
         StreetGlass.Plug(dc, wire[0], 13 * s, plug);
         StreetGlass.Plug(dc, wire[64], 12 * s, plug);
+    }
+
+    // A slow breath, never a flash: the frame stays lit and only its halo swells.
+    private void DrawFrame(DrawingContext dc, Rect box)
+    {
+        double s = _k, beat = StreetClock.Calm ? .85 : .72 + .28 * Math.Sin(_clock.Now * 2.1);
+        foreach (var (width, alpha) in new[] { (26d, .13 * beat), (14d, .28 * beat), (5d, 1d) })
+            dc.DrawRectangle(null, StreetGlass.Line(StreetGlass.Ink(StreetGlass.Fade(_light, alpha)), width * s), box, 16 * s, 16 * s);
+        var words = StreetText.Ink(_label!, 19 * s, FontWeight.SemiBold, StreetGlass.Ink("#140B24"));
+        double w = words.WidthIncludingTrailingWhitespace + 34 * s, h = 34 * s;
+        var tag = new Rect(box.Center.X - w / 2, box.Top - h * .62, w, h);
+        dc.DrawRectangle(StreetGlass.Ink(StreetGlass.Mix(Color.Parse("#130E24"), _light, .3)), null, tag.Translate(new Vector(0, 4 * s)), h / 2, h / 2);
+        dc.DrawRectangle(StreetGlass.Ink(_light), null, tag, h / 2, h / 2);
+        dc.DrawText(words, new Point(tag.X + 17 * s, tag.Center.Y - words.Height / 2 + 1.5 * s));
     }
 
     private static readonly Geometry Hand = Geometry.Parse("M13 5.5a4.2 4.2 0 0 1 8.4 0V20a4 4 0 0 1 5.6 2.3 4 4 0 0 1 5.4 2.2 3.7 3.7 0 0 1 5.1 3.5v6.5C37.5 42.5 32 48 24.5 48h-3c-5 0-8.3-2.2-11.2-6L3.5 31.5c-1.7-2.7.3-5.8 3.3-5.3 1.6.3 2.9 1.2 3.9 2.5L13 31.5Z");

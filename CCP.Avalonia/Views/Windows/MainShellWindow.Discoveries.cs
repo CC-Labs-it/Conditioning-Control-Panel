@@ -200,7 +200,8 @@ public partial class MainShellWindow
         // The map lights these itself, so Home does not play them a second time underneath.
         void Street() { _freshSigns.Clear(); Home(); ShowDiscoveryBook(); }
         var guide = new StreetStep(_exploreStep,shellRoot,book,item,slot,
-            new(()=>Follow(true),Home,()=>Follow(false),_=>Street(),Street,liked=>book.RememberPreference(slot,liked)),follows);
+            new(()=>Follow(true),Home,()=>Follow(false),_=>Street(),Street,liked=>book.RememberPreference(slot,liked),
+                BeginDiscovery,stop=>StreetPlan.Name(plan.At(stop))),follows);
         _guide = guide;
         void Tried(Func<bool>? undo)
         {

@@ -339,7 +339,7 @@ public sealed class ExploreGuideTests
             Assert.Equal(0,stage.Shade,3);
             if (SandboxNet.Active) Assert.Equal(before+30,profile.SkillPoints);
             // The big button leads straight into the next stop, on the same bar position.
-            var next=step.GetVisualDescendants().OfType<Button>().First();
+            var next=step.GetVisualDescendants().OfType<Button>().First(b=>b.Content is string);
             Assert.Equal("Prossima: Più bolle",next.Content);
             next.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             HeadlessFrame.Publish(shell);
@@ -388,6 +388,15 @@ public sealed class ExploreGuideTests
             HeadlessFrame.Publish(shell);
             Assert.True(step.IsVisible);
             Assert.NotEqual("Più bolle",Bar().Title.Text);
+            // A small tube leads back to its sign, also one that was skipped.
+            Assert.Equal("Più bolle",AutomationProperties.GetName(Bar().Stops[1]));
+            var tube=Bar().Stops[1];
+            Assert.Same(tube,(shell.InputHitTest(tube.TranslatePoint(new Rect(tube.Bounds.Size).Center,shell)!.Value) as Visual)?.FindAncestorOfType<Button>(true));
+            tube.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            HeadlessFrame.Publish(shell);
+            Assert.True(step.IsVisible);
+            Assert.Equal("Più bolle",Bar().Title.Text);
+            Assert.Single(Stages());
             Named("later")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             HeadlessFrame.Publish(shell);
             Assert.Equal("settings",shell.CurrentTab);
@@ -416,6 +425,28 @@ public sealed class ExploreGuideTests
             shell.Close();
             LocalizationManager.Instance.SetLanguage(oldLanguage);
         }
+    });
+
+    [Fact]
+    public Task TheHintsFitTheBarInEveryLanguage() => Ceremony(_ =>
+    {
+        var over=new System.Collections.Generic.List<string>();
+        int Lines(string text, double width)
+        {
+            var block=new TextBlock { FontFamily=StreetText.Face, FontSize=15, LineHeight=18, FontWeight=FontWeight.Medium, TextWrapping=TextWrapping.Wrap, Text=text };
+            block.Measure(new Size(width,1000));
+            return (int)Math.Round(block.DesiredSize.Height/18);
+        }
+        foreach (var language in new[] { "de","en","es","fr","it","ja","ko","pt-BR","ru","zh-CN" })
+        {
+            LocalizationManager.Instance.SetLanguage(language);
+            string Say(string key) => ExploreArt.T(key).Replace("{0}",Loc.Get("label_start"));
+            foreach (var item in Enumerable.Range(0,30).Select(Free.At).Where(x=>x.IsStudio))
+                if (Lines(item.Title+"\n"+Say("look_preview"),500)>3) over.Add(language+" "+item.Key);
+            foreach (var key in new[] { "then_start","then_switch" }) if (Lines(Say(key),200)>3) over.Add(language+" "+key);
+        }
+        Assert.Empty(over);
+        return Task.CompletedTask;
     });
 
     // Moves one surface's own clock by hand, so every frame is the same on every machine.
@@ -470,6 +501,9 @@ public sealed class ExploreGuideTests
             await Play(clock,2.1);
             HeadlessFrame.Publish(shell);
             Proof(shell,"m-rate");
+            Assert.Equal("Screen preview",stage.Label);
+            Assert.True(stage.FrameBox is { Width: >200, Height: >120 });
+            Assert.Contains("changes after START",bar.Hint);
             var slider=shell.StudioRack!.FindControl<Control>("PanelBubblePop")!.FindControl<Slider>("SliderFreq")!;
             var from=slider.TranslatePoint(new Point((slider.Value-slider.Minimum)/(slider.Maximum-slider.Minimum)*(slider.Bounds.Width-20)+10,slider.Bounds.Height/2),shell)!.Value;
             shell.MouseDown(from,MouseButton.Left);
@@ -487,6 +521,14 @@ public sealed class ExploreGuideTests
             await Play(clock,2.4);
             HeadlessFrame.Publish(shell);
             Proof(shell,"m-done");
+            // The hint names what is still missing before the effect is on the real screen.
+            var onOff=shell.StudioRack!.FindControl<Control>("PanelBubblePop")!.GetVisualDescendants().OfType<FeatureButton>().First();
+            var was=onOff.IsChecked;
+            onOff.IsChecked=false;
+            Assert.Equal("Switch it on, then press START.",bar.Hint);
+            onOff.IsChecked=true;
+            Assert.Equal("Press START to see it on your screen.",bar.Hint);
+            onOff.IsChecked=was;
             Assert.Equal(1,bar.Sign.Lit,3);
             Assert.Contains(asked,x=>x.StartsWith("faucet_charge",StringComparison.Ordinal));
             Assert.Contains("chaos/reveal_chime.mp3",asked);

@@ -5,9 +5,13 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Controls.Preview;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows.Street;
@@ -18,7 +22,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.Street;
 /// </summary>
 internal sealed class StreetStep : IDisposable
 {
-    internal sealed record Doors(Action Skip, Action Home, Action Next, Action<int> Gate, Action Street, Action<bool> Rate);
+    internal sealed record Doors(Action Skip, Action Home, Action Next, Action<int> Gate, Action Street, Action<bool> Rate, Action<int> Jump, Func<int, string> NameOf);
 
     private readonly DiscoveryBook _book;
     private readonly Discovery _item;
@@ -32,7 +36,8 @@ internal sealed class StreetStep : IDisposable
     private Func<bool>? _undo;
     private Control? _undoButton;
     private double _sent;
-    private bool _over, _going;
+    private bool _over, _going, _onScreen;
+    private FeatureButton? _switch;
 
     internal StreetBar Bar { get; }
     internal StreetStage Stage { get; }
@@ -54,7 +59,20 @@ internal sealed class StreetStep : IDisposable
         Score(false);
         Bar.Title.Say(StreetPlan.Name(item), Brushes.White);
         ToolTip.SetTip(Bar.Title, item.Title);
-        AutomationProperties.SetHelpText(Bar, item.Title);
+        Bar.Explain(item.Title);
+        for (int j = 0; j < 6; j++)
+        {
+            int stop = slot / 6 * 6 + j;
+            var tap = Bar.Stops[j];
+            var name = doors.NameOf(stop);
+            AutomationProperties.SetName(tap, name);
+            ToolTip.SetTip(tap, name);
+            tap.Click += (_, _) =>
+            {
+                StreetSfx.Click();
+                if (stop != slot) doors.Jump(stop);
+            };
+        }
         seat.ZIndex = 5;
         seat.Child = Bar;
         root.Children.Add(Stage);
@@ -93,15 +111,30 @@ internal sealed class StreetStep : IDisposable
     internal void Unavailable()
     {
         Bar.Title.Say(ExploreArt.T("paused"), Brushes.White);
+        Bar.Explain("");
         Ask(false);
     }
 
     internal void Aim(Control target, ScrollViewer? host, EffectPreview? preview)
     {
         if (_over || Finished) return;
-        Stage.Aim(target, host, preview);
+        // A start time or a ramp has nothing to show on the screen by itself.
+        _onScreen = (target as EffectPreview ?? preview) is { PageWideEnough: true } && _item.Rack is not ("ramp" or "scheduler");
+        Stage.Aim(target, host, preview, _onScreen ? ExploreArt.T("screen_preview") : null);
+        if (_onScreen)
+        {
+            _switch = _root.GetVisualDescendants().OfType<FeatureButton>().FirstOrDefault(x => x.Feature == _item.Rack && x.IsEffectivelyVisible);
+            if (_switch != null) _switch.IsCheckedChanged += Switched;
+            Bar.Explain(_item.Title + "\n" + Say("look_preview"));
+        }
         Stage.Emi.React("up", "o_o", 800);
     }
+
+    private static string Say(string key) => ExploreArt.T(key).Replace("{0}", Loc.Get("label_start"));
+    private void Switched(object? sender, RoutedEventArgs e) { if (Finished) Bar.Explain(After()); }
+
+    // The effect is only on the preview so far: what is still missing before it is on the real screen.
+    private string After() => !_onScreen ? "" : Say(_switch?.IsChecked == false ? "then_switch" : "then_start");
 
     /// <summary>How far the player's own move has gone, 0 to 1. The sign follows in six steps.</summary>
     internal void Charge(double amount)
@@ -194,6 +227,7 @@ internal sealed class StreetStep : IDisposable
 
     private void SeatDone(bool fresh)
     {
+        Bar.Explain(After());
         bool gate = fresh && _book.IsChapterComplete(_slot / 6);
         var text = gate ? ExploreArt.T("open_gate") : Coming is { } name ? ExploreArt.T("next_up").Replace("{0}", name) : ExploreArt.T("see_street");
         StreetButton main = null!;
@@ -252,6 +286,7 @@ internal sealed class StreetStep : IDisposable
     {
         if (_over) return;
         _over = true;
+        if (_switch != null) _switch.IsCheckedChanged -= Switched;
         _clock.Dispose();
         _root.Children.Remove(Stage);
         if (ReferenceEquals(_seat.Child, Bar)) _seat.Child = null;
