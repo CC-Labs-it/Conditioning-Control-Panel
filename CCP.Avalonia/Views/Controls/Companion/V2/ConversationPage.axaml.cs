@@ -54,6 +54,8 @@ public partial class ConversationPage : UserControl
         Halves.ColumnDefinitions[0].Width = new GridLength(side);
         bool row = width - side < 560;
         Starters.Columns = row ? 1 : 3;
+        Switches.Columns = side < 340 ? 1 : 3;
+        foreach (var one in Switches.Children) one.Classes.Set("tall", side >= 340);
         foreach (var starter in Starters.Children) starter.Classes.Set("tall", !row);
     }
     internal static global::Avalonia.Media.Color InkOn(global::Avalonia.Media.Color back)
