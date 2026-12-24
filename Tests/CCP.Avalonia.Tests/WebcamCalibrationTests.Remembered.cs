@@ -553,6 +553,22 @@ public sealed partial class WebcamCalibrationTests
         Assert.InRange(Dot(tracker, eyes, .35, .3).X, .35 + off - .07, .35 + off + .07);   // also where nobody looked
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ClosedWhileItsWordsAreUp_NothingComesAfterThem(bool quick) => WithTracker(start: true, (tracker, sentinel) =>
+    {
+        Window win = quick ? new WebcamQuickRecalWindow() : OpenAndContinue();
+        var stage = quick ? ((WebcamQuickRecalWindow)win).Stage : ((WebcamCalibrationWindow)win).Stage;
+        if (quick) win.Show();
+        Assert.True(Gaze(stage, () => stage.Words != null, 1000));
+        win.Close();
+        Gaze(stage, () => false, 4000);
+        Assert.Empty(stage.Places);
+        Assert.Null(stage.BubbleAt);
+        Assert.Same(sentinel, tracker.Calibration);
+    });
+
     private static void Scale(Window win, double scale)
     {
         var impl = win.PlatformImpl!;

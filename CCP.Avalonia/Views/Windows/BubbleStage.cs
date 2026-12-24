@@ -100,6 +100,7 @@ internal sealed class BubbleStage : Panel
         try
         {
             await SayAsync("Look at each bubble until it pops", "Right at the little dot in the middle");
+            if (_cancelled) return false;                          // a closed window has no screen to ask about
             double w = Bounds.Width, h = Bounds.Height;            // only now: some desktops size a window after they have shown it
             Places = Order(places(w, h), w, h).Select(p => new Point(p.X, p.Y)).ToArray();
             foreach (var _ in Places) Samples.Add(new());
