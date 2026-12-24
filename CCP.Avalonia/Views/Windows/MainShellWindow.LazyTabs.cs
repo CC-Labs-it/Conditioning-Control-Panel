@@ -101,23 +101,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return tab;
         }
 
-        /// <summary>Builds the Studio page, hidden, once the player leaves the mouse alone for a moment. Built on demand it
+        /// <summary>Builds the Studio page, hidden, in the first short pause of the mouse, such as reading one tile. Built on demand it
         /// held up the first tutorial stop, and the first click on Studio, for about half a second.</summary>
         internal void BuildStudioWhenResting()
         {
             long opened = Environment.TickCount64, touched = opened;
             void Touched(object? s, global::Avalonia.Input.PointerEventArgs e) => touched = Environment.TickCount64;
             AddHandler(PointerMovedEvent, Touched, global::Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
-            var wait = new global::Avalonia.Threading.DispatcherTimer(global::Avalonia.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+            var wait = new global::Avalonia.Threading.DispatcherTimer(global::Avalonia.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
             wait.Tick += (_, _) =>
             {
                 long now = Environment.TickCount64;
                 bool done = _windowClosed || StudioRackIfCreated != null;
-                if (!done && (now - opened < 4000 || now - touched < 1200 || CoreSession.IsEngineRunning)) return;
+                if (!done && (now - opened < 2500 || now - touched < 350 || CoreSession.IsEngineRunning)) return;
                 wait.Stop();
                 RemoveHandler(PointerMovedEvent, Touched);
                 if (done) return;
-                try { MaterializeLazyTab("StudioTab"); }
+                try
+                {
+                    MaterializeLazyTab("StudioTab");
+                    Log.Information("[Studio] built ahead in {Ms} ms, {After} ms after the first frame", Environment.TickCount64 - now, now - opened);
+                }
                 catch (Exception ex) { Log.Warning(ex, "Could not build Studio ahead"); }
             };
             wait.Start();
