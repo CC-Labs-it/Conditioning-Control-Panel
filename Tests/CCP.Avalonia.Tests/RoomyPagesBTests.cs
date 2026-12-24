@@ -283,7 +283,8 @@ public sealed class RoomyPagesBTests
                     for (int i = 0; i < 40; i++) { System.Threading.Thread.Sleep(10); HeadlessFrame.Publish(shell); }
                 }
                 HeadlessFrame.Publish(shell);
-                for (int i = 0; i < 40; i++) { System.Threading.Thread.Sleep(10); HeadlessFrame.Publish(shell); }   // the page fades in
+                System.Threading.Thread.Sleep(150);
+                shell.StudioRack!.StepFx();   // the page fade, whose timer does not run here
                 (page.FindControl<ScrollViewer>("OptionsScroll") ?? page.GetVisualDescendants().OfType<ScrollViewer>().First()).Offset = new Vector(0, at);
                 HeadlessFrame.Publish(shell);
                 if (page.GetVisualDescendants().OfType<EffectPreview>().FirstOrDefault() is { } preview)
