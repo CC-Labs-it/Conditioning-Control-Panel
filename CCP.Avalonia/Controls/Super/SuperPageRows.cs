@@ -104,7 +104,8 @@ public static class SuperPageRows
         var every = r.Slider("super_pool_every", WhirlpoolOptions.HoldMin, WhirlpoolOptions.HoldMax, 1,
             s => s.WhirlpoolNewEvery, (s, v) => s.WhirlpoolNewEvery = WhirlpoolOptions.ClampHold(R(v)),
             s => Loc.GetF("super_pool_every_value", s.WhirlpoolNewEvery), into: fold, smooth: true);
-        r.Toggle("super_moving_pops", s => s.MovingEffectsPop, (s, v) => s.MovingEffectsPop = v, into: fold);
+        var pops = r.Toggle("super_moving_pops", s => s.MovingEffectsPop, (s, v) => s.MovingEffectsPop = v, into: fold);
+        if (cells) RowColumns.SetWide(pops, true);   // a long name in most languages
         // What the pool drags in: the title's row, then four chips as two tidy rows of two (WPF 7.4.5 PoolDragsRow;
         // each switch wears its effect's picture, so the four no longer fit on the title's line).
         var drags = r.ChipGroup("super_pool_drags", into: fold);
@@ -172,7 +173,8 @@ public static class SuperPageRows
             s => s.ScrawlStampSize, (s, v) => s.ScrawlStampSize = ScrawlOptions.ClampStampSize(R(v)), s => Pct(s.ScrawlStampSize), large: 25);
         r.Slider("super_scrawl_slam", ScrawlOptions.SlamMin, ScrawlOptions.SlamMax, ScrawlOptions.SlamStep,
             s => s.ScrawlSlam, (s, v) => s.ScrawlSlam = ScrawlOptions.ClampSlam(R(v)), s => PctOrOff(s.ScrawlSlam));
-        r.Toggle("super_moving_pops", s => s.MovingEffectsPop, (s, v) => s.MovingEffectsPop = v);
+        var pops = r.Toggle("super_moving_pops", s => s.MovingEffectsPop, (s, v) => s.MovingEffectsPop = v);
+        if (cells) RowColumns.SetWide(pops, true);   // a long name in most languages
         return r;
     }
 
