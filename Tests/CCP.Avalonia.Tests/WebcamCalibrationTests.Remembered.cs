@@ -12,6 +12,7 @@ using CCP.Avalonia.Testing;
 using CCP.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
@@ -81,8 +82,11 @@ public sealed partial class WebcamCalibrationTests
 
     private static string[] Memories() => Directory.GetFiles(CorePaths.UserData, GazeMemoryFile.Pattern);
 
-    [Fact]
-    public void AFinishedCalibration_IsRemembered_InALockedFile_UntilTheConsentGoes() => WithEyes((tracker, eyes) =>
+    /// <param name="nextStart">What could not be deleted at once goes with the next start of the app, or else before the next consent.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFinishedCalibration_IsRemembered_InALockedFile_UntilTheConsentGoes(bool nextStart) => WithEyes((tracker, eyes) =>
     {
         var win = OpenAndContinue();
         var verify = win.FindControl<Border>("VerifyPanel")!;
@@ -109,18 +113,31 @@ public sealed partial class WebcamCalibrationTests
 
         var s = CoreSettings.Current;
         var old = (s.WebcamConsentDate, s.WebcamTriggersEnabled, s.FocusGameEnabled);
+        var calibration = WebcamCalibrationData.FilePath;
         WebcamTracker.DeleteLeftovers();
         Assert.Single(Memories());                                 // the consent stands, so it stays
-        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))   // a virus scanner has it open
+        Assert.True(File.Exists(calibration));
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))   // a virus scanner has both open
+        using (new FileStream(calibration, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             WebcamTracker.RevokeConsent();
             Assert.False(s.WebcamConsentGiven);
             Assert.False(tracker.Remembered.Trusted);
             Assert.Equal(0, tracker.Remembered.Looks);
         }
-        WebcamTracker.DeleteLeftovers();                           // the next start of the app
+        if (nextStart) WebcamTracker.DeleteLeftovers();
+        else
+        {
+            File.WriteAllText(calibration + ".tmp", "half of one");
+            tracker.Calibration = new WebcamCalibrationData();     // somebody asked for it meanwhile, and the file was still there
+            new WebcamConsentDialog().FindControl<Button>("BtnEnable")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(WebcamConsent.IsCurrent(s));
+        }
         (s.WebcamConsentDate, s.WebcamTriggersEnabled, s.FocusGameEnabled) = old;
         Assert.Empty(Memories());
+        Assert.False(File.Exists(calibration));
+        Assert.False(File.Exists(calibration + ".tmp"));
+        Assert.Null(tracker.Calibration);
     });
 
     /// <summary>The two ways of finding the dot never take turns: the remembering one's while it is trusted, else the calibrated one's.</summary>
@@ -178,7 +195,34 @@ public sealed partial class WebcamCalibrationTests
         var win = OpenAndContinue();
         long from = Clock.GetTimestamp();
         Assert.True(Calibrate(win, tracker, eyes, () => win.FindControl<Grid>("ValidationPanel")!.IsVisible));
-        Assert.InRange(Clock.GetTimestamp() - from, 15500, 19000);
+        Assert.InRange(Clock.GetTimestamp() - from, 16200, 19000);
+    });
+
+    /// <summary>What comes after the dots asks for two blinks and the mouth twice, and hardly makes anybody wait.</summary>
+    [Fact]
+    public void TheGestureChecks_AddLittleToTheDots() => WithEyes((tracker, eyes) =>
+    {
+        var win = OpenAndContinue();
+        Assert.True(Calibrate(win, tracker, eyes, () => win.FindControl<Grid>("ValidationPanel")!.IsVisible));
+        var prompt = win.FindControl<TextBlock>("TxtValidationPrompt")!; var verify = win.FindControl<Border>("VerifyPanel")!;
+        Action? Listening(string gesture) => (Action?)typeof(WebcamTracker).GetField(gesture, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(tracker);
+        string done = ""; long from = Clock.GetTimestamp();
+        for (int i = 0; i < 1000 && !verify.IsVisible; i++)
+        {
+            if (prompt.Text is { } asked && asked != done && Listening(asked.StartsWith("Blink") ? nameof(WebcamTracker.OnBlink) : nameof(WebcamTracker.OnMouthOpen)) is { } gesture)
+            {
+                done = asked;                                      // done at once
+                gesture();
+                if (asked.StartsWith("Blink")) gesture();
+            }
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(1);                                       // the window goes on after a gesture by way of the thread pool
+            Clock.Advance(10);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.True(verify.IsVisible);
+        Assert.Equal("Open your mouth wide again", done);
+        Assert.InRange(Clock.GetTimestamp() - from, 1500, 3000);
     });
 
     /// <summary>A calibration in which the eyes look where <paramref name="at"/> says: given the dot, and for how many

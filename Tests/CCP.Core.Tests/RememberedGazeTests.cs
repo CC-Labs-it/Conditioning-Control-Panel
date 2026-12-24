@@ -182,14 +182,40 @@ public sealed class RememberedGazeTests : IDisposable
         Assert.True(_gaze.Trusted);
     }
 
-    /// <summary>The webcam was pushed, so in the bubble test the calibrated way was better and took over. Once a Quick
-    /// Recal has moved everything, that test says nothing any more, or the repaired dot would stay hidden.</summary>
+    /// <summary>A glance at another monitor. The dot that remembers follows it far off this screen, while the calibrated
+    /// one stays at the edge, so by accident it is not far from the bubble. The good looks before that count for more.</summary>
+    [Fact]
+    public void AGlanceAtAnotherMonitor_DoesNotOutweighTheGoodLooks()
+    {
+        _eyes.Teach(_gaze);
+        for (int i = 0; i < 3; i++) _gaze.LookedAt(_eyes.Take(_gaze, 500 + 300 * i, 500, old: (650 + 300 * i, 500)), asked: true);   // the calibrated way 5 cm off
+        _gaze.LookedAt(_eyes.Take(_gaze, 1900, 300, said: (500, 300), old: (730, 300)), asked: true);                              // 8 cm, this one 49
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        Assert.True(_gaze.Trusted);
+    }
+
+    /// <summary>The dot has gone wrong, in no direction that could be put right. It steps back for the calibrated way,
+    /// also when that is 10 cm off, as it often is on a big screen.</summary>
+    [Fact]
+    public void WrongInEveryDirection_ItStepsBack_AlsoForAPoorCalibratedWay()
+    {
+        _eyes.Teach(_gaze);
+        foreach (var (x, y) in Astray) _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550, said: (x, y), old: (x - 285, y)), asked: true);
+        Assert.True(_gaze.WaitUntilIdle(Long));
+        Assert.False(_gaze.Trusted);
+    }
+
+    /// <summary>Three places 15 to 17 cm from (1000, 550), each to another side: too far to be learned, too unlike to move anything.</summary>
+    private static readonly (double X, double Y)[] Astray = { (1490, 550), (510, 550), (1000, 980) };
+
+    /// <summary>In the bubble test the calibrated way was better and took over. Once a Quick Recal has moved everything
+    /// remembered, that test says nothing any more, or the repaired dot would stay hidden.</summary>
     [Fact]
     public void PutRightByHand_ADotThatHadSteppedBack_Returns()
     {
         _eyes.Teach(_gaze);
         const double Pushed = 230;   // DIPs, 8 cm
-        for (int i = 0; i < 3; i++) _gaze.LookedAt(_eyes.Take(_gaze, 500 + 250 * i, 300 + 200 * i, said: (500 + 250 * i + Pushed, 300 + 200 * i), old: (500 + 250 * i + Pushed, 300 + 200 * i)), asked: true);
+        foreach (var at in Astray) _gaze.LookedAt(_eyes.Take(_gaze, 1000, 550, said: at, old: at), asked: true);
         Assert.True(_gaze.WaitUntilIdle(Long));
         Assert.False(_gaze.Trusted);
         _gaze.PutRight(_eyes.Take(_gaze, 1000, 550, said: (1000 + Pushed, 550)));

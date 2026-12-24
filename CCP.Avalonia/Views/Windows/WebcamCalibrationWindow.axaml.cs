@@ -42,6 +42,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private const int ReadyMs = 500, SampleMs = 500, SampleCeilingMs = 4000, SampleSliceMs = 100;
         private const int LateMs = 700;   // how much longer a dot may take when the eyes came late to it
         private const int LongReadyMs = 900, MaxAttemptsPerPoint = 2;   // for the first dot (the eyes were on the button) and a second try
+        private const int GetReadyMs = 600, DetectedMs = 300, CloseMouthMs = 400;   // the gesture checks: just long enough to be seen, a prompt waits for its gesture anyway
         private const int MinSamplesPerPoint = WebcamCalibrationFit.MinSamplesPerPoint, RingFullSampleTarget = MinSamplesPerPoint;
         private const double LandedS = .1, RestS = .5;   // a last small jump of the eyes while a dot is sampled; how long they rested on a bubble
 
@@ -448,7 +449,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtValidationPrompt.Text = "Get ready…";
             _txtValidationDetail.Text = "A couple of quick gesture checks and you're done.";
             _txtValidationAttempt.Text = "";
-            await Delay(1400);
+            await Delay(GetReadyMs);
             if (_cancelled) return;
 
             await RunGestureCheckAsync(IconKind.Eye, "Blink a couple of times", 2, h => Tracker.OnBlink += h, h => Tracker.OnBlink -= h);
@@ -456,7 +457,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             await RunGestureCheckAsync(IconKind.EmojiSurprise, "Open your mouth wide", 1, h => Tracker.OnMouthOpen += h, h => Tracker.OnMouthOpen -= h);
             if (_cancelled) return;
             _txtValidationDetail.Text = "Good — close, and once more in a moment…";
-            await Delay(1000);
+            await Delay(CloseMouthMs);
             if (_cancelled) return;
             await RunGestureCheckAsync(IconKind.EmojiSurprise, "Open your mouth wide again", 1, h => Tracker.OnMouthOpen += h, h => Tracker.OnMouthOpen -= h);
         }
@@ -496,7 +497,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _txtValidationCue.Kind = IconKind.Checkmark;
                 _txtValidationCue.Foreground = new SolidColorBrush(Color.FromRgb(0x80, 0xE0, 0x80));
                 _txtValidationDetail.Text = "Detected.";
-                await Delay(700);
+                await Delay(DetectedMs);
                 _txtValidationCue.Kind = prevCue;
                 _txtValidationCue.Foreground = prevColor;
             }

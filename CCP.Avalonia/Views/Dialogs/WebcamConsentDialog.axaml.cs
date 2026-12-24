@@ -158,6 +158,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         {
             // Persist consent. Camera stays closed — the user must explicitly enable a feature
             // toggle in the Lab card to actually start tracking.
+            Platform.WebcamTracker.DeleteLeftovers();   // nothing from before an earlier revoke comes back with it
             var s = CoreSettings.Current;
             s.WebcamConsentGiven = true;
             s.WebcamConsentDate = System.DateTime.UtcNow;

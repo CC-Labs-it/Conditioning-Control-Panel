@@ -81,10 +81,14 @@ internal sealed partial class WebcamTracker
         return true;
     }
 
-    /// <summary>App start: what could not be deleted when the consent was taken back (a virus scanner had it open) goes now.</summary>
+    /// <summary>App start, and right before a new consent: what could not be deleted when the consent was taken back (a
+    /// virus scanner had it open) goes now.</summary>
     internal static void DeleteLeftovers()
     {
-        if (!CoreSettings.Current.WebcamConsentGiven) GazeMemoryFile.DeleteAll();
+        if (CoreSettings.Current.WebcamConsentGiven) return;
+        WebcamCalibrationData.DeleteIfExists();
+        GazeMemoryFile.DeleteAll();
+        Instance.Calibration = null;
     }
 
     /// <summary>One frame for the remembering dot. A failure hands the rest of this camera session to the calibrated way.</summary>

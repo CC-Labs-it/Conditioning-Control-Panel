@@ -202,15 +202,19 @@ namespace ConditioningControlPanel.Services
             }
         }
 
+        /// <summary>The calibration, and what a crash while saving may have left of one.</summary>
         public static void DeleteIfExists()
         {
-            try
+            foreach (var path in new[] { FilePath, FilePath + ".tmp" })
             {
-                if (File.Exists(FilePath)) File.Delete(FilePath);
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, "WebcamCalibrationData: failed to delete");
+                try
+                {
+                    if (File.Exists(path)) File.Delete(path);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "WebcamCalibrationData: failed to delete");
+                }
             }
         }
 

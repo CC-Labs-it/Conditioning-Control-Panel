@@ -37,7 +37,7 @@ namespace ConditioningControlPanel.Services.Webcam
         private const double SomebodyElse = 8;    // degrees the dots of a calibration are usually off, beside what all are off alike: other eyes
         private const double Alike = 3;           // three looks off in the same way within this: the world has changed, not the eyes
         private const double PutAside = 4;        // cm the dot must be off when the person stops to put it right, before all moves: one look alone may be off by less
-        private const double Elsewhere = 9;       // cm: when neither way of finding the dot was this close to a place they were asked to look at, they did not
+        private const double Elsewhere = 12;      // cm: a way of finding the dot that is this far from a place they were asked to look at was wrong, however far it was; when both are, the eyes were elsewhere
         private const double SaveEverySeconds = 60;
 
         /// <summary>What one frame said: the head, and both eyes as numbers together with their slightly wrong copies.</summary>
@@ -210,7 +210,8 @@ namespace ConditioningControlPanel.Services.Webcam
             var off = model.Off(look);
             if (asked && taken.OldMiss is { } old && Missed(model, look) is var miss && Distance(miss.X, miss.Y) is var now && Math.Min(now, old) < Elsewhere)
             {
-                _misses.Enqueue((now, old));
+                // Bounded, so that one glance at another monitor does not outweigh all other looks.
+                _misses.Enqueue((Math.Min(now, Elsewhere), Math.Min(old, Elsewhere)));
                 while (_misses.Count > 8) _misses.Dequeue();
                 _unsaved = true;
                 Trust();
