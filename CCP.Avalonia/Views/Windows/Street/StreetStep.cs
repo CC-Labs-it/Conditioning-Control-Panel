@@ -49,14 +49,14 @@ internal sealed class StreetStep : IDisposable
     {
         (_seat, _root, _book, _item, _slot, _doors) = (seat, root, book, item, slot, doors);
         _chapter = StreetPlan.ChapterOf(slot);
-        _reward = DiscoveryRewards.Pending(slot);
+        _reward = DiscoveryRewards.Pending(book, slot);
         _clock = new StreetClock(root);
         Bar = new StreetBar(_clock, _chapter.Light);
         Stage = new StreetStage(_clock, Bar, _chapter.Light, StreetPlan.Outfit(book));
         _clock.Open();
         Bar.Sign.Set(StreetPlan.Sign(item), 0);
         Bar.Bulbs.Set(book, slot);
-        Score(false);
+        Score();
         Bar.Title.Say(StreetPlan.Name(item), Brushes.White);
         ToolTip.SetTip(Bar.Title, item.Title);
         Bar.Explain(item.Title);
@@ -83,11 +83,11 @@ internal sealed class StreetStep : IDisposable
 
     private static void Quiet(Task task) => StreetClock.Play(() => task);
 
-    private void Score(bool earned)
+    private void Score()
     {
         // Stars show only where they can be earned. Everywhere else the count is the reward.
         bool stars = _reward > 0;
-        Bar.Score(stars ? (CoreSettings.Current.SkillPoints - (earned ? _reward : 0)).ToString() : $"{_book.Count} / 30", stars);
+        Bar.Score(stars ? DiscoveryRewards.Balance(_book).ToString() : $"{_book.Count} / 30", stars);
     }
 
     private static StreetButton Words(string key, StreetButton.Look look, Action act, double size = 18) => Named(ExploreArt.T(key), look, act, size);
@@ -134,7 +134,11 @@ internal sealed class StreetStep : IDisposable
     private void Switched(object? sender, RoutedEventArgs e) { if (Finished) Bar.Explain(After()); }
 
     // The effect is only on the preview so far: what is still missing before it is on the real screen.
-    private string After() => !_onScreen ? "" : Say(_switch?.IsChecked == false ? "then_switch" : "then_start");
+    private string After() => string.Join("\n", new[]
+    {
+        _onScreen ? Say(_switch?.IsChecked == false ? "then_switch" : "then_start") : null,
+        DiscoveryRewards.SignedOut ? ExploreArt.T("sign_in") : null
+    }.Where(line => line != null));
 
     /// <summary>How far the player's own move has gone, 0 to 1. The sign follows in six steps.</summary>
     internal void Charge(double amount)
@@ -156,13 +160,14 @@ internal sealed class StreetStep : IDisposable
         });
     }
 
-    internal void Finish(bool fresh, int earned, Func<bool>? undo)
+    /// <param name="pay">What the step brought. A real account hears it from the server, while the party already runs.</param>
+    internal void Finish(bool fresh, Task<int> pay, Func<bool>? undo)
     {
         if (_over || Finished) return;
         Finished = true;
         _undo = undo;
         Stage.Light();
-        StreetClock.Play(() => Party(fresh, earned));
+        StreetClock.Play(() => Party(fresh, pay));
     }
 
     /// <summary>The slider is still in use: only what Undo gives back changes.</summary>
@@ -172,7 +177,7 @@ internal sealed class StreetStep : IDisposable
         if (_undoButton != null) _undoButton.IsVisible = undo != null;
     }
 
-    private async Task Party(bool fresh, int earned)
+    private async Task Party(bool fresh, Task<int> pay)
     {
         var light = _chapter.Light;
         double k = Stage.Scale;
@@ -197,9 +202,12 @@ internal sealed class StreetStep : IDisposable
         Bar.Bulbs.Light(_slot % 6);
         if (Stage.Middle(Bar.Bulbs) is { } bulbs)
             Stage.Fx.Ring(bulbs + new Vector(Bar.Bulbs.At(_slot % 6).X - Bar.Bulbs.Width / 2, 0) * k, 34 * k, light, 4 * k, 320);
+        if (!pay.IsCompleted) await Task.WhenAny(pay, Task.Delay(3000));
+        if (_over) return;
+        int earned = pay.IsCompletedSuccessfully ? pay.Result : 0;
         if (earned > 0 && Stage.Middle(Bar.Sign) is { } from && Stage.Middle(Bar.Counter, .2) is { } to)
         {
-            int before = CoreSettings.Current.SkillPoints - earned, n = StreetClock.Calm ? 1 : Math.Min(9, 5 + _slot / 6), hit = 0;
+            int before = Math.Max(0, DiscoveryRewards.Balance(_book) - earned), n = StreetClock.Calm ? 1 : Math.Min(9, 5 + _slot / 6), hit = 0;
             Stage.Fx.Word(to + new Vector(118, 4) * k, "+" + earned, Color.Parse("#FFE27A"), 40 * k);
             await Stage.Fx.Fly(from, to, n, _ =>
             {
@@ -211,7 +219,7 @@ internal sealed class StreetStep : IDisposable
         }
         else
         {
-            Bar.Score(_reward > 0 ? CoreSettings.Current.SkillPoints.ToString() : $"{_book.Count} / 30", _reward > 0);
+            Score();
             Bar.BumpScore();
             await _clock.Wait(420);
         }

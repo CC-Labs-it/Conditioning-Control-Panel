@@ -25,6 +25,9 @@ public sealed class DiscoveryBook
         public bool Recognized { get; set; }
         public int Gates { get; set; }
         public DateOnly Day { get; set; }
+        public int Owed { get; set; }
+        public int Claimed { get; set; }
+        public bool Paying { get; set; }
     }
 
     private DiscoveryBook(string path)
@@ -96,6 +99,62 @@ public sealed class DiscoveryBook
             _state.Done[slot] = true;
             Save();
             return true;
+        }
+    }
+
+    // ---- Sparkles on a real account. The server pays; this only remembers what it said and what is still to be sent.
+
+    /// <summary>The server pays for steps (it answered so last time).</summary>
+    public bool Paying { get { lock (_gate) return _state.Paying; } }
+    public bool IsClaimed(int slot) { lock (_gate) return Valid(slot) && (_state.Claimed & (1 << slot)) != 0; }
+    public bool IsOwed(int slot) { lock (_gate) return Valid(slot) && (_state.Owed & (1 << slot)) != 0; }
+    public int[] Owed { get { lock (_gate) return [.. Enumerable.Range(0, Slots).Where(IsOwed)]; } }
+
+    /// <summary>A step was done and is to be paid. Kept until the server says it was, across restarts.</summary>
+    public void Owe(int slot)
+    {
+        lock (_gate)
+        {
+            if (!Valid(slot) || IsClaimed(slot) || IsOwed(slot)) return;
+            _state.Owed |= 1 << slot;
+            Save();
+        }
+    }
+
+    /// <summary>What the server says it has paid replaces what this PC thought.</summary>
+    public void Settle(IEnumerable<int> claimed)
+    {
+        lock (_gate)
+        {
+            int mask = claimed.Where(Valid).Aggregate(0, (all, slot) => all | 1 << slot);
+            if (_state.Paying && _state.Claimed == mask && (_state.Owed & mask) == 0) return;
+            (_state.Paying, _state.Claimed) = (true, mask);
+            _state.Owed &= ~mask;
+            Save();
+        }
+    }
+
+    /// <summary>The server does not pay now. What is owed stays owed.</summary>
+    public void StopPaying()
+    {
+        lock (_gate)
+        {
+            if (!_state.Paying) return;
+            _state.Paying = false;
+            Save();
+        }
+    }
+
+    /// <summary>Steps done while signed out go to the first account that signs in, once.</summary>
+    public void TakeOver(DiscoveryBook signedOut)
+    {
+        var slots = signedOut.Owed;
+        if (slots.Length == 0) return;
+        foreach (int slot in slots) { Complete(slot); Owe(slot); }
+        lock (signedOut._gate)
+        {
+            signedOut._state.Owed = 0;
+            signedOut.Save();
         }
     }
 

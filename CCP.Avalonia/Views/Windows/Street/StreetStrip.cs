@@ -224,7 +224,7 @@ internal sealed class StreetStrip : Viewbox
     private void Say(int slot, bool drop)
     {
         var item = _plan!.At(_plan.StartSlot(slot));
-        int pay = DiscoveryRewards.Pending(_plan.StartSlot(slot));
+        int pay = _book is { } book ? DiscoveryRewards.Pending(book, _plan.StartSlot(slot)) : 0;
         _title.Width = pay > 0 ? 232 : 290;
         _title.Say(StreetPlan.Name(item), Brushes.White, drop);
         ToolTip.SetTip(_go, item.Title);

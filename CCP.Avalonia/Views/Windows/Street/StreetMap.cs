@@ -90,7 +90,7 @@ internal sealed class StreetMap : Window
 
         var close = Round(Loc.Get("btn_close"), IconKind.Dismiss, Leave);
         var score = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
-        if (Enumerable.Range(0, 30).Any(i => DiscoveryRewards.Pending(i) > 0)) score.Children.Add(StreetPay.Chip(CoreSettings.Current.SkillPoints.ToString(), 23, 30));
+        if (Enumerable.Range(0, 30).Any(i => DiscoveryRewards.Pending(book, i) > 0)) score.Children.Add(StreetPay.Chip(DiscoveryRewards.Balance(book).ToString(), 23, 30));
         score.Children.Add(StreetPay.Words($"{book.Count} / 30", 23, "#FFFFFF"));
         var top = new StackPanel
         {
@@ -210,7 +210,7 @@ internal sealed class StreetMap : Window
         int slot = _scene.Selected;
         var item = _plan.At(slot);
         bool done = _book.IsComplete(slot);
-        int pay = DiscoveryRewards.Pending(_plan.StartSlot(slot));
+        int pay = DiscoveryRewards.Pending(_book, _plan.StartSlot(slot));
         _name.Say(StreetPlan.Name(item), Brushes.White);
         ToolTip.SetTip(_card, item.Title);
         _pay.Content = pay > 0 ? StreetPay.Chip("+" + pay, 19, 23) : null;

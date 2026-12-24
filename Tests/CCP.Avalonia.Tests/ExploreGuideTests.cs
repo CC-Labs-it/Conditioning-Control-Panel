@@ -443,7 +443,7 @@ public sealed class ExploreGuideTests
             string Say(string key) => ExploreArt.T(key).Replace("{0}",Loc.Get("label_start"));
             foreach (var item in Enumerable.Range(0,30).Select(Free.At).Where(x=>x.IsStudio))
                 if (Lines(item.Title+"\n"+Say("look_preview"),500)>3) over.Add(language+" "+item.Key);
-            foreach (var key in new[] { "then_start","then_switch" }) if (Lines(Say(key),200)>3) over.Add(language+" "+key);
+            foreach (var key in new[] { "then_start","then_switch" }) if (Lines(Say(key)+"\n"+Say("sign_in"),225)>3) over.Add(language+" "+key);
         }
         Assert.Empty(over);
         return Task.CompletedTask;
@@ -525,9 +525,9 @@ public sealed class ExploreGuideTests
             var onOff=shell.StudioRack!.FindControl<Control>("PanelBubblePop")!.GetVisualDescendants().OfType<FeatureButton>().First();
             var was=onOff.IsChecked;
             onOff.IsChecked=false;
-            Assert.Equal("Switch it on, then press START.",bar.Hint);
+            Assert.StartsWith("Switch it on, then press START.",bar.Hint);
             onOff.IsChecked=true;
-            Assert.Equal("Press START to see it on your screen.",bar.Hint);
+            Assert.StartsWith("Press START to see it on your screen.",bar.Hint);
             onOff.IsChecked=was;
             Assert.Equal(1,bar.Sign.Lit,3);
             Assert.Contains(asked,x=>x.StartsWith("faucet_charge",StringComparison.Ordinal));

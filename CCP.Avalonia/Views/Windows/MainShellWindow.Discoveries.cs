@@ -34,6 +34,7 @@ public partial class MainShellWindow
     private bool _changingPage;
     private DateTime _suggestionDate;
     private DispatcherTimer? _discoveryClock;
+    private DateTime _payAsked;
 
     private void StartDiscoveryGuide(object? sender, EventArgs e)
     {
@@ -103,11 +104,15 @@ public partial class MainShellWindow
                 _exploreIdentity = id;
                 _discoveries = DiscoveryBook.Load(RenderProof.Rendering || !CoreSettings.HasProvider ? "" :
                     Path.Combine(CorePaths.UserData,"discoveries",file+".json"));
+                _payAsked = default;
+                if (CoreSettings.HasProvider && !RenderProof.Rendering && id.Length > 0)
+                    _discoveries.TakeOver(DiscoveryBook.Load(Path.Combine(CorePaths.UserData,"discoveries","local.json")));
                 if (CoreSettings.HasProvider)
                     _discoveries.OnFirstVisit(() => DiscoveryPlan.Recognize(_discoveries, CoreSettings.Current));
             }
 
             var book = _discoveries;
+            AskDiscoveryPay(book,id);
             _suggestionDate = DateTime.Today;
             _exploreHome.IsVisible = !book.Hidden && _exploreStep?.IsVisible!=true && !IsSessionFeatureLockActive;
             if (!_exploreHome.IsVisible) return;
@@ -130,6 +135,19 @@ public partial class MainShellWindow
             _exploreHome.IsVisible=false;
             Log.Warning(ex,"Could not show the discovery card");
         }
+    }
+
+    // Once per start and account, then again only while something is still owed: which steps are paid, and pays the rest.
+    private async void AskDiscoveryPay(DiscoveryBook book, string id)
+    {
+        if (id.Length==0 || DiscoveryRewards.Offline || RenderProof.Rendering || !CoreSettings.HasProvider) return;
+        if (_payAsked != default && (book.Owed.Length==0 || DateTime.UtcNow - _payAsked < TimeSpan.FromMinutes(10))) return;
+        _payAsked = DateTime.UtcNow;
+        int Shown() => Enumerable.Range(0,30).Sum(i=>DiscoveryRewards.Pending(book,i));
+        int before = Shown();
+        await DiscoveryRewards.SettleAsync(book,id);
+        if (ReferenceEquals(book,_discoveries) && _exploreHome!=null && Shown()!=before && _guide==null && _openBook==null &&
+            CurrentTab=="settings" && _street?.Busy!=true) RefreshDiscoveries();
     }
 
     private void DiscoveryPageChanged()
@@ -214,11 +232,12 @@ public partial class MainShellWindow
             // The slider may still be in use: the first finish stays, only what Undo gives back moves on.
             if (guide.Finished) { guide.Again(undo); return; }
             bool learned = book.Complete(slot);
-            int earned = DiscoveryRewards.Earn(slot);
+            bool pays = DiscoveryRewards.Pending(book,slot) > 0;
+            var pay = DiscoveryRewards.EarnAsync(book,_exploreIdentity ?? "",slot);
             if (learned) _freshSigns.Add(slot);
             int next = CurrentPlan().Suggest(book,DateTime.Today);
             guide.Coming = next<0 ? null : StreetPlan.Name(CurrentPlan().At(CurrentPlan().StartSlot(next)));
-            guide.Finish(learned || earned>0,earned,undo);
+            guide.Finish(learned || pays,pay,undo);
         }
         guide.Asked += () => Tried(null);
         _exploreHome.IsVisible=false;
