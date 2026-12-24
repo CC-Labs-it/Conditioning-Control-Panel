@@ -153,10 +153,10 @@ public class RainPlaybackTests
             tube.RainGateOn = () => true;
             await tube.RefreshRainPlayback(); Assert.Null(tube.RainActivePlayer); tube.Show(); await tube.RefreshRainPlayback();
             Assert.Equal(folder, tube.RainFolder); Assert.True(tube.RainActivePlayer!.IsReady); Assert.Equal(2, tube.RainActivePlayer.FrameCount);
-            var paused = tube.RainActivePlayer; long clock = paused.FrameStarted; paused.Now = () => clock; Assert.True(paused.TimerRunning); clock += 40; paused.Tick(clock); tube.Hide(); Assert.False(paused.TimerRunning);
-            clock += 10_000; paused.Tick(clock); Assert.Equal(0, paused.FrameIndex); tube.Show(); Assert.Same(paused, tube.RainActivePlayer); Assert.True(paused.TimerRunning);
-            clock += 59; paused.Tick(clock); Assert.Equal(0, paused.FrameIndex); clock++; paused.Tick(clock); Assert.Equal(1, paused.FrameIndex);
-            clock += 100; paused.Tick(clock); Assert.True(paused.IsComplete); for (var i = 0; i < 40 && ReferenceEquals(paused, tube.RainActivePlayer); i++) await Task.Delay(50); Assert.NotSame(paused, tube.RainActivePlayer); Assert.True(tube.RainActivePlayer!.IsReady);
+            var paused = tube.RainActivePlayer; long clock = paused.FrameStarted; paused.Now = () => clock; void Beat() { paused.Ahead?.Wait(); paused.Tick(clock); } Assert.True(paused.TimerRunning); clock += 40; Beat(); tube.Hide(); Assert.False(paused.TimerRunning);
+            clock += 10_000; Beat(); Assert.Equal(0, paused.FrameIndex); tube.Show(); Assert.Same(paused, tube.RainActivePlayer); Assert.True(paused.TimerRunning);
+            clock += 59; Beat(); Assert.Equal(0, paused.FrameIndex); clock++; Beat(); Assert.Equal(1, paused.FrameIndex);
+            clock += 100; Beat(); Assert.True(paused.IsComplete); for (var i = 0; i < 40 && ReferenceEquals(paused, tube.RainActivePlayer); i++) await Task.Delay(50); Assert.NotSame(paused, tube.RainActivePlayer); Assert.True(tube.RainActivePlayer!.IsReady);
             service.Current.AvatarGeneration = "v1";
             Assert.Equal("avatar0_emotes", tube.RainFolder);
             // The V1 clips are GIFs (WPF ResolveEmoteClipUri, CirceEmotes.cs:1238): the tube swaps to them once decoded.

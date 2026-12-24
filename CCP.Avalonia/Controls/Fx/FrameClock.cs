@@ -360,7 +360,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             Window? front = win.IsActive ? win : (Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?
                 .Windows.FirstOrDefault(w => w.IsActive);
             // Weighed a moment later: the next window is in front only after the last one has been told that it no longer is.
-            void Weigh() => Dispatcher.UIThread.Post(() => SetBehind(front == null && !win.IsPointerOver), DispatcherPriority.Background);
+            void Weigh() => Dispatcher.UIThread.Post(() => SetBehind(front is not { IsVisible: true } && !win.IsPointerOver), DispatcherPriority.Background);
             var watch = WindowBase.IsActiveProperty.Changed.AddClassHandler<Window>((w, _) =>
             {
                 if (w.IsActive) front = w;

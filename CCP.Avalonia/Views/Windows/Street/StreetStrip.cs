@@ -76,11 +76,8 @@ internal sealed class StreetStrip : Viewbox
         _swap = Icon(IconKind.ArrowShuffle, ExploreArt.T("swap"), () => { if (!_busy) Swap?.Invoke(); });
         _posts = new Post[6];
         var canvas = new Canvas { Width = W, Height = H };
-        canvas.Children.Add(new Border
-        {
-            Width = W, Height = H, CornerRadius = new CornerRadius(22), Background = StreetGlass.Ink("#130E24"),
-            BorderBrush = StreetGlass.Ink("#3A2F59"), BorderThickness = new Thickness(2, 2, 2, 5)
-        });
+        canvas.Children.Add(_plate);
+        Paint();
         canvas.Children.Add(_scene);
         for (int j = 0; j < 6; j++) canvas.Children.Add((_posts[j] = Sign(j)).Hit);
         var walker = new Panel { Width = 62, Height = 63, RenderTransform = _emiAt, IsHitTestVisible = false, Children = { _emi } };
@@ -167,8 +164,37 @@ internal sealed class StreetStrip : Viewbox
 
     private bool IsLit(int slot) => _book!.IsComplete(slot) && !_fresh.Contains(slot);
 
+    private readonly Border _plate = new()
+    {
+        Width = W, Height = H, CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(2, 2, 2, 5)
+    };
+
+    /// <summary>The strip wears its chapter's light: frame and wall in that colour lift it off the purple panels around it
+    /// (owner, 2026-12-24). Painted once per chapter, never per frame.</summary>
+    private void Paint()
+    {
+        var light = StreetPlan.Chapters[_chapter].Light;
+        Color Tint(double share)
+        {
+            var ink = Color.Parse("#130E24");
+            byte Of(byte a, byte b) => (byte)Math.Round(a + (b - a) * share);
+            return Color.FromRgb(Of(ink.R, light.R), Of(ink.G, light.G), Of(ink.B, light.B));
+        }
+        _plate.Background = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Tint(.34), 0), new GradientStop(Tint(.2), .55), new GradientStop(Tint(.28), 1) }
+        }.ToImmutable();
+        _plate.BorderBrush = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(light, 0), new GradientStop(Tint(.6), 1) }
+        }.ToImmutable();
+    }
+
     private void Dress()
     {
+        Paint();
         for (int j = 0; j < 6; j++)
         {
             var post = _posts[j];

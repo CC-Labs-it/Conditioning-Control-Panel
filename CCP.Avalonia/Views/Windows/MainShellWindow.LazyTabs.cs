@@ -110,17 +110,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void BuildStudioWhenResting(int settleMs, int restMs)
         {
             long opened = Environment.TickCount64, touched = opened;
-            void Touched(object? s, global::Avalonia.Input.PointerEventArgs e) => touched = Environment.TickCount64;
-            AddHandler(PointerMovedEvent, Touched, global::Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+            void Touched(object? s, global::Avalonia.Interactivity.RoutedEventArgs e) => touched = Environment.TickCount64;
+            // Scrolling, clicking and typing with a still mouse is not rest.
+            global::Avalonia.Interactivity.RoutedEvent[] signs = [PointerMovedEvent, PointerWheelChangedEvent, PointerPressedEvent, KeyDownEvent];
+            EventHandler<global::Avalonia.Interactivity.RoutedEventArgs> watch = Touched;
+            foreach (var sign in signs) AddHandler(sign, watch, global::Avalonia.Interactivity.RoutingStrategies.Tunnel | global::Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
             var wait = new global::Avalonia.Threading.DispatcherTimer(global::Avalonia.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
             wait.Tick += (_, _) =>
             {
                 long now = Environment.TickCount64;
                 bool done = _windowClosed || StudioRackIfCreated != null;
-                if (!done && (!IsVisible || WindowState == WindowState.Minimized || OtherWindowInFront())) { opened = now; return; }
-                if (!done && (now - opened < settleMs || now - touched < restMs || CoreSession.IsEngineRunning)) return;
+                if (!done && (!IsVisible || WindowState == WindowState.Minimized || OtherWindowInFront()
+                    || CoreSession.IsEngineRunning || global::ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ExternalGamePaused)) { opened = now; return; }
+                if (!done && (now - opened < settleMs || now - touched < restMs)) return;
                 wait.Stop();
-                RemoveHandler(PointerMovedEvent, Touched);
+                foreach (var sign in signs) RemoveHandler(sign, watch);
                 if (done) return;
                 try
                 {

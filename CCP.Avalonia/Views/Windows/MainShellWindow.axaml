@@ -492,33 +492,38 @@
             </Border.Background>
             <Grid Margin="0,4,0,4" RowDefinitions="Auto,*,Auto">
                 <StackPanel Grid.Row="0">
-                    <!-- BACK (MainShellWindow.TabHistory.cs). Its host keeps the 24px whether or not
-                         it shows, so the rows never jump between Home and the rest (WPF a3081b58a). -->
-                    <Panel Height="24">
-                        <Button x:Name="BtnNavBack" Height="22" Margin="6,0,7,2" IsVisible="False"
+                    <!-- BACK (MainShellWindow.TabHistory.cs). Its host keeps its height whether or not
+                         it shows, so the rows never jump between Home and the rest (WPF a3081b58a).
+                         A filled pill in the mod's colour since 2026-12-24 (owner: easily missed). -->
+                    <Panel Height="32">
+                        <Button x:Name="BtnNavBack" Height="28" Margin="6,0,7,4" IsVisible="False"
                                 Cursor="Hand" Click="BtnNavBack_Click" ToolTip.ShowDelay="500" ToolTip.Tip="{loc:Str tooltip_nav_back}">
                             <Button.Styles>
-                                <Style Selector="Button:pointerover /template/ Border">
-                                    <Setter Property="Background" Value="#22FF69B4"/>
-                                    <Setter Property="BorderBrush" Value="#88FF69B4"/>
+                                <Style Selector="Button:pointerover /template/ Border#BackLight">
+                                    <Setter Property="Background" Value="#33FFFFFF"/>
                                 </Style>
-                                <Style Selector="Button:pressed /template/ Border">
-                                    <Setter Property="Background" Value="#33FF69B4"/>
+                                <Style Selector="Button:pressed /template/ Border#BackLight">
+                                    <Setter Property="Background" Value="#33000000"/>
+                                </Style>
+                                <Style Selector="Button:focus-visible /template/ Border#BackLight">
+                                    <Setter Property="BorderBrush" Value="#FFFFFFFF"/>
                                 </Style>
                             </Button.Styles>
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <Border CornerRadius="12" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
-                                        <ContentPresenter Content="{TemplateBinding Content}"
-                                                          ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                                    <Border CornerRadius="14" Background="{DynamicResource PinkBrush}">
+                                        <Border x:Name="BackLight" CornerRadius="14" Background="Transparent" BorderBrush="#80FFFFFF" BorderThickness="1.5">
+                                            <ContentPresenter Content="{TemplateBinding Content}"
+                                                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                                        </Border>
                                     </Border>
                                 </ControlTemplate>
                             </Button.Template>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                <TextBlock Text="&#x2190;" FontSize="13" FontWeight="Bold" Margin="0,-2,4,0"
-                                           Foreground="{DynamicResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TxtNavBackLabel" Text="{loc:Str nav_back_label}" FontSize="11" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <Path Data="M7,1 L1,7 L7,13 M1.5,7 L14,7" Stroke="White" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"
+                                      Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtNavBackLabel" Text="{loc:Str nav_back_label}" FontSize="12.5" FontWeight="Bold"
+                                           Foreground="White" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </Panel>
