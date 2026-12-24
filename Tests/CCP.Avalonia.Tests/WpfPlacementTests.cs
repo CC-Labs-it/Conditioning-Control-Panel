@@ -252,7 +252,7 @@ public sealed class WpfPlacementTests
     [InlineData("Views/Windows/MainShellWindow.StartStop.cs", "WpfPlacementMode.Bottom")]         // MainWindow.StartStop.cs:154
     [InlineData("Views/Windows/MainShellWindow.axaml", "fx:WpfPlacement.Mode=\"Left\" IsLightDismissEnabled=\"False\" IsHitTestVisible=\"False\"")] // ProfileTierBadgePopup, MainWindow.xaml:1643
     [InlineData("Views/Dialogs/ModManagerDialog.axaml.cs", "WpfPlacementMode.Top")]               // ModManagerDialog.xaml.cs:735
-    [InlineData("Views/Dialogs/CompanionPhraseEditorDialog.axaml", "PlacementTarget=\"Background\" fx:WpfPlacement.Mode=\"Bottom\"")]
+    [InlineData("Views/Dialogs/CompanionPhraseEditorDialog.axaml", "x:Name=\"CmbWhen\" Theme=\"{StaticResource RowComboBoxStyle}\"")]   // the shared combo, whose popup hangs below it
     [InlineData("Views/Deeper/DeeperEditorWindow.axaml", "fx:WpfPlacement.Mode=\"Top\" IsLightDismissEnabled=\"True\"")]  // ValidationDetailsPopup, :1800
     [InlineData("Views/Deeper/DeeperEditorWindow.axaml", "x:Name=\"EditorHelpPopup\" fx:WpfPlacement.Mode=\"Bottom\"")]   // :1778
     [InlineData("Views/Deeper/DeeperEditorWindow.axaml", "FlyoutPresenterClasses=\"heroEffect\"")]   // HeroAddEffectMenu, Unified.cs:223
