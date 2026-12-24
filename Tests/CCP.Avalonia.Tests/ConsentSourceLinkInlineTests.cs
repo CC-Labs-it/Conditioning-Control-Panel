@@ -62,6 +62,14 @@ public class ConsentSourceLinkInlineTests
                 HeadlessRendering.RenderLiveTree(dialog);
                 using var frame = dialog.CaptureRenderedFrame();
                 frame?.Save(Path.Combine(dir, still));
+                for (int step = 3; dialog is WebcamConsentDialog && step <= 4; step++)
+                {
+                    for (int i = 1; i <= 4; i++) dialog.FindControl<Control>("PanelStep" + i)!.IsVisible = i == step;
+                    for (int i = 0; i < 3; i++) { dialog.UpdateLayout(); Dispatcher.UIThread.RunJobs(); }
+                    HeadlessRendering.RenderLiveTree(dialog);
+                    using var page = dialog.CaptureRenderedFrame();
+                    page?.Save(Path.Combine(dir, still.Replace("step2", "step" + step)));
+                }
             }
         }
         finally { dialog.Close(); Dispatcher.UIThread.RunJobs(); }

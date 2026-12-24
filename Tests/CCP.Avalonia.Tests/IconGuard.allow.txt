@@ -143,7 +143,6 @@ Views/Dialogs/WebcamConsentDialog.axaml :: Content="← Back" :: "← Back" wiza
 Views/Dialogs/WebcamConsentDialog.axaml :: I want to know more → :: arrow ending a sentence-style button label, typography (content (c).4)
 Views/Dialogs/WebcamConsentDialog.axaml.cs :: I want to know more → :: same label set from code per step, typography (content (c).4)
 Views/Dialogs/WebcamConsentDialog.axaml.cs :: Continue → :: arrow ending a sentence-style button label, typography (content (c).4)
-Views/Dialogs/WebcamConsentDialog.axaml :: (5×5 grid) :: multiplication sign in prose, typography (content (c).4)
 
 Views/Dialogs/AwarenessPresetDetailDialog.axaml.cs :: Icon = "🎯", :: render sample preset icon, a user-chosen preset icon is data (content (c).2)
 
