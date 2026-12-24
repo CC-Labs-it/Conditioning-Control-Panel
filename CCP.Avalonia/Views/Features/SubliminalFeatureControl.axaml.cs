@@ -45,7 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 Children =
                 {
-                    global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Afterglow(),
+                    global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Afterglow(cells: true),
                     new global::ConditioningControlPanel.Avalonia.Controls.Super.AfterglowOptionsBox(),
                 },
             };
@@ -78,7 +78,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Loaded += (_, _) => RebindToCurrentSettings();
             Unloaded += (_, _) => Unhook();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/subliminal.png", HeroArt, null);   // WPF 7.4.5: the side card hosts the Live Preview, its art is parked
 
             RebindToCurrentSettings();
         }

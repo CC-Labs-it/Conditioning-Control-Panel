@@ -1,21 +1,18 @@
 <!-- PORTED from ConditioningControlPanel/Features/SubliminalFeatureControl.xaml (7.4.5, Readable Rows).
-     Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
+     Order, every x:Name and every loc key are preserved so the two diff
      directly. Deviations, all forced by real WPF/Avalonia differences:
 
        Style="{StaticResource X}"        -> Theme="{StaticResource X}" (OptionRow, RowComboBoxStyle too)
        {Binding IsChecked, ElementName=X} -> {Binding #X.IsChecked}
        ToolTip="..."                     -> ToolTip.Tip="..."
        helpers:EmojiTextBlock            -> TextBlock
-       ImageBrush x:Name HeroArtBrush    -> named plate Border HeroArt painted by ModArt.BindFeaturePlates
-                                            (features/subliminal.png, mod override first); the side card is the
-                                            Live Preview frame, its art parked as in WPF
        feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
-       feat:AdaptiveSideArt.CollapseBelow-> sideart:AdaptiveSideArt (Helpers/AdaptiveSideArt.cs), same threshold as WPF
+       feat:AdaptiveSideArt.CollapseBelow -> rows:RoomyPage, same 700 threshold as WPF
        LinearGradientBrush "0,1"/"0,0"   -> "0%,100%"/"0%,0%"
        <Slider> (unstyled)               -> Theme="{StaticResource PinkSlider}" (the WPF theme applies
                                             PinkSlider implicitly to every Slider: Resources/Theme/MainWindow.xaml:341)
        Checked/Unchecked/Click/...       -> wired in the constructor -->
-<UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
@@ -28,194 +25,145 @@
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.SubliminalFeatureControl"
              rows:RowHue.TintSliders="True">
 
-    <!-- Velvet Kit 2 density pass. The root stays a StackPanel: MainWindow.SessionFeatureLock.cs
-         inserts the session-lock banner at index 0 of this panel. -->
-    <StackPanel Grid.IsSharedSizeScope="True">
+    <!-- Roomy page (owner 2026-12-24, the look of FlashFeatureControl): the options scroll on the left in two columns, a
+         quarter bigger; the on and off button and the preview stand still on the right. The root stays a Panel:
+         MainShellWindow.SessionFeatureLock.cs inserts the session-lock banner at index 0, a strip across the top. -->
+    <rows:RoomyPage Grid.IsSharedSizeScope="True">
 
-        <!-- HERO -->
-        <Border Height="72" CornerRadius="16" Background="{DynamicResource SurfaceBgBrush}"
-                BorderBrush="{StaticResource SectionHueStudioBorderBrush}" BorderThickness="2" Margin="0,0,0,10">
-            <Grid>
-                <Border x:Name="HeroArt" CornerRadius="0,16,16,0" Width="240" HorizontalAlignment="Right">
-                    <Border.OpacityMask>
-                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-                            <GradientStop Color="#00000000" Offset="0"/>
-                            <GradientStop Color="#E6000000" Offset="0.55"/>
-                        </LinearGradientBrush>
-                    </Border.OpacityMask>
-                </Border>
-                <StackPanel VerticalAlignment="Center" Margin="18,0,0,0">
-                    <fx:IconLabel Key="section_subliminals_2" TextElement.FontSize="17" TextElement.FontWeight="Bold" TextElement.Foreground="{StaticResource TextLightBrush}"/>
-                    <TextBlock Text="{loc:Str tooltip_enable_disable_subliminal_messages}" FontSize="11.5"
-                               Foreground="{StaticResource TextMutedBrush}" Margin="0,1,0,0"/>
-                </StackPanel>
-                <Border HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" CornerRadius="99"
-                        Background="#8C131320" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="12,5,8,5">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{loc:Str btn_enable}" FontSize="11.5" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <CheckBox x:Name="ChkEnable" sessionLock:SessionLock.Owned="True"
-                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Border>
-            </Grid>
-        </Border>
+        <feat:FeatureButton x:Name="ChkEnable" rows:RoomyPage.Place="Title" Feature="subliminal" sessionLock:SessionLock.Owned="True"
+                            Content="{loc:Str section_subliminals_2}" ToolTip.Tip="{loc:Str tooltip_enable_disable_subliminal_messages}"/>
 
-        <Grid sideart:AdaptiveSideArt.CollapseBelow="700">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="3*" MaxWidth="780"/>
-                <ColumnDefinition Width="2*"/>
-            </Grid.ColumnDefinitions>
+        <ScrollViewer x:Name="OptionsScroll" rows:RoomyPage.Place="Options" Padding="0,0,12,0"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <rows:RoomyRows>
+                <StackPanel>
+                    <!-- ONE dense card -->
+                    <Border Theme="{StaticResource SettingCardStyle}">
+                        <Grid>
+                            <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                            <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                                    Background="{StaticResource SectionHueStudioBrush}"/>
+                            <StackPanel Margin="14,6,12,8">
 
-            <StackPanel Grid.Column="0">
-                <!-- ONE dense card -->
-                <Border Theme="{StaticResource SettingCardStyle}">
+                                <feat:OptionSection Key="subliminal.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
+                                <rows:RowColumns>
+                                <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_messages_shown_per_minute}">
+                                    <rows:RowLabel Text="{loc:Str label_per_min}" Emblem="Often">
+                                        <rows:RowLabel.Value>
+                                            <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
+                                                <Binding Path="Value" ElementName="SliderPerMin"/>
+                                                <Binding Path="Maximum" ElementName="SliderPerMin"/>
+                                            </MultiBinding>
+                                        </rows:RowLabel.Value>
+                                    </rows:RowLabel>
+                                    <Slider x:Name="SliderPerMin" feat:OptionSection.Setting="SubliminalFrequency" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="30" Value="5"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtPerMin" Text="5" Unit="{loc:Str row_unit_a_minute}"/>
+                                </rows:RowCell>
+
+                                <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_display_duration_in_frames_lower_faster_flash}">
+                                    <rows:RowLabel Text="{loc:Str label_frames}" Emblem="Long"/>
+                                    <Slider x:Name="SliderFrames" feat:OptionSection.Setting="SubliminalDuration" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="2"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtFrames" Text="2"/>
+                                </rows:RowCell>
+
+                                <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_text_visibility_lower_more_subtle}">
+                                    <rows:RowLabel Text="{loc:Str setting_opacity}" Emblem="Clear"/>
+                                    <Slider x:Name="SliderOpacity" feat:OptionSection.Setting="SubliminalOpacity" sessionLock:SessionLock.Owned="True" Minimum="10" Maximum="100" Value="80"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtOpacity" Text="80%"/>
+                                </rows:RowCell>
+                                </rows:RowColumns>
+                                </feat:OptionSection>
+
+                                <feat:OptionSection Key="subliminal.sound" Title="{loc:Str studio_section_sound}" Theme="Sound">
+                                <rows:RowColumns>
+                                <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_play_whispered_audio_when_subliminal_messages}">
+                                    <rows:RowLabel Text="{loc:Str setting_volume}" Emblem="Loud"/>
+                                    <Slider x:Name="SliderWhisperVol" feat:OptionSection.Setting="SubAudioVolume" Minimum="0" Maximum="100" Value="50"
+                                            VerticalAlignment="Center"/>
+                                    <rows:RowValue Inline="True" x:Name="TxtWhisperVol" Text="50%"/>
+                                </rows:RowCell>
+                                <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_play_whispered_audio_when_subliminal_messages}">
+                                    <rows:RowLabel Text="{loc:StrBare setting_audio_whispers}" Emblem="Loud"
+                                                   IsOn="{Binding #ChkWhispers.IsChecked}"/>
+                                    <CheckBox x:Name="ChkWhispers" sessionLock:SessionLock.Owned="True"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                <TextBlock x:Name="TxtWhispersSilentHint" rows:RowColumns.Wide="True" Text="{loc:Str hint_silent_lines}" IsVisible="False"
+                                           TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                </rows:RowColumns>
+                                </feat:OptionSection>
+
+                                <feat:OptionSection Key="subliminal.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
+                                <rows:RowColumns>
+                                <!-- Solid mode: shared-host renderer, mirrors the Flashes/Bubble Pop toggle -->
+                                <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_subliminal_solid_mode}">
+                                    <rows:RowLabel Text="{loc:Str setting_subliminal_solid_mode}" Emblem="Perf"
+                                                   IsOn="{Binding #ChkSolidMode.IsChecked}"/>
+                                    <CheckBox x:Name="ChkSolidMode"
+                                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                </rows:RowCell>
+                                </rows:RowColumns>
+                                </feat:OptionSection>
+
+                                <feat:OptionSection Key="subliminal.look" Title="{loc:Str studio_section_look}" Theme="Look">
+                                <rows:RowColumns>
+                                <!-- Font: any family installed on the system, plus the bundled Fredoka. -->
+                                <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent"
+                                      ToolTip.Tip="{loc:Str tooltip_subliminal_font_any_installed}">
+                                    <rows:RowLabel Text="{loc:Str label_font}" Emblem="Words"/>
+                                    <ComboBox x:Name="CmbFont" feat:OptionSection.Setting="SubliminalFont" Height="26" MaxWidth="220"
+                                              VerticalAlignment="Center"
+                                              Theme="{StaticResource RowComboBoxStyle}"/>
+                                </rows:RowCell>
+                                </rows:RowColumns>
+                                </feat:OptionSection>
+
+                                <feat:OptionSection Key="subliminal.looks" Title="{loc:Str studio_section_shop_looks}" Theme="Shop">
+                                <rows:RowColumns>
+                                <!-- Word style: the looks the shop sells, worn here (Controls/LookRow, Services/Prizes/LookWardrobe). -->
+                                <ctl:LookRow Slot="word" rows:RowColumns.Wide="True"/>
+                                </rows:RowColumns>
+                                </feat:OptionSection>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Actions -->
                     <Grid>
-                        <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
-                        <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
-                                Background="{StaticResource SectionHueStudioBrush}"/>
-                        <StackPanel Margin="16,8,16,8">
-
-                            <feat:OptionSection Key="subliminal.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
-                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_messages_shown_per_minute}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                </Grid.ColumnDefinitions>
-                                <rows:RowLabel Grid.Column="0" Text="{loc:Str label_per_min}" Emblem="Often">
-                                    <rows:RowLabel.Value>
-                                        <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
-                                            <Binding Path="Value" ElementName="SliderPerMin"/>
-                                            <Binding Path="Maximum" ElementName="SliderPerMin"/>
-                                        </MultiBinding>
-                                    </rows:RowLabel.Value>
-                                </rows:RowLabel>
-                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderPerMin" feat:OptionSection.Setting="SubliminalFrequency" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="30" Value="5"
-                                        VerticalAlignment="Center" Margin="14,0"/>
-                                <rows:RowValue Grid.Column="2" x:Name="TxtPerMin" Text="5" Unit="{loc:Str row_unit_a_minute}"/>
-                            </Grid>
-
-                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_display_duration_in_frames_lower_faster_flash}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                </Grid.ColumnDefinitions>
-                                <rows:RowLabel Grid.Column="0" Text="{loc:Str label_frames}" Emblem="Long"/>
-                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderFrames" feat:OptionSection.Setting="SubliminalDuration" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="2"
-                                        VerticalAlignment="Center" Margin="14,0"/>
-                                <rows:RowValue Grid.Column="2" x:Name="TxtFrames" Text="2"/>
-                            </Grid>
-
-                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_text_visibility_lower_more_subtle}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                </Grid.ColumnDefinitions>
-                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_opacity}" Emblem="Clear"/>
-                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderOpacity" feat:OptionSection.Setting="SubliminalOpacity" sessionLock:SessionLock.Owned="True" Minimum="10" Maximum="100" Value="80"
-                                        VerticalAlignment="Center" Margin="14,0"/>
-                                <rows:RowValue Grid.Column="2" x:Name="TxtOpacity" Text="80%"/>
-                            </Grid>
-                            </feat:OptionSection>
-
-                            <feat:OptionSection Key="subliminal.sound" Title="{loc:Str studio_section_sound}" Theme="Sound">
-                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_play_whispered_audio_when_subliminal_messages}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto" MinWidth="56"/>
-                                </Grid.ColumnDefinitions>
-                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_volume}" Emblem="Loud"/>
-                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderWhisperVol" feat:OptionSection.Setting="SubAudioVolume" Minimum="0" Maximum="100" Value="50"
-                                        VerticalAlignment="Center" Margin="14,0"/>
-                                <rows:RowValue Grid.Column="2" x:Name="TxtWhisperVol" Text="50%"/>
-                            </Grid>
-                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_play_whispered_audio_when_subliminal_messages}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <rows:RowLabel Grid.Column="0" Text="{loc:StrBare setting_audio_whispers}" Emblem="Loud"
-                                               IsOn="{Binding #ChkWhispers.IsChecked}"/>
-                                <CheckBox Grid.Column="1" x:Name="ChkWhispers" sessionLock:SessionLock.Owned="True"
-                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                            </Grid>
-                            <TextBlock x:Name="TxtWhispersSilentHint" Text="{loc:Str hint_silent_lines}" IsVisible="False"
-                                       TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,4"/>
-                            </feat:OptionSection>
-
-                            <feat:OptionSection Key="subliminal.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
-                            <!-- Solid mode: shared-host renderer, mirrors the Flashes/Bubble Pop toggle -->
-                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_subliminal_solid_mode}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_subliminal_solid_mode}" Emblem="Perf"
-                                               IsOn="{Binding #ChkSolidMode.IsChecked}"/>
-                                <CheckBox Grid.Column="1" x:Name="ChkSolidMode"
-                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                            </Grid>
-                            </feat:OptionSection>
-
-                            <feat:OptionSection Key="subliminal.look" Title="{loc:Str studio_section_look}" Theme="Look">
-                            <!-- Font: any family installed on the system, plus the bundled Fredoka. -->
-                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent"
-                                  ToolTip.Tip="{loc:Str tooltip_subliminal_font_any_installed}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="90"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <rows:RowLabel Grid.Column="0" Text="{loc:Str label_font}" Emblem="Words"/>
-                                <ComboBox Grid.Column="1" x:Name="CmbFont" feat:OptionSection.Setting="SubliminalFont" Height="26" MaxWidth="220"
-                                          HorizontalAlignment="Right" VerticalAlignment="Center"
-                                          Theme="{StaticResource RowComboBoxStyle}"/>
-                            </Grid>
-                            </feat:OptionSection>
-
-                            <feat:OptionSection Key="subliminal.looks" Title="{loc:Str studio_section_shop_looks}" Theme="Shop">
-                            <!-- Word style: the looks the shop sells, worn here (Controls/LookRow, Services/Prizes/LookWardrobe). -->
-                            <ctl:LookRow Slot="word"/>
-                            </feat:OptionSection>
-                        </StackPanel>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" x:Name="BtnManageMessages"
+                                Theme="{DynamicResource OutlineButton}"
+                                ToolTip.Tip="{loc:Str tooltip_edit_subliminal_messages}">
+                            <fx:IconLabel Kind="Edit" Key="btn_subliminal_messages"/>
+                        </Button>
+                        <Button Grid.Column="2" x:Name="BtnAdvanced"
+                                Theme="{DynamicResource OutlineButton}"
+                                ToolTip.Tip="{loc:Str tooltip_advanced_subliminal_visual_settings}">
+                            <fx:IconLabel Kind="Settings" Key="label_advanced_2"/>
+                        </Button>
                     </Grid>
-                </Border>
 
-                <!-- Actions -->
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="8"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <Button Grid.Column="0" x:Name="BtnManageMessages"
-                            Theme="{DynamicResource OutlineButton}"
-                            ToolTip.Tip="{loc:Str tooltip_edit_subliminal_messages}">
-                        <fx:IconLabel Kind="Edit" Key="btn_subliminal_messages"/>
-                    </Button>
-                    <Button Grid.Column="2" x:Name="BtnAdvanced"
-                            Theme="{DynamicResource OutlineButton}"
-                            ToolTip.Tip="{loc:Str tooltip_advanced_subliminal_visual_settings}">
-                        <fx:IconLabel Kind="Settings" Key="label_advanced_2"/>
-                    </Button>
-                </Grid>
+                    <!-- The gold V2 box (WPF Controls/SuperBox): Super switch, BASIC sign, weekly try. -->
+                    <super:SuperBox x:Name="SuperBoxMain" Kind="Afterglow"/>
+                </StackPanel>
+            </rows:RoomyRows>
+        </ScrollViewer>
 
-                <!-- The gold V2 box (WPF Controls/SuperBox): Super switch, BASIC sign, weekly try. -->
-                <super:SuperBox x:Name="SuperBoxMain" Kind="Afterglow"/>
-            </StackPanel>
-
-            <!-- SIDE ART -> LIVE PREVIEW (owner 2026-11-24): the card is a framed slice of a desktop where
-                 Subliminals plays with fake content. The mod art is parked as in WPF, so nothing shows behind
-                 the preview; the card keeps its size and its AdaptiveSideArt collapse. -->
-            <Border Grid.Column="1" x:Name="SideArt" Margin="10,0,0,0" CornerRadius="14"
+        <!-- LIVE PREVIEW: a small whole desktop where the effect plays with fake content. Gone under 700, as before. -->
+        <rows:RoomyPreview rows:RoomyPage.Place="Preview">
+            <Border x:Name="SideArt" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
-                <pv:EffectPreview Scene="subliminal"/>
+                    Background="#06050D">
+                <pv:EffectPreview Scene="subliminal" WholeDesktop="True"/>
             </Border>
-        </Grid>
+        </rows:RoomyPreview>
 
-    </StackPanel>
+    </rows:RoomyPage>
 </UserControl>
