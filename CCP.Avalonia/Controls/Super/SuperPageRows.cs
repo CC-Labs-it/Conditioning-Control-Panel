@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Super;
@@ -21,9 +23,12 @@ public static class SuperPageRows
     private static string PctOrOff(int v) => v <= 0 ? Loc.Get("super_opt_off") : $"{v}%";
 
     /// <summary>Steam on the pink filter page (WPF PinkFilterFeatureControl.Creep.cs). The old fog cap stays folded, as WPF.</summary>
-    public static SuperOptionRows Steam()
+    public static SuperOptionRows Steam() => Steam(cells: false);
+
+    /// <summary>The same rows; <paramref name="cells"/> lays them in the roomy two columns.</summary>
+    public static SuperOptionRows Steam(bool cells)
     {
-        var r = new SuperOptionRows(SuperEffect.Creep, "SteamRows");
+        var r = new SuperOptionRows(SuperEffect.Creep, "SteamRows") { Cells = cells };
         r.Toggle("super_steam_words", s => s.SteamWordsInFog, (s, v) => s.SteamWordsInFog = v);
         r.Combo("super_steam_creep", () => new[]
             {
@@ -72,9 +77,12 @@ public static class SuperPageRows
 
     /// <summary>The Whirlpool on the spiral page (WPF SpiralFeatureControl.Pool.cs, 7.4 box): four rows shown,
     /// the spiral, its hold, moving pops and the four drags behind a More fold that opens itself when one is off its default.</summary>
-    public static SuperOptionRows Whirlpool()
+    public static SuperOptionRows Whirlpool() => Whirlpool(cells: false);
+
+    /// <summary>The same rows; <paramref name="cells"/> lays them in the roomy two columns.</summary>
+    public static SuperOptionRows Whirlpool(bool cells)
     {
-        var r = new SuperOptionRows(SuperEffect.Vortex, "PoolRows");
+        var r = new SuperOptionRows(SuperEffect.Vortex, "PoolRows") { Cells = cells };
         // WPF SpiralFeatureControl.Pool.cs PoolSpiralRow_Loaded/OnPoolLoomChanged: a spiral the Loom saves or
         // deletes re-reads the "Spiral" list while the page is up.
         r.RefreshOn(h => ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Changed += h,
@@ -85,7 +93,13 @@ public static class SuperPageRows
             s => s.WhirlpoolSmallest, (s, v) => s.WhirlpoolSmallest = WhirlpoolOptions.SnapSmallest(v), s => Pct(s.WhirlpoolSmallest), smooth: true);
         r.Toggle("super_pool_centred", s => s.WhirlpoolStayCentred, (s, v) => s.WhirlpoolStayCentred = v);
         r.Toggle("super_pool_restless", s => s.WhirlpoolRestless, (s, v) => s.WhirlpoolRestless = v);
-        var fold = r.Fold(FoldedRowsChanged);
+        Panel fold = r.Fold(FoldedRowsChanged);
+        if (cells)
+        {
+            var columns = new RowColumns();
+            fold.Children.Add(columns);
+            fold = columns;
+        }
         r.Combo("super_pool_spiral", PoolSpirals, s => s.WhirlpoolSpiral, (s, v) => s.WhirlpoolSpiral = v, into: fold);
         var every = r.Slider("super_pool_every", WhirlpoolOptions.HoldMin, WhirlpoolOptions.HoldMax, 1,
             s => s.WhirlpoolNewEvery, (s, v) => s.WhirlpoolNewEvery = WhirlpoolOptions.ClampHold(R(v)),
@@ -94,6 +108,7 @@ public static class SuperPageRows
         // What the pool drags in: the title's row, then four chips as two tidy rows of two (WPF 7.4.5 PoolDragsRow;
         // each switch wears its effect's picture, so the four no longer fit on the title's line).
         var drags = r.ChipGroup("super_pool_drags", into: fold);
+        if (cells) RowColumns.SetWide((Control)drags.Parent!, true);
         r.Chip("super_pool_drags_fog", s => s.WhirlpoolDragsFog, (s, v) => s.WhirlpoolDragsFog = v, drags);
         r.Chip("super_pool_drags_pictures", s => s.WhirlpoolDragsPictures, (s, v) => s.WhirlpoolDragsPictures = v, drags);
         r.Chip("super_pool_drags_bubbles", s => s.WhirlpoolDragsBubbles, (s, v) => s.WhirlpoolDragsBubbles = v, drags);
@@ -142,9 +157,12 @@ public static class SuperPageRows
     }
 
     /// <summary>Scrawl on the bouncing text page (WPF BouncingTextFeatureControl.Scrawl.cs), Stamp size included.</summary>
-    public static SuperOptionRows Scrawl()
+    public static SuperOptionRows Scrawl() => Scrawl(cells: false);
+
+    /// <summary>The same rows; <paramref name="cells"/> lays them in the roomy two columns.</summary>
+    public static SuperOptionRows Scrawl(bool cells)
     {
-        var r = new SuperOptionRows(SuperEffect.Scrawl, "ScrawlRows") { SliderSide = 10 };
+        var r = new SuperOptionRows(SuperEffect.Scrawl, "ScrawlRows") { SliderSide = 10, Cells = cells };
         r.Slider("super_scrawl_life", ScrawlOptions.StampSecondsMin, ScrawlOptions.StampSecondsMax, 1,
             s => s.ScrawlStampSeconds, (s, v) => s.ScrawlStampSeconds = ScrawlOptions.ClampStampSeconds(R(v)),
             s => Loc.GetF("super_opt_seconds", s.ScrawlStampSeconds));
