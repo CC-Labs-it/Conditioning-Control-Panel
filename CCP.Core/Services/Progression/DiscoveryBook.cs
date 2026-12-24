@@ -23,6 +23,7 @@ public sealed class DiscoveryBook
         public int Pick { get; set; } = -1;
         public bool Hidden { get; set; }
         public bool Recognized { get; set; }
+        public int Gates { get; set; }
         public DateOnly Day { get; set; }
     }
 
@@ -62,6 +63,27 @@ public sealed class DiscoveryBook
     {
         lock (_gate) return chapterIndex >= 0 && chapterIndex < Slots / ChapterSize
             && !_state.Done.AsSpan(chapterIndex * ChapterSize, ChapterSize).Contains(false);
+    }
+
+    /// <summary>A finished chapter whose gate has not opened on screen yet, or -1.</summary>
+    public int NextGate()
+    {
+        lock (_gate)
+        {
+            for (int i = 0; i < Slots / ChapterSize; i++)
+                if ((_state.Gates & (1 << i)) == 0 && IsChapterComplete(i)) return i;
+            return -1;
+        }
+    }
+
+    public void OpenGate(int chapterIndex)
+    {
+        lock (_gate)
+        {
+            if (!IsChapterComplete(chapterIndex) || (_state.Gates & (1 << chapterIndex)) != 0) return;
+            _state.Gates |= 1 << chapterIndex;
+            Save();
+        }
     }
 
     public bool Complete(int slot)

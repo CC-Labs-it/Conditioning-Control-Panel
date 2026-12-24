@@ -14,6 +14,7 @@ using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Avalonia.Views.Windows.Street;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Controls.Preview;
@@ -142,23 +143,44 @@ public sealed class ExploreGuideTests
     }
 
     [Fact]
-    public void ThePromptSettlesAndThePulseIsSlowAndContinuous()
+    public void EveryStopHasASignAndAName()
     {
-        Assert.Equal(0,DiscoveryEmi.Jump(0));
-        Assert.Equal(14,DiscoveryEmi.Jump(.235),4);
-        Assert.Equal(10,DiscoveryEmi.Jump(.655),4);
-        Assert.Equal(5,DiscoveryEmi.Jump(.985),4);
-        Assert.Equal(0,DiscoveryEmi.Jump(1.13));
-        Assert.Equal(0, DiscoveryMotion.Wobble(0));
-        Assert.True(DiscoveryMotion.Wobble(.08)>0);
-        Assert.True(DiscoveryMotion.Wobble(.22)<0);
-        Assert.Equal(0, DiscoveryMotion.Wobble(.9));
-        Assert.Equal(DiscoveryMotion.Pulse(0),DiscoveryMotion.Pulse(2.1),5);
-        Assert.True(DiscoveryMotion.Pulse(1.05)>.90);
+        var plans = new[] { true, false }.SelectMany(a => new[] { true, false }.Select(b => (a, b)))
+            .SelectMany(x => new[] { true, false }.Select(c => new DiscoveryPlan(x.a,x.a,x.b,true,c,x.b,x.a && c,x.a && c,x.a,c)));
+        foreach (var item in plans.SelectMany(p => Enumerable.Range(0,30).Select(p.At)).DistinctBy(i => i.Key))
+        {
+            Assert.True(NeonTile.HasStreet(StreetPlan.Sign(item)),$"{item.Key} has no sign");
+            Assert.NotEqual("explore_go_"+item.Key,StreetPlan.Name(item));
+        }
+        Assert.All(StreetPlan.Chapters,c=>Assert.True(NeonTile.HasStreet(c.Sign)));
+        Assert.True(NeonTile.HasStreet("trophy") && NeonTile.HasStreet("finale"));
     }
 
     [Fact]
-    public Task NativeHomeBookAndStudioStayConnected() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public void AGateOpensOnceAndWaitsUntilItWasSeen()
+    {
+        var book=DiscoveryBook.Load("");
+        Assert.Equal(-1,book.NextGate());
+        book.OpenGate(0);
+        for (int i=0;i<6;i++) book.Complete(i);
+        Assert.Equal(0,book.NextGate());
+        Assert.Equal(0,book.NextGate());
+        book.OpenGate(0);
+        Assert.Equal(-1,book.NextGate());
+        Assert.Equal("varsity",StreetPlan.Outfit(book));
+    }
+
+    [Fact]
+    public void TheCurvesStartAndLandWhereTheyShould()
+    {
+        Assert.Equal(0,Ease.Thud(0),6);
+        Assert.Equal(1,Ease.Thud(1),6);
+        Assert.Equal(0,Ease.Settle(1));
+        Assert.InRange(Enumerable.Range(0,101).Max(i=>Ease.Thud(i/100d)),1.02,1.2);
+    }
+
+    [Fact]
+    public Task TheStreetConnectsHomeStudioAndTheMap() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
@@ -168,6 +190,7 @@ public sealed class ExploreGuideTests
         _ = CorePaths.UserData;
         var profile = CoreSettings.Current;
         int before = profile.SkillPoints, claims = profile.SandboxDiscoveryClaims;
+        StreetClock.CalmForTests=true;
         var shell = new MainShellWindow();
         var initial=CoreSettings.Current.BubblesFrequency;
         try
@@ -223,22 +246,23 @@ public sealed class ExploreGuideTests
             HeadlessFrame.Publish(shell);
             Assert.False(dvd.IsHoverPlaying);
             foreach(var sign in signs) sign.RenderAt(0);
-            var book = new DiscoveryWindow();
-            book.Show(shell);
-            HeadlessFrame.Publish(book);
-            Proof(book,"book");
-            book.Close();
-            var complete=DiscoveryBook.Load("");
-            for(int i=0;i<30;i++) complete.Complete(i);
-            var earned=new DiscoveryWindow(complete,Free,-1,false);
-            earned.Show(shell);
-            HeadlessFrame.Publish(earned);
-            Proof(earned,"trophy");
-            earned.Close();
+            var strip=Assert.IsType<StreetStrip>(card.Child);
+            Assert.Equal(0,strip.Pick);
+            Assert.Equal("Go",strip.GoButton.Content);
+            var map = new StreetMap(DiscoveryBook.Load(""),Free,0,false);
+            map.Show(shell);
+            HeadlessFrame.Publish(map);
+            Assert.False(map.Busy);
+            await map.PickStop(9);
+            Assert.Equal(9,map.Scene.Selected);
+            map.Go();
+            Assert.Equal(9,map.Selected);
+            Assert.False(map.IsVisible);
             LocalizationManager.Instance.SetLanguage("it");
             HeadlessFrame.Publish(shell);
-            Proof(shell,"italian");
-            shell.BeginDiscovery(0);
+            strip=Assert.IsType<StreetStrip>(card.Child);
+            Assert.Equal("Vai",strip.GoButton.Content);
+            strip.GoButton.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             HeadlessFrame.Publish(shell);
             Assert.Equal("studio",shell.CurrentTab);
             Assert.Equal("bubbles",shell.StudioRack!.SelectedRackKey);
@@ -261,64 +285,66 @@ public sealed class ExploreGuideTests
             for(int i=0;i<30;i++) scene.Tick(1/30d);
             preview.InvalidateVisual();
             HeadlessFrame.Publish(shell);
-            DiscoveryHint[] Hints() => shell.GetVisualDescendants().OfType<DiscoveryHint>().ToArray();
-            var hint=Assert.Single(Hints());
-            Assert.False(hint.IsHitTestVisible);
-            Assert.Contains(hint.Children,c=>AutomationProperties.GetName(c)=="Clicca una bolla");
-            Assert.Contains(step.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="Anteprima");
-            Assert.Contains(step.GetVisualDescendants(),t=>t is IconGlyph);
-            Assert.Equal(DiscoveryMotion.Allowed,hint.Pulse.IsPulsing);
-            Assert.True(hint.Frame.Bounds.Width>150 && hint.Frame.Bounds.Height>100);
-            Proof(shell,"pop");
-            CheckRenderedPrompt(shell,hint,preview);
+            StreetStage[] Stages() => shell.GetVisualDescendants().OfType<StreetStage>().ToArray();
+            StreetBar Bar() => Assert.IsType<StreetBar>(step.Child);
+            Button? Named(string key) => step.GetVisualDescendants().OfType<Button>().FirstOrDefault(b=>AutomationProperties.GetName(b)==ExploreArt.T(key));
+            var stage=Assert.Single(Stages());
+            Assert.False(stage.IsHitTestVisible);
+            Assert.Equal("Scoppia una bolla",Bar().Title.Text);
+            Assert.True(stage.Aimed);
+            Assert.True(stage.TargetBox is { Width: >150, Height: >100 });
+            Assert.NotNull(stage.HandAt(out _,out _));
+            Assert.Equal(.56,stage.Shade,3);
+            // The hand sits on a real bubble, and the click still goes through to it.
+            var tip=stage.HandAt(out _,out _)!.Value;
+            Assert.Same(preview,shell.InputHitTest(stage.TranslatePoint(tip,shell)!.Value));
             var host=preview.FindAncestorOfType<ScrollViewer>()!;
             var initialOffset=host.Offset;
             host.Offset=new Vector(0,200);
             HeadlessFrame.Publish(shell);
             Assert.True(host.Offset.Y>initialOffset.Y);
-            Assert.InRange(hint.Frame.Bounds.Top,0,20);
-            Assert.True(hint.Frame.Bounds.Bottom<=host.Bounds.Height);
-            Proof(shell,"scrolled");
-            CheckRenderedPrompt(shell,hint,preview);
-            var empty=preview.TranslatePoint(preview.RasterBand.TopLeft+new Vector(8,10),shell)!.Value;
-            shell.MouseDown(empty,MouseButton.Left);
-            shell.MouseUp(empty,MouseButton.Left);
-            Assert.True(hint.Pulse.Ended);
-            Assert.False(hint.Pulse.IsPulsing);
+            var seen=new Rect(host.Bounds.Size).TransformToAABB(host.TransformToVisual(stage)!.Value);
+            Assert.True(seen.Inflate(1).Contains(stage.TargetBox!.Value),"the light leaves the page's own view");
             host.Offset=initialOffset;
             HeadlessFrame.Publish(shell);
-            bool CanRate() => step.GetVisualDescendants().OfType<Button>().Any(b=>AutomationProperties.GetName(b)==ExploreArt.T("liked"));
-            Assert.False(CanRate());
             preview.Click(new Point(-1,-1));
-            Assert.Single(Hints());
-            var visible=scene.Items.First(b=>b.Opacity>0.1);
-            preview.Click(new Point(preview.ScreenRect.X+visible.CenterXPx,preview.ScreenRect.Y+visible.CenterYPx));
-            HeadlessFrame.Publish(shell);
-            Assert.True(CanRate());
-            Assert.Empty(Hints());
-            var jumping=Assert.Single(step.GetVisualDescendants().OfType<DiscoveryEmi>());
-            Assert.Equal(DiscoveryMotion.Allowed,jumping.Celebrating);
-            jumping.Animate(.32);
-            if (SandboxNet.Active)
+            Assert.False(stage.Touched);
+            async Task PopOne()
             {
-                Assert.Equal(before+30,profile.SkillPoints);
-                Assert.Contains(step.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="+30");
+                PreviewBubbleGlass.BubbleItem? ready=null;
+                for (int i=0;i<200 && (ready=scene.Items.FirstOrDefault(b=>b.Opacity>.1))==null;i++) { scene.Tick(1/30d); if (i%20==19) await Task.Delay(5); }
+                preview.Click(new Point(preview.ScreenRect.X+ready!.CenterXPx,preview.ScreenRect.Y+ready.CenterYPx));
+                HeadlessFrame.Publish(shell);
             }
-            Proof(shell,"popped");
-            shell.BeginDiscovery(0);
-            HeadlessFrame.Publish(shell);
-            Assert.Single(Hints());
-            Assert.DoesNotContain(step.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="+30");
-            shell.ShowTab("settings");
-            Assert.False(step.IsVisible);
-            Assert.Empty(Hints());
-            shell.BeginDiscovery(1);
+            await PopOne();
+            Assert.True(stage.Touched);
+            Assert.Equal(1/3d,Bar().Sign.Lit,3);
+            Assert.Null(Named("liked"));
+            await PopOne();
+            Assert.Null(Named("liked"));
+            await PopOne();
+            Assert.Equal(1,Bar().Sign.Lit,3);
+            Assert.Equal(1,Bar().Bulbs.Lit);
+            Assert.NotNull(Named("liked"));
+            Assert.Equal(0,stage.Shade,3);
+            if (SandboxNet.Active) Assert.Equal(before+30,profile.SkillPoints);
+            // The big button leads straight into the next stop, on the same bar position.
+            var next=step.GetVisualDescendants().OfType<Button>().First();
+            Assert.Equal("Prossima: Più bolle",next.Content);
+            next.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             HeadlessFrame.Publish(shell);
             Assert.True(step.IsVisible);
+            Assert.Equal("Più bolle",Bar().Title.Text);
+            Assert.Single(Stages());
+            shell.ShowTab("settings");
+            Assert.False(step.IsVisible);
+            Assert.Empty(Stages());
+            shell.BeginDiscovery(1);
+            HeadlessFrame.Publish(shell);
             Assert.Equal("bubbles",shell.StudioRack.SelectedRackKey);
             var slider=shell.StudioRack.FindControl<Control>("PanelBubblePop")!.FindControl<Slider>("SliderFreq")!;
-            Assert.Single(Hints());
-            Proof(shell,"rate");
+            stage=Assert.Single(Stages());
+            Assert.True(stage.TargetBox is { Height: <90 });
             void Move()
             {
                 slider.Focus();
@@ -328,24 +354,36 @@ public sealed class ExploreGuideTests
             }
             Move();
             var receipt = step.Child;
+            var restore=Named("undo")!;
             Move();
             Assert.Same(receipt,step.Child);
+            Assert.Same(restore,Named("undo"));
             if (SandboxNet.Active) Assert.Equal(before+60,profile.SkillPoints);
-            Assert.Empty(Hints());
             Assert.NotEqual(initial,CoreSettings.Current.BubblesFrequency);
-            Proof(shell,"changed");
-            var restore=Assert.Single(step.GetVisualDescendants().OfType<Button>(),b=>AutomationProperties.GetName(b)==ExploreArt.T("undo"));
             restore.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             HeadlessFrame.Publish(shell);
             Assert.Equal(initial,CoreSettings.Current.BubblesFrequency);
             if (SandboxNet.Active) Assert.Equal(before+60,profile.SkillPoints);
             Assert.False(step.IsVisible);
             Assert.Equal("settings",shell.CurrentTab);
+            strip=Assert.IsType<StreetStrip>(card.Child);
+            Assert.Equal(2,strip.Pick);
+            shell.BeginDiscovery(1);
+            HeadlessFrame.Publish(shell);
+            Button skip=Named("skip")!;
+            skip.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            HeadlessFrame.Publish(shell);
+            Assert.True(step.IsVisible);
+            Assert.NotEqual("Più bolle",Bar().Title.Text);
+            Named("later")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            HeadlessFrame.Publish(shell);
+            Assert.Equal("settings",shell.CurrentTab);
+            Assert.True(card.IsVisible);
             shell.BeginDiscovery(1);
             HeadlessFrame.Publish(shell);
             shell.StudioRack.FocusRackEntry("flash");
             Assert.False(step.IsVisible);
-            Assert.Empty(Hints());
+            Assert.Empty(Stages());
             var missing=new System.Collections.Generic.List<string>();
             foreach(var route in Enumerable.Range(1,29).Select(Free.At).Where(r=>r.IsStudio))
             {
@@ -361,8 +399,125 @@ public sealed class ExploreGuideTests
             profile.SandboxDiscoveryClaims=claims;
             profile.SkillPoints=before;
             CoreSettings.Current.BubblesFrequency=initial;
+            StreetClock.CalmForTests=null;
             shell.Close();
             LocalizationManager.Instance.SetLanguage(oldLanguage);
+        }
+    });
+
+    // Moves one surface's own clock by hand, so every frame is the same on every machine.
+    private static async Task Play(StreetClock clock, double seconds)
+    {
+        for (double t=0;t<seconds;t+=1/30d) { clock.Advance(1/30d); await Task.Yield(); Dispatcher.UIThread.RunJobs(); }
+    }
+
+    [Fact]
+    public Task TheStreetMovesAndCanBeLeftAtAnyMoment() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        _ = CorePaths.UserData;
+        var profile=CoreSettings.Current;
+        int points=profile.SkillPoints, claims=profile.SandboxDiscoveryClaims, rate=profile.BubblesFrequency;
+        var language=LocalizationManager.Instance.CurrentLanguage;
+        LocalizationManager.Instance.SetLanguage("en");
+        StreetClock.CalmForTests=false;
+        var shell=new MainShellWindow();
+        var asked=new System.Collections.Generic.List<string>();
+        void Heard(string file) => asked.Add(file);
+        StreetSfx.Asked+=Heard;
+        try
+        {
+            shell.Show();
+            HeadlessFrame.Publish(shell);
+            var strip=Assert.IsType<StreetStrip>(shell.TabRoot("settings")!.FindControl<Border>("DiscoveryHome")!.Child);
+            await Play(strip.Clock,1.2);
+            Proof(shell,"m-home");
+            shell.BeginDiscovery(1);
+            HeadlessFrame.Publish(shell);
+            var stage=Assert.Single(shell.GetVisualDescendants().OfType<StreetStage>());
+            var seat=shell.FindControl<Border>("DiscoveryStep")!;
+            var bar=Assert.IsType<StreetBar>(seat.Child);
+            var clock=Assert.IsType<StreetClock>(typeof(StreetStage).GetField("_clock",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(stage));
+            await Play(clock,2.1);
+            HeadlessFrame.Publish(shell);
+            Proof(shell,"m-rate");
+            var slider=shell.StudioRack!.FindControl<Control>("PanelBubblePop")!.FindControl<Slider>("SliderFreq")!;
+            var from=slider.TranslatePoint(new Point((slider.Value-slider.Minimum)/(slider.Maximum-slider.Minimum)*(slider.Bounds.Width-20)+10,slider.Bounds.Height/2),shell)!.Value;
+            shell.MouseDown(from,MouseButton.Left);
+            shell.MouseMove(from+new Vector(slider.Bounds.Width*.18*stage.Scale,0));
+            await Play(clock,.9);
+            Assert.True(stage.Touched);
+            Assert.InRange(bar.Sign.Lit,.1,.9);
+            HeadlessFrame.Publish(shell);
+            Proof(shell,"m-charging");
+            shell.MouseUp(from+new Vector(slider.Bounds.Width*.18*stage.Scale,0),MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            await Play(clock,.42);
+            HeadlessFrame.Publish(shell);
+            Proof(shell,"m-lit");
+            await Play(clock,2.4);
+            HeadlessFrame.Publish(shell);
+            Proof(shell,"m-done");
+            Assert.Equal(1,bar.Sign.Lit,3);
+            Assert.Contains(asked,x=>x.StartsWith("faucet_charge",StringComparison.Ordinal));
+            Assert.Contains("chaos/reveal_chime.mp3",asked);
+            var home=seat.GetVisualDescendants().OfType<Button>().Last();
+            home.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            HeadlessFrame.Publish(shell);
+            Assert.True(strip.Busy); // the finished sign lights up here first
+            await Play(strip.Clock,.75);
+            Proof(shell,"m-arrive");
+            await Play(strip.Clock,3);
+            Assert.False(strip.Busy);
+
+            // The gate: closed halfway it stays unopened, and plays again next time.
+            var book=DiscoveryBook.Load("");
+            for (int i=0;i<9;i++) book.Complete(i);
+            StreetMap Open(int gate) { var m=new StreetMap(book,Free,9,false,gate); m.Show(shell); HeadlessFrame.Publish(m); return m; }
+            var map=Open(-1);
+            await Play(map.Clock,1.2);
+            Proof(map,"m-map");
+            map.Leave();
+            await Play(map.Clock,.3);
+            Assert.False(map.IsVisible);
+            map=Open(book.NextGate());
+            await Play(map.Clock,1);
+            Assert.True(map.Busy);
+            map.Leave();
+            await Play(map.Clock,.3);
+            Assert.False(map.IsVisible);
+            Assert.Equal(0,book.NextGate());
+            map=Open(book.NextGate());
+            await Play(map.Clock,3.25);
+            Proof(map,"m-gate");
+            await Play(map.Clock,1.9);
+            Proof(map,"m-dressed");
+            await Play(map.Clock,3);
+            Assert.False(map.Busy);
+            Assert.Equal("varsity",map.Emi.Outfit);
+            Assert.Equal(9,map.Scene.Selected);
+            Assert.Equal(-1,book.NextGate());
+            map.Leave();
+            await Play(map.Clock,.3);
+            for (int i=0;i<30;i++) book.Complete(i);
+            for (int i=0;i<4;i++) book.OpenGate(i);
+            map=Open(book.NextGate());
+            await Play(map.Clock,9.6);
+            Proof(map,"m-finale");
+            Assert.False(map.Busy);
+            map.Leave();
+            await Play(map.Clock,.3);
+        }
+        finally
+        {
+            StreetSfx.Asked-=Heard;
+            StreetClock.CalmForTests=null;
+            (profile.SkillPoints,profile.SandboxDiscoveryClaims,profile.BubblesFrequency)=(points,claims,rate);
+            shell.Close();
+            LocalizationManager.Instance.SetLanguage(language);
         }
     });
 
@@ -383,40 +538,6 @@ public sealed class ExploreGuideTests
             if (p.Red>212 && p.Green>205 && p.Blue>205) core++;
         }
         Assert.True(core>140,$"{tile.Key} tube cores lost against the backlight ({core} pixels).");
-    }
-
-    private static void CheckRenderedPrompt(Window shell, DiscoveryHint hint, EffectPreview preview)
-    {
-        var label=Assert.Single(hint.Children,c=>AutomationProperties.GetName(c)==ExploreArt.T("pop_here"));
-        var point=label.TranslatePoint(default,shell)!.Value;
-        Assert.Same(preview,shell.InputHitTest(point+new Vector(label.Bounds.Width/2,label.Bounds.Height/2)));
-        var size=new PixelSize((int)Math.Ceiling(shell.Bounds.Width*2),(int)Math.Ceiling(shell.Bounds.Height*2));
-        using var rendered=new RenderTargetBitmap(size,new Vector(192,192));
-        rendered.Render(shell);
-        using var bytes=new MemoryStream();
-        rendered.Save(bytes,PngBitmapEncoderOptions.Default);
-        bytes.Position=0;
-        using var pixels=SKBitmap.Decode(bytes);
-        int ink=0;
-        for (int x=(int)(2*(point.X+69));x<(int)(2*(point.X+label.Bounds.Width-52));x++)
-        for (int y=(int)(2*(point.Y+15));y<(int)(2*(point.Y+label.Bounds.Height-18));y++)
-        {
-            var p=pixels.GetPixel(x,y);
-            if (p.Red<100 && p.Green<80 && p.Blue<110) ink++;
-        }
-        Assert.True(ink>100,"The preview hint has no visible lettering.");
-        var strip=shell.FindControl<Border>("DiscoveryStep")!;
-        var instruction=Assert.Single(strip.GetVisualDescendants().OfType<TextBlock>(),t=>t.Text=="Anteprima");
-        var bounds=instruction.Bounds;
-        var origin=instruction.TranslatePoint(default,shell)!.Value;
-        int letters=0;
-        for (int x=(int)(2*origin.X);x<(int)(2*(origin.X+Math.Min(bounds.Width,135)));x++)
-        for (int y=(int)(2*origin.Y);y<(int)(2*(origin.Y+bounds.Height));y++)
-        {
-            var p=pixels.GetPixel(x,y);
-            if (p.Red>220 && p.Green>220 && p.Blue>220) letters++;
-        }
-        Assert.True(letters>60,"The guide strip has no visible instruction.");
     }
 
     private static void Proof(Window window,string name)

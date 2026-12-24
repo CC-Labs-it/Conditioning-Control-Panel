@@ -25,7 +25,9 @@ public partial class MainShellWindow
 {
     // Called after OpenStudioModule. Each panel owns a namescope and several share slider names.
     // A null result leaves the caller free to offer another activity.
-    internal IDisposable? FocusDiscovery(string key, Action<Func<bool>?> tried)
+    // charge: how far the player's move has gone, 0 to 1. aim: the control to light up, once it is in view.
+    internal IDisposable? FocusDiscovery(string key, Action<Func<bool>?> tried, Action<double>? charge = null,
+        Action<Control, ScrollViewer, EffectPreview?>? aim = null)
     {
         var rack = StudioRackIfCreated;
         var settings = CoreSettings.Current;
@@ -92,10 +94,15 @@ public partial class MainShellWindow
             case EffectPreview { PageWideEnough: true, SceneInstance: BubblesPreviewScene bubbles } desktop:
                 if (!settings.BubblesClickable || EffectPreview.GateNow().PanelQuiet) return null;
                 desktop.Poke();
-                void Hit() => Done();
+                int hits = 0;
+                void Hit()
+                {
+                    charge?.Invoke(++hits / (double)BubblesToPop);
+                    if (hits >= BubblesToPop) Done();
+                }
                 bubbles.BubbleHit += Hit;
                 // One poke plays for ten seconds. Another window on top, or a look elsewhere, outlasts it and
-                // left "Click a bubble" over an empty desktop.
+                // left the hand over an empty desktop.
                 var keep = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
                 keep.Tick += (_, _) =>
                 {
@@ -106,7 +113,7 @@ public partial class MainShellWindow
                 watch.Unhook = () => { keep.Stop(); bubbles.BubbleHit -= Hit; };
                 break;
             case Slider slider when read != null:
-                watch.Unhook = WatchDiscoverySlider(slider, read, Available, Done);
+                watch.Unhook = WatchDiscoverySlider(slider, read, Available, Done, charge);
                 break;
             case CheckBox toggle when read != null:
                 var before = read();
@@ -155,12 +162,8 @@ public partial class MainShellWindow
         void Reveal()
         {
             if (watch.HintFinished || !Available()) return;
-            Control focus = target is SuperBox super ? super.V2Toggle : target;
-            if (focus is not EffectPreview) focus.BringIntoView();
-            watch.Hint = DiscoveryHint.Attach(focus,host);
-            if (watch.Hint == null && focus is not EffectPreview &&
-                !NavGlow.Once(focus, NavStripRules.Accent(NavSections.Studio), why: key))
-                focus.Focus(NavigationMethod.Tab);
+            if (target is not EffectPreview) (target is SuperBox super ? super.V2Toggle : target).BringIntoView();
+            aim?.Invoke(target, host, page.GetVisualDescendants().OfType<EffectPreview>().FirstOrDefault(p => p.IsEffectivelyVisible));
         }
         if (expanded)
             DispatcherTimer.RunOnce(Reveal, TimeSpan.FromMilliseconds(OptionSection.DurationMs(
@@ -169,14 +172,18 @@ public partial class MainShellWindow
         return watch;
     }
 
-    /// <summary>While "Click a bubble" is up the preview keeps playing. Without motion it only moves on until a
+    /// <summary>Three pops light the first sign, one part each.</summary>
+    internal const int BubblesToPop = 3;
+
+    /// <summary>While the hand asks for a bubble the preview keeps playing. Without motion it only moves on until a
     /// bubble stands there, then holds still.</summary>
     internal static bool NeedsBubble(PreviewPace pace, int inView)
         => pace == PreviewPace.Live || (pace == PreviewPace.Still && inView == 0);
 
     // Observe completed gestures. A settings rebind also raises ValueChanged, and a single drag
     // can produce dozens of intermediate values before the user releases the thumb.
-    private Action WatchDiscoverySlider(Slider slider, Func<double> read, Func<bool> available, Action<Func<bool>?> done)
+    private Action WatchDiscoverySlider(Slider slider, Func<double> read, Func<bool> available, Action<Func<bool>?> done,
+        Action<double>? charge)
     {
         bool CanRestore() => available() && !CoreSession.IsEngineRunning && !IsSessionFeatureLockActive &&
             !LockdownActive && (!RemoteControlTabView.Relay.IsValueCreated || !RemoteControlTabView.Relay.Value.IsActive);
@@ -230,6 +237,13 @@ public partial class MainShellWindow
         {
             if (Adjustment(e.Key)) Dispatcher.UIThread.Post(Finish);
         }
+        // A quarter of the track fills the sign. Letting go anywhere new finishes it.
+        void Follow(object? sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (charge == null || original is not double old || slider.Maximum <= slider.Minimum) return;
+            charge(Math.Abs(e.NewValue - old) / (slider.Maximum - slider.Minimum) * 4);
+        }
+        slider.ValueChanged += Follow;
         slider.AddHandler(PointerPressedEvent, Press, RoutingStrategies.Tunnel, true);
         slider.AddHandler(PointerReleasedEvent, Release, RoutingStrategies.Tunnel, true);
         slider.AddHandler(PointerWheelChangedEvent, Wheel, RoutingStrategies.Tunnel, true);
@@ -238,6 +252,7 @@ public partial class MainShellWindow
         return () =>
         {
             original = null;
+            slider.ValueChanged -= Follow;
             slider.RemoveHandler(PointerPressedEvent, Press);
             slider.RemoveHandler(PointerReleasedEvent, Release);
             slider.RemoveHandler(PointerWheelChangedEvent, Wheel);
@@ -249,14 +264,8 @@ public partial class MainShellWindow
     private sealed class DiscoveryWatch : IDisposable
     {
         internal Action? Unhook;
-        internal DiscoveryHint? Hint;
         internal bool HintFinished { get; private set; }
-        internal void FinishHint()
-        {
-            HintFinished = true;
-            Hint?.Dispose();
-            Hint = null;
-        }
+        internal void FinishHint() => HintFinished = true;
         internal bool Disposed { get; private set; }
         public void Dispose()
         {

@@ -14,6 +14,7 @@ internal sealed partial class NeonTile
 {
     private sealed record Tube(string Path, float Width = 8.6f, string? Accent = null, float Glass = 0);
     private sealed record Piece(string Name, Bitmap Image);
+    private sealed record Design(string[] Light, List<(string Name, Tube[] Tubes)> Parts);
     private static readonly Dictionary<string, List<Piece>> Signs = new();
 
     private static string Coil()
@@ -32,9 +33,17 @@ internal sealed partial class NeonTile
     {
         if (Signs.TryGetValue(key, out var cached)) return cached;
         var parts = new List<Piece>();
-        SKColor[] colors = [];
-        void Light(string a, string b, string c) => colors = [SKColor.Parse(a), SKColor.Parse(b), SKColor.Parse(c)];
-        void Part(string name, params Tube[] tubes) => parts.Add(new(name, Paint(colors, tubes)));
+        if (DashboardDesign(key) is { } design)
+            foreach (var (name, tubes) in design.Parts) parts.Add(new(name, Paint(design.Light, tubes)));
+        return Signs[key] = parts;
+    }
+
+    private static Design? DashboardDesign(string key)
+    {
+        string[] light = [];
+        var parts = new List<(string, Tube[])>();
+        void Light(string a, string b, string c) => light = [a, b, c];
+        void Part(string name, params Tube[] tubes) => parts.Add((name, tubes));
 
         switch (key)
         {
@@ -116,16 +125,17 @@ internal sealed partial class NeonTile
                 Part("drop", new Tube("M59 73C57 77 52 82 52 85A7 7 0 0 0 66 85C66 82 61 77 59 73Z", 5.9f, "#be6cff", .65f));
                 break;
         }
-        return Signs[key] = parts;
+        return parts.Count == 0 ? null : new Design(light, parts);
     }
 
-    private static Bitmap Paint(SKColor[] colors, Tube[] tubes)
+    private static Bitmap Paint(string[] light, Tube[] tubes, int scale = 2)
     {
-        using var bitmap = new SKBitmap(280, 240, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var bitmap = new SKBitmap(140 * scale, 120 * scale, SKColorType.Bgra8888, SKAlphaType.Premul);
         using var canvas = new SKCanvas(bitmap);
         canvas.Clear(SKColors.Transparent);
-        canvas.Scale(2);
+        canvas.Scale(scale);
         canvas.Translate(10, 10);
+        var colors = Array.ConvertAll(light, SKColor.Parse);
         using var gradient = SKShader.CreateLinearGradient(new SKPoint(20, 12), new SKPoint(53, 91),
             colors, new[] { 0f, .58f, 1f }, SKShaderTileMode.Clamp);
         using var halo = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3.1f);
@@ -155,7 +165,9 @@ internal sealed partial class NeonTile
             ink.StrokeWidth = t.Width * .425f;
             canvas.DrawPath(path, ink);
         }
-        return new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, bitmap.GetPixels(),
-            new PixelSize(bitmap.Width, bitmap.Height), new Vector(96, 96), bitmap.RowBytes);
+        return Freeze(bitmap);
     }
+
+    private static Bitmap Freeze(SKBitmap bitmap) => new(PixelFormat.Bgra8888, AlphaFormat.Premul, bitmap.GetPixels(),
+        new PixelSize(bitmap.Width, bitmap.Height), new Vector(96, 96), bitmap.RowBytes);
 }
