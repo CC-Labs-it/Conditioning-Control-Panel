@@ -183,7 +183,7 @@ internal sealed class StreetEmi : Panel
             canvas.Clear(SKColors.Transparent);
             using var ink = new SKPaint { FilterQuality = SKFilterQuality.High };
             ink.ColorFilter = gold
-                ? SKColorFilter.CreateColorMatrix([.42f, .52f, .16f, 0, .10f, .30f, .42f, .10f, 0, .03f, .06f, .10f, .05f, 0, 0, 0, 0, 0, 1, 0])
+                ? SKColorFilter.CreateCompose(Gold(), SKColorFilter.CreateColorMatrix([.3f, .59f, .11f, 0, 0, .3f, .59f, .11f, 0, 0, .3f, .59f, .11f, 0, 0, 0, 0, 0, 1, 0]))
                 : SKColorFilter.CreateBlendMode(new SKColor(0xFF07060D), SKBlendMode.SrcIn);
             foreach (var file in new[] { "body.png", "over-body.png" })
             {
@@ -198,5 +198,25 @@ internal sealed class StreetEmi : Panel
         }
         catch (Exception ex) { Log.Debug(ex, "No EMI shape for {Outfit}", outfit); }
         return Art[id] = art;
+    }
+
+    // Her body is nearly black, so gold is a ramp over her shading and not a tint.
+    private static SKColorFilter Gold()
+    {
+        (int At, byte R, byte G, byte B)[] ramp =
+        [
+            (0, 100, 51, 7), (18, 139, 77, 8), (28, 170, 100, 11), (35, 202, 126, 15), (43, 232, 157, 25), (51, 239, 168, 33), (59, 252, 191, 49),
+            (80, 255, 215, 95), (112, 255, 229, 133), (144, 255, 237, 161), (190, 255, 238, 170), (220, 255, 250, 212), (255, 255, 252, 226)
+        ];
+        byte[] same = new byte[256], r = new byte[256], g = new byte[256], b = new byte[256];
+        for (int i = 0, k = 0; i < 256; i++)
+        {
+            while (k < ramp.Length - 2 && i > ramp[k + 1].At) k++;
+            var (from, to) = (ramp[k], ramp[k + 1]);
+            double t = (i - from.At) / (double)(to.At - from.At);
+            same[i] = (byte)i;
+            (r[i], g[i], b[i]) = ((byte)Ease.Mix(from.R, to.R, t), (byte)Ease.Mix(from.G, to.G, t), (byte)Ease.Mix(from.B, to.B, t));
+        }
+        return SKColorFilter.CreateTable(same, r, g, b);
     }
 }
