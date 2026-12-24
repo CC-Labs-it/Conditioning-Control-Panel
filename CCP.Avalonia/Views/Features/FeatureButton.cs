@@ -131,7 +131,7 @@ internal sealed class FeatureScene : Control
         Wash(c, w, h, "#1b1730", "#15122a", 1);
         if (on > 0) Wash(c, w, h, look.WashLeft, look.WashRight, on);
 
-        float x = w * (_row ? look.RowLeft : .46f), t = (float)_clock.Now + 2;
+        float x = w * (_row ? look.RowLeft : look.ButtonLeft), t = (float)_clock.Now + 2;
         float kick = double.IsNaN(_clicked) ? -1 : (float)(_clock.Now - _clicked);
         void Draw(bool lit, float alpha)
         {
@@ -299,6 +299,7 @@ public sealed class FeatureButton : CheckBox
         HorizontalAlignment = HorizontalAlignment.Stretch;
         Cursor = new Cursor(StandardCursorType.Hand);
         FocusAdorner = null;
+        ClipToBounds = false;   // the glow falls outside
         Template = new FuncControlTemplate<FeatureButton>((b, _) => b.Build());
     }
 
@@ -341,7 +342,7 @@ public sealed class FeatureButton : CheckBox
         _face.Paint(lit, IsPointerOver);
         _down.Y = IsPressed ? 6 : lit ? 4 : 0;
         _lip.Background = new ImmutableSolidColorBrush(lit ? Mix(hue, Color.Parse("#0B0818"), .45) : Color.Parse("#0B0818"));
-        _lip.BoxShadow = lit ? new BoxShadows(new BoxShadow { Blur = 18, Color = Color.FromArgb(0x7A, hue.R, hue.G, hue.B) }) : default;
+        _lip.BoxShadow = lit ? new BoxShadows(new BoxShadow { Blur = 14, OffsetY = 2, Color = Color.FromArgb(0x7A, hue.R, hue.G, hue.B) }) : default;
         _focus.IsVisible = IsFocused && Classes.Contains(":focus-visible");
         Opacity = IsEffectivelyEnabled ? 1 : .6;
     }

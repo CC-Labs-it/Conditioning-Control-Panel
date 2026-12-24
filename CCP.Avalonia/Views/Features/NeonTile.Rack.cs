@@ -57,7 +57,7 @@ internal sealed partial class NeonTile
     /// <summary>The same picture, large enough for a page's big button on a scaled screen.</summary>
     internal static Bitmap Big(string key) => Bigs.TryGetValue(key, out var made) ? made : Bigs[key] = Square(SignOf(key), 240);
 
-    private static Design SignOf(string key) => DashboardDesign(key) ?? StreetDesign(key) ?? RackDesign(key)
+    private static Design SignOf(string key) => DashboardDesign(key) ?? StreetDesign(key) ?? RackDesign(key) ?? RailDesign(key)
         ?? throw new ArgumentException($"No sign for {key}", nameof(key));
 
     private static Bitmap Square(Design design, int side)
@@ -90,13 +90,16 @@ internal sealed class NeonChip : Border
     internal const double RestOpacity = .5;
     private static readonly IBrush PlateBrush = new ImmutableSolidColorBrush(Color.Parse("#FF130E22"));
     private readonly Face _face;
+    private readonly double _inset;
     private bool _lit = true;
 
     internal string Key { get; }
 
-    internal NeonChip(string key, double size, double round = 11)
+    /// <param name="inset">How far the sign stays inside the plate, for a plate whose edge wears a frame.</param>
+    internal NeonChip(string key, double size, double round = 11, double inset = 2)
     {
         Key = key;
+        _inset = inset;
         Width = Height = size;
         CornerRadius = new CornerRadius(round);
         Background = PlateBrush;
@@ -135,7 +138,7 @@ internal sealed class NeonChip : Border
                     },
                 }, null, box, round, round);
             using var fade = dc.PushOpacity(chip._lit ? 1 : RestOpacity);
-            dc.DrawImage(image, box.Deflate(2));
+            dc.DrawImage(image, box.Deflate(chip._inset));
         }
     }
 }

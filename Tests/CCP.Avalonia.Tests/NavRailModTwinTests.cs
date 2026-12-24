@@ -164,7 +164,7 @@ public sealed class NavRailModTwinTests
     });
 
     [Fact]
-    public void RailRepaintsSocialMedallionWhenModChanges() => AvaloniaTestDispatcher.Run(() =>
+    public void RailKeepsTheSocialSignWhenABuiltInModChanges() => AvaloniaTestDispatcher.Run(() =>
     {
         Setup();
         var oldId = CoreMods.ActiveModIdProvider;
@@ -181,16 +181,21 @@ public sealed class NavRailModTwinTests
             window.Show();
             Dispatcher.UIThread.RunJobs();
             var image = window.Named<Image>("ImgDoorSocial")!;
-            Assert.Equal(Shipped("nav/mods/drone-mode/door_social.png"), Digest((Bitmap)image.Source!));
+            void AssertSign()
+            {
+                Assert.False(image.IsVisible);
+                Assert.Single(((Panel)image.Parent!).Children, c => c is ConditioningControlPanel.Avalonia.Views.Features.NeonChip { IsVisible: true });
+            }
+            AssertSign();
             Assert.False(window.Named<Border>("ShadeDoorSocial")!.IsVisible);
             id = "infection-control";
             CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Shipped("nav/mods/infection-control/door_social.png"), Digest((Bitmap)image.Source!));
+            AssertSign();
             id = "no-twin";
             CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Shipped("nav/door_social.png"), Digest((Bitmap)image.Source!));
+            AssertSign();
         }
         finally
         {

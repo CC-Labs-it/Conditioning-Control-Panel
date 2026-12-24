@@ -14,7 +14,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features;
 /// </summary>
 internal static class FeatureScenes
 {
-    internal sealed record Look(string Sign, string Hue, string WashLeft, string WashRight, Action<Stage> Draw, float RowLeft = .45f);
+    internal sealed record Look(string Sign, string Hue, string WashLeft, string WashRight, Action<Stage> Draw, float RowLeft = .45f, float ButtonLeft = .46f);
 
     /// <summary>What one frame needs. The scene owns the strip from <see cref="X"/> to the right edge.</summary>
     internal readonly record struct Stage(SKCanvas C, float X, float Right, float H, float T, float Kick, bool Lit, bool Row)
@@ -27,7 +27,7 @@ internal static class FeatureScenes
 
     private static readonly Dictionary<string, Look> Looks = new()
     {
-        ["flash"] = new("flash", "#ff9a2f", "#4a1f14", "#3d1646", Flash, .5f),
+        ["flash"] = new("flash", "#ff9a2f", "#4a1f14", "#3d1646", Flash, .5f, .57f),
         ["video"] = new("video", "#1de9a9", "#0c3a35", "#14304a", Video),
         ["subliminal"] = new("sub", "#7bee4a", "#1f3d16", "#0c3b3a", Subliminal),
         ["spiral"] = new("spiral", "#a96bff", "#241056", "#4a1260", Spiral),
