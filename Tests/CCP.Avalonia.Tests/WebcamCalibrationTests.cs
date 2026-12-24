@@ -461,6 +461,41 @@ public sealed partial class WebcamCalibrationTests
         Assert.All(read, r => Assert.True(r.Ms >= 2000, $"\"{r.Words}\" for {r.Ms} ms"));
     });
 
+    /// <summary>Such as 1080p with everything at 200 %, or a small laptop at 150 %.</summary>
+    [Theory]
+    [InlineData(960, 540)]
+    [InlineData(911, 512)]
+    public void TheLastPage_BubblesComeUpBesideTheWords_OnASmallScreen(double w, double h) => WithTracker(start: true, (_, _) =>
+    {
+        var win = OpenAndContinue(w, h);
+        Assert.True(Gaze(win.Stage, () => LastPage(win)));
+        var words = new[] { "VerifyPanel", "ShortcutHintBanner" }.Select(n => win.FindControl<Border>(n)!.Bounds.Inflate(50)).ToArray();
+        var seen = new HashSet<global::Avalonia.Point>();
+        for (int t = 0; t < 120000 && seen.Count < 8; t += 100)
+        {
+            if (win.Stage.BubbleAt is { } at)
+            {
+                Assert.All(words, r => Assert.False(r.Contains(at), $"{at} is on the words {r} in {win.Bounds.Size}"));
+                seen.Add(at);
+            }
+            Clock.Advance(100); Dispatcher.UIThread.RunJobs();
+        }
+        Assert.Equal(8, seen.Count);
+        win.Close();
+    });
+
+    [Theory]
+    [InlineData("#FF69B4", true)]     // CCP's own stays as it is
+    [InlineData("#2855F0", false)]    // Infection Control
+    [InlineData("#000000", false)]
+    [InlineData("#FFFFFF", true)]
+    public void ADarkModsColour_CanBeReadOnThePanels(string mod, bool stays)
+    {
+        var (was, now) = (global::Avalonia.Media.Color.Parse(mod), global::ConditioningControlPanel.Avalonia.Controls.Fx.GazeBackdrop.Readable(global::Avalonia.Media.Color.Parse(mod)));
+        Assert.Equal(stays, was == now);
+        Assert.True(now.R * .3 + now.G * .59 + now.B * .11 > 110, $"{now}");
+    }
+
     /// <summary>A bubble gets a second try. After that the window says why it stops, and nothing has changed.</summary>
     [Fact]
     public void EyesThatAreNotSeen_EndTheCalibration_WithAReason() => WithTracker(start: true, (tracker, sentinel) =>

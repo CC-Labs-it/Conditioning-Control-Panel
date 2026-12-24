@@ -1,3 +1,4 @@
+using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -13,7 +14,9 @@ internal sealed class GazeBackdrop : Control
 {
     // Where they are and how wide, as shares of the window; they are cut off by its edges.
     private static readonly (double X, double Y, double Wide, double Seen)[] Far = { (.02, .86, .34, .13), (.99, .20, .27, .11), (.80, 1.02, .16, .08), (.20, -.03, .13, .07) };
+    private static readonly Color Card = Color.FromRgb(0x1B, 0x12, 0x30);   // of the panels in both windows
     private readonly Bitmap? _art = ModArt.TryLoad("bubble.png", 640);
+    private RenderTargetBitmap? _drawn;                        // drawn once: the bubble moves over it, and all this light every time is a lot for a PC without a graphics card
 
     public GazeBackdrop()
     {
@@ -30,9 +33,42 @@ internal sealed class GazeBackdrop : Control
         new ImmutableGradientStop(.7, new Color((byte)(255 * strength * .15), c.R, c.G, c.B)), new ImmutableGradientStop(1, new Color(0, c.R, c.G, c.B)),
     }, radiusX: RelativeScalar.Middle, radiusY: RelativeScalar.Middle);
 
+    /// <summary>The mod's colour for the buttons and headings on the panels, lighter when it is too dark to read there.</summary>
+    internal static Color Readable(Color c)
+    {
+        static double Of(byte b) => b / 255.0 is var v && v <= .04045 ? v / 12.92 : Math.Pow((v + .055) / 1.055, 2.4);
+        static double Bright(Color c) => .2126 * Of(c.R) + .7152 * Of(c.G) + .0722 * Of(c.B);
+        for (int i = 0; i <= 20; i++)
+            if (Mix(c, Colors.White, i / 20.0) is var lighter && (Bright(lighter) + .05) / (Bright(Card) + .05) >= 4.5) return lighter;
+        return Colors.White;
+    }
+
+    /// <summary>What both windows' panels take their colour from.</summary>
+    internal static void Colour(Window window) => window.Resources["GazeAccentBrush"] = new ImmutableSolidColorBrush(Readable(AmbientFxCanvas.Env.GlowColor));
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _drawn?.Dispose();
+        _drawn = null;
+    }
+
     public override void Render(DrawingContext dc)
     {
-        var (w, h) = (Bounds.Width, Bounds.Height);
+        double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var size = new PixelSize(Math.Max(1, (int)Math.Ceiling(Bounds.Width * scale)), Math.Max(1, (int)Math.Ceiling(Bounds.Height * scale)));
+        if (_drawn?.PixelSize != size)
+        {
+            _drawn?.Dispose();
+            _drawn = new RenderTargetBitmap(size);             // at 96 dpi: with more, only a corner of it would be shown
+            using var on = _drawn.CreateDrawingContext();
+            Paint(on, size.Width, size.Height);
+        }
+        dc.DrawImage(_drawn, new Rect(_drawn.Size), new Rect(Bounds.Size));
+    }
+
+    private void Paint(DrawingContext dc, double w, double h)
+    {
         var glow = AmbientFxCanvas.Env.GlowColor;
         dc.FillRectangle(new ImmutableSolidColorBrush(Mix(Color.FromRgb(11, 7, 20), glow, .03)), new Rect(0, 0, w, h));
         using var _ = dc.PushClip(new Rect(0, 0, w, h));

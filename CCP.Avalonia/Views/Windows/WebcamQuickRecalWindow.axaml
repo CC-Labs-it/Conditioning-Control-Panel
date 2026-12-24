@@ -18,13 +18,13 @@
         <!-- Soft cards and round buttons in the mod's colour, over the backdrop of BubbleStage. -->
         <Style Selector="Border.card">
             <Setter Property="Background" Value="#E61B1230"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource FxGlowBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource GazeAccentBrush}"/>
             <Setter Property="BorderThickness" Value="1.5"/>
             <Setter Property="CornerRadius" Value="26"/>
             <Setter Property="BoxShadow" Value="0 18 60 0 #90000000"/>
         </Style>
         <Style Selector="Button.pill">
-            <Setter Property="Background" Value="{DynamicResource FxGlowBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource GazeAccentBrush}"/>
             <Setter Property="Foreground" Value="#1A0A14"/>
             <Setter Property="CornerRadius" Value="22"/>
             <Setter Property="FontWeight" Value="Bold"/>
@@ -34,6 +34,9 @@
         </Style>
         <Style Selector="Button.pill:pointerover /template/ Border#border">
             <Setter Property="Opacity" Value="0.86"/>
+        </Style>
+        <Style Selector="Button.pill:pressed /template/ Border#border">
+            <Setter Property="Opacity" Value="0.65"/>
         </Style>
     </Window.Styles>
 
@@ -54,7 +57,7 @@
         <Border x:Name="ErrorPanel" Classes="card" IsVisible="False" Padding="40,32"
                 HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="600">
             <StackPanel>
-                <TextBlock Text="Quick recal unavailable" Foreground="{DynamicResource FxGlowBrush}" FontSize="24"
+                <TextBlock Text="Quick recal unavailable" Foreground="{DynamicResource GazeAccentBrush}" FontSize="24"
                            FontWeight="Bold" HorizontalAlignment="Center"/>
                 <TextBlock x:Name="TxtErrorDetail" Text="" Foreground="White" FontSize="16"
                            Margin="0,14,0,22" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"/>

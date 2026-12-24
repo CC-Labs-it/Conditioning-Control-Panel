@@ -37,7 +37,7 @@ internal sealed class BubbleStage : Panel
     private const double RestS = .5, RestSlowS = BubbleAccuracyTest.DwellNeededMs / 1000.0;   // how long they rested on a bubble popped by looking; a slow webcam gives too few frames in the shorter one
     private const int StrictMs = 2500, GoesMs = 8000, PauseMs = 250, MouseMs = 1000;
     private const double Reach = 1.8;                              // a dot that is this many times too far off may pop it too, after StrictMs: there it has most to learn
-    private const double Beside = 50, Away = 130;                  // DIPs: a dot this near to words may well be somebody reading them; how far from them the bubbles keep
+    private const double Beside = 50, Away = 130, AwayShare = .15;   // DIPs: a dot this near to words may well be somebody reading them; how far from them the bubbles keep, less in a window that is not tall
 
     private readonly GazeBubbles _bubbles = new();
     private readonly StackPanel _words;
@@ -219,7 +219,7 @@ internal sealed class BubbleStage : Panel
     /// and eyes that are on it do not pop the nearest one.</param>
     internal async Task PlayAsync(params Rect[] words)
     {
-        var around = words.Select(r => r.Inflate(Away)).ToArray();
+        var around = words.Select(r => r.Inflate(Math.Min(Away, Bounds.Height * AwayShare))).ToArray();
         var near = words.Select(r => r.Inflate(Beside)).ToArray();
         var before = new List<(double X, double Y)>();
         var aimed = new List<((double X, double Y) Target, (double X, double Y) Measured)>();

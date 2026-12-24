@@ -34,6 +34,15 @@ public class CalibrationBubblesTests
         Assert.Empty(CalibrationBubbles.Shuffled(Array.Empty<(double, double)>(), w, h, new Random(1)));
     }
 
+    [Fact]
+    public void TheNextBubbleToPop_StaysOffTheWords_AlsoWhenThereIsRoomOnlyNearTheLastOne()
+    {
+        static bool Free(double x, double y) => x > 820 && y > 380;   // one corner of a small window
+        var before = new List<(double X, double Y)>();
+        for (int i = 0; i < 20; i++) before.Add(CalibrationBubbles.Next(911, 512, Free, before, new Random(i)));
+        Assert.All(before, p => Assert.True(Free(p.X, p.Y), $"{p}"));
+    }
+
     /// <summary>A way that leaves out a part of the screen puts the dot right much worse there.</summary>
     [Fact]
     public void TheBubbleToFollow_ComesByEverywhere_WithoutAJump()

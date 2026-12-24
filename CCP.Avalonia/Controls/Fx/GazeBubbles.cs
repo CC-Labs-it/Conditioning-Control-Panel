@@ -26,6 +26,7 @@ internal sealed class GazeBubbles : Control
     private (Point At, long Since)? _bubble, _splash;
     private long? _left;
     private Func<double, Point>? _way;
+    private (Func<double, Point> Way, long Since, long? Ended)? _wake;
     private double? _closed;
     private double _glided;
     private long _frameAt;
@@ -57,13 +58,19 @@ internal sealed class GazeBubbles : Control
     internal void Rise(Point at, double? closed = null) => Change(() => (_bubble, _way, _left, _closed, _glided, _frameAt) = ((at, Time.GetTimestamp()), null, null, closed, closed ?? 0, Time.GetTimestamp()));
     /// <summary>The bubble that is up sets off: from now on it is where <paramref name="way"/> says, which
     /// also knows where it was so many ms ago.</summary>
-    internal void Go(Func<double, Point> way) => Change(() => _way = way);
+    internal void Go(Func<double, Point> way) => Change(() => (_way, _wake) = (way, Still ? null : (way, Time.GetTimestamp(), null)));
+    private void EndWake() => _wake = _wake is { Ended: null } w ? w with { Ended = Time.GetTimestamp() } : _wake;
     /// <summary>It stays where it is.</summary>
     internal void Stop()
     {
+        EndWake();
         if (_way != null) Change(() => (_bubble, _way) = (_bubble is { } b ? (Where(b.At), b.Since) : null, null));
     }
-    internal void Pop() => Change(() => (_splash, _bubble, _way) = (_bubble is { } b && !Still ? (Where(b.At), Time.GetTimestamp()) : null, null, null));
+    internal void Pop()
+    {
+        EndWake();
+        Change(() => (_splash, _bubble, _way) = (_bubble is { } b && !Still ? (Where(b.At), Time.GetTimestamp()) : null, null, null));
+    }
     /// <summary>It goes without a pop.</summary>
     internal void Leave() => Change(() => _left = Time.GetTimestamp());
 
@@ -72,7 +79,7 @@ internal sealed class GazeBubbles : Control
     private double Ms(long since) => Time.GetElapsedTime(since).TotalMilliseconds;
     /// <summary>Animations are off: a bubble is small from the start, and goes without a splash.</summary>
     private static bool Still => !AmbientFxCanvas.Env.AllowTransitions;
-    private bool Moving => _splash is { } s && Ms(s.Since) < GentleVisuals.FadeMs(SplashMs)
+    private bool Moving => _wake is { Ended: { } e } && Ms(e) < GentleVisuals.FadeMs(LeaveMs) || _splash is { } s && Ms(s.Since) < GentleVisuals.FadeMs(SplashMs)
         || _bubble is { } b && (_left is { } l ? Ms(l) < GentleVisuals.FadeMs(LeaveMs) : _way != null || _closed != null || Ms(b.Since) < CloseMs + 50);
 
     public override void Render(DrawingContext dc)
@@ -98,6 +105,20 @@ internal sealed class GazeBubbles : Control
                 }
             }
 
+        if (_wake is { } wake)                                 // each of them comes and goes gently
+        {
+            double gone = wake.Ended is { } end ? Ms(end) : 0, fade = Math.Max(0, 1 - gone / GentleVisuals.FadeMs(LeaveMs));
+            if (GentleVisuals.On) fade *= Math.Min(1, Ms(wake.Since) / GentleVisuals.RiseMs(0));
+            var from = wake.Way(gone);
+            for (int i = Wake; i > 0 && fade > 0; i--)
+            {
+                var was = wake.Way(gone + (double)i / Wake * WakeMs);
+                double off = Math.Sqrt((was.X - from.X) * (was.X - from.X) + (was.Y - from.Y) * (was.Y - from.Y)) / (Small * u);
+                using (dc.PushOpacity(.9 * (1 - (i - 1.0) / Wake) * fade * Math.Clamp((off - .4) / .8, 0, 1)))
+                    Bubble(new Point(was.X + (i % 2 * 2 - 1) * 7 * u, was.Y + (i % 3 - 1) * 9 * u), (40 - 3.5 * i) * u);
+            }
+        }
+
         if (_bubble is not { } b) return;
         double age = Ms(b.Since), seen = Math.Clamp(GentleVisuals.On ? age / GentleVisuals.RiseMs(100) : .5 + age / 200, 0, 1);
         if (_left is { } left) seen *= Math.Max(0, 1 - Ms(left) / GentleVisuals.FadeMs(LeaveMs));
@@ -105,13 +126,6 @@ internal sealed class GazeBubbles : Control
         var at = Where(b.At);
         using (dc.PushOpacity(seen))
         {
-            for (int i = Wake; i > 0 && _way != null && !Still; i--)
-            {
-                var was = _way((double)i / Wake * WakeMs);
-                if (Math.Abs(was.X - at.X) + Math.Abs(was.Y - at.Y) < size * .45) continue;
-                using (dc.PushOpacity(.9 * (1 - (i - 1.0) / Wake)))
-                    Bubble(new Point(was.X + (i % 2 * 2 - 1) * 7 * u, was.Y + (i % 3 - 1) * 9 * u), (40 - 3.5 * i) * u);
-            }
             dc.DrawEllipse(_halo, null, at, size * .95, size * .95);
             Bubble(at, size);
             Disc(at, 8, Rim);

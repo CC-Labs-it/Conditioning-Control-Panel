@@ -20,13 +20,13 @@
         <!-- Soft cards and round buttons in the mod's colour, over the backdrop of BubbleStage. -->
         <Style Selector="Border.card">
             <Setter Property="Background" Value="#E61B1230"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource FxGlowBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource GazeAccentBrush}"/>
             <Setter Property="BorderThickness" Value="1.5"/>
             <Setter Property="CornerRadius" Value="26"/>
             <Setter Property="BoxShadow" Value="0 18 60 0 #90000000"/>
         </Style>
         <Style Selector="Button.pill">
-            <Setter Property="Background" Value="{DynamicResource FxGlowBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource GazeAccentBrush}"/>
             <Setter Property="Foreground" Value="#1A0A14"/>
             <Setter Property="CornerRadius" Value="22"/>
             <Setter Property="FontWeight" Value="Bold"/>
@@ -41,6 +41,9 @@
         </Style>
         <Style Selector="Button.pill:pointerover /template/ Border#border">
             <Setter Property="Opacity" Value="0.86"/>
+        </Style>
+        <Style Selector="Button.pill:pressed /template/ Border#border">
+            <Setter Property="Opacity" Value="0.65"/>
         </Style>
         <!-- The WPF Button.Template's IsMouseOver trigger, setter verbatim. -->
         <Style Selector="Button#BtnCalibrationHelp:pointerover /template/ Border#bd">
@@ -122,7 +125,7 @@
         <Border x:Name="VerifyPanel" Classes="card" IsVisible="False" Padding="48,34,48,34"
                 HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="660">
             <StackPanel>
-                <TextBlock Text="The pink dot follows your eyes" Foreground="{DynamicResource FxGlowBrush}" FontSize="28"
+                <TextBlock Text="The pink dot follows your eyes" Foreground="#FF69B4" FontSize="28"
                            FontWeight="Bold" HorizontalAlignment="Center"/>
                 <TextBlock Text="Pop the bubbles with your eyes. Every pop makes the dot better."
                            Foreground="#FFFFFF" FontSize="18" Margin="0,12,0,26"

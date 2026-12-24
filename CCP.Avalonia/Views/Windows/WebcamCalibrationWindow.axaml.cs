@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services;
@@ -56,6 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public WebcamCalibrationWindow()
         {
             AvaloniaXamlLoader.Load(this);
+            GazeBackdrop.Colour(this);
 
             _shortcutHintBanner = this.FindControl<Border>("ShortcutHintBanner")!;
             _introPanel = this.FindControl<Border>("IntroPanel")!;

@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
+using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Webcam;
@@ -49,6 +50,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public WebcamQuickRecalWindow()
         {
             AvaloniaXamlLoader.Load(this);
+            GazeBackdrop.Colour(this);
 
             _txtErrorDetail = this.FindControl<TextBlock>("TxtErrorDetail")!;
             _errorPanel = this.FindControl<Border>("ErrorPanel")!;

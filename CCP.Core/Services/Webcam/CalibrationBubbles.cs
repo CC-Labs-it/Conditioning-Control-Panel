@@ -85,15 +85,20 @@ namespace ConditioningControlPanel.Services.Webcam
         }
 
         /// <summary>The next bubble to pop by looking: at a <paramref name="free"/> place away from the last one, and rather
-        /// where none was lately.</summary>
+        /// where none was lately. On a small screen there may be room only near the last one.</summary>
         public static (double X, double Y) Next(double w, double h, Func<double, double, bool> free, IReadOnlyList<(double X, double Y)> before, Random random)
         {
             (double X, double Y) best = (Edge, Edge);
-            double most = -1;
-            for (int i = 0, found = 0; i < 400 && found < 6; i++)
+            double most = -1, near = -1;
+            for (int i = 0, found = 0; i < 3000 && found < 6; i++)
             {
                 var p = (X: Edge + random.NextDouble() * (w - 2 * Edge), Y: Edge + random.NextDouble() * (h - 2 * Edge));
-                if (!free(p.X, p.Y) || (before.Count > 0 && Apart(before[^1], p, h) < .45)) continue;
+                if (!free(p.X, p.Y)) continue;
+                if (before.Count > 0 && Apart(before[^1], p, h) is var step and < .45)
+                {
+                    if (found == 0 && step > near) (best, near) = (p, step);
+                    continue;
+                }
                 found++;
                 double alone = before.TakeLast(8).Select(b => Apart(b, p, h)).DefaultIfEmpty(0).Min();
                 if (alone > most) (best, most) = (p, alone);
