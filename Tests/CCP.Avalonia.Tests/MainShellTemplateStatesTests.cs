@@ -99,6 +99,7 @@ public sealed class MainShellTemplateStatesTests
     {
         var button = shell.FindControl<Button>("BtnAccountChip")!;
         var chip = Part<Border>(button, "chip");
+        button.Classes.Set("signedOut", false);
         button.Background = new SolidColorBrush(Color.Parse("#2A1F3D"));
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(Color.Parse("#2A1F3D"), ((ISolidColorBrush)chip.Background!).Color);
@@ -107,6 +108,35 @@ public sealed class MainShellTemplateStatesTests
         Save(shell, "header-hover-account-chip.png");
         Hover(button, false);
         Assert.Equal(Color.Parse("#2A1F3D"), ((ISolidColorBrush)chip.Background!).Color);
+    });
+
+    /// <summary>Signed out, the chip is solid green with dark letters, hovered or not, so it is found at a glance
+    /// (owner 2026-12-24). Signed in it goes back to the quiet chip.</summary>
+    [Fact]
+    public void Account_chip_is_green_only_while_signed_out() => Shell(shell =>
+    {
+        var signedIn = CoreAccount.IsLoggedInProvider;
+        try
+        {
+            var button = shell.FindControl<Button>("BtnAccountChip")!;
+            var chip = Part<Border>(button, "chip");
+            var name = shell.FindControl<TextBlock>("TxtAccountChipName")!;
+            CoreAccount.IsLoggedInProvider = () => false;
+            shell.UpdateXPBarLoginState();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Color.Parse("#3EE87A"), ((ISolidColorBrush)chip.Background!).Color);
+            Assert.Equal(Color.Parse("#0B2415"), ((ISolidColorBrush)name.Foreground!).Color);
+            Save(shell, "header-sign-in.png");
+            Hover(button, true);
+            Assert.Equal(Color.Parse("#8CF5B2"), ((ISolidColorBrush)chip.Background!).Color);
+            Hover(button, false);
+            CoreAccount.IsLoggedInProvider = () => true;
+            shell.UpdateXPBarLoginState();
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotEqual(Color.Parse("#3EE87A"), ((ISolidColorBrush)chip.Background!).Color);
+            AssertBrush(shell, "TextLightBrush", name.Foreground);
+        }
+        finally { CoreAccount.IsLoggedInProvider = signedIn; }
     });
 
     /// <summary>WPF MainWindow.xaml:1679-1684 ProfileMenuItemStyle: #2D2D50 row and TextLightBrush text on hover.</summary>

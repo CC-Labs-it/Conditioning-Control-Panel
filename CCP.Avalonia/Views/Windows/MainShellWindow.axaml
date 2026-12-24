@@ -75,6 +75,9 @@
         <SolidColorBrush x:Key="AccountChipTier1Brush" Color="#FFD700"/>
         <SolidColorBrush x:Key="AccountChipTier2Brush" Color="#B47BFF"/>
         <SolidColorBrush x:Key="AccountChipNeutralBrush" Color="#3D3D60"/>
+        <SolidColorBrush x:Key="SignInChipBrush" Color="#3EE87A"/>
+        <SolidColorBrush x:Key="SignInChipHoverBrush" Color="#8CF5B2"/>
+        <SolidColorBrush x:Key="SignInChipInkBrush" Color="#0B2415"/>
 
         <!-- ===================== THE SECTION RAIL (WPF MainWindow.xaml:20-135) =====================
              One row per NavSections section, always labelled, inside the 96px column. Template parts
@@ -1471,7 +1474,8 @@
                          moved out of the identity cluster to sit immediately left of the profile
                          bubble, the two reading as one "who am I" unit (chip then bubble, 6px apart).
                          States are painted by RefreshAccountChip (MainWindow.UiUpdates.cs):
-                         signed out = pink CTA border, no badge; signed in free = neutral;
+                         signed out = solid green with dark letters (class signedOut; green belongs to no tier and no
+                         mod accent, owner 2026-12-24), no badge; signed in free = neutral;
                          T1 = gold 🔒; T2/whitelist = violet 🧪. Background/BorderBrush are
                          TemplateBindings on purpose - the refresh sets them on the Button,
                          and the signed-out/free states use SetResourceReference so a mod
@@ -1486,6 +1490,21 @@
                         <Button.Styles>
                             <Style Selector="Button#BtnAccountChip:pointerover /template/ Border#chip">
                                 <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                            </Style>
+                            <Style Selector="Button#BtnAccountChip TextBlock#TxtAccountChipName">
+                                <Setter Property="Foreground" Value="{StaticResource TextLightBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Style>
+                            <Style Selector="Button#BtnAccountChip.signedOut /template/ Border#chip">
+                                <Setter Property="Background" Value="{StaticResource SignInChipBrush}"/>
+                                <Setter Property="BorderBrush" Value="{StaticResource SignInChipHoverBrush}"/>
+                            </Style>
+                            <Style Selector="Button#BtnAccountChip.signedOut:pointerover /template/ Border#chip">
+                                <Setter Property="Background" Value="{StaticResource SignInChipHoverBrush}"/>
+                            </Style>
+                            <Style Selector="Button#BtnAccountChip.signedOut TextBlock#TxtAccountChipName">
+                                <Setter Property="Foreground" Value="{StaticResource SignInChipInkBrush}"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
                             </Style>
                         </Button.Styles>
                         <Button.Template>
@@ -1505,8 +1524,7 @@
                                        Margin="0,0,5,0" VerticalAlignment="Center"
                                        IsVisible="False"/>
                             <TextBlock x:Name="TxtAccountChipName" Text="{loc:Str account_chip_sign_in}"
-                                       FontSize="11" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextLightBrush}"
+                                       FontSize="11"
                                        VerticalAlignment="Center"
                                        MaxWidth="110" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>

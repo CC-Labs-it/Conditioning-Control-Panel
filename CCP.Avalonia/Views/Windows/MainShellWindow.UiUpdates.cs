@@ -53,7 +53,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             badge.Bind(global::ConditioningControlPanel.Avalonia.Controls.IconGlyph.ForegroundProperty,
                 badge.GetResourceObservable(tier == 2 ? global::ConditioningControlPanel.Avalonia.Controls.IconBrushes.Tier2
                     : global::ConditioningControlPanel.Avalonia.Controls.IconBrushes.Tier1));
-            // Keep the signed-out CTA bound to the mod accent, as WPF SetResourceReference does.
+            // Signed out: the green call to sign in, painted by the window's signedOut styles over any border below.
+            button.Classes.Set("signedOut", !loggedIn);
             button.Bind(Button.BorderBrushProperty, new global::Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(
                 !loggedIn ? "PinkBrush" : tier == 2 ? "AccountChipTier2Brush" : tier == 1 ? "AccountChipTier1Brush" : "AccountChipNeutralBrush"));
         }
