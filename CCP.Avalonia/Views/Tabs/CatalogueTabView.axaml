@@ -1,0 +1,112 @@
+<!-- Library > Catalogue (owner 2026-12-24): what people share, inside CCP instead of on the website. Four kinds, one search,
+     tags, a wall of cards. CatalogueTabView.axaml.cs asks the list; MainShellWindow.Catalogue.cs adds and opens. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:feat="clr-namespace:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:ov="clr-namespace:ConditioningControlPanel.Avalonia.Views.Overlays"
+             xmlns:cat="clr-namespace:ConditioningControlPanel.Avalonia.Views.Tabs"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.CatalogueTabView">
+    <UserControl.Resources>
+        <ControlTheme x:Key="CatTag" TargetType="ToggleButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusAdorner" Value="{x:Null}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+            <Setter Property="ov:SnowEdges.Ledge" Value="False"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="bd" CornerRadius="17" Height="34" Padding="15,0" BorderThickness="1.5"
+                            Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource GlassBorderBrush}">
+                        <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#bd"><Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/></Style>
+            <Style Selector="^:checked /template/ Border#bd">
+                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+                <Setter Property="BorderThickness" Value="2.5"/>
+            </Style>
+            <Style Selector="^:focus-visible /template/ Border#bd"><Setter Property="BorderBrush" Value="White"/></Style>
+        </ControlTheme>
+    </UserControl.Resources>
+
+    <Grid RowDefinitions="Auto,*">
+        <Grid Margin="4,2,4,12" ColumnDefinitions="Auto,*">
+            <Border Width="30" Height="30" Margin="0,0,12,0" VerticalAlignment="Center" CornerRadius="8"
+                    Background="{DynamicResource SurfaceBgBrush}" BorderThickness="1" BorderBrush="{DynamicResource GlassBorderBrush}">
+                <fx:IconGlyph Kind="Book" Size="16" Foreground="{DynamicResource PinkBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Theme="{StaticResource Type.PageTitle}" Text="{loc:Str yl7_nav_catalogue}"/>
+                <TextBlock Theme="{StaticResource Type.PageSubtitle}" Text="{loc:Str nav_help_catalogue}"/>
+            </StackPanel>
+        </Grid>
+
+        <ScrollViewer x:Name="PageScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="4,2,16,20">
+                <UniformGrid x:Name="KindRow" Rows="1" ColumnSpacing="12">
+                    <feat:FeatureButton x:Name="KindEnhancements" Choice="True" Feature="cat.enhancements" Content="{loc:Str catpage_kind_videos}"/>
+                    <feat:FeatureButton x:Name="KindPresets" Choice="True" Feature="cat.presets" Content="{loc:Str tab_presets}"/>
+                    <feat:FeatureButton x:Name="KindSessions" Choice="True" Feature="cat.sessions" Content="{loc:Str tab_sessions}"/>
+                    <feat:FeatureButton x:Name="KindMods" Choice="True" Feature="cat.mods" Content="{loc:Str yl7_nav_mods}"/>
+                </UniformGrid>
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,16,0,0">
+                    <Grid>
+                        <TextBox x:Name="TxtSearch" Theme="{StaticResource InputTextBoxTheme}" Height="46" FontSize="16" Padding="44,0,44,0"
+                                 VerticalContentAlignment="Center" MaxLength="100" ov:SnowEdges.Ledge="False"
+                                 PlaceholderText="{loc:Str deeper_hub_search_placeholder}" AutomationProperties.Name="{loc:Str nav_search_label}"/>
+                        <fx:IconGlyph Kind="Search" Size="19" Margin="15,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                      IsHitTestVisible="False" Foreground="{DynamicResource TextMutedBrush}"/>
+                        <Button x:Name="BtnClearSearch" IsVisible="False" Width="34" Height="34" Margin="0,0,6,0" Padding="0"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                Background="Transparent" BorderThickness="0" Cursor="Hand" ov:SnowEdges.Ledge="False"
+                                AutomationProperties.Name="{loc:Str btn_clear}" ToolTip.Tip="{loc:Str btn_clear}">
+                            <fx:IconGlyph Kind="Dismiss" Size="16" Foreground="{DynamicResource TextLightBrush}"/>
+                        </Button>
+                    </Grid>
+                    <ComboBox x:Name="CmbSort" Grid.Column="1" Theme="{StaticResource InputComboBoxTheme}" Height="46" MinWidth="210" FontSize="15"
+                              ov:SnowEdges.Ledge="False" AutomationProperties.Name="{loc:Str deeper_hub_sort_label}"/>
+                </Grid>
+
+                <WrapPanel x:Name="TagRow" Margin="0,14,0,0"/>
+
+                <!-- The website asked for a pause: the cards already here stay. -->
+                <Border x:Name="NoticeBox" IsVisible="False" Margin="0,8,0,6" Padding="16,10" CornerRadius="14" ov:SnowEdges.Ledge="False"
+                        Background="{DynamicResource SurfaceBgBrush}" BorderThickness="1.5" BorderBrush="{DynamicResource PinkBrush}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                        <TextBlock x:Name="TxtNotice" FontSize="15" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource TextLightBrush}"/>
+                        <Button x:Name="BtnNotice" Grid.Column="1" Theme="{StaticResource OutlineButton}" FontSize="15"/>
+                    </Grid>
+                </Border>
+
+                <cat:CatalogueWall x:Name="Wall" Margin="0,8,0,0"/>
+
+                <!-- One place for everything that is not a card: waiting, nothing found, no answer. -->
+                <Border x:Name="StateBox" IsVisible="False" Margin="0,8,0,0" Padding="28,30" CornerRadius="16"
+                        Background="{DynamicResource SurfaceBgBrush}" BorderThickness="1" BorderBrush="{DynamicResource GlassBorderBrush}">
+                    <StackPanel HorizontalAlignment="Center" Spacing="10">
+                        <ContentControl x:Name="StateSign" Width="104" Height="104" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="TxtStateTitle" FontFamily="Fredoka, Segoe UI" FontSize="24" FontWeight="SemiBold" TextAlignment="Center"
+                                   TextWrapping="Wrap" MaxWidth="640" Foreground="{DynamicResource TextLightBrush}"/>
+                        <TextBlock x:Name="TxtStateLine" FontSize="16" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="640"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <WrapPanel HorizontalAlignment="Center" Margin="0,10,0,0" ItemSpacing="12" LineSpacing="12">
+                            <Button x:Name="BtnStateMain" Theme="{StaticResource PinkButton}" FontSize="16" Padding="24,12"/>
+                            <Button x:Name="BtnStateSecond" Theme="{StaticResource OutlineButton}" FontSize="16" Padding="24,12"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel x:Name="MoreBox" IsVisible="False" Margin="0,20,0,0" Spacing="8" HorizontalAlignment="Center">
+                    <TextBlock x:Name="TxtMoreProblem" IsVisible="False" FontSize="15" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextLightBrush}"/>
+                    <Button x:Name="BtnMore" Theme="{StaticResource OutlineButton}" HorizontalAlignment="Center" FontSize="16" Padding="28,12"/>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

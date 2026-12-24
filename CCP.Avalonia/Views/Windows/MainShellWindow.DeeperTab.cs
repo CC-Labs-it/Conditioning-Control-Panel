@@ -206,7 +206,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Warning(ex, "[Catalogue] Picker dialog threw"); }
         }
 
-        internal async System.Threading.Tasks.Task DownloadAndOpenCatalogueEntryAsync(CatalogueEntry entry)
+        internal async System.Threading.Tasks.Task<DownloadResult> DownloadAndOpenCatalogueEntryAsync(CatalogueEntry entry)
         {
             DownloadResult result;
             try { result = await App.CatalogueLookup.DownloadAndOpenAsync(entry, default); }
@@ -220,6 +220,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 case DownloadResult.Success:
                     n.Show(string.Format(Loc.Get("catalogue_lookup_toast_loaded_fmt"), entry.Title), Helpers.NotificationType.Info, TimeSpan.FromSeconds(6));
+                    break;
+                case DownloadResult.NetworkError { Gone: true }:
+                    n.Show(Loc.Get("catpage_failed_gone"), Helpers.NotificationType.Warning, TimeSpan.FromSeconds(8));
                     break;
                 case DownloadResult.NetworkError:
                     n.Show(Loc.Get("catalogue_lookup_toast_download_failed"), Helpers.NotificationType.Error, TimeSpan.FromSeconds(8));
@@ -236,6 +239,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         Loc.Get("catalogue_lookup_action_open_library"), () => ShowDeeperEditorLayout());
                     break;
             }
+            return result;
         }
 
         /// <summary>WPF's opener (MainWindow.xaml.cs:674): a downloaded enhancement auto-plays in

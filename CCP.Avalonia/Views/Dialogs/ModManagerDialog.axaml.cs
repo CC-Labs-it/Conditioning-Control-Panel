@@ -349,20 +349,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             }
         }
 
-        // The web catalogue is where shared mods "end up": community-made mods
+        /// <summary>The window closed for Library &gt; Catalogue: the shell opens the page on the mods.</summary>
+        internal bool WantsCatalogue { get; private set; }
+
+        // The catalogue is where shared mods "end up": community-made mods
         // listed with their creator-hosted MEGA download links. Download the
         // .ccpmod there, then drag it onto the main window (or use Install).
-        private static void BtnBrowseCatalogue_Click()
+        private void BtnBrowseCatalogue_Click()
         {
-            try
-            {
-                Platform.ExternalOpener.Open("https://app.cclabs.app/catalogue/mods");
-            }
-            catch (Exception ex)
-            {
-                // The button just does nothing when no handler is registered for an https URI.
-                Log.Warning(ex, "[ModManager] Could not open the web catalogue");
-            }
+            WantsCatalogue = true;
+            Close();
         }
 
         private void RefreshModList()

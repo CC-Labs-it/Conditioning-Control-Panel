@@ -1536,7 +1536,7 @@
                     fx:HoverBubbleBar.Icon="Calendar"
                     fx:HoverBubbleBar.LabelKeys="section_scheduler+section_intensity_ramp"/>
             <Button x:Name="VelvetBtnCatalogue"
-                    ToolTip.Tip="Opens app.cclabs.app/catalogue in your browser"
+                    ToolTip.Tip="{loc:Str nav_help_catalogue}"
                     fx:HoverBubbleBar.Icon="Library"
                     fx:HoverBubbleBar.LabelKeys="btn_home_catalogue"/>
             <Button x:Name="VelvetBtnAppInfo"

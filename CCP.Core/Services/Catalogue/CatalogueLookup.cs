@@ -238,7 +238,7 @@ namespace ConditioningControlPanel.Services
                 {
                     Log.Warning("[CatalogueLookupService] Download failed status={Status} entry={Id}",
                         (int)response.StatusCode, entry.Id);
-                    return new DownloadResult.NetworkError();
+                    return new DownloadResult.NetworkError { Gone = response.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone };
                 }
                 body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             }
@@ -441,7 +441,11 @@ namespace ConditioningControlPanel.Services
     public abstract record DownloadResult
     {
         public sealed record Success(string LocalFilename) : DownloadResult;
-        public sealed record NetworkError : DownloadResult;
+        public sealed record NetworkError : DownloadResult
+        {
+            /// <summary>The website answered that the item was withdrawn, so another try cannot help.</summary>
+            public bool Gone { get; init; }
+        }
         public sealed record InvalidFile : DownloadResult;
         public sealed record SaveError : DownloadResult;
         public sealed record OpenError(string LocalFilename) : DownloadResult;

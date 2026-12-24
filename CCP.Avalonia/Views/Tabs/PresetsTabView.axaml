@@ -804,7 +804,7 @@
                                     x:Name="SessionDropZone"
                                     Theme="{StaticResource SdCatalogueChip}"
                                     Focusable="True" IsTabStop="True"
-                                    ToolTip.Tip="{loc:Str tooltip_open_catalogue}">
+                                    ToolTip.Tip="{loc:Str label_catalogue_card_sub}">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <fx:IconGlyph x:Name="DropZoneIcon"
                                                Kind="Globe" Size="14" VerticalAlignment="Center"

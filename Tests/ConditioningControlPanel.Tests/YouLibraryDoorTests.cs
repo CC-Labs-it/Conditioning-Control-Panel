@@ -93,7 +93,8 @@ public class YouLibraryDoorTests
         var key = labelKey.Substring("yl7_nav_".Length);
         var tab = ConditioningControlPanel.Services.UI.NavSections.Find("library")!.Tabs.SingleOrDefault(t => t.Key == key);
         Assert.True(tab != null, key + " is not a Library tab in NavSections");
-        Assert.Equal(ConditioningControlPanel.Services.UI.NavTabKind.Launcher, tab!.Kind);
+        // The Catalogue is a page tab since 2026-12-24 (the Avalonia app has the page; here its key opens the website).
+        Assert.Equal(key == "catalogue" ? ConditioningControlPanel.Services.UI.NavTabKind.Tab : ConditioningControlPanel.Services.UI.NavTabKind.Launcher, tab!.Kind);
         Assert.Equal(labelKey, tab.LabelKey);
         Assert.True(Language("en.json").ContainsKey(tipKey), tipKey + " is gone from en.json");
 
@@ -115,13 +116,16 @@ public class YouLibraryDoorTests
     public void TheLibraryLaunchersClaimNoTabKey()
     {
         // A rail row that claims a key the app has no view for leaves the active indicator
-        // pointing at nothing. These four open a dialog, a website, a dialog and a window.
-        // Nav rework (2026-10-06): NavSections is the map; the four are Launcher tabs, which
+        // pointing at nothing. These three open a dialog, a dialog and a window.
+        // Nav rework (2026-10-06): NavSections is the map; the three are Launcher tabs, which
         // the strip opens through OpenLibraryLauncher and ShowTab never sees.
         var lib = ConditioningControlPanel.Services.UI.NavSections.Find("library")!;
         Assert.Equal("assets", lib.DefaultTab);
-        foreach (var key in new[] { "mods", "catalogue", "phrases", "medialog" })
+        foreach (var key in new[] { "mods", "phrases", "medialog" })
             Assert.Equal(ConditioningControlPanel.Services.UI.NavTabKind.Launcher, lib.Tabs.Single(t => t.Key == key).Kind);
+        // The Catalogue has a page in the Avalonia app; ShowTab here leaves for the website before the page tables are read.
+        var nav = ReadSource("MainWindow", "MainWindow.TabNavigation.cs");
+        Assert.Matches(@"if \(tab == ""catalogue""\)\s*\{\s*OpenLibraryLauncher\(""catalogue""\);\s*return;", nav);
     }
 
     [Fact]

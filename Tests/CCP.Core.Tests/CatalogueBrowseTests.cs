@@ -81,7 +81,7 @@ public sealed class CatalogueBrowseTests : IDisposable
         var page = Parse(List("""
             {"id":"a","title":"Deep\nRest","description":"Two lines\r\nof text","creator_name":"Rowan","remixer_name":"Ash","tags":["calm","slow",null,3],
              "difficulty":"Hard","duration_minutes":45,"count":12,"approved_at":"2026-12-01T10:00:00Z","thumb_url":"https://pictures.example/a.jpg",
-             "download_url":"https://app.cclabs.app/api/catalogue/sessions/a/download","external":false,"brand_new_field":{"x":1}}
+             "download_url":"https://app.cclabs.app/api/catalogue/sessions/a/download","license":"CC BY 4.0","external":false,"brand_new_field":{"x":1}}
             """, "\"matched\":57,\"total\":60,\"top_tags\":[{\"tag\":\"calm\",\"count\":3},{\"count\":1},\"odd\",{\"tag\":\"Calm\"}]"), CatalogueKind.Sessions);
         Assert.Equal((57, 60, 24, true), (page.Matched, page.Total, page.PageSize, page.HasMore));
         Assert.Equal(new[] { "calm" }, page.TopTags);
@@ -90,6 +90,8 @@ public sealed class CatalogueBrowseTests : IDisposable
         Assert.Equal(new[] { "calm", "slow", "3" }, item.Tags);
         Assert.Equal("https://pictures.example/a.jpg", item.ThumbUrl);
         Assert.False(item.External);
+        Assert.Equal(("CC BY 4.0", "CC BY 4.0"), (item.License, item.ToEntry().License));
+        Assert.Null(Parse(List("""{"id":"b","download_url":"https://app.cclabs.app/b","license":null}""")).Items.Single().License);
     }
 
     [Fact]
@@ -131,6 +133,21 @@ public sealed class CatalogueBrowseTests : IDisposable
     }
 
     [Theory]
+    [InlineData("http://127.0.0.1:8799", "http://localhost:8799/a", true)]
+    [InlineData("http://localhost:8799", "http://127.0.0.1:8799/a", true)]
+    [InlineData("http://127.0.0.1:8799", "http://localhost:9000/a", false)]
+    [InlineData("http://127.0.0.1:8799", "https://localhost:8799/a", false)]
+    [InlineData("http://127.0.0.1:8799", "https://app.cclabs.app/a", false)]
+    [InlineData(Home, "https://localhost/a", false)]
+    [InlineData(Home, "https://127.0.0.1/a", false)]
+    public void Loopback_names_are_one_host_only_under_a_loopback_base(string home, string address, bool same) =>
+        Assert.Equal(same, new CatalogueBrowse("9.9.9", new Fake(), home).SameHost(address));
+
+    [Fact]
+    public void A_page_past_the_end_has_no_more() =>
+        Assert.False(Parse(List(rest: "\"matched\":57,\"total\":57,\"top_tags\":[]")).HasMore);
+
+    [Theory]
     [InlineData("https://pictures.example/a.jpg", Home, true)]
     [InlineData("http://pictures.example/a.jpg", Home, false)]
     [InlineData("data:image/png;base64,AAAA", Home, false)]
@@ -147,7 +164,7 @@ public sealed class CatalogueBrowseTests : IDisposable
     [InlineData(302, "", typeof(BrowseResult.ServerFault))]
     [InlineData(400, "{\"error\":\"invalid_kind\"}", typeof(BrowseResult.ServerFault))]
     [InlineData(404, "<html>", typeof(BrowseResult.NotThereYet))]
-    [InlineData(429, "", typeof(BrowseResult.ServerFault))]
+    [InlineData(429, "{\"error\":\"rate_limited\"}", typeof(BrowseResult.Busy))]
     [InlineData(500, "{\"error\":\"server_error\"}", typeof(BrowseResult.ServerFault))]
     public async Task Each_answer_has_its_own_state(int status, string body, Type expected) =>
         Assert.IsType(expected, await new CatalogueBrowse("9.9.9", new Fake().Says((HttpStatusCode)status, body)).BrowseAsync(new(CatalogueKind.Presets)));
@@ -247,7 +264,8 @@ public sealed class CatalogueBrowseTests : IDisposable
         foreach (var item in new[] { Item(CatalogueKind.Mods), Item(CatalogueKind.Enhancements), Item() with { External = true } })
             Assert.Equal(CatalogueFetch.Refused, (await list.DownloadAsync(item, _folder)).Outcome);
         Assert.Empty(web.Seen);
-        Assert.Equal(CatalogueFetch.Failed, (await new CatalogueBrowse("9.9.9", new Fake().Says(HttpStatusCode.NotFound)).DownloadAsync(Item(), _folder)).Outcome);
+        foreach (var (status, outcome) in new[] { (HttpStatusCode.NotFound, CatalogueFetch.Gone), (HttpStatusCode.Gone, CatalogueFetch.Gone), (HttpStatusCode.InternalServerError, CatalogueFetch.Failed), (HttpStatusCode.TooManyRequests, CatalogueFetch.Failed) })
+            Assert.Equal(outcome, (await new CatalogueBrowse("9.9.9", new Fake().Says(status)).DownloadAsync(Item(), _folder)).Outcome);
         web.Answer = (_, _) => throw new HttpRequestException();
         Assert.Equal(CatalogueFetch.Offline, (await list.DownloadAsync(Item(), _folder)).Outcome);
     }

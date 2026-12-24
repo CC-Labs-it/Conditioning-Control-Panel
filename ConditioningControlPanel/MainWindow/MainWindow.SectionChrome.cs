@@ -313,7 +313,7 @@ namespace ConditioningControlPanel
         /// Ctrl+K row (zone pills without a row, hidden pills).</summary>
         internal static string? PinIdForPill(NavTab tab)
         {
-            var id = tab.Kind == NavTabKind.Launcher ? "launch." + tab.Key
+            var id = tab.Kind == NavTabKind.Launcher || tab.Key == "catalogue" ? "launch." + tab.Key
                    : tab.Key == "justdrop" ? "door.justdrop"
                    : "tab." + tab.Key;
             return FavoritesRailRule.IsDestination(id) && SettingsPaletteIndex.ById(id) != null ? id : null;

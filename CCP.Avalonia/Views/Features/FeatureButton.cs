@@ -167,7 +167,7 @@ internal sealed class FeatureScene : Control
 /// <summary>The face shared by the big button and the plain title: scene, sign, name and, for a switch, On or Off.</summary>
 internal sealed class FeatureFace : Panel
 {
-    internal const double FaceHeight = 132, Round = 20;
+    internal const double FaceHeight = 132, ChoiceHeight = 104, Round = 20;
     private static readonly IBrush Quiet = new ImmutableSolidColorBrush(Color.Parse("#A29BBE"));
     private static TextBlock Letters() => new() { FontFamily = new FontFamily(AppFonts.Fredoka), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _title = Letters();
@@ -182,12 +182,12 @@ internal sealed class FeatureFace : Panel
     internal FeatureScene Scene { get; }
     internal TextBlock Title => _title;
 
-    internal FeatureFace(string key, bool switches)
+    internal FeatureFace(string key, bool switches, double height = FaceHeight)
     {
         var look = FeatureScenes.For(key);
         var hue = Color.Parse(look.Hue);
         _hue = new ImmutableSolidColorBrush(hue);
-        Height = FaceHeight;
+        Height = height;
         Children.Add(Scene = new FeatureScene(key, Round));
         Children.Add(_sign = new FeatureSign(look.Sign));
         _shade.Foreground = new ImmutableSolidColorBrush(Color.Parse("#B0100C22"));
@@ -248,7 +248,7 @@ internal sealed class FeatureFace : Panel
         _shade.FontSize = _title.FontSize;
         _shade.Measure(new Size(room, double.PositiveInfinity));
         _state?.Measure(new Size(room, double.PositiveInfinity));
-        return new Size(width, FaceHeight);
+        return new Size(width, Height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -296,9 +296,22 @@ public sealed class FeatureButton : CheckBox
     private readonly TranslateTransform _down = new();
     private FeatureFace? _face;
     private Border? _lip, _focus;
+    private bool _choice;
 
     /// <summary>The rack key of the feature, set once in the page.</summary>
     public string Feature { get => GetValue(FeatureProperty); set => SetValue(FeatureProperty, value); }
+    /// <summary>One of several instead of a switch: lower, without On or Off, and a click picks it but never unpicks it.
+    /// The page clears the others. Set once in the page.</summary>
+    public bool Choice
+    {
+        get => _choice;
+        set
+        {
+            _choice = value;
+            Height = (value ? FeatureFace.ChoiceHeight : FeatureFace.FaceHeight) + Lip;
+            AutomationProperties.SetControlTypeOverride(this, value ? global::Avalonia.Automation.Peers.AutomationControlType.RadioButton : null);
+        }
+    }
     internal FeatureScene? Scene => _face?.Scene;
     protected override Type StyleKeyOverride => typeof(FeatureButton);
 
@@ -314,11 +327,17 @@ public sealed class FeatureButton : CheckBox
 
     private Control Build()
     {
-        _face = new FeatureFace(Feature, switches: true) { VerticalAlignment = VerticalAlignment.Top, RenderTransform = _down };
+        _face = new FeatureFace(Feature, !_choice, Height - Lip) { VerticalAlignment = VerticalAlignment.Top, RenderTransform = _down };
         _lip = new Border { CornerRadius = new CornerRadius(FeatureFace.Round), Margin = new Thickness(0, Lip, 0, 0) };
         _focus = new Border { CornerRadius = new CornerRadius(FeatureFace.Round + 1), BorderBrush = Brushes.White, BorderThickness = new Thickness(2.5), IsHitTestVisible = false, IsVisible = false };
         Paint();
         return new Panel { Background = Brushes.Transparent, Children = { _lip, _face, _focus } };
+    }
+
+    protected override void Toggle()
+    {
+        if (_choice) SetCurrentValue(IsCheckedProperty, true);
+        else base.Toggle();
     }
 
     protected override void OnClick()

@@ -31,6 +31,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 ["FriendsTab"] = (() => new Tabs.FriendsTabView(), default),
                 ["LeashTab"] = (() => new Tabs.LeashTabView(), default),
                 ["AssetsTab"] = (() => new Tabs.AssetsTabView(), TabDefaultMargin),
+                ["CatalogueTab"] = (() => new Tabs.CatalogueTabView(), TabDefaultMargin),
                 ["EnhancementsTab"] = (() => new Tabs.EnhancementsTabView(), TabDefaultMargin),
                 ["DeeperTab"] = (() => new Tabs.DeeperTabView(), TabDefaultMargin),
                 ["AwarenessTab"] = (() => new Tabs.AwarenessTabView(), TabDefaultMargin),

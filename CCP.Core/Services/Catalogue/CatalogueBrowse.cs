@@ -34,6 +34,8 @@ namespace ConditioningControlPanel.Services
         public int? Minutes { get; init; }
         public int Count { get; init; }
         public string? ModVersion { get; init; }
+        /// <summary>Only enhancements carry one.</summary>
+        public string? License { get; init; }
         public string? ThumbUrl { get; init; }
         public string? VideoUrl { get; init; }
         public bool External { get; init; }
@@ -41,14 +43,15 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>The same thing as the "for this video" lookup hands out, so both go through one download.</summary>
         public CatalogueEntry ToEntry() => new(Id, Title, Description ?? "", Creator, Remixer, Tags.ToList(),
-            License: null, Count, VideoUrl ?? "", ThumbUrl, DownloadUrl) { Vr = Vr };
+            License, Count, VideoUrl ?? "", ThumbUrl, DownloadUrl) { Vr = Vr };
     }
 
     /// <summary>One page of the list.</summary>
     public sealed record CatalogueListPage(CatalogueKind Kind, int Page, int PageSize, int Matched, int Total,
         IReadOnlyList<string> TopTags, IReadOnlyList<CatalogueItem> Items)
     {
-        public bool HasMore => Page * PageSize < Matched;
+        /// <summary>A page past the end answers with no items, whatever it says it matched.</summary>
+        public bool HasMore => Items.Count > 0 && (long)Page * PageSize < Matched;
     }
 
     /// <summary>What a page of the catalogue came back as.</summary>
@@ -61,12 +64,14 @@ namespace ConditioningControlPanel.Services
         public sealed record TestProfile : BrowseResult;
         /// <summary>404: the website does not have the list yet.</summary>
         public sealed record NotThereYet : BrowseResult;
+        /// <summary>429: too many questions in a short time. Nothing is wrong; ask again a little later.</summary>
+        public sealed record Busy : BrowseResult;
         /// <summary>The website answered with a fault, or with something that is not the list.</summary>
         public sealed record ServerFault : BrowseResult;
     }
 
     /// <summary>What a preset or session download came back as.</summary>
-    public enum CatalogueFetch { Saved, Refused, Offline, Failed }
+    public enum CatalogueFetch { Saved, Refused, Offline, Failed, Gone }
 
     /// <summary>
     /// The public list behind Library &gt; Catalogue: GET {base}/api/catalogue/browse. No sign-in is needed and none is
@@ -164,6 +169,7 @@ namespace ConditioningControlPanel.Services
             {
                 using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, wait.Token).ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.NotFound) return new BrowseResult.NotThereYet();
+                if (response.StatusCode == HttpStatusCode.TooManyRequests) return new BrowseResult.Busy();
                 if (!response.IsSuccessStatusCode)
                 {
                     Log.Warning("[Catalogue] List {Kind} answered {Status}", query.Kind, (int)response.StatusCode);
@@ -214,6 +220,7 @@ namespace ConditioningControlPanel.Services
                     Minutes = Number(raw["duration_minutes"]) is > 0 and var minutes ? minutes : null,
                     Count = Math.Max(0, Number(raw["count"]) ?? 0),
                     ModVersion = Text(raw["mod_version"], 40),
+                    License = Text(raw["license"], 40),
                     VideoUrl = Text(raw["video_url"], 500),
                     External = query.Kind == CatalogueKind.Mods || raw["external"] is JValue { Type: JTokenType.Boolean, Value: true },
                     ThumbUrl = PictureAllowed(thumb) ? thumb : null,
@@ -227,14 +234,16 @@ namespace ConditioningControlPanel.Services
                 matched, Math.Max(matched, Number(root["total"]) ?? 0), tags, items);
         }
 
-        /// <summary>Same scheme, host and port as the catalogue, and no name or password in the address.</summary>
+        /// <summary>Same scheme, host and port as the catalogue, and no name or password in the address. Under a loopback
+        /// base every loopback name is the same host: a development copy at 127.0.0.1 writes localhost in its addresses.</summary>
         internal bool SameHost(string? url) =>
             _base != null && Uri.TryCreate(url, UriKind.Absolute, out var u) && Uri.TryCreate(_base, UriKind.Absolute, out var home)
             && u.UserInfo.Length == 0 && u.Port == home.Port
             && string.Equals(u.Scheme, home.Scheme, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(u.IdnHost, home.IdnHost, StringComparison.OrdinalIgnoreCase);
+            && (string.Equals(u.IdnHost, home.IdnHost, StringComparison.OrdinalIgnoreCase) || (u.IsLoopback && home.IsLoopback));
 
-        /// <summary>https pictures from anywhere public. A stand-in on this PC only shows its own.</summary>
+        /// <summary>https pictures from anywhere public (the website keeps them on its storage host). A stand-in on this PC
+        /// only shows its own.</summary>
         internal bool PictureAllowed(string? url) => SameHost(url)
             || (_base != null && _base.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
                 && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && u.UserInfo.Length == 0);
@@ -275,7 +284,7 @@ namespace ConditioningControlPanel.Services
                 if (!response.IsSuccessStatusCode)
                 {
                     Log.Warning("[Catalogue] Download {Id} answered {Status}", item.Id, (int)response.StatusCode);
-                    return (CatalogueFetch.Failed, null);
+                    return (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone ? CatalogueFetch.Gone : CatalogueFetch.Failed, null);
                 }
                 if (await ReadAsync(response, FileMaxBytes, wait.Token).ConfigureAwait(false) is not { Length: > 0 } bytes) return (CatalogueFetch.Failed, null);
                 Directory.CreateDirectory(folder);

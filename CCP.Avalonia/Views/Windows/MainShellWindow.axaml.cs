@@ -283,6 +283,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 await dialog.ShowDialogSafe(this);
                 // Install/uninstall of a non-active mod still changes the combo's rows.
                 if (dialog.ModWasChanged) ApplyActiveModChange(); else InitializeModSelector();
+                if (dialog.WantsCatalogue) OpenCataloguePage(CatalogueKind.Mods);
             }
             catch (Exception ex) { Serilog.Log.Warning(ex, "[ModManager] failed to open"); }
         }

@@ -483,6 +483,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         internal Features.FeaturePopupWindow? AppInfoPopup { get; private set; }
         private void VelvetBtnSchedulerRamp_Click(object? sender, RoutedEventArgs e) => Shell?.OpenStudioModule("scheduler");
-        private void VelvetBtnCatalogue_Click(object? sender, RoutedEventArgs e) => Shell?.BtnCatalogue_Click(sender, e);
+        private void VelvetBtnCatalogue_Click(object? sender, RoutedEventArgs e) => Shell?.OpenCataloguePage();
     }
 }

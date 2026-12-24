@@ -61,6 +61,8 @@ namespace ConditioningControlPanel.Services
             {
                 if (!string.Equals(e.TabKey, key, StringComparison.Ordinal)) continue;
                 if (e.Id.StartsWith("tab.", StringComparison.Ordinal)) return e.Id;
+                // The Catalogue's row was a launcher before it had a page, and keeps that id for the pins people have.
+                if (string.Equals(e.LauncherKey, key, StringComparison.Ordinal)) return e.Id;
                 if (door == null && e.Id.StartsWith("door.", StringComparison.Ordinal)) door = e;
             }
             return door?.Id;
