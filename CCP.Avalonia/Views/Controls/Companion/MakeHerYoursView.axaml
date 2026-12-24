@@ -116,13 +116,47 @@
                 </Border>
             </DataTemplate>
 
+            <!-- One personality as a card (24 Dec 2026): name and what it is like; the picked one is lit and ticked. -->
+            <ControlTheme x:Key="PresetCard" TargetType="ToggleButton">
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Width" Value="252"/>
+                <Setter Property="MinHeight" Value="112"/>
+                <Setter Property="Margin" Value="0,0,12,12"/>
+                <Setter Property="VerticalAlignment" Value="Stretch"/>
+                <Setter Property="Template">
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" Background="{DynamicResource DarkerBgBrush}" BorderBrush="{DynamicResource GlassBorderBrush}"
+                                BorderThickness="3" CornerRadius="14" Padding="16,12">
+                            <Grid>
+                                <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                                  HorizontalAlignment="Stretch" VerticalAlignment="Top"/>
+                                <Border x:Name="Tick" IsVisible="False" Width="26" Height="26" CornerRadius="13" Background="{DynamicResource PinkBrush}"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top">
+                                    <fx:IconGlyph Kind="Checkmark" Size="15" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter>
+                <Style Selector="^:pointerover /template/ Border#Bd"><Setter Property="BorderBrush" Value="{DynamicResource SectionOutlineBrush}"/></Style>
+                <Style Selector="^:focus-visible /template/ Border#Bd"><Setter Property="BorderBrush" Value="{DynamicResource TextLightBrush}"/></Style>
+                <Style Selector="^:checked /template/ Border#Bd">
+                    <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+                    <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+                </Style>
+                <Style Selector="^:checked /template/ Border#Tick"><Setter Property="IsVisible" Value="True"/></Style>
+            </ControlTheme>
             <DataTemplate x:Key="CmpPresetChipTemplate" x:DataType="local:PresetChip">
-                <ToggleButton Content="{Binding Label}" Theme="{StaticResource CmpToggleChipStyle}"
+                <ToggleButton Theme="{StaticResource PresetCard}" AutomationProperties.Name="{Binding Label}"
                               ToolTip.IsEnabled="{Binding HasDescription}"
                               IsChecked="{Binding IsSelected, Mode=TwoWay}">
                     <ToolTip.Tip>
                         <TextBlock Text="{Binding Description}" TextWrapping="Wrap" MaxWidth="360"/>
                     </ToolTip.Tip>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Label}" Theme="{StaticResource PageHeading}" FontSize="19" Foreground="{DynamicResource TextLightBrush}" Margin="0,0,30,4"/>
+                        <TextBlock Text="{Binding Description}" FontSize="14" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
                 </ToggleButton>
             </DataTemplate>
         </ResourceDictionary>
@@ -261,7 +295,7 @@
 
             <!-- ========== preset chips (finally discoverable outside the right-click menu) ========== -->
             <ItemsControl ItemsSource="{Binding Presets}" ItemTemplate="{StaticResource CmpPresetChipTemplate}"
-                          Margin="0,0,0,12">
+                          Margin="0,14,0,4">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
