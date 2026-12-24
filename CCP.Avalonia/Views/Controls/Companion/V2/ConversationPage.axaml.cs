@@ -35,7 +35,7 @@ public partial class ConversationPage : UserControl
         });
         Vm = new ConversationPageVm(() => Room?.HeroZone.ViewModel, () => Room?.EngineZone.DataContext as EngineRoomVm);
         Vm.Turns.CollectionChanged += TurnsChanged;
-        SizeChanged += (_, e) => Fit(e.NewSize.Width);
+        SizeChanged += (_, e) => Fit(e.NewSize.Width, e.NewSize.Height);
         // The one ink that reads on the mod's accent: near black on a light accent, white on a deep one.
         this.GetResourceObservable("PinkBrush").Subscribe(new global::Avalonia.Reactive.AnonymousObserver<object?>(brush =>
         {
@@ -52,10 +52,13 @@ public partial class ConversationPage : UserControl
         };
     }
     /// <summary>A narrow page narrows the companion's half, and the starters stand under each other when three do not fit.</summary>
-    private void Fit(double width)
+    private void Fit(double width, double height)
     {
-        double side = width >= 900 ? 340 : width >= 760 ? 280 : 240;
+        double side = width >= 1000 ? 380 : width >= 900 ? 340 : width >= 760 ? 280 : 240;
         Halves.ColumnDefinitions[0].Width = new GridLength(side);
+        // What the switches and the seven doors leave free goes to the portrait.
+        Portrait.Height = Math.Clamp(height - 520, 112, 228);
+        DoorsTitle.IsVisible = height >= 640;
         bool row = width - side < 560;
         Starters.Columns = row ? 1 : 3;
         Switches.Columns = side < 340 ? 1 : 3;

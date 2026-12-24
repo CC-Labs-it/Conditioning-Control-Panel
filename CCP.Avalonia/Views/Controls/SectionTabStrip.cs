@@ -359,9 +359,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             }
             // Hidden, not collapsed: the tray keeps the row's height, so Settings (no pills) has
             // the same header height as every other section.
-            _trayHost.Opacity = _pills.Count > 0 ? 1 : 0;
-            _trayHost.IsHitTestVisible = _pills.Count > 0;
-            _trayFloor.IsVisible = _trayWellTop.IsVisible = _trayWellLeft.IsVisible = _trayWellFoot.IsVisible = _pills.Count > 0;
+            // A lone chip is only the way back: its own page needs none.
+            bool tray = _pills.Count > 1 || (_pills.Count == 1 && !string.Equals(_pills[0].Tab.Key, NavStripTable.ActivePill(tab), StringComparison.OrdinalIgnoreCase));
+            _trayHost.Opacity = tray ? 1 : 0;
+            _trayHost.IsHitTestVisible = _trayHost.IsEnabled = tray;
+            _trayFloor.IsVisible = _trayWellTop.IsVisible = _trayWellLeft.IsVisible = _trayWellFoot.IsVisible = tray;
 
             var sectionLabel = SafeLoc(NavSections.Find(section)?.LabelKey, section ?? string.Empty);
             var page = pageLabel ?? SafeLoc(NavStripTable.PageLabelKey(tab), string.Empty);
@@ -629,6 +631,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private void SetActive(string? key, bool animate)
         {
             _activePill = key;
+            bool drawn = key != null && Part(key) != null;
             foreach (var p in _pills)
             {
                 bool on = IsActive(p.Tab.Key);
@@ -643,7 +646,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 var pad = p.RestPadding;
                 p.Face.Padding = new Thickness(Math.Max(0, pad.Left - grow), pad.Top, Math.Max(0, pad.Right - grow), pad.Bottom);
                 // One Tab stop for the strip (ARIA tabs): the active pill, else the first. WPF :991.
-                p.Pill.IsTabStop = on || (key == null && p.Pill == _pills[0].Pill);
+                p.Pill.IsTabStop = on || (!drawn && p.Pill == _pills[0].Pill);
                 global::Avalonia.Automation.AutomationProperties.SetItemStatus(p.Pill, on ? "selected" : string.Empty);
                 DepthSettle(p, animate);
             }

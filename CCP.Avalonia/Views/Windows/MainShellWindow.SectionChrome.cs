@@ -468,7 +468,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>Pills with a real route on this head, including the existing Just Drop window.
         /// Unknown page keys remain hidden.</summary>
-        private static bool CanOpenNavTab(NavTab tab) => tab.Kind == NavTabKind.Launcher
+        private static bool CanOpenNavTab(NavTab tab) =>
+            // Owner, 2026-12-24: eight chips over the companion were too many. Its page has a door for each of
+            // them, so the strip keeps only Chat, the way back.
+            (tab.Key == "companion" || NavSections.SectionForTab(tab.Key) != NavSections.Companion) && HasRoute(tab);
+
+        private static bool HasRoute(NavTab tab) => tab.Kind == NavTabKind.Launcher
             ? tab.Key is "mods" or "phrases" or "medialog"
             : tab.Kind == NavTabKind.Window
                 ? NavSections.LauncherDoorFor(tab.Key) != null

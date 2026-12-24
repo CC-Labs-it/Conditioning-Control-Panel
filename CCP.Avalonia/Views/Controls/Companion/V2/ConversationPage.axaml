@@ -108,6 +108,14 @@
     <Style Selector="v2|SignButton:lit /template/ TextBlock#LineText"><Setter Property="Foreground" Value="{TemplateBinding Hue}"/></Style>
     <Style Selector="v2|SignButton:lit /template/ Border#Rim"><Setter Property="Opacity" Value="1"/><Setter Property="BorderThickness" Value="2.5"/></Style>
     <Style Selector="v2|SignButton:lit /template/ Border#Wash"><Setter Property="Opacity" Value="0.2"/></Style>
+    <!-- The left half is compact: its switches and all seven doors stand in one normal window without scrolling. -->
+    <Style Selector="v2|SignButton.switch /template/ StackPanel"><Setter Property="Margin" Value="5,7,5,6"/></Style>
+    <Style Selector="v2|SignButton.switch /template/ Panel#Coin"><Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/></Style>
+    <Style Selector="v2|SignButton.switch /template/ fx|IconGlyph"><Setter Property="Size" Value="20"/></Style>
+    <Style Selector="v2|SignButton.switch /template/ TextBlock#LabelText"><Setter Property="Margin" Value="0,3,0,0"/></Style>
+    <Style Selector="v2|SignButton.door /template/ Grid"><Setter Property="Margin" Value="7,4,10,4"/></Style>
+    <Style Selector="v2|SignButton.door /template/ Panel#Coin"><Setter Property="Width" Value="36"/><Setter Property="Height" Value="36"/></Style>
+    <Style Selector="v2|SignButton.door /template/ fx|IconGlyph"><Setter Property="Size" Value="21"/></Style>
     <Style Selector="v2|SignButton.starter /template/ TextBlock#LabelText"><Setter Property="FontSize" Value="17"/></Style>
     <Style Selector="v2|SignButton:pointerover /template/ Border#Rim"><Setter Property="Opacity" Value="1"/></Style>
     <Style Selector="v2|SignButton:pointerover /template/ Border#Wash"><Setter Property="Opacity" Value="0.14"/></Style>
@@ -120,34 +128,36 @@
     <Border Classes="panel" ClipToBounds="True" Margin="0,0,14,0">
       <ScrollViewer x:Name="SideScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="14">
-          <Grid Height="236">
-            <Ellipse Width="270" Height="236" Fill="{DynamicResource PinkBrush}" Opacity="0.5" IsHitTestVisible="False">
+          <Grid x:Name="Head" ColumnDefinitions="124,*" MinHeight="112">
+            <Ellipse Margin="-14,-6" Fill="{DynamicResource PinkBrush}" Opacity="0.5" IsHitTestVisible="False">
               <Ellipse.OpacityMask><RadialGradientBrush><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#59FFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/></RadialGradientBrush></Ellipse.OpacityMask>
             </Ellipse>
             <fx:AmbientFxCanvas x:Name="StageDust" IsHitTestVisible="False"/>
-            <Image x:Name="Portrait" Source="{Binding Hero.Portrait}" Height="228" Stretch="Uniform" IsHitTestVisible="False" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+            <Image x:Name="Portrait" Source="{Binding Hero.Portrait}" Height="112" Stretch="Uniform" IsHitTestVisible="False" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
+              <TextBlock Text="{Binding Name}" FontFamily="Fredoka, Segoe UI" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock Text="{Binding Flavor}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0"/>
+              <TextBlock Text="{Binding PerkCost}" IsVisible="{Binding HasPerkCost}" Foreground="{DynamicResource IconDangerBrush}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"/>
+              <Grid ColumnDefinitions="Auto,*" Margin="0,5,0,0">
+                <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" VerticalAlignment="Center" Margin="0,1,8,0"/>
+                <TextBlock x:Name="StatusText" Grid.Column="1" Text="{Binding Status}" Foreground="{Binding StatusColor}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+              </Grid>
+            </StackPanel>
           </Grid>
-          <TextBlock Text="{Binding Name}" FontFamily="Fredoka, Segoe UI" FontSize="28" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"/>
-          <TextBlock Text="{Binding Flavor}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="15" TextWrapping="Wrap" TextAlignment="Center" Margin="0,2,0,0"/>
-          <TextBlock Text="{Binding PerkCost}" IsVisible="{Binding HasPerkCost}" Foreground="{DynamicResource IconDangerBrush}" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" Margin="0,4,0,0"/>
-          <Grid ColumnDefinitions="Auto,Auto" HorizontalAlignment="Center" Margin="0,8,0,0">
-            <Ellipse Width="10" Height="10" Fill="{Binding StatusColor}" VerticalAlignment="Center" Margin="0,1,8,0"/>
-            <TextBlock x:Name="StatusText" Grid.Column="1" MaxWidth="260" Text="{Binding Status}" Foreground="{Binding StatusColor}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-          </Grid>
-          <UniformGrid x:Name="Switches" Columns="3" Margin="-4,14,-4,0">
+          <UniformGrid x:Name="Switches" Columns="3" Margin="-4,8,-4,6">
             <v2:SignButton x:Name="ShownSwitch" Classes="tall switch" Margin="4" Kind="Person" Hue="{DynamicResource PinkBrush}" Label="{loc:Str comp2_on_screen}" Line="{Binding ShownWord}" Lit="{Binding CompanionShown}" Command="{Binding Hero.ToggleShownCommand}" ToolTip.Tip="{Binding ShownTip}"/>
             <v2:SignButton x:Name="VoiceSwitch" Classes="tall switch" Margin="4" Kind="{Binding VoiceIcon}" Hue="{DynamicResource PinkBrush}" Label="{loc:Str comp2_voice}" Line="{Binding VoiceWord}" Lit="{Binding VoiceOn}" Command="{Binding Hero.ToggleMuteCommand}" ToolTip.Tip="{Binding VoiceLabel}"/>
             <v2:SignButton x:Name="PopOutSwitch" Classes="tall switch" Margin="4" Kind="Open" Hue="{DynamicResource PinkBrush}" Label="{loc:Str companion_v2_popout}" Line="{Binding PoppedWord}" Lit="{Binding PoppedOut}" Command="{Binding Hero.DetachCommand}" Click="PopOut_Click"/>
           </UniformGrid>
-          <TextBlock Text="{loc:Str comp2_doors}" FontFamily="Fredoka, Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PinkBrush}" Margin="2,20,0,8"/>
-          <StackPanel x:Name="Doors" Spacing="8">
-            <v2:SignButton x:Name="SettingsButton" Tag="who" Click="Sheet_Click" Kind="Emoji" Hue="#FF7FD0" Label="{loc:Str nav_tab_personality}" Line="{loc:Str comp2_door_personality}"/>
-            <v2:SignButton Tag="permissions" Click="Sheet_Click" Kind="Shield" Hue="#5FB4FF" Label="{loc:Str nav_tab_permissions}" Line="{loc:Str comp2_door_permissions}"/>
-            <v2:SignButton Tag="companionlinks" Click="Sheet_Click" Kind="Link" Hue="#5EE6A8" Label="{loc:Str nav_tab_companionlinks}" Line="{loc:Str comp2_door_links}"/>
-            <v2:SignButton Tag="companionai" Click="Sheet_Click" Kind="Bot" Hue="#DD8BFF" Label="{loc:Str label_ai_badge}" Line="{loc:Str comp2_door_ai}"/>
-            <v2:SignButton Tag="bambitakeover" Click="Sheet_Click" Brand="Spiral" Hue="#B794FF" Label="{loc:Str tab_takeover}" Line="{loc:Str comp2_door_takeover}" Locked="{Binding PremiumLocked}"/>
-            <v2:SignButton Tag="shelistening" Click="Sheet_Click" Kind="Mic" Hue="#FFC531" Label="{loc:Str tab_shelistening}" Line="{loc:Str comp2_door_listening}" Locked="{Binding PremiumLocked}"/>
-            <v2:SignButton Tag="awareness" Click="Sheet_Click" Kind="Lightbulb" Hue="#5FF2FF" Label="{loc:Str tab_awareness}" Line="{loc:Str comp2_door_awareness}" Locked="{Binding PremiumLocked}"/>
+          <TextBlock x:Name="DoorsTitle" Text="{loc:Str comp2_doors}" FontFamily="Fredoka, Segoe UI" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PinkBrush}" Margin="2,8,0,8"/>
+          <StackPanel x:Name="Doors" Spacing="5">
+            <v2:SignButton Classes="door" x:Name="SettingsButton" Tag="who" Click="Sheet_Click" Kind="Emoji" Hue="#FF7FD0" Label="{loc:Str nav_tab_personality}" Line="{loc:Str comp2_door_personality}"/>
+            <v2:SignButton Classes="door" Tag="permissions" Click="Sheet_Click" Kind="Shield" Hue="#5FB4FF" Label="{loc:Str nav_tab_permissions}" Line="{loc:Str comp2_door_permissions}"/>
+            <v2:SignButton Classes="door" Tag="companionlinks" Click="Sheet_Click" Kind="Link" Hue="#5EE6A8" Label="{loc:Str nav_tab_companionlinks}" Line="{loc:Str comp2_door_links}"/>
+            <v2:SignButton Classes="door" Tag="companionai" Click="Sheet_Click" Kind="Bot" Hue="#DD8BFF" Label="{loc:Str label_ai_badge}" Line="{loc:Str comp2_door_ai}"/>
+            <v2:SignButton Classes="door" Tag="bambitakeover" Click="Sheet_Click" Brand="Spiral" Hue="#B794FF" Label="{loc:Str tab_takeover}" Line="{loc:Str comp2_door_takeover}" Locked="{Binding PremiumLocked}"/>
+            <v2:SignButton Classes="door" Tag="shelistening" Click="Sheet_Click" Kind="Mic" Hue="#FFC531" Label="{loc:Str tab_shelistening}" Line="{loc:Str comp2_door_listening}" Locked="{Binding PremiumLocked}"/>
+            <v2:SignButton Classes="door" Tag="awareness" Click="Sheet_Click" Kind="Lightbulb" Hue="#5FF2FF" Label="{loc:Str tab_awareness}" Line="{loc:Str comp2_door_awareness}" Locked="{Binding PremiumLocked}"/>
           </StackPanel>
         </StackPanel>
       </ScrollViewer>

@@ -4,6 +4,7 @@
 // The window host is now available; window pills use the WPF ask-first card below.
 
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
@@ -84,9 +85,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private void RefreshHelp()
         {
             ToolTip.SetIsOpen(_helpButton, false);
-            var part = _activePill == null ? null : Part(_activePill);
-            var help = part == null ? string.Empty : HelpText(part.Tab);
-            _helpShown = part != null && _section != null && !string.IsNullOrEmpty(help);
+            // A page without a chip of its own (the companion's) keeps its help.
+            var page = _activePill == null ? null : Part(_activePill)?.Tab
+                ?? NavSections.AllTabs.FirstOrDefault(t => string.Equals(t.Key, _activePill, StringComparison.OrdinalIgnoreCase));
+            var help = page == null ? string.Empty : HelpText(page);
+            _helpShown = page != null && _section != null && !string.IsNullOrEmpty(help);
             bool hadFocus = _helpButton.IsFocused;
             _helpButton.Opacity = _helpShown ? 1 : 0;
             _helpButton.IsHitTestVisible = _helpButton.Focusable = _helpShown;
@@ -101,11 +104,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 _helpLine = string.Empty;
                 return;
             }
-            var label = part!.Label.Text ?? string.Empty;
-            ToolTip.SetTip(_helpButton, HelpCard(_section!, part.Tab, label, help));
+            var label = SafeLoc(page!.LabelKey, page.Key);
+            ToolTip.SetTip(_helpButton, HelpCard(_section!, page, label, help));
             global::Avalonia.Automation.AutomationProperties.SetName(_helpButton, "? " + label);
             global::Avalonia.Automation.AutomationProperties.SetHelpText(_helpButton, help);
-            _helpKey = part.Tab.Key;
+            _helpKey = page.Key;
             _helpLine = help;
         }
 
