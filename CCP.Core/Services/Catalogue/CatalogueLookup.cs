@@ -40,6 +40,9 @@ namespace ConditioningControlPanel.Services
         /// never reaches the real server).</summary>
         private readonly string? CclabsBaseUrl;
 
+        /// <summary>A shared enhancement is text. Anything past this is not one, and reads as a failed download.</summary>
+        internal const int MaxAnswerBytes = 32 * 1024 * 1024;
+
         // One client per process, as in WPF; a test handler gets its own.
         private static HttpClient? _shared;
         private readonly HttpClient _http;
@@ -73,6 +76,7 @@ namespace ConditioningControlPanel.Services
         private static HttpClient BuildHttpClient(HttpClient http, string appVersion)
         {
             http.Timeout = TimeSpan.FromSeconds(30);
+            http.MaxResponseContentBufferSize = MaxAnswerBytes;
             http.DefaultRequestHeaders.Add("X-Client-Version", appVersion);
             http.DefaultRequestHeaders.UserAgent.ParseAdd($"ConditioningControlPanel/{appVersion}");
             return http;
@@ -366,7 +370,7 @@ namespace ConditioningControlPanel.Services
         // Sanitize a creator-supplied title into a base filename (no extension).
         // Returns empty string if the result would be unsafe (reserved name,
         // empty after stripping, etc.) so the caller can fall back to UUID.
-        private static string SanitizeForFilename(string? input)
+        internal static string SanitizeForFilename(string? input)
         {
             if (string.IsNullOrWhiteSpace(input)) return string.Empty;
             var s = InvalidFsChars.Replace(input, "");
