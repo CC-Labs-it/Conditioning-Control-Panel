@@ -54,6 +54,14 @@ internal sealed class FeatureScene : Control
         }
     }
 
+    /// <summary>Where the words on the face end: the art starts behind them. 0 leaves the scene its whole width.</summary>
+    internal double Words
+    {
+        get => _words;
+        set { if (Math.Abs(_words - value) > .5) { _words = value; InvalidateVisual(); } }
+    }
+    private double _words;
+
     /// <summary>The click itself: everything rushes for a moment.</summary>
     internal void Kick()
     {
@@ -132,6 +140,12 @@ internal sealed class FeatureScene : Control
         if (on > 0) Wash(c, w, h, look.WashLeft, look.WashRight, on);
 
         float x = w * (_row ? look.RowLeft : look.ButtonLeft), t = (float)_clock.Now + 2;
+        float words = (float)_words;
+        if (words > 0)
+        {
+            x = Math.Max(x, words + 14);
+            c.SaveLayer();
+        }
         float kick = double.IsNaN(_clicked) ? -1 : (float)(_clock.Now - _clicked);
         void Draw(bool lit, float alpha)
         {
@@ -144,6 +158,13 @@ internal sealed class FeatureScene : Control
         }
         Draw(false, on < 1 ? 1 - on * on : 0);
         Draw(true, on);
+        if (words > 0)
+        {
+            using (var edge = SKShader.CreateLinearGradient(new SKPoint(words + 4, 0), new SKPoint(words + 26, 0), [SKColors.Transparent, SKColors.White], SKShaderTileMode.Clamp))
+            using (var keep = new SKPaint { Shader = edge, BlendMode = SKBlendMode.DstIn })
+                c.DrawRect(0, 0, w, h, keep);
+            c.Restore();
+        }
 
         // The name reads on calm ground whatever plays beside it.
         float left = _row ? .94f : .9f - .15f * on, mid = _row ? .62f : .72f - .2f * on, end = _row ? w : w * .66f;
@@ -273,6 +294,8 @@ internal sealed class FeatureFace : Panel
         _title.Arrange(new Rect(text, y, room, _title.DesiredSize.Height));
         _shade.Arrange(new Rect(text + 1, y + 2, room, _title.DesiredSize.Height));
         _state?.Arrange(new Rect(text + 1, y + _title.DesiredSize.Height + gap, room, state));
+        // A live line is longer than On or Off: the art keeps clear of it.
+        Scene.Words = _line.IsVisible ? text + 1 + Math.Min(room, Math.Max(_title.DesiredSize.Width, _state!.DesiredSize.Width)) : 0;
         return finalSize;
     }
 }
