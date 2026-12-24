@@ -45,7 +45,9 @@ public sealed class CompanionAsksToggleTests
             var page = shell.GetLogicalDescendants().OfType<PermissionsPage>().Single();
             Assert.True(page.IsEffectivelyVisible);
             var chk = page.FindControl<CheckBox>("ChkAsks")!;
-            var label = Assert.IsType<RowLabel>(chk.Content);
+            // Roomy since 24 Dec 2026: the name stands beside the switch, and the switch still says it to a screen reader.
+            var label = Assert.IsType<Grid>(chk.Parent).GetLogicalDescendants().OfType<RowLabel>().Single();
+            Assert.Equal(label.Text, global::Avalonia.Automation.AutomationProperties.GetName(chk));
             Assert.Equal(Loc.Get("companion_asks_toggle"), label.Text);
             Assert.Equal(ConditioningControlPanel.Emblems.EmblemKind.Bell, label.Emblem);
             Assert.Equal(Loc.Get("companion_asks_toggle_hint"), ToolTip.GetTip(chk));
