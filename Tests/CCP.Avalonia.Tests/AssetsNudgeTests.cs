@@ -115,8 +115,9 @@ public sealed class AssetsNudgeTests
             var cardBottom = card.Position.Y + card.Bounds.Height * scale;
             Assert.True(cardBottom <= tl.Y + 1 || cardTop >= br.Y - 1,
                 $"card {i} ({cardTop}..{cardBottom}) overlaps its target ({tl.Y}..{br.Y})");
-            // First two targets sit high on the page (arrow up, card below); Start sits at the foot.
-            Assert.Equal(i < 2 ? "ArrowUp" : "ArrowDown", arrow.Name);
+            // The arrow points at its target from whichever side the card found room on; Start sits at the foot.
+            Assert.Equal(cardTop >= br.Y - 1 ? "ArrowUp" : "ArrowDown", arrow.Name);
+            if (i == 2) Assert.Equal("ArrowDown", arrow.Name);
 
             SaveComposite(shell, card, $"AssetsNudge-{i + 1}-{AssetsNudgePlan.Steps[i].Id}.png");
             card.FindControl<Button>("BtnNext")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

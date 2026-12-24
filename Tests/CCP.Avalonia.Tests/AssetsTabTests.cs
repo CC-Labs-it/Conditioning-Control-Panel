@@ -778,7 +778,10 @@ public sealed class AssetsTabTests
         tab.OpenFolder(sub);
         await tab.ThumbnailLoads;
         var tile = await Thumbnail(shell, tab);
-        var at = tile.TranslatePoint(new Point(50, 30), shell)!.Value;
+        tile.BringIntoView();   // the pictures start below the window's foot on a small one
+        shell.UpdateLayout();
+        HeadlessFrame.Publish(shell);
+        var at = tile.TranslatePoint(new Point(tile.Bounds.Width / 2, tile.Bounds.Height / 2), shell)!.Value;
 
         // WPF ThumbnailItem_Click: the first click toggles, the second (ClickCount 2) previews. The
         // headless platform never counts a double click, so the second press carries its count.
