@@ -141,7 +141,10 @@ public class PreviewProfileWebcamCarryTests : IDisposable
 
         // The settings the webcam features gate on read back through the Core settings service the Avalonia head uses.
         var s = new SettingsService(Path.Combine(preview, "settings.json")).Current;
-        Assert.True(WebcamConsent.IsCurrent(s));
+        // The old answer arrives as it was given. It was given before CCP kept anything of the eyes, so it is asked again.
+        Assert.True(s.WebcamConsentGiven);
+        Assert.Equal("1.0", s.WebcamConsentVersion);
+        Assert.False(WebcamConsent.IsCurrent(s));
         Assert.True(s.WebcamCalibrated);
         Assert.Equal("SixteenPoint", s.WebcamCalibrationMode);
         Assert.True(s.BlinkRecalibrateShortcutEnabled);
