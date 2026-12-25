@@ -117,11 +117,12 @@ export function namesFor(deal = {}, { players = null, own = '' } = {}) {
  * Where a side's tag floats: on that side's half, off the board to its player's left, the two
  * a half turn apart, so from either seat the near tag sits clear of the squares on the left and
  * the far one across on the right. On a screen held upright there is no room out at the sides,
- * so the tags tuck in behind the ends.
+ * so the tags tuck in behind the ends, on the player's right: Emi's seat (cheerleader.js) is the
+ * left half of that edge, and a tag there stood right in front of her.
  */
 export function anchorFor(side, aspect = 16 / 9) {
   const narrow = Number(aspect) < 0.9;
-  const x = narrow ? -2.4 : -4.7;
+  const x = narrow ? 2.4 : -4.7;
   const z = narrow ? 5.65 : 1.5;
   const y = narrow ? 0.95 : TAG.floatY;
   const s = side === 'b' ? -1 : 1;

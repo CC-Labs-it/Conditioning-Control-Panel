@@ -124,6 +124,8 @@ const has = (beats, side, kind) => beats.some((b) => b.side === side && b.kind =
     const a = anchorFor('w', aspect), b = anchorFor('b', aspect);
     expect(a.x === -b.x && a.z === -b.z && a.y === b.y, 'the anchors are a half turn apart at aspect ' + aspect.toFixed(2));
     expect(Math.max(Math.abs(a.x), Math.abs(a.z)) > 4.5 && a.y - TAG.height / 2 > 0.2, 'the tags float off the squares, over the plinth at aspect ' + aspect.toFixed(2));
+    // Emi sits at x -2.2, z 4.45 (cheerleader.js buildSeat), in front of the player.
+    expect(Math.hypot(a.x + 2.2, a.z - 4.45) > 3, 'the near tag stands clear of Emi at aspect ' + aspect.toFixed(2));
     expect(a.z > 0 && b.z < 0, 'white at the white end, black at the black end');
   }
 }
