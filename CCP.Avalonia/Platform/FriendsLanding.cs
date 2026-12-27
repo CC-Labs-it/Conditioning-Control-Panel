@@ -236,7 +236,8 @@ internal static partial class FriendsLanding
     private static bool NoticesOn => CoreSettings.Current.FriendNotificationsEnabled;
 
     /// <summary>An Inbox row opened later: the card again while it is still answerable (WPF Reopen :465).
-    /// An invite opened by hand comes up whatever the bell says; pokes and watches follow the bell (WPF :482-490).</summary>
+    /// An invite or a watch opened by hand comes up whatever the bell says: with the bell off a watch's row used to
+    /// file itself again and never open (ccp-bugs #2007). A poke follows the bell.</summary>
     private static void Reopen(InboxItem item)
     {
         if (item.IsExpired(KnockCard.Clock()))
@@ -251,7 +252,12 @@ internal static partial class FriendsLanding
             if (Anchor() is { } anchor) ShowCard(anchor, item);
             else TheSink.Inbox(item);   // WPF :478 Knock -> no anchor -> the row again
         }
-        else if (item.Kind == SendKind.Watch) TheSink.Knock(item, inGame: false);   // WPF Reopen :482-490: its corner notice again
+        else if (item.Kind == SendKind.Watch)
+        {
+            // The player asked for it, so the bell (which silences arrivals) has no say; no arrival cue either.
+            if (!NoticesOn && Anchor() is { } anchor) ShowWatchNotice(anchor, item);
+            else TheSink.Knock(item, inGame: false);   // WPF Reopen :482-490: its corner notice again
+        }
     }
 
     /// <summary>How a card ended (WPF OnKnockDone :487).</summary>

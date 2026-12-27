@@ -195,10 +195,21 @@ public sealed class KnockCardTests
             svc.Deliver(other);
             Assert.Null(FriendNotices.Current);
             row = Assert.Single(StartupLadder.Inbox.Items, i => i.Key == "friends:" + other.Id);
+            // ccp-bugs #2007: the bell silences arrivals, not a watch the player opens from the Inbox.
+            StartupLadder.Inbox.Open(row);
+            notice = Assert.IsType<FriendNotices>(FriendNotices.Current);
+            Press(global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(notice)
+                .OfType<Button>().Single(b => Equals(b.Tag, "friend-notice-action")));
+            Assert.Equal("https://hypnotube.com/video/video-222.html", urls[^1]);
+            Assert.False(StartupLadder.Inbox.Contains("friends:" + other.Id));
+
+            var late = WatchItem("00000000000000d3", new WatchRef(WatchKind.Ht, "333", null));
+            svc.Deliver(late);
+            row = Assert.Single(StartupLadder.Inbox.Items, i => i.Key == "friends:" + late.Id);
             step(T0.AddDays(1));
             StartupLadder.Inbox.Open(row);
             Assert.Contains(says, x => x.Item1 == ConditioningControlPanel.Localization.Loc.Get("friends_land_too_late") && x.Item2 == ";_;");
-            Assert.Single(urls);
+            Assert.Equal(2, urls.Count);
         }
         finally { FriendsLanding.OpenWatchUrl = oldUrl; FriendsLanding.EmiSays = oldSays; }
     });
