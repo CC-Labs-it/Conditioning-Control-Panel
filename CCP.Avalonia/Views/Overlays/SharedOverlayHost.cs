@@ -32,16 +32,23 @@ internal static class SharedOverlayHost
         // WPF OverlayService:3050-3120, 3282: keep the mandatory video anchor above ambient effects unless a Deeper band is live.
         if (CoreEngine.Video?.IsPlaying == true && !DeeperOverlayBandActive) return;
         var raiseOne = raise ?? (w => X11Overlay.Raise(w));
+        var drags = new List<Window>();
         foreach (var w in (windows ?? DefaultEffectWindows)()
             .Where(w => w.IsVisible && (w is not SharedOverlayStageWindow || w.Topmost) // WPF ChaosBubbleHostOverlay.cs:127-146
                 && Array.IndexOf(ReassertedEffects, w.GetType()) >= 0)
             .OrderBy(w => Array.IndexOf(ReassertedEffects, w.GetType()))
             .ToArray())
         {
-            if (w is FlashOverlayWindow flash && FlashOverlay.DesktopDrags.Contains(flash) && FlashOverlay.AnchorAboveFlashes) continue;
+            if (w is FlashOverlayWindow flash && FlashOverlay.DesktopDrags.Contains(flash))
+            {
+                if (!FlashOverlay.AnchorAboveFlashes) drags.Add(flash);
+                continue;
+            }
             try { raiseOne(w); }
             catch (Exception ex) { Serilog.Log.Debug(ex, "Effect raise failed"); }
         }
+        try { FlashOverlay.SeatDrags(drags, raiseOne); }
+        catch (Exception ex) { Serilog.Log.Debug(ex, "Effect raise failed"); }
     }
     // No compositor -> no per-pixel transparency: the stage would paint an opaque full-screen block for the
     // whole run. Refuse like PinkFilterOverlay/CornerGifOverlay; the caller falls back to classic cards.

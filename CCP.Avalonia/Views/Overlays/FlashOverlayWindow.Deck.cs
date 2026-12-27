@@ -472,6 +472,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal bool TryBeginDeckShatter(MotionLevel level, Random rng)
         {
             if (Deck is not { } deck || Exit != null || Shatter != null || DeckShatter != null || _image.Source is not { } source) return false;
+            if (level != MotionLevel.Off) LeaveOnStage();
             var (x, y, fit, scale, bounds) = PictureOnScreen(source);
             var state = FlickerShatter.Create(x - bounds.X + fit.Width * scale / 2, y - bounds.Y + fit.Height * scale / 2,
                 fit.Width * scale, fit.Height * scale, FlickerDeck.Sample(deck, level).WobbleRad, level, rng);

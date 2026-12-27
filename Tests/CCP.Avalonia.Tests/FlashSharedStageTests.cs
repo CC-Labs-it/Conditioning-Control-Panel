@@ -849,6 +849,75 @@ public sealed class FlashSharedStageTests
             }
         }));
 
+    // ccp-bugs #2012, #2034: a draggable picture has its own window. It sits directly under the effects and a repeated pass moves nothing.
+    [Fact]
+    public void Draggable_windows_are_seated_under_the_lowest_effect_and_then_left_alone()
+    {
+        static IntPtr H(int i) => new(i);
+        var order = new List<IntPtr> { H(1), H(90), H(2), H(91), H(50), H(3) };   // 90, 91 effects; 1-3 pictures; 50 another program
+        int moves = 0;
+        bool Below(IntPtr h, IntPtr above) { moves++; order.Remove(h); order.Insert(order.IndexOf(above) + 1, h); return true; }
+        var group = new[] { H(3), H(1), H(2) };
+        var above = new[] { H(91), H(90) };
+        Assert.True(Win32Overlay.StackGroupUnder(group, above, order.ToList(), Below));
+        Assert.Equal(new[] { H(90), H(91), H(1), H(2), H(3), H(50) }, order);
+        moves = 0;
+        Assert.True(Win32Overlay.StackGroupUnder(group, above, order.ToList(), Below));
+        Assert.Equal(0, moves);
+        // One picture brought to the front goes over its neighbours and stays under the effects.
+        Assert.True(Win32Overlay.StackGroupUnder(new[] { H(3) }, above, order.ToList(), Below));
+        Assert.Equal(new[] { H(90), H(91), H(3), H(1), H(2), H(50) }, order);
+        Assert.False(Win32Overlay.StackGroupUnder(group, Array.Empty<IntPtr>(), order.ToList(), Below));
+        Assert.False(Win32Overlay.StackGroupUnder(group, new[] { H(77) }, order.ToList(), Below));
+    }
+
+    [Fact]
+    public void A_draggable_flash_leaves_on_the_stage_without_moving_and_is_never_raised_over_an_effect()
+        => AvaloniaTestDispatcher.Run(() => WithStage((_, stage) =>
+        {
+            var s = CoreSettings.Current;
+            var saved = (ScreenList.QueryOverride, s.FlashDraggable, s.MotionLevel, FlashOverlay.DeckOn, FlashOverlay.StackUnderEffects);
+            try
+            {
+                var main = MakeScreen(new PixelRect(0, 0, 1920, 1080));
+                ScreenList.QueryOverride = _ => new[] { main, MakeScreen(new PixelRect(1920, 0, 1280, 1024)) };
+                PrizeOwnership.IsGranted = id => id == PrizeOwnership.FlashDriftBounce;
+                (s.FlashClickable, s.FlashDraggable, s.MotionLevel) = (true, true, MotionLevel.Full);
+                FlashOverlay.DeckOn = () => false;
+                FlashOverlay.Present = (window, rect, _) =>
+                {
+                    (window.Position, window.Width, window.Height) = (rect.Position, rect.Width, rect.Height);
+                    return true;
+                };
+                Assert.True(FlashOverlay.Show(Picture(), new PixelRect(300, 200, 400, 300), "sample.png", main,
+                    0.6, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), true, ambient: false, hydraGeneration: 0));
+                var (w, _) = Assert.Single(FlashOverlay.Active);
+                Assert.False(w.Staged);
+                w.UpdateLayout();
+
+                var seated = new List<Window>();
+                var raised = new List<Window>();
+                FlashOverlay.StackUnderEffects = (group, _) => { seated.AddRange(group); return true; };
+                FlashOverlay.RaiseAll(raised.Add);
+                Assert.Equal(new Window[] { w }, seated);
+                Assert.Empty(raised);
+                FlashOverlay.StackUnderEffects = (_, _) => false;   // nothing over it, or no window order here
+                FlashOverlay.RaiseAll(raised.Add);
+                Assert.Equal(new Window[] { w }, raised);
+
+                var before = ((Window)w).Position;
+                w.BeginExit(FlashExit.Begin(FlashExitStyle.Pop, MotionLevel.Full, seed: 7));
+                Assert.True(w.Staged);
+                Assert.NotNull(stage());
+                Assert.Empty(FlashOverlay.DesktopDrags);
+                Assert.Equal(before, ((Window)w).Position);   // the window it came from never jumps
+            }
+            finally
+            {
+                (ScreenList.QueryOverride, s.FlashDraggable, s.MotionLevel, FlashOverlay.DeckOn, FlashOverlay.StackUnderEffects) = saved;
+            }
+        }));
+
     private static Screen MakeScreen(PixelRect bounds, double scale = 1)
     {
         var screen = (Screen)Activator.CreateInstance(typeof(PlatformScreen), new object[] { new PlatformHandle(new IntPtr(2), "headless-test") })!;

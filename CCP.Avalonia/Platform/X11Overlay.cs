@@ -1255,6 +1255,37 @@ internal static class X11Overlay
     }
     internal static Action<Window, Window>? StackBelowRequestedForTests; // Headless call observation only.
 
+    /// <summary>Seat <paramref name="group"/>, keeping its own order, directly under the lowest visible window of
+    /// <paramref name="above"/>. False when the platform has no such order or nothing is above: the caller raises.</summary>
+    internal static bool StackGroupUnder(IReadOnlyList<Window> group, IReadOnlyList<Window> above)
+    {
+        List<IntPtr> Handles(IReadOnlyList<Window> windows, OverlayBackend want)
+        {
+            var list = new List<IntPtr>(windows.Count);
+            foreach (var w in windows) if (w.IsVisible && TryGet(w, want, out var h)) list.Add(h);
+            return list;
+        }
+        var me = Handles(group, OverlayBackend.Win32);
+        if (me.Count > 0) return Win32Overlay.StackGroupUnder(me, Handles(above, OverlayBackend.Win32));
+        me = Handles(group, OverlayBackend.X11);
+        if (me.Count == 0) return false;
+        var over = Handles(above, OverlayBackend.X11);
+        if (over.Count == 0) return false;
+        List<IntPtr> topDown;
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            _xErrored = false;
+            var root = XDefaultRootWindow(_display);
+            topDown = QueryChildren(root);
+            topDown.Reverse(); // XQueryTree is bottom to top.
+            for (int i = 0; i < me.Count; i++) me[i] = RootChildOf(me[i], root);
+            for (int i = 0; i < over.Count; i++) over[i] = RootChildOf(over[i], root);
+            if (_xErrored) return false;
+        }
+        return Win32Overlay.StackGroupUnder(me, over, topDown, StackBelowX11);
+    }
+
     // Native-handle entry point so a dedicated X11 test can drive override-redirect and managed windows.
     internal static bool StackBelowX11(IntPtr xid, IntPtr anchorXid)
     {

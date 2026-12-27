@@ -253,6 +253,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (pop) { onPop(); return; }
                 // WPF FlashService.cs:2700: a left press grabs when dragging is on and owned, and always on a Back Room preview.
                 if (!CanDrag) { onTap(); return; }
+                WarmLeaveStage();
                 var m = dragged = FlashOverlay.MotionForDrag(this);
                 var p = target.PointToScreen(e.GetPosition(target));
                 FlashDrag.Begin(m, p.X, p.Y, NowMs());
@@ -341,6 +342,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal void BeginExit(FlashExitState exit, bool fromDisplayedAlpha = false)
         {
             if (Exit != null || Shatter != null || DeckShatter != null) return;
+            LeaveOnStage();
             if (fromDisplayedAlpha) _alpha = DisplayedAlpha;
             else SyncLiveSettings();
             Exit = exit;
@@ -369,6 +371,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal bool TryBeginShatter(MotionLevel motion, Random rng, bool ninePieces = false)
         {
             if (Exit != null || Shatter != null || DeckShatter != null || _image.Source is not { } source) return false;
+            if (motion != MotionLevel.Off) LeaveOnStage();
             var (x, y, fit, scale, bounds) = PictureOnScreen(source);
             var state = FlashShatter.Create(x, y, fit.Width * scale, fit.Height * scale,
                 bounds.X, bounds.Y, bounds.Width, bounds.Height, motion, rng, ninePieces);

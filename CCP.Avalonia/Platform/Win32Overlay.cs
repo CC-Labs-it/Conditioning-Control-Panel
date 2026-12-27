@@ -164,6 +164,38 @@ internal static class Win32Overlay
             : ConditioningControlPanel.SuperCore.LightsDownStack.Wrong;
     }
 
+    /// <summary>Seat a group of windows, in the order they already have, directly under the lowest of <paramref name="above"/>.</summary>
+    internal static bool StackGroupUnder(IReadOnlyList<IntPtr> group, IReadOnlyList<IntPtr> above)
+    {
+        var topDown = new List<IntPtr>();
+        var seen = new HashSet<IntPtr>();
+        for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && seen.Count < 4096 && seen.Add(h); h = GetWindow(h, 2 /* GW_HWNDNEXT */))
+            topDown.Add(h);
+        return StackGroupUnder(group, above, topDown, StackBelow);
+    }
+
+    /// <summary>The order itself, shared with X11 and tests. A window already in its place is not touched, so a repeated
+    /// pass moves nothing. False when none of <paramref name="above"/> is in the order: the caller raises instead.</summary>
+    internal static bool StackGroupUnder(IReadOnlyList<IntPtr> group, IReadOnlyList<IntPtr> above,
+        IReadOnlyList<IntPtr> topDown, Func<IntPtr, IntPtr, bool> insertBelow)
+    {
+        int lowest = -1;
+        foreach (var a in above) lowest = Math.Max(lowest, IndexOf(topDown, a));
+        if (lowest < 0) return false;
+        var previous = topDown[lowest];
+        int at = lowest;
+        var ok = true;
+        for (int i = 0; i < topDown.Count; i++)
+        {
+            var h = topDown[i];
+            if (IndexOf(group, h) < 0) continue;
+            if (i == at + 1) at = i;   // already right under the one before it
+            else { ok &= insertBelow(h, previous); at = int.MaxValue - 1; }   // moved: every later one follows it
+            previous = h;
+        }
+        return ok;
+    }
+
     private static int IndexOf(IReadOnlyList<IntPtr> list, IntPtr h)
     {
         for (int i = 0; i < list.Count; i++) if (list[i] == h) return i;

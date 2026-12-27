@@ -77,13 +77,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var videoPlaying = AnchorAboveFlashes;
             HashSet<Window>? stages = null;
+            List<FlashOverlayWindow>? drags = null;
             // A staged flash has no window of its own (WPF UsesLayer): its stage is raised once, never over a video (:364).
             foreach (var (window, _) in Active)
             {
                 if (!window.IsVisible || window.IsFadingOut) continue;
                 if (!window.Staged)
                 {
-                    if (!videoPlaying || !DesktopDrags.Contains(window)) raise(window);
+                    if (!DesktopDrags.Contains(window)) raise(window);
+                    else if (!videoPlaying) (drags ??= new()).Add(window);
                 }
                 else if (!(videoPlaying && CoreSettings.Current.UnifiedOverlayHost) && window.StageWindow is { IsVisible: true } st
                     && (stages ??= new()).Add(st)) raise(st);
@@ -93,6 +95,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (h.IsFadingOut || (h.Unified && videoPlaying)) continue;
                 if (h.Stage is { IsVisible: true } stage && (stages ??= new()).Add(stage)) raise(stage);
             }
+            if (drags != null) SeatDrags(drags, raise);   // last: under the stage where it now is
+        }
+
+        /// <summary>Seats windows under the effects (tests swap it; headless has no window order).</summary>
+        internal static Func<IReadOnlyList<Window>, IReadOnlyList<Window>, bool> StackUnderEffects = X11Overlay.StackGroupUnder;
+
+        /// <summary>What lies over a flash: the layers above CompositorLayers.Flash, each in its own window here.</summary>
+        internal static IReadOnlyList<Window> EffectsOverFlashes()
+        {
+            var over = new List<Window>(SharedOverlayHost.ActivePinnedStages());
+            if (!CoreSettings.Current.PinkFilterUnderEffects) over.AddRange(PinkFilterOverlay.Shown);
+            over.AddRange(SpiralOverlay.Shown);
+            over.AddRange(BrainDrainOverlay.Active);
+            foreach (var slot in CornerGifOverlay.ShownSlots) if (CornerGifOverlay.WindowFor(slot) is { } gif) over.Add(gif);
+            return over;
+        }
+
+        /// <summary>A draggable flash has a window of its own where a picture on the stage is a layer under the spiral and
+        /// the pink filter. Raising that window with the rest put it over the filter, until the next pass raised the
+        /// filter over it for a few frames, every five seconds (ccp-bugs #2012, #2034). It keeps the layer's place:
+        /// directly under the lowest effect. With no effect up it is raised as before.</summary>
+        internal static void SeatDrags(IReadOnlyList<Window> drags, Action<Window> raise)
+        {
+            if (drags.Count == 0 || StackUnderEffects(drags, EffectsOverFlashes())) return;
+            foreach (var w in drags) raise(w);
         }
 
         // ---- Clickable flashes on the stage: their rects join the stage's input (WPF's layer hook, FlashService.cs:2648) ----
@@ -917,6 +944,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (w.IsNatasha) w.AttachNatashaRing();
             w.Show();
             SubliminalOverlay.RestackStages(); // CompositorLayers: Flash (30) stays under a hosted subliminal card (40)
+            if (desktopDrag) SeatDrags(new Window[] { w }, _ => { });   // it mapped on top, over the filter
             if (staged) RefreshStageInput();
             // WPF FlashService.cs:3614-3618: a delivered picture fades in over .18 s (0 with motion Off), not the Fade slider.
             w.Run(alpha, fade, lifetime, w.Delivery == null ? null

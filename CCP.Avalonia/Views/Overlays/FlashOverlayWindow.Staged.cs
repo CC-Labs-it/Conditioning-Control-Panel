@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services.Compositor;
 
@@ -130,6 +131,59 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return true;
         }
 
+        private SharedOverlayHost.Lease? _warmStage;
+        private PixelRect _warmBounds;
+
+        /// <summary>A press on a draggable flash may be the one that pops it: have its monitor's stage up by then.</summary>
+        private void WarmLeaveStage()
+        {
+            if (Staged || !FlashOverlay.DesktopDrags.Contains(this) || FlashOverlay.AnchorAboveFlashes) return;
+            if (LeaveScreen() is not { } screen || (_warmStage != null && _warmBounds == screen.Bounds)) return;
+            if (_warmStage == null) Closed += (_, _) => DropWarmStage();
+            DropWarmStage();
+            (_warmStage, _warmBounds) = (SharedOverlayHost.Acquire(screen.Bounds), screen.Bounds);
+            FlashOverlay.SeatDrags(new Window[] { this }, _ => { });
+        }
+
+        private void DropWarmStage() { _warmStage?.Dispose(); _warmStage = null; }
+
+        /// <summary>The monitor that holds the whole picture, or null while it lies across two.</summary>
+        private global::Avalonia.Platform.Screen? LeaveScreen()
+        {
+            var k = base.DesktopScaling > 0 ? base.DesktopScaling : 1;
+            var size = PixelSize.FromSize(ClientSize, k);
+            var at = base.Position;
+            var pad = GlowPadPx + 1;
+            foreach (var s in Features.ScreenList.Enumerate(this))
+                if (at.X + pad >= s.Bounds.X && at.Y + pad >= s.Bounds.Y
+                    && at.X + size.Width - pad <= s.Bounds.Right && at.Y + size.Height - pad <= s.Bounds.Bottom) return s;
+            return null;
+        }
+
+        /// <summary>A draggable flash leaves on the stage, like every other flash. Its own window clips at the picture, so the
+        /// exit had to move and enlarge that window first, and the picture showed up at the window's old corner until the
+        /// next frame (ccp-bugs #2012, #2034). The picture keeps its place; across two monitors it leaves in its window.</summary>
+        private void LeaveOnStage()
+        {
+            if (Staged || _closed || !base.IsVisible || !FlashOverlay.DesktopDrags.Contains(this) || FlashOverlay.AnchorAboveFlashes) return;
+            if (LeaveScreen() is not { } screen) return;
+            var k = base.DesktopScaling > 0 ? base.DesktopScaling : 1;
+            var rect = new PixelRect(base.Position, PixelSize.FromSize(ClientSize, k));
+            foreach (var layer in new[] { DeckLookFace, DeckLookSparks }) if (layer != null) layer.Moving = true;
+            bool moved;
+            try { moved = TryStage(screen.Bounds, screen.Scaling, rect, CoreSettings.Current.UnifiedOverlayHost); }
+            finally { foreach (var layer in new[] { DeckLookFace, DeckLookSparks }) if (layer != null) layer.Moving = false; }
+            if (!moved) return;
+            DropWarmStage();
+            FlashOverlay.DesktopDrags.Remove(this);
+            _stageShown = true;
+            _slot!.IsVisible = true;
+            _stageWindow!.UpdateLayout();   // the exits read the picture's place right away
+            X11Overlay.SetClickThrough(this, true);
+            // The empty window goes once the stage has drawn the picture; hidden now, it would leave a blank frame.
+            DispatcherTimer.RunOnce(() => { if (!_closed) base.Hide(); }, TimeSpan.FromMilliseconds(60));
+        }
+
         private void OnStageClosed(object? sender, EventArgs e) => Close();
 
         private void OnStageScalingChanged(object? sender, EventArgs e)
@@ -218,8 +272,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (index >= 0) children.Move(index, children.Count - 1);
                 return;
             }
-            if (!FlashOverlay.DesktopDrags.Contains(this) || !FlashOverlay.AnchorAboveFlashes)
-                X11Overlay.Raise(this);
+            if (!FlashOverlay.DesktopDrags.Contains(this)) X11Overlay.Raise(this);
+            else if (!FlashOverlay.AnchorAboveFlashes)
+                FlashOverlay.SeatDrags(new Window[] { this }, w => X11Overlay.Raise(w));   // over the other flashes, under the filter
         }
 
         private PixelRect? _pictureLocal, _motionLocal;

@@ -326,9 +326,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static Rect CoverSourceOf(IImage image, Size dst) => FlashOverlayWindow.CoverSource(image.Size, dst);
 
+        /// <summary>Set while the card moves to the stage: its drawing resources stay.</summary>
+        internal bool Moving;
+
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnDetachedFromVisualTree(e);
+            if (Moving) return;   // the card only changes windows (LeaveOnStage)
             lock (_gate)
             {
                 if (_gone) return;
