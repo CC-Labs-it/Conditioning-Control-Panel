@@ -33,7 +33,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         public const double ActiveRingTopAlpha = 0.80, ActiveRingFootAlpha = 0.30;
         public const double PillHeight = 38, PillFontSize = 14.5, PillPadding = 16;
         // The section's second door (NavTab.Big): a button as tall as the whole tray, never two pills in one.
-        public const double BigHeight = 46, BigFontSize = 19, BigSignSize = 34, BigGap = 12;
+        public const double BigHeight = 46, BigFontSize = 17.5, BigSignSize = 34, BigGap = 12;
         public const double BigFillAlpha = 0.34, BigHoverAlpha = 0.52;
         public const double BadgeMaxWidth = 50, BadgePlateWidth = 52, BadgePlateHeight = 24, BadgeGap = 8, BadgePadExtra = 4;
 

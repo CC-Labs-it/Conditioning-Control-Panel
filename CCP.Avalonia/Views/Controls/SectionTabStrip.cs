@@ -62,6 +62,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             public TextBlock? Count;
             /// <summary>The big door's neon sign, in place of the glyph.</summary>
             public Features.NeonChip? Sign;
+            /// <summary>The big door's lit fill with its gloss, as the tray's pills have theirs sliding under them.</summary>
+            public Border? Fill, Gloss;
             public bool Big => Tab.Big;
         }
 
@@ -439,6 +441,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             bool anyBig = tabs.Any(t => t.Big && CanOpen(t));
             _row.ColumnDefinitions[1].Width = anyBig ? GridLength.Auto : GridLength.Star;
             _row.ColumnDefinitions[2].Width = anyBig ? GridLength.Star : GridLength.Auto;
+            // The big door is tall enough to catch snow by itself; the tray beside it takes its share too (ccp-bugs #2017).
+            Overlays.SnowEdges.SetLedge(_track, anyBig ? true : null);
             for (int index = 0; index < tabs.Count; index++)
             {
                 var tab = tabs[index];
@@ -467,7 +471,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 if (tab.Big)
                 {
                     parts.RestText = new SolidColorBrush(NavStripRules.TextLight);
-                    label.FontFamily = global::ConditioningControlPanel.Avalonia.Controls.Rows.RowFonts.Fredoka;
                     label.FontSize = NavStripRules.BigFontSize;
                 }
                 var typeface = new Typeface(label.FontFamily, label.FontStyle, FontWeight.ExtraBold, label.FontStretch);
@@ -544,10 +547,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                     Child = tab.Big ? new Viewbox { StretchDirection = StretchDirection.DownOnly, VerticalAlignment = VerticalAlignment.Center, Child = content } : content,
                     RenderTransform = parts.FaceShift,   // wave 10: lit = sunk, pressed = down
                 };
+                if (tab.Big)
+                {
+                    parts.Gloss = new Border { CornerRadius = new CornerRadius(height / 2 - 1), BorderThickness = new Thickness(1) };
+                    parts.Fill = new Border
+                    {
+                        CornerRadius = new CornerRadius(height / 2 - 1), IsVisible = false, IsHitTestVisible = false,
+                        Child = parts.Gloss, RenderTransform = parts.FaceShift,
+                    };
+                }
                 var ring = new Border
                 {
                     CornerRadius = new CornerRadius(height / 2), BorderThickness = new Thickness(1),
-                    BorderBrush = Brushes.Transparent, Child = face,
+                    BorderBrush = Brushes.Transparent, Child = parts.Fill == null ? face : new Panel { Children = { parts.Fill, face } },
                     // wave 7: the ring carries the hover lift and grow (WPF RenderTransformOrigin 0.5,0.5)
                     RenderTransformOrigin = RelativePoint.Center,
                     RenderTransform = new TransformGroup { Children = { parts.PressScale, parts.HoverScale, parts.HoverLift } },
@@ -565,7 +577,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                     Name = "NavPill_" + tab.Key, Content = new Panel { Children = { parts.Drop, ring } }, Padding = new Thickness(0),
                     Background = Brushes.Transparent, BorderThickness = new Thickness(0),
                     Cursor = new Cursor(StandardCursorType.Hand), Focusable = true, Tag = tab.Key,
-                    Template = PlainTemplate(),
+                    ClipToBounds = false, Template = PlainTemplate(),
                 };
                 ToolTip.SetTip(pill, PillToolTip(section, tab, labelText, locked));
                 ToolTip.SetShowDelay(pill, 500);
@@ -666,10 +678,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             bool face = NavStripRules.ShowsFace(on, p.Hovered || p.Pill.IsPointerOver, p.Pressed);
             if (p.Big)
             {
-                // A button, not a pill on the tray: it keeps its plate at rest and lights in place.
-                p.Face.BorderBrush = on ? p.ActiveRing : Brushes.Transparent;
-                p.Face.Background = on ? _accent : face ? p.Hover : p.Plate;
-                p.Face.BoxShadow = on && Level != MotionLevel.Off ? ActiveGlow() : default;
+                // A button, not a pill on the tray: it keeps its plate at rest and lights in place. Rim, hover,
+                // gloss and glow are the tray pills' own (ccp-bugs #2018).
+                p.Face.BorderBrush = on ? p.ActiveRing : p.Outline;
+                p.Face.Background = on ? Brushes.Transparent : face ? p.Hover : p.Plate;
+                p.Fill!.IsVisible = on;
+                p.Fill.Background = _accent;
+                p.Fill.BoxShadow = on && Level != MotionLevel.Off ? ActiveGlow() : default;
+                p.Gloss!.Background = _activePress.Background;
+                p.Gloss.BorderBrush = _activePress.BorderBrush;
                 return;
             }
             p.Face.BorderBrush = on ? p.ActiveRing : face ? p.Outline : Brushes.Transparent;
@@ -781,7 +798,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private static FuncControlTemplate<Button> PlainTemplate() => new((b, _) => new ContentPresenter
         {
             Name = "PART_ContentPresenter",
-            Background = Brushes.Transparent,
+            Background = Brushes.Transparent, ClipToBounds = false,   // the lit big door's glow reaches past it
             [!ContentPresenter.ContentProperty] = b[!ContentControl.ContentProperty],
             [!ContentPresenter.PaddingProperty] = b[!TemplatedControl.PaddingProperty],
         });

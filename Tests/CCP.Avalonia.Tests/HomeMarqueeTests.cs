@@ -289,6 +289,16 @@ public sealed class HomeMarqueeTests
             game2.Show();
             Dispatcher.UIThread.RunJobs();
             Assert.True(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsAnyOpen());
+            if (OperatingSystem.IsLinux())
+            {
+                // On Linux the panel rests while a game is on screen (054f8fbc81), and scrolls again after it.
+                Assert.False(dash.Marquee.IsScrolling);
+                game1.Close();
+                game2.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(dash.Marquee.IsScrolling);
+                return Task.CompletedTask;
+            }
             Assert.True(dash.Marquee.IsScrolling);
             Assert.True(dash.Marquee.IsTicking);
             Assert.Equal(armed, reads.LoopInterval);

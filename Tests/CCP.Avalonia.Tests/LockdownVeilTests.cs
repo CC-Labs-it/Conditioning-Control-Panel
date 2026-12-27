@@ -159,7 +159,8 @@ public sealed class LockdownVeilTests
         Assert.False(launcher.VeilBreathing);
         launcher.Show();
         Dispatcher.UIThread.RunJobs();
-        Assert.True(AmbientFxCanvas.Env.AllowAmbientLoops);   // MotionLevel.Full, so the next asserts mean something
+        // MotionLevel.Full, so the next asserts mean something. The launcher keeps its own gate: a busy Linux PC rests the panel only.
+        Assert.True(AmbientFxCanvas.Env.AmbientAllowedByLevel);
         Assert.True(launcher.VeilBreathing);
         launcher.WindowState = WindowState.Minimized;
         Dispatcher.UIThread.RunJobs();

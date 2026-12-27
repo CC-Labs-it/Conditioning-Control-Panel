@@ -437,8 +437,10 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
                 {
                     var box = new Rect(text.Bounds.Size).TransformToAABB(text.TransformToVisual(page)!.Value);
                     if (box.Right > page.Bounds.Width + .5) wrong.Add($"{language} {state}: '{text.Text}' ends at {box.Right:0} of {page.Bounds.Width:0}");
-                    if (text.TextTrimming == TextTrimming.None && text.TextLayout.WidthIncludingTrailingWhitespace > text.Bounds.Width - text.Padding.Left - text.Padding.Right + 1)
-                        wrong.Add($"{language} {state}: '{text.Text}' is cut, {text.TextLayout.WidthIncludingTrailingWhitespace:0} in {text.Bounds.Width:0}");
+                    // A wrapped line may hang its last space past the edge; nobody sees it.
+                    var inked = text.TextWrapping == TextWrapping.NoWrap ? text.TextLayout.WidthIncludingTrailingWhitespace : text.TextLayout.Width;
+                    if (text.TextTrimming == TextTrimming.None && inked > text.Bounds.Width - text.Padding.Left - text.Padding.Right + 1)
+                        wrong.Add($"{language} {state}: '{text.Text}' is cut, {inked:0} in {text.Bounds.Width:0}");
                     // Whatever holds it shows all of it.
                     for (var up = text.GetVisualParent(); up != null && up != page; up = up.GetVisualParent())
                         if (up is Button or Border && up.Bounds.Width > 0 && text.TextTrimming == TextTrimming.None)
