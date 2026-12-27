@@ -285,7 +285,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 s.PanicKeyEnabled, Platform.HotkeyNames.Canonical(s.PanicKey), s.PanicKeyEnabled && BubbleCountWindow.PanicListenerLive(),
                 lockdownActive: Services.LockdownService.Current?.IsActive == true))
             {
-                case Services.VideoKeyAction.Dismiss: e.Handled = true; CompleteAll(false); break;
+                case Services.VideoKeyAction.Dismiss:
+                    Serilog.Log.Information("Bubble count: answer card dismissed with a key");
+                    e.Handled = true;
+                    CompleteAll(false);
+                    break;
                 case Services.VideoKeyAction.ForceStop:
                     e.Handled = true;
                     if (CoreEngine.BubbleCount is { } game) game.ForceCleanup();
@@ -510,6 +514,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             if (!_isCompleted && _isPrimary)
             {
+                Serilog.Log.Information("Bubble count: answer card closed from outside");
                 _onComplete?.Invoke(false);
             }
             base.OnClosed(e);

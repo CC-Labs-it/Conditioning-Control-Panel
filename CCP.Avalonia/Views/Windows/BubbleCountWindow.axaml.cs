@@ -1113,14 +1113,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { window.Hide(); } catch { }
             }
 
-            BubbleCountResultWindow.ShowOnAllMonitors(
-                _sharedBubbleCount,
-                _strictMode,
-                success =>
-                {
-                    _gameCompleted = true;
-                    CloseAllWindows(success);
-                });
+            // The game is already hidden: a card that cannot open must end the round, not leave it waiting for the
+            // stuck timer. The lines say how a round without an answer ended (ccp-bugs #2036).
+            try
+            {
+                BubbleCountResultWindow.ShowOnAllMonitors(
+                    _sharedBubbleCount,
+                    _strictMode,
+                    success =>
+                    {
+                        _gameCompleted = true;
+                        CloseAllWindows(success);
+                    });
+                Serilog.Log.Information("Bubble count: answer card opened (strict {Strict})", _strictMode);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Bubble count: the answer card could not open");
+                if (_gameCompleted) return;
+                BubbleCountResultWindow.ForceCloseAll();
+                _gameCompleted = true;
+                CloseAllWindows(false);
+            }
         }
 
         /// <summary>Esc skips a non-strict game in WPF. During Lockdown, strict swallows Esc and the
@@ -1134,6 +1148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 lockdownActive: LockdownService.Current?.IsActive == true))
             {
                 case VideoKeyAction.Dismiss:
+                    Serilog.Log.Information("Bubble count: skipped with a key during the clip");
                     e.Handled = true;
                     _gameCompleted = true;
                     CloseAllWindows(false);
