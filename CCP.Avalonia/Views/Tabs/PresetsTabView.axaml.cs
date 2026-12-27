@@ -1294,10 +1294,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             e.Handled = true;
         }
 
+        /// <summary>The player picked a session row (the tutorial's "Find a session").</summary>
+        internal event Action? DiscoverySessionPicked;
+
         /// <summary>WPF SessionCard_Click: select, then a fresh (unticked) corner-GIF option.</summary>
         private void PickSession(Session session)
         {
             SelectSession(session);
+            DiscoverySessionPicked?.Invoke();
             if (!session.HasCornerGifOption) return;
             ChkCornerGifEnabled.IsChecked = false;
             CornerGifSettings.IsVisible = false;

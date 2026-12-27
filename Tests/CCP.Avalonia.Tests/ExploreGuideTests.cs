@@ -405,6 +405,21 @@ public sealed class ExploreGuideTests
             shell.StudioRack.FocusRackEntry("flash");
             Assert.False(step.IsVisible);
             Assert.Empty(Stages());
+            // Picking a session is what "Find a session" asks for: it finishes the step (ccp-bugs #2015).
+            shell.BeginDiscovery(15);
+            HeadlessFrame.Publish(shell);
+            Assert.Equal("presets",shell.CurrentTab);
+            Assert.True(step.IsVisible);
+            Assert.NotNull(Named("finish"));
+            var sessionRow=shell.TabRoot("presets")!.FindControl<StackPanel>("SessionRackPanel")!.Children.OfType<Border>()
+                .First(b=>b.Tag is Session);
+            sessionRow.RaiseEvent(new KeyEventArgs { RoutedEvent=InputElement.KeyDownEvent, Key=Key.Enter });
+            HeadlessFrame.Publish(shell);
+            Assert.True(step.IsVisible);
+            Assert.Null(Named("finish"));
+            Assert.NotNull(Named("liked"));
+            shell.ShowTab("settings");
+            HeadlessFrame.Publish(shell);
             var missing=new System.Collections.Generic.List<string>();
             foreach(var route in Enumerable.Range(1,29).Select(Free.At).Where(r=>r.IsStudio))
             {

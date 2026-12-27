@@ -30,6 +30,7 @@ public sealed class DiscoveryBook
         public int Owed { get; set; }
         public int Claimed { get; set; }
         public bool Paying { get; set; }
+        public bool KeepOnHome { get; set; }
         /// <summary>Signed-out steps on their way to an account, by its file name.</summary>
         public Dictionary<string, int>? Heirs { get; set; }
     }
@@ -46,6 +47,14 @@ public sealed class DiscoveryBook
     {
         get { lock (_gate) return _state.Hidden; }
         set { lock (_gate) { _state.Hidden = value; Save(); } }
+    }
+
+    /// <summary>Whether Home shows the panel. It gives its place back once all thirty are done, until the player
+    /// asks for it again (ccp-bugs #2020).</summary>
+    public bool OnHome
+    {
+        get { lock (_gate) return !_state.Hidden && (_state.KeepOnHome || _state.Done.Any(done => !done)); }
+        set { lock (_gate) { (_state.Hidden, _state.KeepOnHome) = (!value, value); Save(); } }
     }
 
     public void OnFirstVisit(Action recognize)

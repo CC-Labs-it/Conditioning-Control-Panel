@@ -105,7 +105,8 @@ public partial class MainShellWindow
             var book = _discoveries;
             AskDiscoveryPay(book,id);
             _suggestionDate = DateTime.Today;
-            _exploreHome.IsVisible = !book.Hidden && _exploreStep?.IsVisible!=true && !IsSessionFeatureLockActive;
+            // The last signs still light up on Home once before the panel goes.
+            _exploreHome.IsVisible = (book.OnHome || (!book.Hidden && _freshSigns.Count > 0)) && _exploreStep?.IsVisible!=true && !IsSessionFeatureLockActive;
             if (!_exploreHome.IsVisible) return;
             if (CurrentTab!="settings") return;
             var plan = CurrentPlan();
@@ -145,6 +146,18 @@ public partial class MainShellWindow
             CurrentTab=="settings" && _street?.Busy!=true) RefreshDiscoveries();
     }
 
+    /// <summary>Settings' switch for the panel on Home; null before the guide has started.</summary>
+    internal bool? DiscoveriesOnHome
+    {
+        get => _discoveries?.OnHome;
+        set
+        {
+            if (value is not bool on || _discoveries is not { } book || book.OnHome == on) return;
+            book.OnHome = on;
+            RefreshDiscoveries();
+        }
+    }
+
     private void DiscoveryPageChanged()
     {
         if (_changingPage || _exploreHome==null) return;
@@ -167,11 +180,11 @@ public partial class MainShellWindow
             var plan = CurrentPlan();
             // A gate that was left before it opened opens now.
             int gate = book.NextGate();
-            var dialog = new StreetMap(book,plan,at ?? plan.Suggest(book,DateTime.Today),book.Hidden,gate,at);
+            var dialog = new StreetMap(book,plan,at ?? plan.Suggest(book,DateTime.Today),!book.OnHome,gate,at);
             _openBook = dialog;
             await dialog.ShowDialogSafe(this);
             if (!ReferenceEquals(book,_discoveries) || _exploreHome==null) return;
-            if (dialog.ToggleHome) book.Hidden = !book.Hidden;
+            if (dialog.ToggleHome) book.OnHome = !book.OnHome;
             if (dialog.Selected is int slot) BeginDiscovery(slot);
             else RefreshDiscoveries();
         }
@@ -290,6 +303,14 @@ public partial class MainShellWindow
                     presets.DiscoveryPresetCreated += Saved;
                     _unhookDiscovery = () => presets.DiscoveryPresetCreated -= Saved;
                     return;
+                }
+                if (item.Key=="session" && root is PresetsTabView sessions)
+                {
+                    // Looking a session over is the step: nothing has to be started, and the button stays for whoever
+                    // only wants to go on (ccp-bugs #2015).
+                    void Picked() => Tried(null);
+                    sessions.DiscoverySessionPicked += Picked;
+                    _unhookDiscovery = () => sessions.DiscoverySessionPicked -= Picked;
                 }
                 guide.OfferDone();
             }

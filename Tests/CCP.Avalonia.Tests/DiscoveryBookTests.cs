@@ -10,6 +10,34 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class DiscoveryBookTests : IDisposable
 {
+    // ccp-bugs #2020: all thirty done gives Home its place back; Settings brings the panel back and that choice stays.
+    [Fact]
+    public void AFinishedBookLeavesHomeUntilItIsAskedBack()
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-book-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var book = DiscoveryBook.Load(path);
+            for (int i = 0; i < 29; i++) book.Complete(i);
+            Assert.True(book.OnHome);
+            book.OnHome = false;
+            Assert.False(DiscoveryBook.Load(path).OnHome);
+            book.OnHome = true;
+            book = DiscoveryBook.Load(path);
+            book.Complete(29);
+            Assert.True(book.OnHome);   // asked for by hand
+            book.OnHome = false;
+            Assert.False(DiscoveryBook.Load(path).OnHome);
+
+            var untouched = DiscoveryBook.Load("");
+            for (int i = 0; i < 30; i++) untouched.Complete(i);
+            Assert.False(untouched.OnHome || untouched.Hidden);
+            untouched.OnHome = true;
+            Assert.True(untouched.OnHome);
+        }
+        finally { foreach (var f in new[] { path, path + ".bak" }) try { System.IO.File.Delete(f); } catch { } }
+    }
+
     private static readonly DateTime Today = new(2026, 12, 31, 8, 0, 0);
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("ccp-discovery-");
     private string FileName => Path.Combine(_dir.FullName, "local", "book.json");

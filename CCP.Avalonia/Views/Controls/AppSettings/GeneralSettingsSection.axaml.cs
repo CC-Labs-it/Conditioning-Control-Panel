@@ -56,6 +56,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             ChkShowSessionCountdown.IsCheckedChanged += ChkShowSessionCountdown_Changed;
             ChkEnableDeeper.IsCheckedChanged += ChkEnableDeeper_Changed;
             ChkNeonIcons.IsCheckedChanged += (_, _) => Services.UI.NeonIcons.Set(ChkNeonIcons.IsChecked == true);
+            ChkDiscoveriesOnHome.IsCheckedChanged += (_, _) =>
+            {
+                if (Windows.MainShellWindow.Current is { DiscoveriesOnHome: not null } shell) shell.DiscoveriesOnHome = ChkDiscoveriesOnHome.IsChecked == true;
+            };
             BtnSelectStartupVideo.Click += BtnSelectStartupVideo_Click;
             BtnClearStartupVideo.Click += BtnClearStartupVideo_Click;
 
@@ -144,6 +148,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Set(ChkEnableDeeper, s.EnableDeeper);
                 Set(ChkShowSessionCountdown, s.ShowSessionCountdown);
                 Set(ChkNeonIcons, Services.UI.NeonIcons.IsOn);
+                var onHome = Windows.MainShellWindow.Current?.DiscoveriesOnHome;
+                RowDiscoveriesOnHome.IsVisible = onHome != null;
+                Set(ChkDiscoveriesOnHome, onHome == true);
                 TxtStartupVideo.Text = StartupVideoText(s.StartupVideoPath);
                 WinterCard.Refresh();
             }
