@@ -249,13 +249,15 @@ public sealed class SuperOptionRows : StackPanel
         return row;
     }
 
-    /// <summary>A drop-down row (RowComboBoxStyle); items are rebuilt on every refresh (names follow the language).</summary>
+    /// <summary>A drop-down row (RowComboBoxStyle); items are rebuilt on every refresh (names follow the language).
+    /// <paramref name="owned"/> as for <see cref="Slider"/>.</summary>
     public Grid Combo(string key, Func<IEnumerable<(string Label, string Tag)>> items, Func<AppSettings, string> get,
-        Action<AppSettings, string> set, bool tip = true, Panel? into = null)
+        Action<AppSettings, string> set, bool tip = true, Panel? into = null, bool owned = false)
     {
         var combo = new ComboBox { Width = 180, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         if (Application.Current?.TryFindResource("RowComboBoxStyle", out var theme) == true && theme is ControlTheme ct) combo.Theme = ct;
         var row = Row(key, tip, combo, null, into, out _);
+        if (owned) SessionLock.SetOwned(combo, true);
         combo.SelectionChanged += (_, _) =>
         {
             if (_loading || combo.SelectedItem is not ComboBoxItem { Tag: string tag }) return;

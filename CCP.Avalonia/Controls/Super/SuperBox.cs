@@ -152,6 +152,9 @@ public sealed class SuperBox : Border
         // The labelled switch row, laid out like the page's own option rows: words left, toggle right (WPF :228-239).
         if (Application.Current?.TryFindResource("ToggleStyle", out var toggleTheme) == true && toggleTheme is ControlTheme tt) _v2Toggle.Theme = tt;
         _v2Toggle.Click += (_, _) => OnToggleClicked();
+        // A master enable is dosage, and the star is the same switch (ccp-bugs #2025).
+        ConditioningControlPanel.Avalonia.Views.Features.SessionLock.SetOwned(_v2Toggle, true);
+        ConditioningControlPanel.Avalonia.Views.Features.SessionLock.SetOwned(_star, true);
         var toggleText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { _v2ToggleLabel, _v2ToggleLine } };
         Grid.SetColumn(_v2Toggle, 1);
         _v2Row.Classes.Add("optionline");   // Theme/RoomyRows.axaml puts the switch beside its words on a roomy page
@@ -421,7 +424,8 @@ public sealed class SuperBox : Border
         Paint(lit: unlocked);
         // IsShownOn (WPF :457): a V2 blocked by another setting (the Deck with Click off) reads off.
         StarLit = hosted && unlocked && SuperAccess.IsShownOn(effect);
-        _star.IsEnabled = hosted;
+        // A repaint while a session holds the switch never hands it back.
+        _star.IsEnabled = hosted && !ConditioningControlPanel.Avalonia.Views.Features.SessionLock.HoldsToolTip(_star);
         // WPF :458-461: the states differ in shape, not only colour (filled on, the same vector's outline
         // off, ccp-bugs #1635), and the star's tip says what the switch does now.
         ToolTip.SetTip(_star, hosted ? Loc.Get(StarLit ? "super_v2_toggle_on" : "super_v2_toggle_off") : Loc.Get("label_coming_soon"));
@@ -431,7 +435,7 @@ public sealed class SuperBox : Border
         _v2ToggleLabel.Text = Loc.Get("super_v2_toggle");
         _v2ToggleLine.Text = Loc.Get(StarLit ? "super_v2_toggle_on" : "super_v2_toggle_off");
         _v2ToggleLabel.Opacity = unlocked ? 1.0 : DimOpacity;
-        _v2Toggle.IsEnabled = hosted;   // as the star: an effect with no lane on this head cannot be switched
+        _v2Toggle.IsEnabled = hosted && !ConditioningControlPanel.Avalonia.Views.Features.SessionLock.HoldsToolTip(_v2Toggle);   // as the star: an effect with no lane on this head cannot be switched
         AutomationProperties.SetName(_v2Toggle, _v2ToggleLabel.Text);
         SyncToggle();
         _head.IsVisible = !paid;

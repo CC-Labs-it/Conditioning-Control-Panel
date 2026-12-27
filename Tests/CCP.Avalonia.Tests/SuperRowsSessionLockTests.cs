@@ -17,7 +17,7 @@ namespace CCP.Avalonia.Tests;
 /// <summary>WPF 7.4.5 marks the dose rows of three gold boxes <c>feat:SessionLock.Owned="True"</c>, so a running
 /// session locks them with its tooltip: the Deck's Fewest / Most / Break reach (FlashFeatureControl.xaml:485-510),
 /// Lights Down's Darkness / Dim speed / Return speed / Follow (VideoFeatureControl.xaml:435-471) and Undertow's
-/// three sliders (BrainDrainFeatureControl.xaml). No other Super row carries it. The session sweep finds the
+/// three sliders (BrainDrainFeatureControl.xaml). The V2 rows of Steam, Whirlpool, Afterglow and Scrawl follow. The session sweep finds the
 /// marked controls under the page (SessionLock.FindOwnedControls), so these rows are what it locks.</summary>
 public sealed class SuperRowsSessionLockTests
 {
@@ -71,14 +71,46 @@ public sealed class SuperRowsSessionLockTests
     public void The_undertow_rows_are_session_owned() => OnPage(() => new BrainDrainFeatureControl(), page =>
         Assert.Equal(new HashSet<string> { "super_undertow_size", "super_undertow_shrink", "super_undertow_widen" }, OwnedSuperKeys(page)));
 
+    // ccp-bugs #2025: a session could be turned down through the V2 pages of these four effects.
     [Fact]
-    public void No_other_super_row_is_session_owned()
+    public void The_steam_rows_are_session_owned() => OnPage(() => new PinkFilterFeatureControl(), page =>
+        Assert.Equal(new HashSet<string> { "super_steam_creep", "super_steam_reach", "super_steam_size", "super_steam_return", "super_steam_drift" }, OwnedSuperKeys(page)));
+
+    [Fact]
+    public void The_whirlpool_rows_are_session_owned() => OnPage(() => new SpiralFeatureControl(), page =>
+        Assert.Equal(new HashSet<string> { "super_pool_size", "super_pool_smallest", "super_pool_restless", "super_pool_every" }, OwnedSuperKeys(page)));
+
+    [Fact]
+    public void The_afterglow_rows_are_session_owned() => OnPage(() => new SubliminalFeatureControl(), page =>
     {
-        foreach (var make in new Func<UserControl>[]
-                 {
-                     () => new PinkFilterFeatureControl(), () => new SpiralFeatureControl(), () => new SubliminalFeatureControl(),
-                     () => new BouncingTextFeatureControl(), () => new BubblePopFeatureControl(),
-                 })
-            OnPage(make, page => Assert.Empty(OwnedSuperKeys(page)));
-    }
+        Assert.Equal(new HashSet<string> { "super_afterglow_also_base", "super_afterglow_words", "super_afterglow_hold", "super_afterglow_ghost" }, OwnedSuperKeys(page));
+        var box = Assert.Single(page.GetLogicalDescendants().OfType<AfterglowOptionsBox>());
+        var sliders = box.GetLogicalDescendants().OfType<Slider>().ToList();
+        Assert.Equal(6, sliders.Count);
+        Assert.All(sliders, s => Assert.True(SessionLock.GetOwned(s)));
+    });
+
+    [Fact]
+    public void The_scrawl_rows_are_session_owned() => OnPage(() => new BouncingTextFeatureControl(), page =>
+        Assert.Equal(new HashSet<string> { "super_scrawl_life", "super_scrawl_cap", "super_scrawl_size", "super_scrawl_slam" }, OwnedSuperKeys(page)));
+
+    [Fact]
+    public void Bubble_pop_has_no_session_owned_super_row() => OnPage(() => new BubblePopFeatureControl(), page => Assert.Empty(OwnedSuperKeys(page)));
+
+    [Fact]
+    public void Both_v2_switches_are_session_owned_and_a_repaint_keeps_them_locked() => OnPage(() => new SubliminalFeatureControl(), page =>
+    {
+        var box = Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>());
+        foreach (Control door in new Control[] { box.V2Toggle, box.Star })
+        {
+            Assert.True(SessionLock.GetOwned(door));
+            door.IsEnabled = false;                              // what the session sweep does
+            SessionLock.ApplyLockToolTip(door, true, "locked");
+        }
+        box.Refresh();
+        Assert.False(box.V2Toggle.IsEnabled || box.Star.IsEnabled);
+        foreach (Control door in new Control[] { box.V2Toggle, box.Star }) SessionLock.ApplyLockToolTip(door, false, null);
+        box.Refresh();
+        Assert.True(box.V2Toggle.IsEnabled && box.Star.IsEnabled);
+    });
 }

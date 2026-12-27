@@ -36,15 +36,15 @@ public static class SuperPageRows
                 (Loc.Get("super_creep_speed_normal"), nameof(CreepSpeed.Normal)),
                 (Loc.Get("super_creep_speed_fast"), nameof(CreepSpeed.Fast)),
             },
-            s => s.SuperCreepSpeed.ToString(), (s, v) => { if (Enum.TryParse<CreepSpeed>(v, out var c)) s.SuperCreepSpeed = c; });
+            s => s.SuperCreepSpeed.ToString(), (s, v) => { if (Enum.TryParse<CreepSpeed>(v, out var c)) s.SuperCreepSpeed = c; }, owned: true);
         r.Slider("super_steam_reach", SteamOptions.ReachMin, SteamOptions.ReachMax, 5,
-            s => s.SteamReach, (s, v) => s.SteamReach = SteamOptions.ClampReach(Snap5(v)), s => Pct(s.SteamReach), smooth: true);
+            s => s.SteamReach, (s, v) => s.SteamReach = SteamOptions.ClampReach(Snap5(v)), s => Pct(s.SteamReach), smooth: true, owned: true);
         r.Slider("super_steam_size", 40, 300, 5,
-            s => s.SteamWipeSize, (s, v) => s.SteamWipeSize = Models.AppSettings.ClampSteamWipeSize(Snap5(v)), s => Pct(s.SteamWipeSize), tip: false, smooth: true);
+            s => s.SteamWipeSize, (s, v) => s.SteamWipeSize = Models.AppSettings.ClampSteamWipeSize(Snap5(v)), s => Pct(s.SteamWipeSize), tip: false, smooth: true, owned: true);
         r.Slider("super_steam_return", SteamOptions.ReturnMin, SteamOptions.ReturnMax, 5,
-            s => s.SteamFogReturn, (s, v) => s.SteamFogReturn = SteamOptions.ClampReturn(Snap5(v)), s => Pct(s.SteamFogReturn), smooth: true);
+            s => s.SteamFogReturn, (s, v) => s.SteamFogReturn = SteamOptions.ClampReturn(Snap5(v)), s => Pct(s.SteamFogReturn), smooth: true, owned: true);
         r.Slider("super_steam_drift", SteamOptions.DriftMin, SteamOptions.DriftMax, 5,
-            s => s.SteamDrift, (s, v) => s.SteamDrift = SteamOptions.ClampDrift(Snap5(v)), s => Pct(s.SteamDrift), smooth: true);
+            s => s.SteamDrift, (s, v) => s.SteamDrift = SteamOptions.ClampDrift(Snap5(v)), s => Pct(s.SteamDrift), smooth: true, owned: true);
         return r;
     }
 
@@ -88,11 +88,11 @@ public static class SuperPageRows
         r.RefreshOn(h => ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Changed += h,
                     h => ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Changed -= h);
         r.Slider("super_pool_size", WhirlpoolOptions.SizeMin, WhirlpoolOptions.SizeMax, 5,
-            s => s.WhirlpoolSize, (s, v) => s.WhirlpoolSize = WhirlpoolOptions.ClampSize(Snap5(v)), s => Pct(s.WhirlpoolSize), smooth: true);
+            s => s.WhirlpoolSize, (s, v) => s.WhirlpoolSize = WhirlpoolOptions.ClampSize(Snap5(v)), s => Pct(s.WhirlpoolSize), smooth: true, owned: true);
         r.Slider("super_pool_smallest", WhirlpoolOptions.SmallestMin, WhirlpoolOptions.SmallestMax, 5,
-            s => s.WhirlpoolSmallest, (s, v) => s.WhirlpoolSmallest = WhirlpoolOptions.SnapSmallest(v), s => Pct(s.WhirlpoolSmallest), smooth: true);
+            s => s.WhirlpoolSmallest, (s, v) => s.WhirlpoolSmallest = WhirlpoolOptions.SnapSmallest(v), s => Pct(s.WhirlpoolSmallest), smooth: true, owned: true);
         r.Toggle("super_pool_centred", s => s.WhirlpoolStayCentred, (s, v) => s.WhirlpoolStayCentred = v);
-        r.Toggle("super_pool_restless", s => s.WhirlpoolRestless, (s, v) => s.WhirlpoolRestless = v);
+        r.Toggle("super_pool_restless", s => s.WhirlpoolRestless, (s, v) => s.WhirlpoolRestless = v, owned: true);
         Panel fold = r.Fold(FoldedRowsChanged);
         if (cells)
         {
@@ -103,7 +103,7 @@ public static class SuperPageRows
         r.Combo("super_pool_spiral", PoolSpirals, s => s.WhirlpoolSpiral, (s, v) => s.WhirlpoolSpiral = v, into: fold);
         var every = r.Slider("super_pool_every", WhirlpoolOptions.HoldMin, WhirlpoolOptions.HoldMax, 1,
             s => s.WhirlpoolNewEvery, (s, v) => s.WhirlpoolNewEvery = WhirlpoolOptions.ClampHold(R(v)),
-            s => Loc.GetF("super_pool_every_value", s.WhirlpoolNewEvery), into: fold, smooth: true);
+            s => Loc.GetF("super_pool_every_value", s.WhirlpoolNewEvery), into: fold, smooth: true, owned: true);
         var pops = r.Toggle("super_moving_pops", s => s.MovingEffectsPop, (s, v) => s.MovingEffectsPop = v, into: fold);
         if (cells) RowColumns.SetWide(pops, true);   // a long name in most languages
         // What the pool drags in: the title's row, then four chips as two tidy rows of two (WPF 7.4.5 PoolDragsRow;
@@ -149,14 +149,14 @@ public static class SuperPageRows
     public static SuperOptionRows Afterglow(bool cells)
     {
         var r = new SuperOptionRows(SuperEffect.Afterglow, "AfterglowRows") { Cells = cells };
-        r.Toggle("super_afterglow_also_base", s => s.AfterglowAlsoBase, (s, v) => s.AfterglowAlsoBase = v);
+        r.Toggle("super_afterglow_also_base", s => s.AfterglowAlsoBase, (s, v) => s.AfterglowAlsoBase = v, owned: true);
         r.Slider("super_afterglow_words", AfterglowLineOptions.WordsMin, AfterglowLineOptions.WordsMax, 1,
-            s => s.AfterglowLineWords, (s, v) => s.AfterglowLineWords = AfterglowLineOptions.ClampWords(R(v)), s => s.AfterglowLineWords.ToString());
+            s => s.AfterglowLineWords, (s, v) => s.AfterglowLineWords = AfterglowLineOptions.ClampWords(R(v)), s => s.AfterglowLineWords.ToString(), owned: true);
         r.Slider("super_afterglow_hold", AfterglowLineOptions.HoldMin, AfterglowLineOptions.HoldMax, AfterglowLineOptions.HoldStep,
             s => s.AfterglowLineHold, (s, v) => s.AfterglowLineHold = AfterglowLineOptions.ClampHold(v),
-            s => Loc.GetF("super_opt_seconds", s.AfterglowLineHold.ToString("0.0")));
+            s => Loc.GetF("super_opt_seconds", s.AfterglowLineHold.ToString("0.0")), owned: true);
         r.Slider("super_afterglow_ghost", AfterglowLineOptions.GhostMin, AfterglowLineOptions.GhostMax, 1,
-            s => s.AfterglowGhostOpacity, (s, v) => s.AfterglowGhostOpacity = AfterglowLineOptions.ClampGhost(R(v)), s => Pct(s.AfterglowGhostOpacity));
+            s => s.AfterglowGhostOpacity, (s, v) => s.AfterglowGhostOpacity = AfterglowLineOptions.ClampGhost(R(v)), s => Pct(s.AfterglowGhostOpacity), owned: true);
         return r;
     }
 
@@ -169,13 +169,13 @@ public static class SuperPageRows
         var r = new SuperOptionRows(SuperEffect.Scrawl, "ScrawlRows") { SliderSide = 10, Cells = cells };
         r.Slider("super_scrawl_life", ScrawlOptions.StampSecondsMin, ScrawlOptions.StampSecondsMax, 1,
             s => s.ScrawlStampSeconds, (s, v) => s.ScrawlStampSeconds = ScrawlOptions.ClampStampSeconds(R(v)),
-            s => Loc.GetF("super_opt_seconds", s.ScrawlStampSeconds));
+            s => Loc.GetF("super_opt_seconds", s.ScrawlStampSeconds), owned: true);
         r.Slider("super_scrawl_cap", ScrawlOptions.StampCapMin, ScrawlOptions.StampCapMax, 1,
-            s => s.ScrawlStampCap, (s, v) => s.ScrawlStampCap = ScrawlOptions.ClampStampCap(R(v)), s => s.ScrawlStampCap.ToString());
+            s => s.ScrawlStampCap, (s, v) => s.ScrawlStampCap = ScrawlOptions.ClampStampCap(R(v)), s => s.ScrawlStampCap.ToString(), owned: true);
         r.Slider("super_scrawl_size", ScrawlOptions.StampSizeMin, ScrawlOptions.StampSizeMax, ScrawlOptions.StampSizeStep,
-            s => s.ScrawlStampSize, (s, v) => s.ScrawlStampSize = ScrawlOptions.ClampStampSize(R(v)), s => Pct(s.ScrawlStampSize), large: 25);
+            s => s.ScrawlStampSize, (s, v) => s.ScrawlStampSize = ScrawlOptions.ClampStampSize(R(v)), s => Pct(s.ScrawlStampSize), large: 25, owned: true);
         r.Slider("super_scrawl_slam", ScrawlOptions.SlamMin, ScrawlOptions.SlamMax, ScrawlOptions.SlamStep,
-            s => s.ScrawlSlam, (s, v) => s.ScrawlSlam = ScrawlOptions.ClampSlam(R(v)), s => PctOrOff(s.ScrawlSlam));
+            s => s.ScrawlSlam, (s, v) => s.ScrawlSlam = ScrawlOptions.ClampSlam(R(v)), s => PctOrOff(s.ScrawlSlam), owned: true);
         var pops = r.Toggle("super_moving_pops", s => s.MovingEffectsPop, (s, v) => s.MovingEffectsPop = v);
         if (cells) RowColumns.SetWide(pops, true);   // a long name in most languages
         return r;

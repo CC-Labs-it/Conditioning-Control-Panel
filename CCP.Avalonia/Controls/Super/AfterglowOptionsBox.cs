@@ -96,6 +96,11 @@ public sealed class AfterglowOptionsBox : Border
         Row("super_afterglow_opacity", EmblemKind.Clear, null, _opacity, out _txtOpacity);
         Row("super_afterglow_tilt", EmblemKind.Colour, null, _tilt, out _txtTilt);
 
+        // The dose of this box: a running session holds it, as it holds the V2 rows above (ccp-bugs #2025).
+        // The two glow colours and their Reset are looks and stay the player's.
+        foreach (var dose in new[] { _frequency, _count, _size, _duration, _opacity, _tilt })
+            ConditioningControlPanel.Avalonia.Views.Features.SessionLock.SetOwned(dose, true);
+
         _frequency.ValueChanged += (_, e) => { var v = (int)e.NewValue; _txtFrequency.Text = v.ToString(); LabelValues(); Write(s => s.AfterglowFrequency = v); };
         _count.ValueChanged += (_, e) => { var v = (int)e.NewValue; _txtCount.Text = v.ToString(); LabelValues(); Write(s => s.AfterglowCount = v); };
         _size.ValueChanged += (_, e) => { var v = (int)e.NewValue; _txtSize.Text = v.ToString(); Write(s => s.AfterglowSize = v); };
