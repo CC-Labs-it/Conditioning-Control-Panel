@@ -23,6 +23,7 @@ public class CompanionNameTests
     [Theory]
     [InlineData(BuiltInMods.BambiSleepId, "Bambi")]
     [InlineData(BuiltInMods.SissyHypnoId, "Bimbo")]
+    [InlineData(BuiltInMods.InfectionControlId, "Amber")]
     [InlineData(BuiltInMods.CCPDefaultId, "Emi")]
     [InlineData(BuiltInMods.LockedId, "Emi")]
     [InlineData(BuiltInMods.DronificationId, "Emi")]

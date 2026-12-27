@@ -43,6 +43,7 @@ public sealed class RainReleaseGateTests
     [Theory]
     [InlineData(BuiltInMods.BambiSleepId, "Bambi")]
     [InlineData(BuiltInMods.SissyHypnoId, "Bimbo")]
+    [InlineData(BuiltInMods.InfectionControlId, "Amber")]
     [InlineData(null, "Emi")]
     [InlineData("unknown", "Emi")]
     public void ModelNameIsNotTheCompanionName(string? mod, string expected)
