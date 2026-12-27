@@ -116,7 +116,7 @@ public sealed class SubliminalWhisperTests
 
     [Theory]
     [InlineData("GOOD GIRL.mp3", true)]
-    [InlineData(@"C:\x\Resources\sub_audio\good girl.WAV", true)]
+    [InlineData("/x/Resources/sub_audio/good girl.WAV", true)]   // '/' separates on Windows and Linux
     [InlineData("BAMBI DOES AS SHE\u2019S TOLD.MP3", true)]
     [InlineData("GOOD GIRL 2.mp3", false)]
     [InlineData("MY OWN PHRASE.mp3", false)]
