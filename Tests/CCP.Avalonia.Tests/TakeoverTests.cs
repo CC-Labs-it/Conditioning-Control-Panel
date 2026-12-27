@@ -74,7 +74,24 @@ public sealed class TakeoverTests
                 shell.HandlePanicKeyPress(new DateTime(2026, 1, 1, 12, 0, 0));
                 Assert.True(shell.Autonomy.IsEnabled);
                 Assert.True(s.AutonomyModeEnabled);
+                void RightClickPill()
+                {
+                    shell.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    var at = Pill().TranslatePoint(new Rect(Pill().Bounds.Size).Center, shell)!.Value;
+                    shell.MouseDown(at, global::Avalonia.Input.MouseButton.Right);
+                    shell.MouseUp(at, global::Avalonia.Input.MouseButton.Right);
+                    Dispatcher.UIThread.RunJobs();
+                }
+                RightClickPill();   // ccp-bugs #2014: the pill's right click is the tab's Stop, Lockdown included
+                Assert.True(shell.Autonomy.IsEnabled && s.AutonomyModeEnabled);
                 ld.Deactivate();
+                foreach (var owned in shell.OwnedWindows.ToArray()) owned.Close();   // Lockdown's "you cannot stop" messages
+                Dispatcher.UIThread.RunJobs();
+                RightClickPill();
+                Assert.False(shell.Autonomy.IsEnabled || s.AutonomyModeEnabled || Pill().IsVisible);
+                Assert.True(shell.SetAutonomyEnabled(true));
+                Dispatcher.UIThread.RunJobs();
 
                 // Panic stops her; the saved switch stays as the user set it.
                 shell.HandlePanicKeyPress(new DateTime(2026, 1, 1, 12, 0, 10));

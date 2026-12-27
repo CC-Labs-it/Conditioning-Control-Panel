@@ -37,9 +37,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (Named<Border>("WebcamActivePill") is { } pill) pill.IsVisible = WebcamTracker.Instance.IsRunning;
         }
 
+        /// <summary>A right click on a title-bar pill switches its feature off (ccp-bugs #2014). The camera and the
+        /// microphone stop on the left button too, as WPF. Handled, so the title bar neither drags nor opens its menu.</summary>
+        private static bool PillSwitchesOff(object? sender, PointerPressedEventArgs e, bool left)
+        {
+            if (sender is not global::Avalonia.Visual v) return false;
+            var p = e.GetCurrentPoint(v).Properties;
+            if (p.IsRightButtonPressed) { e.Handled = true; return true; }
+            return left && p.IsLeftButtonPressed;
+        }
+
+        /// <summary>The Takeover tab's own Stop, with its rules: Lockdown refuses it and says so.</summary>
+        private void TakeoverActivePill_Pressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (!PillSwitchesOff(sender, e, left: false)) return;
+            try
+            {
+                SetAutonomyEnabled(false);
+                NamedIfCreated<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.SyncFromSettings();
+            }
+            catch (Exception ex) { Log.Warning(ex, "Takeover pill: stop failed"); }
+        }
+
         private void WebcamActivePill_Click(object? sender, PointerPressedEventArgs e)
         {
-            if (sender is global::Avalonia.Visual v && !e.GetCurrentPoint(v).Properties.IsLeftButtonPressed) return;   // WPF: left button
+            if (!PillSwitchesOff(sender, e, left: true)) return;
             _ = StopWebcamFromPillAsync();
         }
 
