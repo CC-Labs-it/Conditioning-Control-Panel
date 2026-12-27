@@ -45,7 +45,8 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>
         /// The clip for a phrase, or null: the mod's folder, then the shared Bambi-voiced
-        /// <paramref name="subAudioDir"/> (only for mods that may borrow it), else the neutral voice.
+        /// <paramref name="subAudioDir"/> (every mod reads a clip the player added there; only mods that may
+        /// borrow them read the bundled Bambi clips), else the neutral voice.
         /// <paramref name="listFiles"/> is the case-insensitive fallback's directory listing (WPF caches it).
         /// </summary>
         public static string? FindLinkedAudio(string text, string? modAudioDir, string subAudioDir, string? modId,
@@ -53,7 +54,7 @@ namespace ConditioningControlPanel.Services
         {
             listFiles ??= (dir, _) => Directory.Exists(dir) ? Directory.GetFiles(dir) : null;
             var clean = text.Trim();
-            // One order for every spoken clip (WPF ec388b526 SpokenClipRule): mod, shared if allowed, neutral.
+            // One order for every spoken clip (WPF ec388b526 SpokenClipRule): mod, shared (custom only where the Bambi clips are not allowed), neutral.
             return SpokenClipRule.Resolve(modId,
                 modClip: () => modAudioDir != null ? Search(modAudioDir, clean, dir => listFiles(dir, true)) : null,
                 sharedClip: () => Search(subAudioDir, clean, dir => listFiles(dir, false)),

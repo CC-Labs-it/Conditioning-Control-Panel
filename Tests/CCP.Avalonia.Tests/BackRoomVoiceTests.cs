@@ -128,10 +128,11 @@ public sealed class BackRoomVoiceTests
         var dir = Directory.CreateTempSubdirectory("ccp-brvoice-mod-").FullName;
         try
         {
-            File.WriteAllBytes(Path.Combine(dir, "Drop.mp3"), new byte[] { 1 });
-            var found = SubliminalWhisper.FindLinkedAudio("Drop", null, dir, modId);
-            if (expected == "shared") Assert.Equal(Path.Combine(dir, "Drop.mp3"), found);
-            else Assert.NotEqual(Path.Combine(dir, "Drop.mp3"), found);
+            // A bundled Bambi clip by name (#1902: a clip the player added there plays under every mod).
+            File.WriteAllBytes(Path.Combine(dir, "GOOD GIRL.mp3"), new byte[] { 1 });
+            var found = SubliminalWhisper.FindLinkedAudio("GOOD GIRL", null, dir, modId);
+            if (expected == "shared") Assert.Equal(Path.Combine(dir, "GOOD GIRL.mp3"), found);
+            else Assert.NotEqual(Path.Combine(dir, "GOOD GIRL.mp3"), found);
         }
         finally { Directory.Delete(dir, true); }
     }
