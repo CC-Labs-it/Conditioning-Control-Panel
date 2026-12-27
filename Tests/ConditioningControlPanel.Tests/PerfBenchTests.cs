@@ -25,7 +25,8 @@ public class PerfBenchTests
         var list = Regex.Match(source, @"TabPanels = \{([^}]+)\}").Groups[1].Value;
         var tabs = Regex.Matches(list, "\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToArray();
         Assert.NotEmpty(tabs);
-        Assert.Equal(tabs, PerfBench.TabPanels);
+        Assert.Contains("CatalogueTab", tabs);   // the in-app catalogue is a page of the new app only
+        Assert.Equal(tabs.Where(t => t != "CatalogueTab"), PerfBench.TabPanels);
     }
 
     [Fact]

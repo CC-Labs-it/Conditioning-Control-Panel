@@ -166,6 +166,10 @@ public sealed class InteractionQueueHeadTests
         {
             CoreEngine.BubbleCount = bubbles;
             bubbles.Trigger(forceTest: true);
+            // The first request waits for the library scan on a worker; the round itself starts after it.
+            var wait = System.Diagnostics.Stopwatch.StartNew();
+            while ((bubbles.LibraryBuffer?.HasPending == true || !bubbles.IsBusy) && wait.ElapsedMilliseconds < 5000)
+            { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(5); }
             Assert.True(bubbles.IsBusy);
             Assert.Equal(T.BubbleCount, Queue.CurrentInteraction);
             Assert.True(LockCardWindow.RequestCard(() => Card("after the game")));

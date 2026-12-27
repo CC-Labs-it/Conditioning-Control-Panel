@@ -356,7 +356,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var files = MediaFiles(dir).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToLookup(f => AssetThumbnailViewModel.VideoExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()));
                 if (files[false].Any()) pictures.Add(files[false].Select(f => new PictureSource(f, false)).ToList());
                 if (files[true].Any()) videos.Add(files[true].Select(f => new PictureSource(f, true)).ToList());
-                try { foreach (var inner in Directory.GetDirectories(dir)) next.Enqueue(inner); }
+                try { foreach (var inner in Directory.GetDirectories(dir).Order(StringComparer.OrdinalIgnoreCase)) next.Enqueue(inner); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
             return Deal(pictures.Count > 0 ? pictures : videos);

@@ -45,9 +45,13 @@ public sealed class PersonalityStudioTests
         var page = new PersonalityPage();
         var card = page.FindControl<Border>("PickerCard")!;
         Assert.NotNull(card);
-        Assert.Equal(Color.Parse("#14FFFFFF"), Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color);
-        Assert.Equal(new CornerRadius(10), card.CornerRadius);
-        Assert.Equal(new Thickness(16), card.Padding);
+        // The roomy companion pages (2026-12-24): one shared card, CompanionPageTheme PageCard.
+        Assert.Same(page.FindResource("PageCard"), card.Theme);
+        var host = new Window { Content = page };   // a theme is worn only in a tree
+        host.Show();
+        Assert.Equal(new CornerRadius(16), card.CornerRadius);
+        Assert.Equal(new Thickness(22, 18, 22, 20), card.Padding);
+        host.Close();
         Assert.Equal("PickerHost", Assert.IsType<ContentControl>(card.Child).Name);
         return Task.CompletedTask;
     });

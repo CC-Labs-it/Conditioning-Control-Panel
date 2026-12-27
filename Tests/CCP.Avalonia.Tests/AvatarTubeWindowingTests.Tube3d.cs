@@ -37,7 +37,14 @@ public sealed partial class AvatarTubeWindowingTests
         public long Clock = 1_000;
         public bool ModTube, Midnight, FilesPresent = true;
         public AvatarTubeWindow.Tube3dMotionState Motion = new(true, 1, true);
-        public void Step(AvatarTubeWindow tube, int ms) { Clock += ms; BeatLoop.StepAll(); }
+        public void Step(AvatarTubeWindow tube, int ms)
+        {
+            // Frames are unpacked beside the window; a beat that comes before its frame is skipped, and a test steps faster.
+            foreach (var p in new[] { tube.Tube3dBackPlayer, tube.Tube3dSteamPlayer, tube.Tube3dShotPlayer, tube.Tube3dPuffPlayer,
+                         tube.LookPuffPlayer, tube.SmokeShotPlayer, tube.SmokeLoopPlayer })
+                p?.Ahead?.Wait(5000);
+            Clock += ms; BeatLoop.StepAll();
+        }
     }
 
     /// <summary>The stand-in files. The stills are 4x4 with only the middle two columns painted, so the input shape

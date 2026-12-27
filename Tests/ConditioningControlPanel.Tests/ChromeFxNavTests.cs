@@ -35,7 +35,7 @@ public class ChromeFxNavTests
     [InlineData("assets", 32)]      // Library, first pill (one on since the VR tab)
     // No "justdrop" row: the shop became a window (JustDropHostService), so it left the rail and
     // "appsettings" moved back from 24 to 23. A key that is not on the strip indexes -1.
-    [InlineData("appsettings", 34)] // Settings gear (one on since the VR tab), pinned below everything
+    [InlineData("appsettings", 35)] // Settings gear (one on since the VR tab, one more since the Catalogue), pinned below everything
     public void IndexOf_FollowsTheNavStrip(string tab, int expected)
         => Assert.Equal(expected, ChromeFxNav.IndexOf(tab));
 

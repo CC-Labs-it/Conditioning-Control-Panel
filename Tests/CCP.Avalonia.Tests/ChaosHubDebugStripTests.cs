@@ -230,7 +230,7 @@ public class ChaosHubDebugStripTests
             Assert.Equal("pending save", File.ReadAllText(tempPath));
             Assert.Equal(2, settings.Current.ChaosActiveSlot);
             Assert.Equal(settingsBytes, File.ReadAllBytes(settingsPath));
-            Assert.False((bool)typeof(SettingsService).GetField("_savePending", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(settings)!);
+            Assert.False(settings.HasPendingSave);
             Assert.Same(state, ChaosMeta.State);
         }
         finally

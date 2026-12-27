@@ -264,6 +264,7 @@ public sealed class NavRehomeShellTests
                 bmp.Save(png);
             var previous = CoreModArt.OverridePathProvider;
             var previousMod = CoreMods.ActiveModPackageProvider;
+            var previousModId = CoreMods.ActiveModIdProvider;
             MainShellWindow? w = null;
             try
             {
@@ -283,6 +284,7 @@ public sealed class NavRehomeShellTests
                 CoreModArt.OverridePathProvider = p => p is "nav/door_play.png" or "nav/door_social.png" ? png : null;
                 var package = new ModPackage(new ModManifest(), null, false);
                 CoreMods.ActiveModPackageProvider = () => package;
+                CoreMods.ActiveModIdProvider = () => "door-art-mod";   // neon is on for CCP Default only
                 CoreMods.RaiseModChanged(null, package);
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(play.IsVisible);
@@ -297,6 +299,7 @@ public sealed class NavRehomeShellTests
             {
                 CoreModArt.OverridePathProvider = previous;
                 CoreMods.ActiveModPackageProvider = previousMod;
+                CoreMods.ActiveModIdProvider = previousModId;
                 w?.Close();
                 dir.Delete(true);
             }

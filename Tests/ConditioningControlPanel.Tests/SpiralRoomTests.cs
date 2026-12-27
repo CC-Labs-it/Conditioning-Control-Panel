@@ -487,7 +487,7 @@ public class SpiralRoomTests
         // Polish 12 (2026-10-07): Home's Premium pill moved everything after it one along. 7.1.2: Companion > AI, one more.
         Assert.Equal(14, ChromeFxNav.IndexOf("lab"));
         Assert.Equal(32, ChromeFxNav.IndexOf("assets"));   // declutter wave 2: the Games pill left; the hidden VR tab (2026-12-10) moved it on one
-        Assert.Equal(34, ChromeFxNav.IndexOf("appsettings"));
+        Assert.Equal(35, ChromeFxNav.IndexOf("appsettings"));   // the Catalogue page (2026-12-24) moved it on one
     }
 
     // ================================================================

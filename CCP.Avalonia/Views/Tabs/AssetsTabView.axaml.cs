@@ -252,6 +252,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             string[] subDirs;
             try { subDirs = Directory.GetDirectories(path); }
             catch (Exception ex) when (ex is DirectoryNotFoundException or UnauthorizedAccessException or IOException) { subDirs = Array.Empty<string>(); }
+            // Windows lists folders by name; Linux gives them in the disk's own order.
+            Array.Sort(subDirs, StringComparer.OrdinalIgnoreCase);
             foreach (var dir in subDirs)
             {
                 var child = BuildFolderTree(dir, Path.GetFileName(dir));
