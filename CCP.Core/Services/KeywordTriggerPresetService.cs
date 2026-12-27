@@ -40,7 +40,7 @@ namespace ConditioningControlPanel.Services
                 var modId = mod?.Id ?? CoreSettings.Current?.ActiveModId;
                 var modIsBuiltIn = mod?.IsBuiltIn ?? true;
                 return list
-                    .Where(p => ModAudioPolicy.AwarenessPresetVisible(p.Id, modId, p.MasterEnabled, modIsBuiltIn))
+                    .Where(p => ModAudioPolicy.AwarenessPresetVisible(p.Id, modId, p.MasterEnabled || p.EverEnabled, modIsBuiltIn))
                     .ToList();
             }
         }

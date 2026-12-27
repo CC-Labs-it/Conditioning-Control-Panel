@@ -85,6 +85,20 @@ public class ModAudioPolicyTests
     public void InstalledThemedPreset_StaysVisible_SoItCanBeSwitchedOff()
         => Assert.True(ModAudioPolicy.AwarenessPresetVisible("builtin.bimbo", BuiltInMods.CCPDefaultId, installed: true, modIsBuiltIn: true));
 
+    // ccp-bugs #2022: switched off under CCP Default, a themed preset left the library for good.
+    [Fact]
+    public void APresetThatWasOnceOn_IsRememberedAcrossASave_AndAnUntouchedOneWritesNothing()
+    {
+        var preset = new KeywordTriggerPreset { Id = "builtin.puppy" };
+        Assert.DoesNotContain("everEnabled", Newtonsoft.Json.JsonConvert.SerializeObject(preset));
+        preset.MasterEnabled = true;
+        preset.MasterEnabled = false;
+        var back = Newtonsoft.Json.JsonConvert.DeserializeObject<KeywordTriggerPreset>(Newtonsoft.Json.JsonConvert.SerializeObject(preset))!;
+        Assert.False(back.MasterEnabled);
+        Assert.True(back.EverEnabled);
+        Assert.True(ModAudioPolicy.AwarenessPresetVisible(back.Id, BuiltInMods.CCPDefaultId, back.MasterEnabled || back.EverEnabled, true));
+    }
+
     [Fact]
     public void UserInstalledMod_KeepsTheWholeLibrary()
         => Assert.True(ModAudioPolicy.AwarenessPresetVisible("builtin.chastity", "someones-mod", false, modIsBuiltIn: false));

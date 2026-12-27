@@ -59,7 +59,8 @@ namespace ConditioningControlPanel.Services
         /// <summary>
         /// True when the awareness preset card should show under the active mod. A themed preset shows
         /// only under its own mods, except that one the player already has ON always stays visible
-        /// (hiding it would leave its triggers running with no card to switch them off), and a
+        /// (hiding it would leave its triggers running with no card to switch them off), as does one the
+        /// player has had on before (<c>KeywordTriggerPreset.EverEnabled</c>, ccp-bugs #2022), and a
         /// user-installed third-party mod keeps the whole library as before.
         /// </summary>
         public static bool AwarenessPresetVisible(string? presetId, string? modId, bool installed, bool modIsBuiltIn)

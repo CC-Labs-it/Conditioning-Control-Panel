@@ -87,7 +87,13 @@ namespace ConditioningControlPanel.Models
         public bool MasterEnabled
         {
             get => _masterEnabled;
-            set { _masterEnabled = value; OnPropertyChanged(); }
+            set { _masterEnabled = value; if (value) EverEnabled = true; OnPropertyChanged(); }
         }
+
+        /// <summary>The player has had this preset on at least once. Its card then stays in the grid under every
+        /// mod: switching a themed preset off used to hide the card under another mod, so it looked deleted and
+        /// could not be switched back on (ccp-bugs #2022).</summary>
+        [JsonProperty("everEnabled", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool EverEnabled { get; set; }
     }
 }
