@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Xunit;
@@ -65,6 +66,82 @@ public sealed class SubliminalWhisperTests
         }
         finally { Directory.Delete(root, true); }
     }
+
+    // ccp-bugs #1902: a clip the player drops into the shared folder plays under EVERY mod (it was silent in
+    // CCP Default and Locked); those two still never borrow the 21 bundled Bambi-voiced clips.
+    [Theory]
+    [InlineData(BuiltInMods.CCPDefaultId)]
+    [InlineData(BuiltInMods.LockedId)]
+    [InlineData(BuiltInMods.BambiSleepId)]
+    [InlineData(BuiltInMods.SissyHypnoId)]
+    [InlineData(null)]
+    public void FindLinkedAudio_every_mod_plays_a_custom_clip_from_the_shared_folder(string? modId)
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var shared = Directory.CreateDirectory(Path.Combine(root, "sub")).FullName;
+            File.WriteAllText(Path.Combine(shared, "MY OWN PHRASE.mp3"), "");
+            Same(Path.Combine(shared, "MY OWN PHRASE.mp3"),
+                SubliminalWhisper.FindLinkedAudio("my own phrase", null, shared, modId));
+
+            // The mod's own clip still comes first.
+            var mod = Directory.CreateDirectory(Path.Combine(root, "mod")).FullName;
+            File.WriteAllText(Path.Combine(mod, "MY OWN PHRASE.ogg"), "");
+            Same(Path.Combine(mod, "MY OWN PHRASE.ogg"),
+                SubliminalWhisper.FindLinkedAudio("my own phrase", mod, shared, modId));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Theory]
+    [InlineData(BuiltInMods.CCPDefaultId)]
+    [InlineData(BuiltInMods.LockedId)]
+    [InlineData(null)]
+    public void FindLinkedAudio_default_and_locked_still_skip_every_bundled_clip(string? modId)
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            foreach (var name in ModAudioPolicy.BundledSubAudioClipNames)
+            {
+                var clip = Path.Combine(root, name + ".mp3");
+                File.WriteAllText(clip, "");
+                Assert.False(PathEq(clip, SubliminalWhisper.FindLinkedAudio(name.ToLowerInvariant(), null, root, modId)),
+                    $"{modId ?? "(none)"} borrowed the bundled clip {name}");
+            }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Theory]
+    [InlineData("GOOD GIRL.mp3", true)]
+    [InlineData(@"C:\x\Resources\sub_audio\good girl.WAV", true)]
+    [InlineData("BAMBI DOES AS SHE\u2019S TOLD.MP3", true)]
+    [InlineData("GOOD GIRL 2.mp3", false)]
+    [InlineData("MY OWN PHRASE.mp3", false)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    public void IsBundledSubAudio_matches_by_name(string? path, bool expected)
+        => Assert.Equal(expected, ModAudioPolicy.IsBundledSubAudio(path));
+
+    // The bundled list must name exactly the clips the app ships, or a new Bambi clip would play in CCP Default.
+    [Fact]
+    public void Bundled_list_matches_the_shipped_sub_audio_folder()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "CCP.Core", "Services")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        var shipped = Directory.GetFiles(Path.Combine(dir!.FullName, "Assets", "sub_audio"))
+            .Where(f => Extensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
+            .Select(f => Path.GetFileNameWithoutExtension(f).ToUpperInvariant().Replace("\u2019", "'"))
+            .OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        Assert.NotEmpty(shipped);
+        Assert.Equal(shipped, ModAudioPolicy.BundledSubAudioClipNames.OrderBy(n => n, StringComparer.Ordinal).ToArray());
+    }
+
+    private static readonly string[] Extensions = { ".mp3", ".wav", ".ogg" };
 
     [Fact]
     public void Manifest_keeps_safe_names_only()

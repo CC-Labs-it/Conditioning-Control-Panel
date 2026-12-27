@@ -30,6 +30,19 @@ public class SpokenClipRuleTests
     public void Ccp_default_never_borrows_the_shared_clip(string? modId)
         => Assert.Null(Resolve(modId, shared: Shared));
 
+    // ccp-bugs #1902: a clip the player added to the shared folder plays under every mod, ahead of the
+    // neutral word; only the bundled Bambi clips stay off-limits.
+    [Theory]
+    [InlineData(BuiltInMods.CCPDefaultId)]
+    [InlineData(BuiltInMods.LockedId)]
+    [InlineData(BuiltInMods.BambiSleepId)]
+    [InlineData(null)]
+    public void Every_mod_plays_a_clip_the_player_added(string? modId)
+    {
+        const string custom = @"C:\sub_audio\MY OWN PHRASE.mp3";
+        Assert.Equal(custom, Resolve(modId, shared: custom, neutral: Neutral));
+    }
+
     [Fact]
     public void Ccp_default_finds_the_neutral_circe_word()
         => Assert.Equal(Neutral, Resolve(BuiltInMods.CCPDefaultId, shared: Shared, neutral: Neutral));

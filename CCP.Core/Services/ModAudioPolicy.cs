@@ -12,8 +12,9 @@ namespace ConditioningControlPanel.Services
     /// <para><b>Shared whisper clips</b> (<c>Resources/sub_audio</c>): all 21 are Bambi-voiced. Built-in
     /// mods have no <c>InstalledPath</c>, so Bambi Sleep and Sissy Hypno get their trigger audio from
     /// this bundled folder and nowhere else; it stays in the box for them. CCP Default (and an unknown
-    /// mod id, which at boot means the default) never falls back to it, so a CCP Default player who
-    /// types GOOD GIRL gets text only.</para>
+    /// mod id, which at boot means the default) never falls back to those 21, so a CCP Default player
+    /// who types GOOD GIRL gets text only. A clip the player adds to that folder themselves is theirs
+    /// and plays under every mod (<see cref="IsBundledSubAudio"/>, ccp-bugs #1902).</para>
     ///
     /// <para><b>Baseline flash voice</b> (the <c>audio-base</c> pack, <c>Resources/sounds/flashes_audio</c>):
     /// only Bambi Sleep plays it (<see cref="Companion.CompanionContentResolver.OwnsBaselineVoiceLines"/>),
@@ -28,6 +29,33 @@ namespace ConditioningControlPanel.Services
             return !string.Equals(modId, BuiltInMods.CCPDefaultId, StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(modId, BuiltInMods.LockedId, StringComparison.OrdinalIgnoreCase);
         }
+
+        /// <summary>The names (no extension) of the Bambi-voiced clips the app ships in
+        /// <c>Resources/sub_audio</c> (<c>Assets/sub_audio</c> in the repo; a test pins this list to that
+        /// folder). Any other file a player drops in that folder is their own clip (ccp-bugs #1902).</summary>
+        private static readonly HashSet<string> BundledSubAudioNames = new(StringComparer.Ordinal)
+        {
+            "BAMBI CUM AND COLLAPSE", "BAMBI DOES AS SHE'S TOLD", "BAMBI FREEZE", "BAMBI RESET",
+            "BAMBI SLEEP", "BAMBI UNIFORM LOCK", "BIMBO DOLL", "COCK TURNS MY BRAIN OFF", "COCK ZOMBIE NOW",
+            "DONT THINK SILLY", "DROP FOR COCK", "GIGGLETIME", "GOOD GIRL", "GOOD GIRLS DONT THINK",
+            "I CANT RESIST MY TRIGGERS", "JUST OBEY", "PRIMPED AND PAMPERED", "SNAP AND FORGET",
+            "THERES NO NEED TO THINK", "TURN YOUR BRAIN OFF", "ZAP COCK DRAIN OBEY",
+        };
+
+        /// <summary>True when the file is one of the bundled Bambi-voiced clips (matched by name, any
+        /// case or extension, either apostrophe). A mod that may not borrow them
+        /// (<see cref="UsesSharedSubAudio"/> false) still plays a player's own clip from the same folder,
+        /// never one of these.</summary>
+        public static bool IsBundledSubAudio(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            var name = System.IO.Path.GetFileNameWithoutExtension(path.Trim())
+                .ToUpperInvariant().Replace("\u2019", "'");
+            return BundledSubAudioNames.Contains(name);
+        }
+
+        /// <summary>The bundled clip names, for the test that pins them to the shipped folder.</summary>
+        internal static IReadOnlyCollection<string> BundledSubAudioClipNames => BundledSubAudioNames;
 
         /// <summary>True when the mod plays the baseline flash voice, so the <c>audio-base</c> pack
         /// is worth downloading for it. An unknown id fetches nothing: the settings default is CCP

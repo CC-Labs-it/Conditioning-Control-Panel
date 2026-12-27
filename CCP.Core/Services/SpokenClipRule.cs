@@ -10,8 +10,10 @@ namespace ConditioningControlPanel.Services
     /// disagree with what plays (hard rule: no synthetic speech, a phrase with no clip is silent).
     ///
     /// <para>Order: the active mod's own clip wins. After that a mod that may borrow the bundled
-    /// <c>Resources/sub_audio</c> clips (<see cref="ModAudioPolicy.UsesSharedSubAudio"/>) looks there,
-    /// and every other mod (CCP Default, Locked) looks only at the recorded neutral words.</para>
+    /// <c>Resources/sub_audio</c> clips (<see cref="ModAudioPolicy.UsesSharedSubAudio"/>) looks there.
+    /// Every other mod (CCP Default, Locked) looks there too, but takes only a clip the player added
+    /// (never one of the bundled Bambi-voiced ones, <see cref="ModAudioPolicy.IsBundledSubAudio"/>),
+    /// and then the recorded neutral words (ccp-bugs #1902: custom clips were silent in those two).</para>
     /// </summary>
     public static class SpokenClipRule
     {
@@ -19,7 +21,9 @@ namespace ConditioningControlPanel.Services
         {
             var own = modClip();
             if (own != null) return own;
-            return ModAudioPolicy.UsesSharedSubAudio(modId) ? sharedClip() : neutralClip();
+            if (ModAudioPolicy.UsesSharedSubAudio(modId)) return sharedClip();
+            var custom = sharedClip();
+            return custom != null && !ModAudioPolicy.IsBundledSubAudio(custom) ? custom : neutralClip();
         }
 
         /// <summary>True when the line shows but has no recorded voice. A blank line is not marked.</summary>
