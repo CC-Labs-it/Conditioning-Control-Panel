@@ -49,6 +49,9 @@ public sealed class BouncingTextEngine
     // double the XP income. Short cooldown so a corner hit is not counted twice.
     private static readonly TimeSpan BounceXpCooldown = TimeSpan.FromSeconds(2);
     private const int MaxBounceXpPerMinute = 150;
+    /// <summary>The share of that minute a word trapped by the Whirlpool may earn: two hits. The pool can hold a word
+    /// against one wall and slam it there for as long as it runs, which paid the full rate for nothing.</summary>
+    internal const int MaxTrappedXpPerMinute = 30;
 
     /// <summary>Per-logo bounce state. One or two of these exist while running.</summary>
     public sealed class Logo
@@ -74,6 +77,8 @@ public sealed class BouncingTextEngine
         public double SlamX, SlamY, SlamW; // where the slam lands (centre of the word's monitor) and that monitor's width
         public bool SlamLanded;
         public ConditioningControlPanel.SuperCore.FlingState Fling; // against the Whirlpool: free, caught or thrown
+        public bool PoolTurned;         // the Whirlpool changed this word's course since its last wall hit
+        internal int WallX, WallY;      // the last wall hit on each axis: -1 left/top, 1 right/bottom, 0 none yet
     }
 
     /// <summary>
@@ -93,8 +98,10 @@ public sealed class BouncingTextEngine
     private double _fxTime;   // shared effects clock (seconds)
     private double _lastDt;   // dt of the current frame, so the effect timers need not thread it
 
+    /// <summary>The XP limits' clock (tests step it).</summary>
+    internal Func<DateTime> Now = () => DateTime.UtcNow;
     private DateTime _lastBounceXpTime = DateTime.MinValue;
-    private int _bounceXpThisMinute;
+    private int _bounceXpThisMinute, _trappedXpThisMinute;
     private DateTime _bounceXpMinuteStart = DateTime.MinValue;
 
     /// <summary>Ordered hue wheel for the rainbow-cycle colour mode (advances one step per bounce).</summary>
@@ -276,7 +283,15 @@ public sealed class BouncingTextEngine
                 l.SquashAxisX = bouncedX;
             }
 
-            AwardBounceXp();
+            // A free word cannot meet the same wall twice without crossing to the other one. One the pool turned
+            // back into the wall it just left is trapped: the hit looks and sounds the same and pays less.
+            int wallX = bouncedX ? (l.VelX > 0 ? -1 : 1) : 0, wallY = bouncedY ? (l.VelY > 0 ? -1 : 1) : 0;
+            bool trapped = l.PoolTurned && ((wallX != 0 && wallX == l.WallX) || (wallY != 0 && wallY == l.WallY));
+            if (wallX != 0) l.WallX = wallX;
+            if (wallY != 0) l.WallY = wallY;
+            l.PoolTurned = false;
+
+            AwardBounceXp(trapped);
 
             // 10% chance to change text on bounce
             if (_random.NextDouble() < 0.1)
@@ -290,26 +305,30 @@ public sealed class BouncingTextEngine
         return new BounceStep(bounced, bouncedX, cornerHit, textChanged, colorBefore, bouncedY);
     }
 
-    /// <summary>15 XP a bounce, at most one award per 2s and 150 XP a minute across every logo.
+    /// <summary>15 XP a bounce, at most one award per 2s and 150 XP a minute across every logo
+    /// (<see cref="MaxTrappedXpPerMinute"/> of it for a word the Whirlpool holds against a wall).
     /// Unseeded <see cref="CoreProgression"/> drops the award silently, which is the honest answer
     /// on a head with no XP service - but the rate limit still runs, so the counters cannot be
     /// primed on one head and cashed in on another.</summary>
-    private void AwardBounceXp()
+    private void AwardBounceXp(bool trapped)
     {
-        var now = DateTime.UtcNow;
+        var now = Now();
 
         // Reset per-minute counter if a new minute has started
         if ((now - _bounceXpMinuteStart).TotalSeconds >= 60)
         {
-            _bounceXpThisMinute = 0;
+            _bounceXpThisMinute = _trappedXpThisMinute = 0;
             _bounceXpMinuteStart = now;
         }
+
+        if (trapped && _trappedXpThisMinute >= MaxTrappedXpPerMinute) return;
 
         if (now - _lastBounceXpTime >= BounceXpCooldown && _bounceXpThisMinute < MaxBounceXpPerMinute)
         {
             CoreProgression.AddXP(15, "BouncingText");
             _lastBounceXpTime = now;
             _bounceXpThisMinute += 15;
+            if (trapped) _trappedXpThisMinute += 15;
         }
     }
 

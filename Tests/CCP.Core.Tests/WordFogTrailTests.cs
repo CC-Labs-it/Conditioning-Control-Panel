@@ -85,6 +85,38 @@ public class WordFogTrailTests
         Assert.Equal(20, p.Y, 6);
     }
 
+    // Reported on Discord, 7.5.2: the Whirlpool can hold a word against one wall and slam it there for XP.
+    [Theory]
+    [InlineData(true, 30)]
+    [InlineData(false, 150)]
+    public void A_word_the_pool_slams_into_one_wall_earns_two_hits_a_minute(bool pooled, int expected)
+    {
+        var saved = CoreProgression.AddXPProvider;
+        double xp = 0;
+        try
+        {
+            CoreProgression.AddXPProvider = (amount, _) => xp += amount;
+            var now = new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc);
+            var engine = new BouncingTextEngine(new Random(1)) { Now = () => now };
+            engine.SetBounds(0, 0, 1000, 600);
+            var logo = new BouncingTextEngine.Logo { Text = "DEEPER", PosX = 500, PosY = 250, VelX = 100, TextWidth = 200, TextHeight = 60 };
+            var settings = new AppSettings();
+            for (int hit = 0; hit < 19; hit++)
+            {
+                // Left, right, left for a free word; always the right wall for one the pool sends back.
+                bool right = pooled || hit % 2 == 0;
+                logo.VelX = right ? 100 : -100;
+                logo.PosX = right ? 999.5 - logo.TextWidth : 0.5;   // a hit can change the word and its width
+                logo.PoolTurned = pooled;
+                Assert.True(engine.Step(logo, 0.02, settings).Bounced);
+                now = now.AddSeconds(3);
+            }
+            // The first slam against that wall is an ordinary hit.
+            Assert.Equal(pooled ? expected + 15 : expected, xp);
+        }
+        finally { CoreProgression.AddXPProvider = saved; }
+    }
+
     [Fact]
     public void The_engine_remembers_how_the_word_was_last_drawn()
     {

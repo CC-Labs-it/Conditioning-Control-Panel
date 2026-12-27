@@ -170,8 +170,10 @@ internal static partial class BouncingTextOverlay
         lock (SteamOverlay.Gate)
         {
             double cx = (l.PosX + l.TextWidth / 2) * d, cy = (l.PosY + l.TextHeight / 2) * d;
-            double vx = l.VelX * d, vy = l.VelY * d;
+            double vx = l.VelX * d, vy = l.VelY * d, inX = vx, inY = vy;
             TextFling.Step(ref l.Fling, stage, ref cx, ref cy, ref vx, ref vy, Math.Max(1, l.Cruise) * d, dt);
+            // A turn of the course, not a change of speed (a thrown word also slows back to cruise).
+            if (Math.Abs(inX * vy - inY * vx) > 1e-6 * (Math.Abs(inX * vx) + Math.Abs(inY * vy))) l.PoolTurned = true;
             l.VelX = vx / d; l.VelY = vy / d;
             bool held = l.Fling.Phase == 1;
             if (held)
