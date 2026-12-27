@@ -1,6 +1,7 @@
 // WPF MainWindow.Browser.cs:145-159, 1176-1192, 1242-1439.
 using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -177,6 +178,12 @@ public partial class MainShellWindow
                         if (AudioSyncSeekOverride != null) AudioSyncSeekOverride(seek);
                         else QueueAudioSyncSeek(seek);
                     }
+                    break;
+                case "audioSyncPlayFailed":
+                    // The haptics are ready and the browser refused to play: without this line a report only says "no video".
+                    Serilog.Log.Warning("AudioSync: the page's video did not start ({Reason})",
+                        root.TryGetProperty("reason", out var why) && why.ValueKind == JsonValueKind.String
+                            ? new string((why.GetString() ?? "").Where(char.IsLetter).Take(40).ToArray()) : "unknown");
                     break;
                 case "audioSyncEnded":
                     lock (_audioSyncGate)

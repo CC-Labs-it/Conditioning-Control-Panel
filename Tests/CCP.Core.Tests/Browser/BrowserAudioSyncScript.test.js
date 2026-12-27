@@ -7,7 +7,8 @@ const source = fs.readFileSync(path.join(__dirname, '../../../CCP.Core/Services/
     .replace(/\r\n/g, '\n') // a Windows checkout reads CRLF
     .split('public const string Source = """\n')[1].split('\n""";')[0];
 new vm.Script(source); // Also fails if the ported JavaScript is syntactically invalid.
-const messages = [], listeners = {}, frames = [];
+const messages = [], listeners = {}, frames = [], timers = [];
+const settle = () => { while (timers.length) timers.shift()(); };
 let plays = 0;
 const overlay = { style: {}, innerHTML: '' }, progress = { style: {} }, status = { textContent: '' };
 let observe, selected;
@@ -25,7 +26,7 @@ const document = {
     getElementById(id) { return id === 'hapticProgress' ? progress : id === 'hapticStatus' ? status : null; }
 };
 const window = { invokeCSharpAction(message) { messages.push(JSON.parse(message)); } };
-const context = { window, document, console: { log() {} }, requestAnimationFrame(fn) { frames.push(fn); },
+const context = { window, document, console: { log() {} }, requestAnimationFrame(fn) { frames.push(fn); }, setTimeout(fn) { timers.push(fn); },
     MutationObserver: class { constructor(f) { observe = f; } observe() {} }, HTMLMediaElement: { prototype: { play() { plays++; return Promise.resolve(); } } } };
 vm.runInNewContext(source, context);
 const intercepted = video.play;
@@ -114,4 +115,74 @@ selected.currentSrc = 'https://example.org/d.mp4';
 selected.play(); observe();
 assert.equal(plays, 4);
 assert.equal(messages.length, 0);
+
+// The next video on the same player (7.5.2, ccp-bugs #2033). A fresh page, one video that played to its end.
+function page() {
+    const sent = [], on = {}, waiting = [], played = [];
+    let first, seen;
+    const media = (name, src) => ({ name, src, currentSrc: src, paused: true, duration: 10, currentTime: 0, isConnected: true,
+        parentElement: { style: {}, appendChild() {} }, querySelector() { return null; },
+        addEventListener(event, fn) { if (this === main) on[event] = fn; }, pause() { this.paused = true; },
+        play() { played.push(this.name); return Promise.resolve(); } });
+    const main = {}; Object.assign(main, media('main', 'https://example.org/1.mp4'));
+    first = main;
+    const w = { invokeCSharpAction(m) { sent.push(JSON.parse(m)); } };
+    vm.runInNewContext(source, { window: w, console: { log() {} }, requestAnimationFrame() {}, setTimeout(fn) { waiting.push(fn); },
+        document: { body: { appendChild() {} }, querySelector: s => s === 'video' ? first : null, getElementById: () => null,
+            createElement: () => ({ style: {}, innerHTML: '' }) },
+        MutationObserver: class { constructor(f) { seen = f; } observe() {} },
+        HTMLMediaElement: { prototype: { play() { played.push(this.name); return Promise.resolve(); } } } });
+    const detected = () => sent.filter(m => m.type === 'audioSyncVideoDetected').at(-1);
+    return { main, media, on, w, played, sent, detected, observe: () => seen(), front: v => { first = v; },
+        settle: () => { while (waiting.length) waiting.shift()(); } };
+}
+{   // currentSrc still names video 1 while the site sets src and plays: video 2 is what gets prepared, and it starts.
+    const p = page();
+    p.main.play(); p.w.__hapticSignalReady(p.detected().mediaId);
+    assert.deepEqual(p.played, ['main']);
+    p.main.ended = true; p.on.ended(); p.main.ended = false;
+    p.main.src = 'https://example.org/2.mp4';
+    p.main.play();
+    assert.equal(p.detected().url, 'https://example.org/2.mp4');
+    p.on.emptied(); p.observe(); p.main.currentSrc = p.main.src; p.settle();
+    p.w.__hapticSignalReady(p.detected().mediaId);
+    assert.deepEqual(p.played, ['main', 'main']);
+}
+{   // The source changes under the overlay and the site never calls play() again: the held play still reaches video 2.
+    const p = page();
+    p.main.play();
+    p.main.src = p.main.currentSrc = 'https://example.org/2.mp4';
+    p.on.emptied(); p.settle();
+    assert.equal(p.detected().url, 'https://example.org/2.mp4');
+    p.w.__hapticSignalReady(p.detected().mediaId);
+    assert.deepEqual(p.played, ['main']);
+}
+{   // Nobody noticed the change before the haptics were ready: not a silent stop.
+    const p = page();
+    p.main.play(); const stale = p.detected().mediaId;
+    p.main.src = p.main.currentSrc = 'https://example.org/2.mp4';
+    p.w.__hapticSignalReady(stale); p.settle();
+    p.w.__hapticSignalReady(p.detected().mediaId);
+    assert.deepEqual(p.played, ['main']);
+}
+{   // The source is gone for a moment: the play waits for the next one.
+    const p = page();
+    p.main.play();
+    p.main.src = p.main.currentSrc = ''; p.on.emptied(); p.settle();
+    assert.deepEqual(p.played, []);
+    p.main.src = p.main.currentSrc = 'https://example.org/2.mp4'; p.on.loadedmetadata(); p.settle();
+    p.w.__hapticSignalReady(p.detected().mediaId);
+    assert.deepEqual(p.played, ['main']);
+}
+{   // A hover preview appears before the player: the player plays, the preview does not.
+    const p = page();
+    p.main.play(); p.front(p.media('preview', 'https://example.org/p.mp4')); p.observe(); p.settle();
+    assert.deepEqual(p.played, ['main']);
+}
+{   // Panic while preparing: nothing is owed afterwards.
+    const p = page();
+    p.main.play(); p.w.__hapticCancel(); p.settle(); p.observe(); p.settle();
+    assert.deepEqual(p.played, []);
+}
+settle();
 console.log('BrowserAudioSyncScript: parse, interception, ready, messages, rearm and cancel passed');

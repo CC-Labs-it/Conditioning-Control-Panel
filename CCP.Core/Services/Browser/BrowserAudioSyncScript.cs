@@ -99,9 +99,11 @@ namespace ConditioningControlPanel.Services.Browser
     const findVideo = () => document.querySelector('video');
 
     // Get best available video URL
+    // A src set on the element comes first: until the browser has picked it up, currentSrc still names the
+    // video before it, so the next video on the same player was reported as the last one and never started.
     const getVideoUrl = (video) => {
-        if (video.currentSrc && video.currentSrc.startsWith('http')) return video.currentSrc;
         if (video.src && video.src.startsWith('http')) return video.src;
+        if (video.currentSrc && video.currentSrc.startsWith('http')) return video.currentSrc;
         const source = video.querySelector('source');
         if (source && source.src && source.src.startsWith('http')) return source.src;
         return null;
@@ -154,10 +156,36 @@ namespace ConditioningControlPanel.Services.Browser
     const releaseVideo = () => {
         if (!activeVideo) return;
         stopSync();
+        // The page asked for playback and got the overlay instead: that play is still owed.
+        if (window.__hapticProcessing && !window.__hapticCancelled) owedPlay = activeVideo;
         activeVideo = activeUrl = null;
         window.__hapticProcessing = window.__hapticVideoReported = window.__hapticReady = false;
         hideOverlay();
         if (!window.__hapticCancelled) send({ type: 'audioSyncEnded' });
+        settleOwedPlay();
+    };
+
+    const playFailed = e => {
+        console.log('[HapticSync] Play failed:', e);
+        send({ type: 'audioSyncPlayFailed', reason: String((e && e.name) || 'unknown').slice(0, 40) });
+    };
+
+    // Give a held play back once the source it was asked for is gone: prepare the video that took its place, or just
+    // play it. Runs after the current task, so a page that sets src and then calls play() itself is not answered twice.
+    let owedPlay = null;
+    const settleOwedPlay = () => {
+        if (owedPlay) setTimeout(() => {
+            const from = owedPlay, first = findVideo();
+            if (!from) return;
+            if (window.__hapticCancelled || activeVideo) { owedPlay = null; return; }
+            // A hover preview that slipped in front of the player is not what the page asked to play.
+            const target = from.isConnected === false ? first : from;
+            if (!target || !getVideoUrl(target)) return; // its source is still on the way (loadedmetadata asks again)
+            owedPlay = null;
+            if (prepare(target)) return;
+            const played = HTMLMediaElement.prototype.play.call(target);
+            if (played && played.catch) played.catch(playFailed);
+        }, 0);
     };
 
     const prepare = video => {
@@ -205,6 +233,7 @@ namespace ConditioningControlPanel.Services.Browser
         video.addEventListener('emptied', () => {
             if (activeVideo === video && !current(video)) releaseVideo();
         });
+        video.addEventListener('loadedmetadata', settleOwedPlay);
         // Setup other event listeners
         video.addEventListener('pause', () => {
             console.log('[HapticSync] Video pause event');
@@ -236,7 +265,8 @@ namespace ConditioningControlPanel.Services.Browser
 
     // Function to signal haptics ready and resume video
     window.__hapticSignalReady = (id = mediaId) => {
-        if (window.__hapticCancelled || id !== mediaId || !current(activeVideo) || !window.__hapticProcessing) return;
+        if (window.__hapticCancelled || id !== mediaId || !window.__hapticProcessing) return;
+        if (!current(activeVideo)) { releaseVideo(); return; } // ready for a video that is no longer there
         console.log('[HapticSync] Ready signal received');
         window.__hapticReady = true;
         window.__hapticProcessing = false;
@@ -248,7 +278,7 @@ namespace ConditioningControlPanel.Services.Browser
             console.log('[HapticSync] Starting video playback');
             const originalPlay = HTMLMediaElement.prototype.play.bind(video);
             startSync();
-            originalPlay().catch(e => console.log('[HapticSync] Play failed:', e));
+            originalPlay().catch(playFailed);
         }
     };
 
@@ -256,6 +286,7 @@ namespace ConditioningControlPanel.Services.Browser
     window.__hapticCancel = () => {
         stopSync();
         window.__hapticCancelled = true;
+        owedPlay = null;
         releaseVideo();
         window.__hapticProcessing = false;
         hideOverlay();
@@ -286,6 +317,7 @@ namespace ConditioningControlPanel.Services.Browser
         const v = findVideo();
         if (activeVideo && !current(v)) releaseVideo();
         if (v) setupVideoInterception(v);
+        settleOwedPlay();
     });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
 
