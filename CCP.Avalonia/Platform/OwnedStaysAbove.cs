@@ -40,8 +40,9 @@ internal static class OwnedStaysAbove
     /// <summary>Passive surfaces (ShowActivated off) manage their own place.</summary>
     internal static bool Follows(Window window) => window is { IsVisible: true, ShowActivated: true, Owner: Window };
 
-    /// <summary>The owner a window got or lost natively (<see cref="NativeWindowOwner.Set"/>).</summary>
-    internal static void NoteNativeOwner(Window window, Window? owner)
+    /// <summary>The owner a window got or lost natively (<see cref="NativeWindowOwner.Set"/>). <paramref name="pinned"/>:
+    /// it was topmost before it was slotted above that owner, which takes it along into a pinned owner's band.</summary>
+    internal static void NoteNativeOwner(Window window, Window? owner, bool pinned)
     {
         NativeOwners.Remove(window);
         if (owner == null)
@@ -51,6 +52,7 @@ internal static class OwnedStaysAbove
             return;
         }
         if (!_registered) return;
+        if (!pinned && !window.Topmost && Win32Overlay.IsTopmost(Hwnd(window))) Lifted.AddOrUpdate(window, window);
         NativeOwners.Add(window, owner);
         Follow(window, owner);
     }

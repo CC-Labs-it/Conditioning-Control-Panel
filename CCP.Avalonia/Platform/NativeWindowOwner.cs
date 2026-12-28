@@ -38,18 +38,24 @@ internal static class NativeWindowOwner
                 return false; // X11 ownership needs taskbar and minimize evidence on KWin and GNOME.
             if (SetForTests is { } test) return test(window, owner);
             var parent = owner is null ? IntPtr.Zero : HandleOf(owner)?.Handle ?? IntPtr.Zero;
+            var pinned = Win32Overlay.IsTopmost(handle!.Handle); // a topmost owner takes the window along at once
             Marshal.SetLastPInvokeError(0);
             if (IntPtr.Size == 8) SetWindowLongPtr(handle!.Handle, -8, parent); // GWL_HWNDPARENT
             else SetWindowLong(handle!.Handle, -8, parent.ToInt32());
-            if (Marshal.GetLastPInvokeError() != 0) return false;
+            var error = Marshal.GetLastPInvokeError();
+            // Windows answers 1400 when an owner is taken away, although it is gone.
+            if (parent == IntPtr.Zero) OwnedStaysAbove.NoteNativeOwner(window, null, pinned);
+            if (error != 0) return false;
             // WPF WS_EX_APPWINDOW: ownership must not take away the player's taskbar entry.
             SetWindowLong(handle.Handle, -20, (GetWindowLong(handle.Handle, -20) | 0x40000) & ~0x80);
             SetWindowPos(handle.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x37); // frame changed, no move/size/z/activation
             // WPF EnsureTaskbarButton (ChaosWebViewHost.cs:1013,1831): re-owning a SHOWN window drops its button.
             if (OperatingSystem.IsWindows()) AddTaskbarButton(handle.Handle);
             if (parent != IntPtr.Zero)
+            {
                 SlotAboveOwner(handle.Handle, parent, window.Topmost, Views.AvatarTube.AvatarTubeWindow.Live);
-            OwnedStaysAbove.NoteNativeOwner(window, owner);
+                OwnedStaysAbove.NoteNativeOwner(window, owner, pinned);
+            }
             return true;
         }
         catch (Exception ex)
