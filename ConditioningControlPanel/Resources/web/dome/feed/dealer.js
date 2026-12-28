@@ -336,7 +336,7 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
     const c = s && s.cur;
     if (!c || c.kind !== 'still' || !c.still || c.still.maxDim >= STILL_MAX || c.sharpening) return;
     c.sharpening = true;
-    media.loadStill(c.item, STILL_MAX).then((big) => whenUp(big.tex, () => {
+    media.loadStill(c.item, STILL_MAX, { asStill: true }).then((big) => whenUp(big.tex, () => {
       c.sharpening = false;
       if (disposed || s.cur !== c) { big.dispose(); return; }
       const old = c.still;
