@@ -183,7 +183,7 @@ namespace ConditioningControlPanel.Services.Browser
             if (!target || !getVideoUrl(target)) return; // its source is still on the way (loadedmetadata asks again)
             owedPlay = null;
             // The preview that asked is gone and the player stands paused halfway: the viewer paused it.
-            if (target !== from && target.paused && target.currentTime > 0) return;
+            if (target !== from && target.paused && target.currentTime > 0 && !target.__hapticHeld) return;
             if (prepare(target)) return;
             const played = HTMLMediaElement.prototype.play.call(target);
             if (played && played.catch) played.catch(playFailed);
@@ -230,7 +230,9 @@ namespace ConditioningControlPanel.Services.Browser
 
         // Native controls and autoplay need not call the instance's play override.
         video.addEventListener('playing', () => {
-            if (!video.paused && prepare(video)) video.pause();
+            if (video.paused) return;
+            video.__hapticHeld = prepare(video); // paused by this script, not by the viewer
+            if (video.__hapticHeld) video.pause();
         });
         video.addEventListener('emptied', () => {
             if (activeVideo === video && !current(video)) releaseVideo();

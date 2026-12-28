@@ -130,8 +130,15 @@ namespace ConditioningControlPanel.Services
             {
                 var modId = CoreMods.ActiveModIdProvider?.Invoke() ?? "";
                 // The Mod Creator writes the mantras of a mod that may be the one worn (ccp-bugs #2035).
-                var path = ResolveSetPath(modId);
-                var from = (path, path == null ? default : File.GetLastWriteTimeUtc(path));
+                string? path = null;
+                DateTime written = default;
+                try
+                {
+                    path = ResolveSetPath(modId);
+                    if (path != null) written = File.GetLastWriteTimeUtc(path);
+                }
+                catch (Exception ex) { Log.Warning(ex, "MantraVoiceService: cannot look at the mantras of mod {Mod}", modId); }
+                var from = (path, written);
                 if (_set != null && _loadedModId == modId && _loadedFrom == from) return _set;
 
                 _set = Load(modId, path);

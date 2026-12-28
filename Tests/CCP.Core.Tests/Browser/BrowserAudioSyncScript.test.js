@@ -187,6 +187,16 @@ function page() {
     assert.deepEqual(p.played, []);
     assert.equal(p.detected().url, 'https://example.org/p.mp4');
 }
+{   // The same, but the player was autoplaying and this script had paused it: it does start.
+    const p = page(), preview = p.media('preview', 'https://example.org/p.mp4');
+    p.main.currentTime = 0.1; p.main.paused = false; p.on.playing();
+    assert.equal(p.main.paused, true);
+    p.front(preview); p.observe(); preview.play();
+    preview.isConnected = false; p.front(p.main); p.observe(); p.settle();
+    p.w.__hapticSignalReady(p.detected().mediaId);
+    assert.equal(p.detected().url, 'https://example.org/1.mp4');
+    assert.ok(p.played.includes('main'));
+}
 {   // Panic while preparing: nothing is owed afterwards.
     const p = page();
     p.main.play(); p.w.__hapticCancel(); p.settle(); p.observe(); p.settle();

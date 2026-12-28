@@ -405,6 +405,21 @@ public sealed class ExploreGuideTests
             shell.StudioRack.FocusRackEntry("flash");
             Assert.False(step.IsVisible);
             Assert.Empty(Stages());
+            // The Settings switch takes the panel off Home and brings it back (ccp-bugs #2020).
+            shell.ShowTab("appsettings");
+            HeadlessFrame.Publish(shell);
+            var general=shell.GetVisualDescendants().OfType<ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.GeneralSettingsSection>().First();
+            general.OnSectionShown();
+            Assert.True(general.FindControl<Grid>("RowDiscoveriesOnHome")!.IsVisible);
+            var onHome=general.FindControl<CheckBox>("ChkDiscoveriesOnHome")!;
+            bool shown=shell.DiscoveriesOnHome==true;
+            Assert.Equal(shown,onHome.IsChecked==true);
+            onHome.IsChecked=!shown;
+            Assert.Equal(!shown,shell.DiscoveriesOnHome);
+            onHome.IsChecked=shown;
+            Assert.Equal(shown,shell.DiscoveriesOnHome);
+            shell.ShowTab("settings");
+            HeadlessFrame.Publish(shell);
             // Picking a session is what "Find a session" asks for: it finishes the step (ccp-bugs #2015).
             shell.BeginDiscovery(15);
             HeadlessFrame.Publish(shell);

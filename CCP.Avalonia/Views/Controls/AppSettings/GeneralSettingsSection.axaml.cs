@@ -58,13 +58,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             ChkNeonIcons.IsCheckedChanged += (_, _) => Services.UI.NeonIcons.Set(ChkNeonIcons.IsChecked == true);
             ChkDiscoveriesOnHome.IsCheckedChanged += (_, _) =>
             {
-                if (Windows.MainShellWindow.Current is { DiscoveriesOnHome: not null } shell) shell.DiscoveriesOnHome = ChkDiscoveriesOnHome.IsChecked == true;
+                if (OwnShell is { DiscoveriesOnHome: not null } shell) shell.DiscoveriesOnHome = ChkDiscoveriesOnHome.IsChecked == true;
             };
             BtnSelectStartupVideo.Click += BtnSelectStartupVideo_Click;
             BtnClearStartupVideo.Click += BtnClearStartupVideo_Click;
 
             OnSectionShown();   // seed from settings; every handler above compares before writing
         }
+
+        private Windows.MainShellWindow? OwnShell =>
+            TopLevel.GetTopLevel(this) as Windows.MainShellWindow ?? Windows.MainShellWindow.Current;
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
@@ -148,7 +151,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 Set(ChkEnableDeeper, s.EnableDeeper);
                 Set(ChkShowSessionCountdown, s.ShowSessionCountdown);
                 Set(ChkNeonIcons, Services.UI.NeonIcons.IsOn);
-                var onHome = Windows.MainShellWindow.Current?.DiscoveriesOnHome;
+                var onHome = OwnShell?.DiscoveriesOnHome;
                 RowDiscoveriesOnHome.IsVisible = onHome != null;
                 Set(ChkDiscoveriesOnHome, onHome == true);
                 TxtStartupVideo.Text = StartupVideoText(s.StartupVideoPath);
