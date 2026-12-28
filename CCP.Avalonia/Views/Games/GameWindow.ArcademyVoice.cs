@@ -107,10 +107,10 @@ internal sealed partial class GameWindow
     }
 
     /// <summary>WPF BuildTriggers (:1377): the same phrases as init.words with each one's whisper clip. Gated on
-    /// SubAudioAudible; the active mod's folder first, then the bundled sub_audio clips ONLY for a mod
+    /// SubAudioAudible; the active mod's folder first, then sub_audio: the player's own clips always, the bundled ones ONLY for a mod
     /// <see cref="ModAudioPolicy.UsesSharedSubAudio"/> allows (CCP Default and Locked never borrow them). Recorded
     /// clips only: a phrase with no clip is a text row and stays silent.</summary>
-    internal static object[] ArcademyTriggers(string[] phrases, bool audible, string? modDir, string? defaultDir)
+    internal static object[] ArcademyTriggers(string[] phrases, bool audible, string? modDir, string? defaultDir, bool borrowsBundled = true)
     {
         if (phrases == null || phrases.Length == 0) return Array.Empty<object>();
         var rows = new List<object>(phrases.Length);
@@ -119,7 +119,7 @@ internal sealed partial class GameWindow
             string? url = null;
             if (audible)
             {
-                try { url = ArcademyTriggerAudioUrl(text, modDir, defaultDir); }
+                try { url = ArcademyTriggerAudioUrl(text, modDir, defaultDir, borrowsBundled); }
                 catch (Exception ex) { Log.Debug("[Arcademy] clip resolve failed for a {N}-char phrase: {E}", (text ?? "").Length, ex.Message); }
             }
             rows.Add(url != null ? (object)new { text, audio = url } : new { text, audio = (string?)null });
@@ -133,19 +133,19 @@ internal sealed partial class GameWindow
     {
         string? modDir = audible ? ArcademyModAudioRoot() : null;
         string? defaultDir = null;
-        if (audible && ModAudioPolicy.UsesSharedSubAudio(CoreMods.ActiveModId))
+        if (audible)
         {
             try { defaultDir = (_server ?? Server()).SubAudioRoot(); }
             catch (Exception ex) { Log.Debug("[Arcademy] sub_audio folder unavailable: {E}", ex.Message); }
         }
-        return ArcademyTriggers(phrases, audible, modDir, defaultDir);
+        return ArcademyTriggers(phrases, audible, modDir, defaultDir, ModAudioPolicy.UsesSharedSubAudio(CoreMods.ActiveModId));
     }
 
     private static readonly string[] ArcademySubAudioExts = { ".mp3", ".wav", ".ogg" };
 
     /// <summary>WPF ResolveTriggerAudioUrl (:1410): exact name against the case and apostrophe variants, then a
     /// case-insensitive scan; the mod folder wins. A phrase holding a path separator never names a file directly.</summary>
-    internal static string? ArcademyTriggerAudioUrl(string text, string? modDir, string? defaultDir)
+    internal static string? ArcademyTriggerAudioUrl(string text, string? modDir, string? defaultDir, bool borrowsBundled = true)
     {
         var clean = (text ?? string.Empty).Trim();
         if (clean.Length == 0) return null;
@@ -159,6 +159,8 @@ internal sealed partial class GameWindow
         foreach (var (dir, host) in new[] { (modDir, WebAssetServer.ModAudioHost), (defaultDir, ConditioningControlPanel.Services.PieceByPiece.PbpWhisperClips.SubAudioHost) })
         {
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+            // Clips are matched by name, so a phrase named like a bundled clip can only find that one here.
+            if (dir == defaultDir && !ModAudioPolicy.MayPlayFromShared(borrowsBundled, clean + ".mp3")) continue;
             if (plain)
                 foreach (var v in variants)
                     foreach (var ext in exts)

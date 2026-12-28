@@ -202,5 +202,33 @@ function page() {
     p.main.play(); p.w.__hapticCancel(); p.settle(); p.observe(); p.settle();
     assert.deepEqual(p.played, []);
 }
+{   // A preview goes away while the player behind it is running: the player waits under the cover, then starts.
+    const p = page(), preview = p.media('preview', 'https://example.org/p.mp4');
+    p.front(preview); p.observe(); preview.play();
+    p.main.paused = false;
+    preview.isConnected = false; p.front(p.main); p.observe(); p.settle();
+    assert.equal(p.main.paused, true);
+    p.w.__hapticSignalReady(p.detected().mediaId);
+    assert.ok(p.played.includes('main'));
+}
+{   // A toy connects while the viewer has the video paused, or after panic: nothing starts until they press play.
+    const p = page();
+    p.w.__hapticRearm(); p.settle();
+    assert.equal(p.detected(), undefined);
+    p.w.__hapticCancel(); p.w.__hapticRearm(); p.settle();
+    assert.equal(p.detected(), undefined);
+    assert.deepEqual(p.played, []);
+    p.main.play();
+    p.w.__hapticSignalReady(p.detected().mediaId);
+    assert.deepEqual(p.played, ['main']);
+}
+{   // A toy connects while a start is being prepared: that start still comes.
+    const p = page();
+    p.main.play(); const before = p.detected().mediaId;
+    p.w.__hapticRearm(); p.settle();
+    assert.notEqual(p.detected().mediaId, before);
+    p.w.__hapticSignalReady(p.detected().mediaId);
+    assert.deepEqual(p.played, ['main']);
+}
 settle();
 console.log('BrowserAudioSyncScript: parse, interception, ready, messages, rearm and cancel passed');

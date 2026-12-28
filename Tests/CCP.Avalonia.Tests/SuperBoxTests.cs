@@ -127,6 +127,12 @@ public sealed class SuperBoxTests
         var effect = box.Kind;
         var tryChip = Assert.Single(box.Corner.Children.OfType<Button>());
         Assert.Contains(Loc.Get("super_try"), CornerTexts(box));
+        // A running session holds the try like the switch beside it, and the week's try is not spent.
+        var refuses = SuperBox.SessionRefuses;
+        SuperBox.SessionRefuses = _ => true;
+        try { Click(tryChip); } finally { SuperBox.SessionRefuses = refuses; }
+        Assert.Null(SuperPreview.Trying);
+        Assert.NotEqual(SuperPreviewRule.WeekIndex(ServerClock.UtcNow), service.Current.SuperPreviewUsedWeek);
         Click(tryChip);
         Assert.Equal(effect, SuperPreview.Trying);
         Assert.Equal(SuperPreviewRule.WeekIndex(ServerClock.UtcNow), service.Current.SuperPreviewUsedWeek);

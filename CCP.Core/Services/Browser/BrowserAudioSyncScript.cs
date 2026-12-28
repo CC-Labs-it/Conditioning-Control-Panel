@@ -184,7 +184,11 @@ namespace ConditioningControlPanel.Services.Browser
             owedPlay = null;
             // The preview that asked is gone and the player stands paused halfway: the viewer paused it.
             if (target !== from && target.paused && target.currentTime > 0 && !target.__hapticHeld) return;
-            if (prepare(target)) return;
+            if (prepare(target)) {
+                // It was already playing behind the preview: it waits under the cover like any other start.
+                if (!target.paused) { target.__hapticHeld = true; target.pause(); }
+                return;
+            }
             const played = HTMLMediaElement.prototype.play.call(target);
             if (played && played.catch) played.catch(playFailed);
         }, 0);
@@ -305,9 +309,11 @@ namespace ConditioningControlPanel.Services.Browser
         const v = findVideo();
         if (!v) { console.log('[HapticSync] Re-arm: no video yet'); return; }
         setupVideoInterception(v);
+        const held = activeVideo === v && window.__hapticProcessing;
         releaseVideo();
         window.__hapticCancelled = false;
-        prepare(v);
+        // Paused by the viewer or by panic: a toy that connects does not start it. The next play prepares it.
+        if (held || !v.paused) prepare(v);
     };
 
     // Setup on existing video

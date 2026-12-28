@@ -229,6 +229,10 @@ public sealed class SuperBox : Border
 
     /// <summary>WPF :308: the labelled toggle was clicked, same rule as the star. A free account gets the
     /// refusal and the toggle springs back.</summary>
+    /// <summary>True when a running session refuses the weekly try, as it holds the switch beside it (tests swap it).</summary>
+    internal static Func<SuperBox, bool> SessionRefuses = box =>
+        TopLevel.GetTopLevel(box) is ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow shell && shell.RefuseIfSessionFeatureLocked("super:" + box.Kind);
+
     internal void OnToggleClicked()
     {
         if (_syncingToggle) return;
@@ -457,7 +461,7 @@ public sealed class SuperBox : Border
         else if (hosted && thisWeek && SuperPreview.CanTry(effect) && baseOn)
         {
             // WPF :436 shakes the folded (collapsed) picker on a refusal, which draws nothing.
-            _corner.Children.Add(MakeChip(Loc.Get("super_try"), Mint, () => SuperPreview.TryStart(effect)));
+            _corner.Children.Add(MakeChip(Loc.Get("super_try"), Mint, () => { if (!SessionRefuses(this)) SuperPreview.TryStart(effect); }));
         }
         else
         {

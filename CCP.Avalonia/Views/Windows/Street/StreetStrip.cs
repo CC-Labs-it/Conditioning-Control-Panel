@@ -59,6 +59,9 @@ internal sealed class StreetStrip : Viewbox
     internal event Action? Swap;
     internal int Pick => _pick;
     internal bool Busy => _busy;
+
+    /// <summary>True while signs of this book are still lighting up or EMI is on her way.</summary>
+    internal bool Playing(DiscoveryBook book) => _busy && _book == book;
     internal StreetClock Clock => _clock;
     internal StreetButton GoButton => _go;
 

@@ -62,6 +62,24 @@ public sealed class IntakeSubliminalsTests
         finally { Directory.Delete(root, true); }
     }
 
+    /// <summary>CCP Default and Locked: a player's own clip plays, a bundled one never does.</summary>
+    [Fact]
+    public void AModThatMayNotBorrowStillPlaysThePlayersOwnClips()
+    {
+        var dir = Directory.CreateTempSubdirectory("intake-subs-").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "GOOD GIRL.mp3"), new byte[] { 1 });
+            File.WriteAllBytes(Path.Combine(dir, "MY PHRASE.mp3"), new byte[] { 1 });
+            var pool = new Dictionary<string, bool> { ["good girl"] = true, ["my phrase"] = true };
+            var items = IntakeSubliminals.Build(pool, true, null, dir, borrowsBundled: false)!
+                .Select(JObject.FromObject).ToDictionary(o => (string)o["text"]!);
+            Assert.Null(items["good girl"]["audio"]);
+            Assert.NotNull(items["my phrase"]["audio"]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void MissingOversizedAndPathLikeClipsStayTextOnly()
     {

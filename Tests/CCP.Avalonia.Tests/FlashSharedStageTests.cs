@@ -938,6 +938,27 @@ public sealed class FlashSharedStageTests
             finally { hosts.Remove(drain); s.BrainDrainKeepPicturesClear = clear; }
         }));
 
+    /// <summary>The pink filter lies over a flash in both of its places, so a draggable one never goes above it.</summary>
+    [Fact]
+    public void A_draggable_flash_is_seated_under_the_pink_filter_in_both_of_its_places()
+        => AvaloniaTestDispatcher.Run(() => WithStage((_, _) =>
+        {
+            var tints = (System.Collections.IList)PinkFilterOverlay.Shown;
+            var s = CoreSettings.Current;
+            bool under = s.PinkFilterUnderEffects;
+            var tint = (Window)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(tints.GetType().GetGenericArguments()[0]);
+            tints.Add(tint);
+            try
+            {
+                foreach (var place in new[] { false, true })
+                {
+                    s.PinkFilterUnderEffects = place;
+                    Assert.Contains(FlashOverlay.EffectsOverFlashes(), w => ReferenceEquals(w, tint));
+                }
+            }
+            finally { tints.Remove(tint); s.PinkFilterUnderEffects = under; }
+        }));
+
     private static Screen MakeScreen(PixelRect bounds, double scale = 1)
     {
         var screen = (Screen)Activator.CreateInstance(typeof(PlatformScreen), new object[] { new PlatformHandle(new IntPtr(2), "headless-test") })!;

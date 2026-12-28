@@ -105,8 +105,9 @@ public partial class MainShellWindow
             var book = _discoveries;
             AskDiscoveryPay(book,id);
             _suggestionDate = DateTime.Today;
-            // The last signs still light up on Home once before the panel goes.
-            _exploreHome.IsVisible = (book.OnHome || (!book.Hidden && _freshSigns.Count > 0)) && _exploreStep?.IsVisible!=true && !IsSessionFeatureLockActive;
+            // The last signs still light up on Home once before the panel goes. A page change refreshes twice, so the
+            // second refresh finds them already playing.
+            _exploreHome.IsVisible = (book.OnHome || (!book.Hidden && (_freshSigns.Count > 0 || _street?.Playing(book) == true))) && _exploreStep?.IsVisible!=true && !IsSessionFeatureLockActive;
             if (!_exploreHome.IsVisible) return;
             if (CurrentTab!="settings") return;
             var plan = CurrentPlan();

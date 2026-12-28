@@ -105,7 +105,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static IReadOnlyList<Window> EffectsOverFlashes()
         {
             var over = new List<Window>(SharedOverlayHost.ActivePinnedStages());
-            if (!CoreSettings.Current.PinkFilterUnderEffects) over.AddRange(PinkFilterOverlay.Shown);
+            over.AddRange(PinkFilterOverlay.Shown);   // both of its places (PinkTintUnder 35, PinkTint 70) are over a flash (30)
             over.AddRange(SpiralOverlay.Shown);
             // With "Keep pictures clear" the drain belongs under the pictures (BrainDrainOverlay.SinkKeepClear).
             if (!CoreSettings.Current.BrainDrainKeepPicturesClear) over.AddRange(BrainDrainOverlay.Active);

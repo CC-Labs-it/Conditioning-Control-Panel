@@ -309,8 +309,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     subliminals = IntakeSubliminals.Build(settings.SubliminalPool, settings.SubAudioAudible,
                         App.Mods?.ActiveMod?.InstalledPath is { Length: > 0 } modPath
                             ? Path.Combine(modPath, "resources", "sounds", "flashes_audio") : null,
-                        ModAudioPolicy.UsesSharedSubAudio(App.Mods?.ActiveModId)
-                            ? Path.Combine(AppContext.BaseDirectory, "Resources", "sub_audio") : null),
+                        Path.Combine(AppContext.BaseDirectory, "Resources", "sub_audio"),
+                        ModAudioPolicy.UsesSharedSubAudio(App.Mods?.ActiveModId)),
                 },
                 ai,
             };

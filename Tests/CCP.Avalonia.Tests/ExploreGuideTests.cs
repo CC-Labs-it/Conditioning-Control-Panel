@@ -502,6 +502,36 @@ public sealed class ExploreGuideTests
         Assert.True(over.Count==0,string.Join("\n",over));
     });
 
+    // Coming back to Home refreshes the panel twice. The last sign still lights up before the panel goes.
+    [Fact]
+    public Task TheLastSignLightsUpOnHomeBeforeThePanelGoes() => Ceremony(async _ =>
+    {
+        var shell=new MainShellWindow();
+        const System.Reflection.BindingFlags Own=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
+        void Refresh() => typeof(MainShellWindow).GetMethod("RefreshDiscoveries",Own)!.Invoke(shell,new object[] { false });
+        try
+        {
+            shell.Show();
+            HeadlessFrame.Publish(shell);
+            var card=shell.TabRoot("settings")!.FindControl<Border>("DiscoveryHome")!;
+            var strip=Assert.IsType<StreetStrip>(card.Child);
+            await Play(strip.Clock,1.2);
+            var book=DiscoveryBook.Load("");
+            for (int i=0;i<30;i++) book.Complete(i);
+            Assert.False(book.OnHome || book.Hidden);
+            typeof(MainShellWindow).GetField("_discoveries",Own)!.SetValue(shell,book);
+            ((System.Collections.Generic.HashSet<int>)typeof(MainShellWindow).GetField("_freshSigns",Own)!.GetValue(shell)!).Add(29);
+            Refresh();
+            Refresh();
+            Assert.True(card.IsVisible && strip.Busy);
+            for (int i=0;i<20 && strip.Busy;i++) await Play(strip.Clock,.5);
+            Assert.False(strip.Busy);
+            Refresh();
+            Assert.False(card.IsVisible);
+        }
+        finally { shell.Close(); }
+    });
+
     // The main button grows with its word ("Вперёд"): it never covers the amount beside it.
     [Fact]
     public Task TheAmountOnTheStripStaysClearOfTheButtonInEveryLanguage() => Ceremony(async owner =>

@@ -57,6 +57,11 @@ public sealed partial class GameWindowTests
             Assert.All(GameWindow.ArcademyTriggers(new[] { "good girl" }, false, mod, shared).Select(JObject.FromObject),
                 r => Assert.Equal(JTokenType.Null, r["audio"]!.Type));
             Assert.Empty(GameWindow.ArcademyTriggers(Array.Empty<string>(), true, mod, shared));
+            // CCP Default and Locked: a player's own clip plays, a bundled one never does.
+            var own = GameWindow.ArcademyTriggers(new[] { "good girl", "drop for me" }, true, null, shared, borrowsBundled: false)
+                .Select(JObject.FromObject).ToArray();
+            Assert.Equal(JTokenType.Null, own[0]["audio"]!.Type);
+            Assert.NotEqual(JTokenType.Null, own[1]["audio"]!.Type);
         }
         finally { Directory.Delete(mod, true); Directory.Delete(shared, true); }
     }

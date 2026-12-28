@@ -107,6 +107,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _txtStrict.IsVisible = true;
                 _txtEscHint.IsVisible = false;
             }
+            // Escape does not skip during Lockdown (BubbleCountScheduler.RoundKey), so nothing offers it.
+            if (Services.LockdownService.Current?.IsActive == true) _txtEscHint.IsVisible = false;
 
             // Non-primary windows are read-only
             if (!_isPrimary)

@@ -45,7 +45,7 @@ public static class IntakeSubliminals
     /// <c>SubliminalService</c> uses: active-mod
     /// <c>resources/sounds/flashes_audio</c> first, then the default <c>Resources/sub_audio</c>).
     /// Shuffled + capped so the init message stays light; null when no phrases are enabled.</summary>
-    public static object[]? Build(IDictionary<string, bool>? pool, bool audioEnabled, string? modAudioDir, string? defaultAudioDir)
+    public static object[]? Build(IDictionary<string, bool>? pool, bool audioEnabled, string? modAudioDir, string? defaultAudioDir, bool borrowsBundled = true)
     {
         try
         {
@@ -70,7 +70,7 @@ public static class IntakeSubliminals
                 {
                     try
                     {
-                        var file = ResolveSubliminalAudioFile(text, modAudioDir, defaultAudioDir);
+                        var file = ResolveSubliminalAudioFile(text, modAudioDir, defaultAudioDir, borrowsBundled);
                         if (file != null)
                         {
                             var len = new FileInfo(file).Length;
@@ -99,7 +99,7 @@ public static class IntakeSubliminals
     /// <summary>Find the whisper clip for <paramref name="text"/>, mirroring
     /// <c>SubliminalService.FindLinkedAudio</c>: exact filename match against case/apostrophe
     /// variants, then a case-insensitive directory scan. Mod dir wins over the default dir.</summary>
-    private static string? ResolveSubliminalAudioFile(string text, string? modDir, string? defaultDir)
+    private static string? ResolveSubliminalAudioFile(string text, string? modDir, string? defaultDir, bool borrowsBundled)
     {
         var clean = text.Trim();
         // Stricter than WPF (which had no guard): a phrase holding a path separator or NUL never
@@ -119,6 +119,8 @@ public static class IntakeSubliminals
         foreach (var dir in new[] { modDir, defaultDir })
         {
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+            // Clips are matched by name, so a phrase named like a bundled clip can only find that one here.
+            if (dir == defaultDir && !ModAudioPolicy.MayPlayFromShared(borrowsBundled, clean + ".mp3")) continue;
 
             foreach (var v in variants)
                 foreach (var ext in exts)

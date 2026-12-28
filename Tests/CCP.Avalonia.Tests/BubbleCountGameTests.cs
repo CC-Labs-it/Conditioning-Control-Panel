@@ -102,6 +102,40 @@ public sealed class BubbleCountGameTests
 
     /// <summary>During Lockdown Escape no longer ends a round that is not strict, on the clip or on the answer card
     /// (owner, 2026-12-28). A panic key Lockdown left on still does, also when that key is Escape.</summary>
+    /// <summary>A round that opens during Lockdown does not offer the Escape it would swallow.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TheEscapeHintIsGoneDuringLockdown(bool answerScreen) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var previousLockdown = LockdownService.Current;
+        using var lockdown = new LockdownService();
+        var clip = Path.GetTempFileName();
+        try
+        {
+            LockdownService.Current = lockdown;
+            lockdown.Activate(TimeSpan.FromMinutes(10));
+            Window window = answerScreen
+                ? new BubbleCountResultWindow(42, false, _ => { })
+                : new BubbleCountWindow(clip, BubbleCountScheduler.Difficulty.Medium, false, _ => { });
+            window.Show();
+            Assert.False(window.FindControl<Control>("TxtEscHint")!.IsVisible);
+        }
+        finally
+        {
+            lockdown.Deactivate();
+            LockdownService.Current = previousLockdown;
+            BubbleCountResultWindow.ForceCloseAll();
+            BubbleCountWindow.ForceCloseAll();
+            File.Delete(clip);
+        }
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(false, "F12", true, true)]
     [InlineData(true, "F12", true, true)]
@@ -136,6 +170,7 @@ public sealed class BubbleCountGameTests
                     (answerScreen ? (InputElement)window.FindControl<TextBox>("TxtAnswer")! : window).RaiseEvent(e);
                     Assert.True(e.Handled);
                 }
+                Assert.True(window.FindControl<Control>("TxtEscHint")!.IsVisible); // opened before the Lockdown
                 Press();
                 Assert.Equal(staysOpen, window.IsVisible);
                 if (!staysOpen) return Task.CompletedTask;

@@ -54,6 +54,10 @@ namespace ConditioningControlPanel.Services
             return BundledSubAudioNames.Contains(name);
         }
 
+        /// <summary>May this mod play this file from the shared folder? The player's own clips always, the bundled
+        /// ones only where <see cref="UsesSharedSubAudio"/> allows.</summary>
+        public static bool MayPlayFromShared(bool borrows, string? path) => borrows || !IsBundledSubAudio(path);
+
         /// <summary>The bundled clip names, for the test that pins them to the shipped folder.</summary>
         internal static IReadOnlyCollection<string> BundledSubAudioClipNames => BundledSubAudioNames;
 
