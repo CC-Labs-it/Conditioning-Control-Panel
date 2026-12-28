@@ -1139,13 +1139,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
         }
 
-        /// <summary>Esc skips a non-strict game in WPF. During Lockdown, strict swallows Esc and the
+        /// <summary>Esc skips a non-strict game in WPF, except during Lockdown. During Lockdown, strict swallows Esc and the
         /// panic key. Outside Lockdown, those keys force-stop a strict game if the panic listener is down (#875).</summary>
         private void OnKeyDown(object? sender, KeyEventArgs e)
         {
             if (_gameCompleted || _isCleaningUp) return;
             var s = CoreSettings.Current;
-            switch (MandatoryVideoScheduler.KeyAction(_strictMode, e.Key.ToString(), e.KeyModifiers.HasFlag(KeyModifiers.Alt),
+            switch (BubbleCountScheduler.RoundKey(_strictMode, e.Key.ToString(), e.KeyModifiers.HasFlag(KeyModifiers.Alt),
                 s.PanicKeyEnabled, HotkeyNames.Canonical(s.PanicKey), s.PanicKeyEnabled && PanicListenerLive(),
                 lockdownActive: LockdownService.Current?.IsActive == true))
             {

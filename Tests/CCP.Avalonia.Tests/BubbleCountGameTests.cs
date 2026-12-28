@@ -100,6 +100,61 @@ public sealed class BubbleCountGameTests
             return Task.CompletedTask;
         });
 
+    /// <summary>During Lockdown Escape no longer ends a round that is not strict, on the clip or on the answer card
+    /// (owner, 2026-12-28). A panic key Lockdown left on still does, also when that key is Escape.</summary>
+    [Theory]
+    [InlineData(false, "F12", true, true)]
+    [InlineData(true, "F12", true, true)]
+    [InlineData(false, "Escape", true, true)]
+    [InlineData(true, "Escape", true, true)]
+    [InlineData(false, "Escape", false, false)]
+    [InlineData(true, "Escape", false, false)]
+    public Task EscapeDoesNotEndARoundDuringLockdown(bool answerScreen, string panicKey, bool lockdownStopsPanic, bool staysOpen) =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var settings = CoreSettings.Current;
+            var saved = (settings.PanicKeyEnabled, settings.PanicKey, settings.LockdownDisablePanicKey);
+            var previousLockdown = LockdownService.Current;
+            using var lockdown = new LockdownService();
+            var clip = Path.GetTempFileName();
+            try
+            {
+                (settings.PanicKeyEnabled, settings.PanicKey, settings.LockdownDisablePanicKey) = (true, panicKey, lockdownStopsPanic);
+                LockdownService.Current = lockdown;
+                Window window = answerScreen
+                    ? new BubbleCountResultWindow(42, false, _ => { })
+                    : new BubbleCountWindow(clip, BubbleCountScheduler.Difficulty.Medium, false, _ => { });
+                window.Show();
+                lockdown.Activate(TimeSpan.FromMinutes(10));
+                void Press()
+                {
+                    var e = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+                    (answerScreen ? (InputElement)window.FindControl<TextBox>("TxtAnswer")! : window).RaiseEvent(e);
+                    Assert.True(e.Handled);
+                }
+                Press();
+                Assert.Equal(staysOpen, window.IsVisible);
+                if (!staysOpen) return Task.CompletedTask;
+                lockdown.Deactivate();
+                Press();
+                Assert.False(window.IsVisible);
+            }
+            finally
+            {
+                lockdown.Deactivate();
+                LockdownService.Current = previousLockdown;
+                (settings.PanicKeyEnabled, settings.PanicKey, settings.LockdownDisablePanicKey) = saved;
+                BubbleCountResultWindow.ForceCloseAll();
+                BubbleCountWindow.ForceCloseAll();
+                File.Delete(clip);
+            }
+            return Task.CompletedTask;
+        });
+
     [Fact]
     public async Task PlaysAnswersAndHonoursStrictAndPanic()
     {

@@ -365,6 +365,15 @@ namespace ConditioningControlPanel.Services
             return true;
         }
 
+        /// <summary>What a key does to a round, on the clip and on the answer card. During Lockdown Escape no longer ends
+        /// a round that is not strict (owner, 2026-12-28). A panic key that Lockdown left on still works, Escape included.</summary>
+        public static VideoKeyAction RoundKey(bool strict, string key, bool alt, bool panicEnabled, string? panicKey, bool panicListenerLive, bool lockdownActive)
+        {
+            if (lockdownActive && !strict && key == "Escape")
+                return panicEnabled && key == panicKey ? VideoKeyAction.ForceStop : VideoKeyAction.Swallow;
+            return MandatoryVideoScheduler.KeyAction(strict, key, alt, panicEnabled, panicKey, panicListenerLive, lockdownActive);
+        }
+
         // WPF BubbleCountService.cs:644-703: an initial skip is silent; a failed retry ends the round.
         private void OnSkipped(bool retry)
         {

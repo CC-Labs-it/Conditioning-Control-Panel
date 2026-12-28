@@ -29,6 +29,26 @@ namespace CCP.Avalonia.Tests;
 [Collection(RunsAloneCollection.Name)]
 public sealed class VoiceCommandsTests
 {
+    /// <summary>ccp-bugs #2035: the Drone mod has mantras of its own, found under its id. Text only: no clip is recorded.</summary>
+    [Fact]
+    public void TheDroneModHasSpokenMantras()
+    {
+        var (pkg, id) = (CoreMods.ActiveModPackageProvider, CoreMods.ActiveModIdProvider);
+        try
+        {
+            CoreMods.ActiveModPackageProvider = () => null;
+            CoreMods.ActiveModIdProvider = () => ConditioningControlPanel.Models.BuiltInMods.DronificationId;
+            var voice = new ConditioningControlPanel.Services.MantraVoiceService();
+            Assert.True(voice.HasMantras());
+            Assert.False(voice.HasVoicedMantras());
+            var asked = new System.Collections.Generic.HashSet<string>();
+            for (int i = 0; i < 200; i++) asked.Add(voice.NextMantra()!.Phrase);
+            Assert.Equal(10, asked.Count);
+            Assert.Contains("i am a unit", asked);
+        }
+        finally { (CoreMods.ActiveModPackageProvider, CoreMods.ActiveModIdProvider) = (pkg, id); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

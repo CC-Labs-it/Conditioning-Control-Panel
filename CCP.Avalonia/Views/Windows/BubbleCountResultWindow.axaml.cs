@@ -286,7 +286,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_isCompleted) return;
             // Use the same Lockdown and panic key rules as the game window.
             var s = CoreSettings.Current;
-            switch (Services.MandatoryVideoScheduler.KeyAction(_strictMode, e.Key.ToString(), e.KeyModifiers.HasFlag(KeyModifiers.Alt),
+            switch (Services.BubbleCountScheduler.RoundKey(_strictMode, e.Key.ToString(), e.KeyModifiers.HasFlag(KeyModifiers.Alt),
                 s.PanicKeyEnabled, Platform.HotkeyNames.Canonical(s.PanicKey), s.PanicKeyEnabled && BubbleCountWindow.PanicListenerLive(),
                 lockdownActive: Services.LockdownService.Current?.IsActive == true))
             {
