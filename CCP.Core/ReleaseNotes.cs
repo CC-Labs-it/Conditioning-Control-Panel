@@ -4,6 +4,21 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
+            "v7.5.3 - Profile Studio\n" +
+            "\n" +
+            "- Terms & Conditioning, Racing Thoughts, the Back Room, Breakout, chess and the Goon Game get their Scrolller pictures when you choose them inside the game, also when your Library is set to your own files only.\n" +
+            "- When Terms & Conditioning has no online picture to show, its picture frames say why.\n" +
+            "- A tutorial that asks you to pick a session lets you pick one. The tutorial panel leaves Home once every tutorial is done, and Settings brings it back.\n" +
+            "- V2 settings and switches stay as they are while a session runs.\n" +
+            "- The next HypnoTube video in the browser starts when its haptics do.\n" +
+            "- Draggable flash pictures stay under the Pink Filter instead of flickering above it.\n" +
+            "- Themed Awareness presets stay in your list when you turn them off.\n" +
+            "- A watch from a friend opens from the Inbox with friend notices switched off.\n" +
+            "- Your own clips in Resources/sub_audio play under every mod, and the Drone mod has ten mantras.\n" +
+            "- A Bubble Count round ends by itself if its answer card cannot open, and Escape does not end a round during a Lockdown.\n" +
+            "- Right-click the Takeover, camera, microphone or radio pill at the top to switch it off.\n" +
+            "- A bouncing word that the Whirlpool pushes against one wall earns XP for two hits a minute at most.\n" +
+            "\n" +
             "v7.5.2 - Profile Studio\n" +
             "\n" +
             "- Try scenes, arrange your card and save looks in Profile Studio. When signed in, choose Share Profile on your profile to save a picture with or without your name.\n" +
