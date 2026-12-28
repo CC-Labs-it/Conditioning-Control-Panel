@@ -22,6 +22,48 @@ namespace CCP.Avalonia.Tests;
 [Collection(RunsAloneCollection.Name)]
 public class ProfilePlateTests
 {
+    // A tester's level 199 covered the gold "1" of the Year One frame (2026-12-28).
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("lock_vault", false)]
+    [InlineData("drone_control", true)]
+    public Task TheLevelLeavesTheYearOneMedalFree(string? banner, bool tall) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current == null) global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+            .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var look = new ProfileCosmetics { AvatarId = "avatar_circe_1", BannerId = banner, FrameId = ConditioningControlPanel.FrameCore.ProfileFrames.YearOne };
+        var plate = new ProfilePlate();
+        plate.Compose(look, "Velvet", "199", null, false, true, export: tall ? new PixelSize(1080, 1920) : null);
+        var window = new Window { Width = tall ? 540 : 1200, Height = tall ? 960 : 400, Content = plate };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var level = plate.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "199").FindAncestorOfType<Border>()!;
+            var portrait = plate.Portrait!;
+            var surface = (Visual)portrait.GetVisualParent()!;
+            Rect On(Visual v) => new Rect(v.Bounds.Size).TransformToAABB(v.TransformToVisual(surface)!.Value);
+            var face = On(portrait);
+            var frame = 238 / ShopCosmeticsRegistry.FrameWindowRatio;
+            // The medal as ProfileFrames.YearOneFrame draws it: on the ring at 45 degrees down to the right.
+            var centre = face.Center + new Vector(1, 1) * (0.5 * Math.Sqrt(0.5) * frame);
+            var stamp = On(level);
+            var medal = new Rect(centre.X - 0.1 * frame, centre.Y - 0.1 * frame, 0.2 * frame, 0.2 * frame);
+            Assert.False(stamp.Intersects(medal), $"level {stamp} over medal {medal}");
+            Assert.True(stamp.Bottom <= surface.Bounds.Height, $"level {stamp} cut by {surface.Bounds}");
+            if (Environment.GetEnvironmentVariable("CCP_PLATE_PROOF_DIR") is { } dir)
+            {
+                Directory.CreateDirectory(dir);
+                HeadlessRendering.RenderLiveTree(window);
+                using var shot = window.CaptureRenderedFrame();
+                shot!.Save(Path.Combine(dir, $"yearone-{banner ?? "blank"}-{(tall ? "tall" : "wide")}.png"));
+            }
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task LocalExportUsesOnlyOptedInDetailsAndEveryFormatRenders() => AvaloniaTestDispatcher.RunAsync(async () =>
     {

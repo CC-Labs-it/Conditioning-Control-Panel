@@ -33,6 +33,15 @@ public sealed class ArcademyMetaStoreTests : System.IDisposable
             ["inv"] = new JObject { [ArcademyEconomy.SkuLateSlip] = new JObject { ["n"] = n } },
         });
 
+    // ccp-bugs #2040: the companion setting tells players the counter sells this glass.
+    [Fact]
+    public void MidnightGlassIsOnTheShelfAndTheRestOfTheNextWaveIsNot()
+    {
+        Assert.True(ArcademyEconomy.InStock(ArcademyEconomy.Find("tube_midnight")!));
+        foreach (var sku in new[] { "ghost_walk", "theme_snowday", "emi_varsity" })
+            Assert.False(ArcademyEconomy.InStock(ArcademyEconomy.Find(sku)!), sku);
+    }
+
     [Fact]
     public void TwoSlipsCarryTheStreakOverTwoMissedNights()
     {

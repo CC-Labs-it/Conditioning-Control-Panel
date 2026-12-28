@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -218,6 +221,41 @@ public sealed class FriendsDrawerDaresTests
             Assert.Null(ToolTip.GetTip(card));
         }
         finally { svc.Dispose(); }
+    });
+
+    // ccp-bugs #2041: the choices opened below the end of the visible list.
+    [Theory]
+    [InlineData("poke")]
+    [InlineData("invite")]
+    [InlineData("watch")]
+    public Task Opening_a_picker_scrolls_its_choices_into_view(string act) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var (svc, _) = FriendsDrawerTests.Service();
+        var host = new Window { Width = 300, Height = 420 };
+        try
+        {
+            await svc.RefreshAsync();
+            var d = new FriendsDrawer(svc);
+            host.Content = d;
+            host.Show();
+            d.Toggle("u_on");
+            host.UpdateLayout();
+            Press(d, "friends-action:" + act);
+            for (int i = 0; i < 3; i++) { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
+            var tray = Tagged<Control>(d, "friends-tray:" + act);
+            var scroll = tray.FindAncestorOfType<ScrollViewer>()!;
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height, "the list is longer than its window, or this proves nothing");
+            var top = tray.TranslatePoint(default, scroll)!.Value.Y;
+            Assert.True(top < scroll.Bounds.Height - 40, $"choices start at {top} of {scroll.Bounds.Height}");
+            Assert.True(top + tray.Bounds.Height <= scroll.Bounds.Height + 1 || top <= 1, $"choices end at {top + tray.Bounds.Height} of {scroll.Bounds.Height}");
+            if (Environment.GetEnvironmentVariable("CCP_PLATE_PROOF_DIR") is { } dir)
+            {
+                using var frame = global::Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(host);
+                frame?.Save(System.IO.Path.Combine(dir, "picker-" + act + ".png"));
+            }
+        }
+        finally { host.Close(); svc.Dispose(); }
     });
 
     [Fact]
