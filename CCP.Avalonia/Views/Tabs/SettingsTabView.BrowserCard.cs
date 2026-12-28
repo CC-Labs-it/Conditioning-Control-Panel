@@ -178,7 +178,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void HookBrowserCard()
         {
-            BrowserWebHost.AllFramesDocumentStartScript = FrameMediaScript + "\n" + Windows.MainShellWindow.BrowserMediaReporterScript;
+            BrowserWebHost.AllFramesDocumentStartScript = FrameMediaScript + "\n" + Windows.MainShellWindow.BrowserMediaReporterScript
+                + "\n" + WebHostMedia.VolumeStartScript(WebHostMedia.VideoLevel);
             BrowserWebHost.ConfigureNative = Platform.HomeBrowserWebView2Settings.Attach;
             BrowserWebHost.RouteBrowserPopups = true; // WPF BrowserService.cs:538-562
             // WPF BrowserService.cs:182-187 (#449/#439: black video, audio plays). Own folder: WebView2 refuses a
@@ -192,6 +193,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             BrowserWebHost.NavigationCompleted += _ => ApplyBrowserMute();
             BrowserWebHost.NavigationBeginning += () => { Views.Windows.LockCardWindow.NavigateWebVideo(); BeginRemixMediaWatch(); };
             BrowserWebHost.NavigationFinished += InstallRemixMediaWatch;
+            BrowserWebHost.NavigationFinished += (_, ok) => { if (ok) BrowserWebHost.FollowVideoVolumeAsync(); };
             BrowserWebHost.WebMessage += OnRemixMediaMessage;
             BrowserWebHost.AttachedToVisualTree += (_, _) =>
             {

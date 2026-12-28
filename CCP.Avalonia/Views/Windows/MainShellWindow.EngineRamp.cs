@@ -39,7 +39,7 @@ public partial class MainShellWindow
     {
         Views.Controls.AppSettings.AudioSettingsBinder.RaiseChanged();
         Platform.LayeredAudio.Instance?.SetMasterVolumeLive();
-        Views.Overlays.MandatoryVideoOverlay.Instance.UpdateVolume();
+        Views.Overlays.MandatoryVideoOverlay.Instance.UpdateVolume(ramp: true);
     }
 
     internal void TickEngineRamp()

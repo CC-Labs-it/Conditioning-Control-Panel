@@ -8,9 +8,13 @@ const source = readFileSync(new URL('../../CCP.Avalonia/Views/Controls/WebHostMe
 const body = source.split('internal static string VolumeScript(int percent) =>')[1]?.split(/ \+ Level\(percent\) \+ "\);";/)[0];
 assert.ok(body, 'production script exists');
 const text = [...body.replace(/^\s*\/\/.*$/gm, '').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]).join('');
+// The page start script: the C# text round the volume script, with its verbatim backslashes undone.
+const start = source.split('internal static string VolumeStartScript(int percent) =>')[1].split(/;\r?\n\r?\n/)[0];
+const parts = [...start.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1].replace(/\\\\/g, '\\'));
+const startScript = level => parts[0] + script(level) + parts.slice(1).join('');
 const script = level => text + level + ');';
 
-function page(volumes = [1]) {
+function page(volumes = [1], { host = 'hypnotube.com', stored = {} } = {}) {
     const handlers = {};
     let clock = 5000;
     const document = { addEventListener: (n, h) => (handlers[n] ??= []).push(h), querySelectorAll: () => videos };
@@ -22,8 +26,9 @@ function page(volumes = [1]) {
     };
     const videos = volumes.map(video);
     const window = {};
-    const context = { document, window, performance: { now: () => clock } };
-    return { videos, video, fire, window, wait: ms => { clock += ms; }, run: level => runInNewContext(script(level), context) };
+    const sessionStorage = { getItem: k => stored[k] ?? null, setItem: (k, v) => { stored[k] = String(v); } };
+    const context = { document, window, sessionStorage, location: { hostname: host }, performance: { now: () => clock } };
+    return { videos, video, fire, window, wait: ms => { clock += ms; }, run: level => runInNewContext(script(level), context), open: level => runInNewContext(startScript(level), context) };
 }
 
 test('a new video and one already on the page both take the level', () => {
@@ -84,4 +89,42 @@ test('a second run moves the level instead of hooking the page twice', () => {
     p.run(0.16);
     p.run(0.4);
     assert.equal(p.videos[0].volume, 0.4);
+});
+
+test('every HypnoTube page holds the level from its start, other sites do not', () => {
+    for (const host of ['hypnotube.com', 'www.hypnotube.com']) {
+        const p = page([1], { host });
+        p.open(0.16);
+        assert.equal(p.videos[0].volume, 0.16);
+    }
+    for (const host of ['bambicloud.com', 'nothypnotube.com', 'hypnotube.com.example']) {
+        const p = page([1], { host });
+        p.open(0.16);
+        assert.equal(p.videos[0].volume, 1);
+        assert.equal(p.window.__ccpSetVolume, undefined);
+    }
+});
+
+test('a slider moved on one page counts from the first moment of the next', () => {
+    const stored = {};
+    const first = page([1], { stored });
+    first.open(0.8);
+    first.window.__ccpSetVolume(0.2);
+    const next = page([1], { stored });
+    next.open(0.8);
+    assert.equal(next.videos[0].volume, 0.2);
+});
+
+test('the ramp leaves a volume set by hand alone', () => {
+    const p = page([1]);
+    p.open(0.4);
+    const v = p.videos[0];
+    p.fire('playing', { target: v });
+    p.wait(3000);
+    p.fire('keydown', { isTrusted: true });
+    v.volume = 0.1;
+    p.window.__ccpSetVolume(0.5, true);
+    assert.equal(v.volume, 0.1);
+    p.window.__ccpSetVolume(0.6);
+    assert.equal(v.volume, 0.6);
 });

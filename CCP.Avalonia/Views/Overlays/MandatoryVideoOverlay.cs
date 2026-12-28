@@ -695,9 +695,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF VideoService.UpdateMasterVolume / UpdateVideoVolume: a playing clip follows
         /// Settings · Audio live. UI thread (teardown runs there too).</summary>
-        internal void UpdateVolume()
+        internal void UpdateVolume() => UpdateVolume(ramp: false);
+
+        internal void UpdateVolume(bool ramp)
         {
-            Controls.WebHostMedia.RefreshVideoVolume();
+            Controls.WebHostMedia.RefreshVideoVolume(keepOwn: ramp);
             PlayerVolume = EffectivePlayerVolume;
             _sessionVolume.Push(PlayerVolume);
             foreach (var f in _floaters) ApplyInstanceVolume(f);

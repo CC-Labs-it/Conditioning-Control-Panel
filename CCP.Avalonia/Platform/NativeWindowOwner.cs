@@ -49,6 +49,7 @@ internal static class NativeWindowOwner
             if (OperatingSystem.IsWindows()) AddTaskbarButton(handle.Handle);
             if (parent != IntPtr.Zero)
                 SlotAboveOwner(handle.Handle, parent, window.Topmost, Views.AvatarTube.AvatarTubeWindow.Live);
+            OwnedStaysAbove.NoteNativeOwner(window, owner);
             return true;
         }
         catch (Exception ex)
@@ -93,6 +94,7 @@ internal static class NativeWindowOwner
         {
             SetWindowPos(handle!.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x213); // HWND_TOPMOST
             if (!window.Topmost) SetWindowPos(handle.Handle, new IntPtr(-2), 0, 0, 0, 0, 0x213); // HWND_NOTOPMOST
+            OwnedStaysAbove.CheckNow(window);
         }
         catch (Exception ex) { Log.Debug("Native raise unavailable: {Kind}", ex.GetType().Name); }
     }

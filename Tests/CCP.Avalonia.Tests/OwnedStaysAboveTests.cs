@@ -29,7 +29,7 @@ public class OwnedStaysAboveTests
             });
     }
 
-    private static OwnedStaysAbove.Child C(IntPtr h, bool topmost = false) => new(h, topmost);
+    private static OwnedStaysAbove.Child C(IntPtr h, bool topmost = false, bool lifted = false) => new(h, topmost, lifted);
 
     [Fact]
     public void A_dialog_under_a_pinned_panel_comes_up_right_above_it_and_under_a_lock_card()
@@ -53,9 +53,25 @@ public class OwnedStaysAboveTests
     public void An_unpinned_panel_takes_its_dialog_back_down()
     {
         var d = new Desk([Dialog, Other, Panel], Dialog);
-        Assert.True(d.Repair(C(Dialog)));
+        Assert.True(d.Repair(C(Dialog, lifted: true)));
         Assert.Equal(new[] { Other, Dialog, Panel }, d.Order);
         Assert.Empty(d.Topmost);
+    }
+
+    [Fact]
+    public void A_dialog_the_player_pinned_himself_stays_pinned()
+    {
+        var d = new Desk([Dialog, Other, Panel], Dialog);
+        Assert.False(d.Repair(C(Dialog)));
+        Assert.Equal(0, d.Moves);
+    }
+
+    [Fact]
+    public void An_own_topmost_window_stays_where_it_is_when_the_panel_is_pinned_too()
+    {
+        var d = new Desk([News, Card, Panel, Dialog], News, Card, Panel);
+        Assert.True(d.Repair(C(News, topmost: true), C(Dialog)));
+        Assert.Equal(new[] { News, Card, Dialog, Panel }, d.Order);
     }
 
     [Fact]

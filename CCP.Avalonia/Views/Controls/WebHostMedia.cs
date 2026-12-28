@@ -57,8 +57,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             "var media=function(t){return t&&(t.tagName==='VIDEO'||t.tagName==='AUDIO');};" +
             "var set=function(e){if(!e.__ccpOwnVolume&&Math.abs(e.volume-level)>0.004)e.volume=level;};" +
             "var all=function(){document.querySelectorAll('video,audio').forEach(set);};" +
-            "window.__ccpSetVolume=function(n){if(n===level)return;level=n;" +
-            "document.querySelectorAll('video,audio').forEach(function(e){e.__ccpOwnVolume=false;set(e);});};" +
+            // The level outlives the page: the next one starts with it, before CCP hears of the new page.
+            "var store=function(n){try{sessionStorage.setItem('ccpVolume',n);}catch(e){}};" +
+            "window.__ccpSetVolume=function(n,keep){if(n===level)return;level=n;store(n);" +
+            "document.querySelectorAll('video,audio').forEach(function(e){if(!keep)e.__ccpOwnVolume=false;set(e);});};" +
             "document.addEventListener('pointerdown',function(e){if(e.isTrusted){held=true;last=now();}},true);" +
             "['pointerup','pointercancel'].forEach(function(n){document.addEventListener(n,function(e){if(e.isTrusted){held=false;last=now();}},true);});" +
             "['wheel','keydown'].forEach(function(n){document.addEventListener(n,function(e){if(e.isTrusted)last=now();},true);});" +
@@ -70,10 +72,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             "if((held||now()-last<600)&&t.__ccpPlayedAt&&now()-t.__ccpPlayedAt>1000)t.__ccpOwnVolume=true;else set(t);},true);" +
             "all();return 'volume';}catch(e){return 'error';}})(" + Level(percent) + ");";
 
-        /// <summary>A slider move reaches the page only where the level is already held: a page the player opened
-        /// themselves keeps its own.</summary>
-        internal static string VolumeUpdateScript(int percent) =>
-            "if(window.__ccpSetVolume)window.__ccpSetVolume(" + Level(percent) + ");";
+        /// <summary>Holds the level on every HypnoTube page from its first moment, however the player got there.</summary>
+        internal static string VolumeStartScript(int percent) =>
+            "if(/(^|\\.)hypnotube\\.com$/i.test(location.hostname)){" + VolumeScript(percent) +
+            "try{var n=parseFloat(sessionStorage.getItem('ccpVolume'));if(n>=0&&n<=1&&window.__ccpSetVolume)window.__ccpSetVolume(n);}catch(e){}}";
+
+        /// <summary>A slider move reaches the page only where the level is held. <paramref name="keepOwn"/> leaves a
+        /// video alone whose volume the player set by hand: the Intensity Ramp moves the level by itself.</summary>
+        internal static string VolumeUpdateScript(int percent, bool keepOwn = false) =>
+            "if(window.__ccpSetVolume)window.__ccpSetVolume(" + Level(percent) + (keepOwn ? ",true);" : ");");
 
         private static string Level(int percent) =>
             (System.Math.Clamp(percent, 0, 100) / 100d).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -92,13 +99,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             return host.InvokeScriptAsync(VolumeScript(_volumeSent));
         }
 
+        /// <summary>After a page load: the level may have moved while another site was open.</summary>
+        internal static Task FollowVideoVolumeAsync(this WebHost host)
+        {
+            _volumeHost = new(host);
+            _volumeSent = VideoLevel;
+            return host.InvokeScriptAsync(VolumeUpdateScript(_volumeSent, keepOwn: true));
+        }
+
         /// <summary>Settings, Audio: a video playing in the page follows the sliders. UI thread.</summary>
-        internal static void RefreshVideoVolume()
+        internal static void RefreshVideoVolume(bool keepOwn = false)
         {
             var level = VideoLevel;
             if (level == _volumeSent || _volumeHost == null || !_volumeHost.TryGetTarget(out var host)) return;
             _volumeSent = level;
-            _ = host.InvokeScriptAsync(VolumeUpdateScript(level));
+            _ = host.InvokeScriptAsync(VolumeUpdateScript(level, keepOwn));
         }
 
         /// <summary>WPF's live pause switch mutes, then pauses/resumes top-document media.
