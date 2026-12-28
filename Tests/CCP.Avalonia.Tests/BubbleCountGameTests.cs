@@ -170,11 +170,13 @@ public sealed class BubbleCountGameTests
                     (answerScreen ? (InputElement)window.FindControl<TextBox>("TxtAnswer")! : window).RaiseEvent(e);
                     Assert.True(e.Handled);
                 }
-                Assert.True(window.FindControl<Control>("TxtEscHint")!.IsVisible); // opened before the Lockdown
+                var hint = window.FindControl<Control>("TxtEscHint")!;
+                Assert.False(hint.IsVisible); // the Lockdown began with the round on screen
                 Press();
                 Assert.Equal(staysOpen, window.IsVisible);
                 if (!staysOpen) return Task.CompletedTask;
                 lockdown.Deactivate();
+                Assert.True(hint.IsVisible);
                 Press();
                 Assert.False(window.IsVisible);
             }

@@ -221,10 +221,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_strictMode)
             {
                 _txtStrict.IsVisible = true;
-                _txtEscHint.IsVisible = false;
             }
-            // Escape does not skip during Lockdown (BubbleCountScheduler.RoundKey), so nothing offers it.
-            if (LockdownService.Current?.IsActive == true) _txtEscHint.IsVisible = false;
+            LockdownEscHint.Follow(this, _txtEscHint, _strictMode);
 
             // Initial small position on target screen (will maximize after show).
             // No DPI division here, unlike WPF: Position is in physical pixels and so is Bounds.

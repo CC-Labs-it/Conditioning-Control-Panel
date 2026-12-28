@@ -73,7 +73,8 @@ public sealed partial class GameWindowTests
     public void Arcademy_InitTriggers_FollowTheModAudioPolicy(string modId, bool borrows)
     {
         var shared = Directory.CreateTempSubdirectory("arc-sub-").FullName;
-        File.WriteAllBytes(Path.Combine(shared, "Relax.mp3"), new byte[] { 1 });
+        File.WriteAllBytes(Path.Combine(shared, "Relax.mp3"), new byte[] { 1 });      // the player's own clip
+        File.WriteAllBytes(Path.Combine(shared, "GOOD GIRL.mp3"), new byte[] { 1 });  // a bundled one
         var oldServer = GameWindow.Server;
         var oldMod = CoreMods.ActiveModIdProvider;
         var oldPackage = CoreMods.ActiveModPackageProvider;
@@ -88,14 +89,15 @@ public sealed partial class GameWindowTests
                 CoreMods.ActiveModPackageProvider = () => null;
                 var s = CoreSettings.Current;
                 s.SubAudioEnabled = true; s.SubAudioMuted = false;
-                s.SubliminalPool = new Dictionary<string, bool> { ["Relax"] = true, ["Off"] = false };
+                s.SubliminalPool = new Dictionary<string, bool> { ["Relax"] = true, ["GOOD GIRL"] = true, ["Off"] = false };
             });
             var init = ArcademyInitOf(frames);
-            Assert.Equal(new[] { "Relax" }, init["words"]!.Select(t => (string?)t));
-            var row = Assert.Single((JArray)init["triggers"]!);
-            Assert.Equal("Relax", (string?)row["text"]);
-            if (borrows) Assert.Equal("/ccp.subaudio/Relax.mp3", (string?)row["audio"]);
-            else Assert.Equal(JTokenType.Null, row["audio"]!.Type);   // AGENTS.md rule 5: CCP Default and Locked never borrow
+            Assert.Equal(new[] { "GOOD GIRL", "Relax" }, init["words"]!.Select(t => (string?)t).OrderBy(t => t, StringComparer.Ordinal));
+            var rows = ((JArray)init["triggers"]!).ToDictionary(r => (string)r["text"]!, r => r["audio"]!);
+            Assert.Equal(2, rows.Count);
+            Assert.Equal("/ccp.subaudio/Relax.mp3", (string?)rows["Relax"]);   // their own clip plays under every mod (ccp-bugs #1902)
+            if (borrows) Assert.Equal("/ccp.subaudio/GOOD%20GIRL.mp3", (string?)rows["GOOD GIRL"]);
+            else Assert.Equal(JTokenType.Null, rows["GOOD GIRL"].Type);   // AGENTS.md rule 5: CCP Default and Locked never borrow
         }
         finally
         {
