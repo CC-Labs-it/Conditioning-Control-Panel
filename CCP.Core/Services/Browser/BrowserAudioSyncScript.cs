@@ -182,6 +182,8 @@ namespace ConditioningControlPanel.Services.Browser
             const target = from.isConnected === false ? first : from;
             if (!target || !getVideoUrl(target)) return; // its source is still on the way (loadedmetadata asks again)
             owedPlay = null;
+            // The preview that asked is gone and the player stands paused halfway: the viewer paused it.
+            if (target !== from && target.paused && target.currentTime > 0) return;
             if (prepare(target)) return;
             const played = HTMLMediaElement.prototype.play.call(target);
             if (played && played.catch) played.catch(playFailed);

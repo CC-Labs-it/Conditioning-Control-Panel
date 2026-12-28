@@ -93,9 +93,15 @@ public sealed class SuperCorner : Control, ICustomHitTest
     /// <summary>The on/off click landed on the corner (WPF SuperCorner.Press through SuperDoor).</summary>
     public void Press()
     {
+        // The corner is the same switch as the star, so a session holds it like the tile it sits on (ccp-bugs #2025).
+        if (SessionRefuses(this)) return;
         SuperDoor.Press(Kind);
         InvalidateVisual();
     }
+
+    /// <summary>True when a running session refuses the click; the shell flashes its ribbon (tests swap it).</summary>
+    internal static Func<SuperCorner, bool> SessionRefuses = corner =>
+        TopLevel.GetTopLevel(corner) is Views.Windows.MainShellWindow shell && shell.RefuseIfSessionFeatureLocked("super:" + corner.Kind);
 
     public bool HitTest(Point p) =>
         p.X >= 0 && p.Y >= 0 && p.X <= Leg && p.Y <= Leg && (BottomRight ? p.X + p.Y >= Leg : p.X + p.Y <= Leg);

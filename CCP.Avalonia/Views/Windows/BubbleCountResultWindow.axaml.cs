@@ -213,9 +213,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 foreach (var screen in all.Where(s => s != primary))
                 {
-                    var window = new BubbleCountResultWindow(correctAnswer, strictMode, onComplete, screen, false);
-                    window.PositionOnScreen(screen);
-                    window.Show();
+                    // The primary card can already be answered: a second screen that fails must not take it away.
+                    try
+                    {
+                        var window = new BubbleCountResultWindow(correctAnswer, strictMode, onComplete, screen, false);
+                        window.PositionOnScreen(screen);
+                        window.Show();
+                    }
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "Bubble count: no answer card on a second screen"); }
                 }
             }
 

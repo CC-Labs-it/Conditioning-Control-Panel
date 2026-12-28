@@ -205,6 +205,7 @@ public sealed class DiscoveryBook
             book._state.Gates |= old._state.Gates;
             book._state.Recognized |= old._state.Recognized;
             book._state.Hidden |= old._state.Hidden;
+            book._state.KeepOnHome |= old._state.KeepOnHome;
             book._state.Paying |= old._state.Paying;
             book._state.Claimed |= old._state.Claimed;
             book._state.Owed = (book._state.Owed | old._state.Owed) & ~book._state.Claimed;

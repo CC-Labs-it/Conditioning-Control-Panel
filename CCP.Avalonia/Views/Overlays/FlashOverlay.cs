@@ -107,7 +107,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var over = new List<Window>(SharedOverlayHost.ActivePinnedStages());
             if (!CoreSettings.Current.PinkFilterUnderEffects) over.AddRange(PinkFilterOverlay.Shown);
             over.AddRange(SpiralOverlay.Shown);
-            over.AddRange(BrainDrainOverlay.Active);
+            // With "Keep pictures clear" the drain belongs under the pictures (BrainDrainOverlay.SinkKeepClear).
+            if (!CoreSettings.Current.BrainDrainKeepPicturesClear) over.AddRange(BrainDrainOverlay.Active);
             foreach (var slot in CornerGifOverlay.ShownSlots) if (CornerGifOverlay.WindowFor(slot) is { } gif) over.Add(gif);
             return over;
         }

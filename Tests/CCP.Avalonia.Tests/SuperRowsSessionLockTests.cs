@@ -98,6 +98,50 @@ public sealed class SuperRowsSessionLockTests
     public void Bubble_pop_has_no_session_owned_super_row() => OnPage(() => new BubblePopFeatureControl(), page => Assert.Empty(OwnedSuperKeys(page)));
 
     [Fact]
+    public void A_session_refuses_the_corner_of_a_home_tile() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var provider = CoreSettings.ServiceProvider;
+        var premium = CoreEntitlement.HasPremiumProvider;
+        var refuses = SuperCorner.SessionRefuses;
+        var service = new SettingsService();
+        try
+        {
+            CoreSettings.ServiceProvider = () => service;
+            CoreEntitlement.HasPremiumProvider = () => true;
+            var corner = new SuperCorner(ConditioningControlPanel.Services.Super.SuperEffect.Vortex, false);
+            bool On() => ConditioningControlPanel.Services.Super.SuperAccess.IsShownOn(corner.Kind);
+            bool before = On();
+            SuperCorner.SessionRefuses = _ => true;
+            corner.Press();
+            Assert.Equal(before, On());
+            SuperCorner.SessionRefuses = _ => false;
+            corner.Press();
+            Assert.NotEqual(before, On());
+        }
+        finally
+        {
+            SuperCorner.SessionRefuses = refuses;
+            CoreEntitlement.HasPremiumProvider = premium;
+            CoreSettings.ServiceProvider = provider;
+            service.SealForReset();
+        }
+    });
+
+    [Fact]
+    public void An_effect_with_no_lane_here_is_not_lit_when_the_session_lock_lifts() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var hosted = SuperBox.HostedOnThisHead.ToArray();
+        SuperBox.HostedOnThisHead.Remove(ConditioningControlPanel.Services.Super.SuperEffect.Afterglow);
+        try { OnPage(() => new SubliminalFeatureControl(), page =>
+        {
+            var box = Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>());
+            Assert.False(SessionLock.GetOwned(box.Star) || SessionLock.GetOwned(box.V2Toggle));
+            Assert.False(box.Star.IsEnabled || box.V2Toggle.IsEnabled);
+        }); }
+        finally { SuperBox.HostedOnThisHead.UnionWith(hosted); }
+    });
+
+    [Fact]
     public void Both_v2_switches_are_session_owned_and_a_repaint_keeps_them_locked() => OnPage(() => new SubliminalFeatureControl(), page =>
     {
         var box = Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>());

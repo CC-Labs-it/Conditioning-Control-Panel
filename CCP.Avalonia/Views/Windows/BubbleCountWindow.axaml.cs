@@ -1133,7 +1133,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (_gameCompleted) return;
                 BubbleCountResultWindow.ForceCloseAll();
                 _gameCompleted = true;
-                CloseAllWindows(false);
+                // Nobody was asked, so it is no wrong answer: strict would only play it again.
+                ForceCloseAll();
+                _onSkipped();
             }
         }
 

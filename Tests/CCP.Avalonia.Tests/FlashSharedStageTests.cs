@@ -918,6 +918,26 @@ public sealed class FlashSharedStageTests
             }
         }));
 
+    /// <summary>"Keep pictures clear" puts the drain under the pictures: a draggable one is not sunk under it.</summary>
+    [Fact]
+    public void A_draggable_flash_is_seated_under_the_drain_only_when_the_drain_covers_pictures()
+        => AvaloniaTestDispatcher.Run(() => WithStage((_, _) =>
+        {
+            var hosts = (List<Window>)typeof(BrainDrainOverlay).GetField("Hosts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+            var s = CoreSettings.Current;
+            bool clear = s.BrainDrainKeepPicturesClear;
+            var drain = new Window();
+            hosts.Add(drain);
+            try
+            {
+                s.BrainDrainKeepPicturesClear = false;
+                Assert.Contains(drain, FlashOverlay.EffectsOverFlashes());
+                s.BrainDrainKeepPicturesClear = true;
+                Assert.DoesNotContain(drain, FlashOverlay.EffectsOverFlashes());
+            }
+            finally { hosts.Remove(drain); s.BrainDrainKeepPicturesClear = clear; }
+        }));
+
     private static Screen MakeScreen(PixelRect bounds, double scale = 1)
     {
         var screen = (Screen)Activator.CreateInstance(typeof(PlatformScreen), new object[] { new PlatformHandle(new IntPtr(2), "headless-test") })!;

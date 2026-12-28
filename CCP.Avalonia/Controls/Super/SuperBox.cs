@@ -424,6 +424,9 @@ public sealed class SuperBox : Border
         Paint(lit: unlocked);
         // IsShownOn (WPF :457): a V2 blocked by another setting (the Deck with Click off) reads off.
         StarLit = hosted && unlocked && SuperAccess.IsShownOn(effect);
+        // Where the effect has no lane the switch stays off by itself: a lock lifting must not light it.
+        foreach (var door in new Control[] { _star, _v2Toggle })
+            if (!ConditioningControlPanel.Avalonia.Views.Features.SessionLock.HoldsToolTip(door)) ConditioningControlPanel.Avalonia.Views.Features.SessionLock.SetOwned(door, hosted);
         // A repaint while a session holds the switch never hands it back.
         _star.IsEnabled = hosted && !ConditioningControlPanel.Avalonia.Views.Features.SessionLock.HoldsToolTip(_star);
         // WPF :458-461: the states differ in shape, not only colour (filled on, the same vector's outline

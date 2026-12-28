@@ -23,8 +23,9 @@ namespace ConditioningControlPanel.Services
         private readonly Random _random = new();
         private readonly object _lock = new();
 
-        // Cache the parsed set per active mod; reload when the active mod changes.
+        // Cache the parsed set per active mod; reload when the active mod or its file changes.
         private string? _loadedModId;
+        private (string? Path, DateTime Written) _loadedFrom;
         private MantraSet? _set;
 
         // No-repeat rotation: remember recent ids so she doesn't ask the same thing twice in a row.
@@ -128,10 +129,14 @@ namespace ConditioningControlPanel.Services
             lock (_lock)
             {
                 var modId = CoreMods.ActiveModIdProvider?.Invoke() ?? "";
-                if (_set != null && _loadedModId == modId) return _set;
+                // The Mod Creator writes the mantras of a mod that may be the one worn (ccp-bugs #2035).
+                var path = ResolveSetPath(modId);
+                var from = (path, path == null ? default : File.GetLastWriteTimeUtc(path));
+                if (_set != null && _loadedModId == modId && _loadedFrom == from) return _set;
 
-                _set = Load(modId);
+                _set = Load(modId, path);
                 _loadedModId = modId;
+                _loadedFrom = from;
                 _recent.Clear(); // rotation is per-mod
                 return _set;
             }
@@ -140,11 +145,10 @@ namespace ConditioningControlPanel.Services
         private static string ResolveCompanionAudioFile(params string[] parts) =>
             ContentLocator.Resolve(Path.Combine(CompanionAudioRelativeDir, Path.Combine(parts)));
 
-        private static MantraSet? Load(string modId)
+        private static MantraSet? Load(string modId, string? path)
         {
             try
             {
-                var path = ResolveSetPath(modId);
                 if (path == null)
                 {
                     Log.Information("MantraVoiceService: no mantras.json for mod {Mod}", modId);

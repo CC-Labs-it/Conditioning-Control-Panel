@@ -321,9 +321,12 @@ public sealed class DiscoveryClaimTests : IDisposable
         old.Complete(3); old.Owe(3); old.Complete(4); old.Settle([4]);
         var kept = DiscoveryBook.Load(DiscoveryBook.PathFor(b));
         kept.Complete(9); kept.Owe(4);
+        for (int i = 0; i < 30; i++) old.Complete(i);
+        old.OnHome = true; // all done, and asked back
         DiscoveryBook.Merge(a,b);
         var merged = DiscoveryBook.Load(DiscoveryBook.PathFor(b));
         Assert.Equal((true,true,true),(merged.IsComplete(3),merged.IsComplete(4),merged.IsComplete(9)));
+        Assert.True(merged.OnHome);
         Assert.Equal([3],merged.Owed);
         Assert.True(merged.IsClaimed(4));
 

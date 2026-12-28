@@ -83,8 +83,9 @@ public sealed class RadioPill : Border
         PointerPressed += (_, e) =>
         {
             e.Handled = true;
-            // A right click switches the radio off, like the other title-bar pills (ccp-bugs #2014).
-            if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && (Radio.IsPlaying || Radio.IsLoading)) Radio.TogglePlay();
+            // A right click switches the radio off, like the other title-bar pills (ccp-bugs #2014). One a session
+            // paused is off for good too, instead of coming back afterwards.
+            if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && (Radio.IsPlaying || Radio.IsLoading || Radio.PausedForSession)) Radio.Pause();
         };
         AttachedToVisualTree += OnAttached; DetachedFromVisualTree += OnDetached;
     }

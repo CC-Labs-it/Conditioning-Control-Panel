@@ -69,7 +69,8 @@ public sealed class RadioPillTests : IDisposable
     public void A_right_click_switches_the_radio_off_and_never_on() => AvaloniaTestDispatcher.Run(() =>
     {
         var player = new FakePlayer(); var settings = new AppSettings { OfflineMode = true };
-        var svc = MakeService(player, settings, tracks: ("b1", "Bambi One", "bimbo"));
+        bool session = false;
+        var svc = MakeService(player, settings, session: () => session, tracks: ("b1", "Bambi One", "bimbo"));
         var pill = new RadioPill(svc, () => settings, () => { }, () => true);
         var w = new Window { Content = pill, Width = 500, Height = 80 };
         try
@@ -82,6 +83,12 @@ public sealed class RadioPillTests : IDisposable
             svc.TogglePlay();
             Assert.True(svc.IsPlaying);
             RightClick();
+            Assert.False(svc.IsPlaying);
+
+            svc.TogglePlay(); session = true; svc.CheckSession();
+            Assert.True(svc.PausedForSession);
+            RightClick();
+            session = false; svc.CheckSession();
             Assert.False(svc.IsPlaying);
         }
         finally { w.Close(); svc.Shutdown(); }

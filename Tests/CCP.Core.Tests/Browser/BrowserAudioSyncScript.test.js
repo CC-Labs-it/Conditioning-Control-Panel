@@ -179,6 +179,14 @@ function page() {
     p.main.play(); p.front(p.media('preview', 'https://example.org/p.mp4')); p.observe(); p.settle();
     assert.deepEqual(p.played, ['main']);
 }
+{   // A preview is removed while it prepares, and the player behind it was paused halfway: it stays paused.
+    const p = page(), preview = p.media('preview', 'https://example.org/p.mp4');
+    p.main.currentTime = 4; p.front(preview); p.observe(); preview.play();
+    assert.equal(p.detected().url, 'https://example.org/p.mp4');
+    preview.isConnected = false; p.front(p.main); p.observe(); p.settle();
+    assert.deepEqual(p.played, []);
+    assert.equal(p.detected().url, 'https://example.org/p.mp4');
+}
 {   // Panic while preparing: nothing is owed afterwards.
     const p = page();
     p.main.play(); p.w.__hapticCancel(); p.settle(); p.observe(); p.settle();
