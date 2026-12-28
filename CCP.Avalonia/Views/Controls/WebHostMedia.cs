@@ -46,6 +46,61 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             return result?.Trim('"') == (muted ? "muted" : "unmuted");
         }
 
+        /// <summary>Holds the page's videos at <paramref name="percent"/> (ccp-bugs #2043). A site's player starts every video
+        /// at its own level, usually full, so the level is put back whenever the page changes it by itself. A volume the
+        /// player sets in the page by hand counts for that video, until the slider in CCP moves again. Mute is separate.</summary>
+        internal static string VolumeScript(int percent) =>
+            "(function(v){try{" +
+            "if(window.__ccpSetVolume){window.__ccpSetVolume(v);return 'volume';}" +
+            "var level=v,held=false,last=-1e9;" +
+            "var now=function(){return performance.now();};" +
+            "var media=function(t){return t&&(t.tagName==='VIDEO'||t.tagName==='AUDIO');};" +
+            "var set=function(e){if(!e.__ccpOwnVolume&&Math.abs(e.volume-level)>0.004)e.volume=level;};" +
+            "var all=function(){document.querySelectorAll('video,audio').forEach(set);};" +
+            "window.__ccpSetVolume=function(n){if(n===level)return;level=n;" +
+            "document.querySelectorAll('video,audio').forEach(function(e){e.__ccpOwnVolume=false;set(e);});};" +
+            "document.addEventListener('pointerdown',function(e){if(e.isTrusted){held=true;last=now();}},true);" +
+            "['pointerup','pointercancel'].forEach(function(n){document.addEventListener(n,function(e){if(e.isTrusted){held=false;last=now();}},true);});" +
+            "['wheel','keydown'].forEach(function(n){document.addEventListener(n,function(e){if(e.isTrusted)last=now();},true);});" +
+            "document.addEventListener('loadedmetadata',function(e){if(media(e.target)){e.target.__ccpOwnVolume=false;e.target.__ccpPlayedAt=0;set(e.target);}},true);" +
+            "document.addEventListener('play',function(e){if(media(e.target))set(e.target);},true);" +
+            "document.addEventListener('playing',function(e){if(media(e.target)){if(!e.target.__ccpPlayedAt)e.target.__ccpPlayedAt=now();set(e.target);}},true);" +
+            // The click that starts a video also lets the site set its own level, so a hand change counts from a second in.
+            "document.addEventListener('volumechange',function(e){var t=e.target;if(!media(t)||Math.abs(t.volume-level)<=0.004)return;" +
+            "if((held||now()-last<600)&&t.__ccpPlayedAt&&now()-t.__ccpPlayedAt>1000)t.__ccpOwnVolume=true;else set(t);},true);" +
+            "all();return 'volume';}catch(e){return 'error';}})(" + Level(percent) + ");";
+
+        /// <summary>A slider move reaches the page only where the level is already held: a page the player opened
+        /// themselves keeps its own.</summary>
+        internal static string VolumeUpdateScript(int percent) =>
+            "if(window.__ccpSetVolume)window.__ccpSetVolume(" + Level(percent) + ");";
+
+        private static string Level(int percent) =>
+            (System.Math.Clamp(percent, 0, 100) / 100d).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>The level of CCP's own videos: master times video volume.</summary>
+        internal static int VideoLevel => ConditioningControlPanel.Services.MandatoryVideoScheduler.EffectiveVolume(
+            CoreSettings.Current.MasterVolume, CoreSettings.Current.VideoVolume);
+
+        private static System.WeakReference<WebHost>? _volumeHost;
+        private static int _volumeSent = -1;
+
+        internal static Task HoldVideoVolumeAsync(this WebHost host)
+        {
+            _volumeHost = new(host);
+            _volumeSent = VideoLevel;
+            return host.InvokeScriptAsync(VolumeScript(_volumeSent));
+        }
+
+        /// <summary>Settings, Audio: a video playing in the page follows the sliders. UI thread.</summary>
+        internal static void RefreshVideoVolume()
+        {
+            var level = VideoLevel;
+            if (level == _volumeSent || _volumeHost == null || !_volumeHost.TryGetTarget(out var host)) return;
+            _volumeSent = level;
+            _ = host.InvokeScriptAsync(VolumeUpdateScript(level));
+        }
+
         /// <summary>WPF's live pause switch mutes, then pauses/resumes top-document media.
         /// The saved Home mute preference stays unchanged. Resume restores it by default; the tube menu
         /// passes false to unmute transiently, as WPF AvatarTubeWindow.ChatInput.cs:1407 does.</summary>

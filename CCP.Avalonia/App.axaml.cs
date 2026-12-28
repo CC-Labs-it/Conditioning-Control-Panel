@@ -688,6 +688,7 @@ namespace ConditioningControlPanel.Avalonia
             Mods.Initialize(CoreSettings.Current.ActiveModId);
             Controls.AmbientFxCanvas.Env.ApplyPalette(Mods);
             Platform.Win32Window.RegisterDarkTitleBars();
+            Platform.OwnedStaysAbove.Register();
         }
 
         /// <summary>WPF CompanionPhraseService.RefreshVoiceLineIndex (:408): migrate once the folder has files. Never throws.</summary>

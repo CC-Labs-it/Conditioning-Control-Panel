@@ -370,6 +370,11 @@ internal static class ArcademyEconomy
             "prize_emi_swim_blurb",
             "Lane four, goggles up. Free Swim was always going to end up here.",
             Wave: 2),
+        new(SkuTubeMidnight, CurTickets, 160, "cosmetic",
+            "prize_tube_midnight", "TUBE GLASS: MIDNIGHT",
+            "prize_tube_midnight_blurb",
+            "A darker glass for the tube back home. It ships to the whole app, not just the school.",
+            Wave: 2),
 
         // WAVE 3 - built, tested, and NOT on the wire yet. One bump of CurrentWave ships it.
         new("ghost_walk", CurTickets, 220, "cosmetic",
@@ -386,11 +391,6 @@ internal static class ArcademyEconomy
             "prize_emi_varsity", "EMI: VARSITY JACKET",
             "prize_emi_varsity_blurb",
             "She found it in lost and found and it fits perfectly. Every one of her poses, re-dressed.",
-            Wave: 3),
-        new(SkuTubeMidnight, CurTickets, 160, "cosmetic",
-            "prize_tube_midnight", "TUBE GLASS: MIDNIGHT",
-            "prize_tube_midnight_blurb",
-            "A darker glass for the tube back home. It ships to the whole app, not just the school.",
             Wave: 3),
     };
 

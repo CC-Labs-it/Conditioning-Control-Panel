@@ -225,7 +225,10 @@ public sealed class ProfilePlate : UserControl
                 BorderBrush = Ink(theme == "control" || c.BannerId == null ? "#B7DDF2" : "#FFCE71"), BorderThickness = new Thickness(4),
                 Child = Label(level, AppFonts.UiSansBlack, 34, Ink("#FFF3D7")), Padding = new Thickness(5, 0)
             };
-            Place(stamp, 267 + dx, 261 + inset, 83, 60, "frame");
+            // The Year One frame wears its gold "1" at the lower right, where the level goes: there the level sits at the
+            // bottom of the ring, between the medal and a charm on the left (tester, 2026-12-28).
+            var (stampX, stampY) = c.FrameId == FrameCore.ProfileFrames.YearOne ? (162.5, 306d) : (267d, 261d);
+            Place(stamp, stampX + dx, stampY + inset, 83, 60, "frame");
         }
         var title = c.TitleId != null && Achievement.All.TryGetValue(c.TitleId, out var item)
             ? CoreMods.MakeModAware(item.TitleName) : "";

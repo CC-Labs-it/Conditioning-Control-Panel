@@ -16,6 +16,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using System.Linq;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Controls.Dares;
 using ConditioningControlPanel.Controls.Dares;
@@ -68,10 +69,20 @@ public sealed partial class FriendsDrawer
                 menu.PlacementTarget = b;
                 menu.Open(b);
             };
-            else b.Click += (_, _) => { Platform.FriendsSfx.Click(); _picker = _picker == act ? null : act; Render(); };
+            else b.Click += (_, _) => { Platform.FriendsSfx.Click(); _picker = _picker == act ? null : act; Render(); ShowOpenPicker(); };
             grid.Children.Add(b);
         }
         return grid;
+    }
+
+    /// <summary>The choices open below the card's tiles, past the end of the list for a friend near the bottom
+    /// (ccp-bugs #2041): scroll them into view.</summary>
+    private void ShowOpenPicker()
+    {
+        if (_picker == null) return;
+        // The card was just rebuilt: measure it before scrolling to it, as OpenFromFeed does.
+        _list.UpdateLayout();
+        _list.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Tag as string == "friends-tray:" + _picker)?.BringIntoView();
     }
 
     private Control Picker(Friend f) => _picker switch

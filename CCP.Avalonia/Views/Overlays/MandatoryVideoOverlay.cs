@@ -697,6 +697,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// Settings · Audio live. UI thread (teardown runs there too).</summary>
         internal void UpdateVolume()
         {
+            Controls.WebHostMedia.RefreshVideoVolume();
             PlayerVolume = EffectivePlayerVolume;
             _sessionVolume.Push(PlayerVolume);
             foreach (var f in _floaters) ApplyInstanceVolume(f);

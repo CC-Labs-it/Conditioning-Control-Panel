@@ -220,6 +220,17 @@ internal static class Win32Overlay
         return true;
     }
 
+    internal static bool IsTopmost(IntPtr hwnd) => (GetWindowLong(hwnd, GwlExStyle) & WsExTopmost) != 0;
+
+    /// <summary>Whether <paramref name="hwnd"/> sits anywhere above <paramref name="other"/> on the desktop.</summary>
+    internal static bool IsAbove(IntPtr hwnd, IntPtr other)
+    {
+        var h = other;
+        for (int i = 0; i < 2048 && (h = GetWindow(h, 3 /* GW_HWNDPREV */)) != IntPtr.Zero; i++)
+            if (h == hwnd) return true;
+        return false;
+    }
+
     internal static bool RestackAbove(IntPtr hwnd, IntPtr sibling)
     {
         if (!OperatingSystem.IsWindows() || !IsWindow(hwnd) || !IsWindow(sibling)) return false;
