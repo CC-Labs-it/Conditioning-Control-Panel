@@ -28,3 +28,12 @@ test('the dome tiles and the doors both take the loader that looks at the header
   assert.match(src('../feed/dealer.js'), /media\.loadPicture\(item, want\)/);
   assert.match(src('../house/doorPics.js'), /media\.loadPicture\(it, DOORPICS\.stillMax, DOORPICS\.gifFps\)/);
 });
+
+test('a dropped load is passed on, a broken transfer is tried again, only a refusal is for good', () => {
+  const src = readFileSync(new URL('../feed/media.js', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('async function loadPicture('), src.indexOf('/** A GIF decoded at 320 px'));
+  assert.match(body, /code === 'stale'\)\) throw e;/);
+  assert.match(body, /if \(overBudget\(e\)[^\n]*item\.held = true/);
+  assert.match(body, /loadStill\(item, want, \{ asStill: true \}\)/);
+  assert.match(src, /if \(kind === 'still'\) list = list\.concat\(byKind\.gif\.filter\(\(it\) => it\.moves\)\)/);
+});

@@ -42,7 +42,7 @@
  * ==========================================================================*/
 
 import { decodedSource } from '../../backroom/room/gif-decode.js';
-import { imageDimensions } from '../../backroom/room/media-limits.js';
+import { imageDimensions, overBudget } from '../../backroom/room/media-limits.js';
 import { sourceCredit } from '../../dtrh/shared/sourceCredit.js';
 import { createVideoGate, resetVideoGate, counters as videoCounters } from '../../dtrh/engine/xr/video/videoGate.js';
 import { findInner, innerUv } from './bars.js';
@@ -448,7 +448,7 @@ export function createMedia({ THREE, renderer, search = (typeof location !== 'un
 
   /** A still: { tex, aspect, w, h, maxDim, dispose() }. want is the long side's cap (a number, the wave 3 way) or
    *  wave 4's { w, h, maxLong }: the texels the tile it goes on needs (fitSize), so it is decoded at that size. */
-  async function loadStill(item, want = STILL_TILE) {
+  async function loadStill(item, want = STILL_TILE, { asStill = false } = {}) {
     const need = typeof want === 'number' ? null : want;
     const maxDim = typeof want === 'number' ? want : Math.min(STILL_MAX, (want && want.maxLong) || STILL_MAX);
     await slot();
@@ -459,8 +459,9 @@ export function createMedia({ THREE, renderer, search = (typeof location !== 'un
       const buf = await res.arrayBuffer();
       // a WebP can move like a GIF (ccp-bugs #2042), which only its header tells: it plays through loadGif instead,
       // and from here on it counts as a GIF for every pick
-      if (!item.held && movingWebp(buf)) {
+      if (!item.held && !asStill && movingWebp(buf)) {
         item.kind = 'gif';
+        item.moves = true;
         rekind();
         const e = new Error('a moving webp');
         e.code = 'moves';
@@ -538,10 +539,10 @@ export function createMedia({ THREE, renderer, search = (typeof location !== 'un
     }
     try { return await loadGif(item, maxFps); }
     catch (e) {
-      item.held = true;
-      item.kind = 'still';
-      rekind();
-      return loadStill(item, want);
+      if (!item.moves || (e && e.code === 'stale')) throw e;   // a niche switch dropped it: the dealer deals again
+      // refused for good: a still from now on. A transfer that broke shows its first picture this once
+      if (overBudget(e) || (e && e.message === 'gif not decodable')) { item.held = true; item.moves = false; item.kind = 'still'; rekind(); }
+      return loadStill(item, want, { asStill: true });
     }
   }
 
@@ -1069,6 +1070,8 @@ export function createMedia({ THREE, renderer, search = (typeof location !== 'un
      *  may be a list (['still', 'gif']), and avoid (a Set of ids) leaves those out: [] when nothing else is left. */
     async pick({ kind = 'any', count = 1, avoid = null } = {}) {
       let list = kind === 'any' ? items : Array.isArray(kind) ? kind.flatMap((k) => byKind[k] || []) : (byKind[kind] || []);
+      // a WebP found to move still serves whoever paints one picture of it, as before it was looked at
+      if (kind === 'still') list = list.concat(byKind.gif.filter((it) => it.moves));
       if (avoid && avoid.size) list = list.filter((it) => !avoid.has(it.id));
       return weightedFrom(list, Math.max(1, count | 0)).map((it) => {
         picked.set(it.id, (picked.get(it.id) || 0) + 1);
