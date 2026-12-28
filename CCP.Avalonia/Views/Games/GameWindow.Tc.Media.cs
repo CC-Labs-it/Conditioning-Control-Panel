@@ -31,7 +31,14 @@ internal sealed partial class GameWindow
 {
     /// <summary>Test seam: the "tc" pool (WPF GoonOnlineMedia.ForGame("tc"), stills and clips).</summary>
     internal static Func<Action<GoonOnlineMedia.Snapshot>, IGlassroadPictures> TcPoolFactory =
-        cb => new GlassroadPool(GoonOnlineMedia.ForGame("tc", cb));
+        cb => new GlassroadPool(GoonOnlineMedia.ForGame("tc", cb), TcPicturesChosen);
+
+    /// <summary>The card's yes or the app's online source, as they stand now (a window that hides its pictures drops the pool).</summary>
+    private static bool TcPicturesChosen()
+    {
+        var s = CoreSettings.Current;
+        return TcMediaRules.PicturesOn(s.TcPictures, s.MediaSource, s.HasRemoteMediaConsent, s.OfflineMode, offInWindow: false);
+    }
 
     /// <summary>Test seam: the app's consent question (null = the dialog every picture door uses).</summary>
     internal Func<Task<bool>>? TcAskConsent;
@@ -61,6 +68,7 @@ internal sealed partial class GameWindow
     private IReadOnlyList<string> _tcPictureSubs = Array.Empty<string>();
     private string? _tcPictureAsk;
     private int _tcPictureOffset, _tcPictureVersion;
+    private ScrolllerMiss _tcMiss;   // why the last finished wave brought nothing; kept while a retry runs
     private bool _tcPicturesOffInWindow, _tcOwnListInFlight, _tcOwnPickInFlight, _tcWritingSetting;
     // The settings object this window watches; a cloud restore/reset swaps CoreSettings.Current (Glassroad's rebind).
     private AppSettings? _tcMediaSettings;
@@ -184,6 +192,7 @@ internal sealed partial class GameWindow
         {
             _tcPictureAsk = key;
             _tcNiches = niches;
+            _tcMiss = ScrolllerMiss.None;   // the last theme's reason is not this one's
             _tcPictureSubs = TcMediaRules.SubsFor(_tcNiches, f.Pictures);
         }
         if (TcPicturesOnNow) StartTcPictures();
@@ -227,6 +236,7 @@ internal sealed partial class GameWindow
         _tcPicturesTimer?.Stop();
         _tcPicturesTimer = null;
         _tcStills = _tcClips = Array.Empty<string>();
+        _tcMiss = ScrolllerMiss.None;
         PostTcFeed();
     }
 
@@ -242,6 +252,14 @@ internal sealed partial class GameWindow
             var root = CorePaths.EffectiveAssets;
             _tcStills = stills.Select(p => server.AssetUrl(Path.GetRelativePath(root, p))).ToArray();
             _tcClips = clips.Select(p => server.AssetUrl(Path.GetRelativePath(root, p))).ToArray();
+            // A wave of the theme before this one may still be in the queue: its reason is not this theme's.
+            bool current = GoonOnlineMediaRules.CleanSubs(_tcPictureSubs).SequenceEqual(GoonOnlineMediaRules.CleanSubs(snap.Subs), StringComparer.OrdinalIgnoreCase);
+            if (current && (snap.State != "loading" || stills.Length > 0))
+            {
+                if (snap.Miss != _tcMiss && snap.Miss != ScrolllerMiss.None)
+                    Log.Warning("Tc: no Scrolller pictures: {Reason} ({Detail})", snap.Miss, snap.MissDetail);
+                _tcMiss = snap.Miss;
+            }
             PostTcFeed();
         });
     }
@@ -258,7 +276,7 @@ internal sealed partial class GameWindow
     private void PostTcFeed(bool retryPictures = false)
     {
         if (!_tcOpen || _closing) return;
-        var feed = TcMediaRules.Feed(_tcStills, _tcClips, _tcPictureOffset);
+        var feed = TcMediaRules.Feed(_tcStills, _tcClips, _tcPictureOffset, _tcMiss);
         if (retryPictures) feed["retryPictures"] = true;
         Post(feed);
     }
@@ -275,6 +293,7 @@ internal sealed partial class GameWindow
         _tcPictureSubs = Array.Empty<string>();
         _tcPictureAsk = null;
         _tcPictureOffset = 0;
+        _tcMiss = ScrolllerMiss.None;
         _tcPicturesOffInWindow = false;
         _server?.SetTcFolder(null);
     }

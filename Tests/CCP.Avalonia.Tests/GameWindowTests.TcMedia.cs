@@ -12,6 +12,7 @@ using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services.Content;
+using ConditioningControlPanel.Services.Fyp.Online;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.Sparkles.Claims;
@@ -105,6 +106,106 @@ public sealed partial class GameWindowTests
         Assert.Null(CoreSettings.Current.TcPictures);
         Assert.True(pools[0].Disposed);
         Assert.Equal("local", CoreSettings.Current.MediaSource);
+    });
+
+    /// <summary>The report of 25 December 2026, with the REAL pool: the Library on "local" (the default) and a yes on the
+    /// game's own card. The feed started and every file was refused, so the screens waited for ever.</summary>
+    [Fact]
+    public void TcMedia_AYesOnALocalSourceBringsRealFilesToThePage()
+    {
+        var realPool = GameWindow.TcPoolFactory;
+        RunTcMedia((_, w, sent, _) =>
+        {
+            const string url = "https://images.scrolller.com/some/tc-local-1.jpg";
+            var (send, gap, inline) = (ScrolllerSource.SendGraphQlOverride, ScrolllerSource.SkipMinRequestGapForTests, ScrolllerDiskCache.WarmInline);
+            try
+            {
+                GameWindow.TcPoolFactory = realPool;
+                ScrolllerSource.SkipMinRequestGapForTests = ScrolllerDiskCache.WarmInline = true;
+                ScrolllerSource.ResetOutageStateForTests();
+                ScrolllerSource.SendGraphQlOverride = (payload, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(new JObject { ["data"] = new JObject { ["getSubreddit"] = new JObject { ["children"] = new JObject
+                    {
+                        ["items"] = (string?)JObject.Parse(payload)["variables"]?["filter"] != "PICTURE" ? new JArray() : new JArray(new JObject
+                        {
+                            ["id"] = 1, ["mediaSources"] = new JArray(new JObject { ["url"] = url, ["width"] = 480, ["height"] = 480 }),
+                        }),
+                    } } } }.ToString()),
+                });
+                using (var writer = ScrolllerDiskCache.BeginWrite(url, null)!)   // already on this PC: no network in a test
+                {
+                    writer.Stream.Write(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 });
+                    writer.Commit();
+                }
+                w.TcAskConsent = () => Task.FromResult(true);
+                w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true,\"ask\":true}");
+                Assert.Equal("local", CoreSettings.Current.MediaSource);
+                var until = DateTime.UtcNow.AddSeconds(15);
+                JArray Rows() => (JArray?)sent.LastOrDefault(o => (string?)o["type"] == "scrolller-feed")?["rows"] ?? new JArray();
+                while (Rows().Count == 0 && DateTime.UtcNow < until) { Thread.Sleep(25); Dispatcher.UIThread.RunJobs(); }
+                Assert.NotEmpty(Rows());
+                Assert.All(Rows(), r => Assert.Equal("image", (string?)r["kind"]));
+
+                // The real rules behind it, with the Library still on "local".
+                var s = CoreSettings.Current;
+                var feed = s.FypSource;
+                Task<string?> Own(bool chosen) => ScrolllerDiskCache.GetOrFetchForOwnChoiceAsync(url, null, 1 << 20, () => chosen, null, CancellationToken.None);
+                Assert.NotNull(Own(true).GetAwaiter().GetResult());
+                Assert.Null(Own(false).GetAwaiter().GetResult());
+                Assert.Null(ScrolllerDiskCache.GetOrFetchAsync(url, null, CancellationToken.None).GetAwaiter().GetResult());
+                try
+                {
+                    using var relay = new WebAssetServer(TestUserDataProfile.Root);
+                    s.FypSource = "library";
+                    Assert.Null(relay.ScrolllerFetch(url, CancellationToken.None).GetAwaiter().GetResult());   // a page that follows the Library
+                    s.FypSource = "online";
+                    Assert.NotNull(relay.ScrolllerFetch(url, CancellationToken.None).GetAwaiter().GetResult());   // For You's own picker
+                    s.RemoteMediaConsented = s.FypOnlineConsented = false;
+                    Assert.Null(relay.ScrolllerFetch(url, CancellationToken.None).GetAwaiter().GetResult());
+                    Assert.Null(Own(true).GetAwaiter().GetResult());
+                }
+                finally { s.FypSource = feed; }
+            }
+            finally
+            {
+                (ScrolllerSource.SendGraphQlOverride, ScrolllerSource.SkipMinRequestGapForTests, ScrolllerDiskCache.WarmInline) = (send, gap, inline);
+                ScrolllerSource.ResetOutageStateForTests();
+                ScrolllerDiskCache.PurgeAll("test");
+            }
+        });
+    }
+
+    [Fact]
+    public void TcMedia_AnEmptyFeedSaysWhyUntilPicturesArriveOrTheSourceIsOff() => RunTcMedia((_, w, sent, pools) =>
+    {
+        w.TcAskConsent = () => Task.FromResult(true);
+        w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true,\"ask\":true}");
+        var pool = Assert.Single(pools);
+        var empty = Array.Empty<GoonOnlineMedia.Item>();
+        string? Reason() { Dispatcher.UIThread.RunJobs(); return (string?)LastOf(sent, "scrolller-feed")["reason"]; }
+        pool.Snapshot(new GoonOnlineMedia.Snapshot("loading", pool.Channels, empty, empty, 0, 36));
+        Assert.Null(Reason());
+        pool.Snapshot(new GoonOnlineMedia.Snapshot("empty", pool.Channels, empty, empty, 0, 36) { Miss = ScrolllerMiss.NotSaved, MissDetail = "x" });
+        Assert.Equal("not-saved", Reason());
+        w.RefreshTcFeed();
+        Assert.Equal("not-saved", Reason());
+        pool.Snapshot(new GoonOnlineMedia.Snapshot("loading", pool.Channels, empty, empty, 0, 36));
+        Assert.Equal("not-saved", Reason());   // a retry does not flip the screen back and forth
+        var photo = new GoonOnlineMedia.Item("a", "x", Path.Combine(CorePaths.EffectiveAssets, ".temp", "ccp_temp_remote_a.jpg"));
+        pool.Snapshot(new GoonOnlineMedia.Snapshot("ready", pool.Channels, new[] { photo }, empty, 1, 36));
+        Assert.Null(Reason());
+        pool.Snapshot(new GoonOnlineMedia.Snapshot("error", pool.Channels, empty, empty, 0, 36) { Miss = ScrolllerMiss.Unreachable });
+        Assert.Equal("unreachable", Reason());
+        w.HandleMessage("{\"type\":\"scrolller-niches\",\"niches\":[\"drone\"]}");   // another theme starts clean
+        pool.Snapshot(new GoonOnlineMedia.Snapshot("loading", pool.Channels, empty, empty, 0, 36));
+        Assert.Null(Reason());
+        pool.Snapshot(new GoonOnlineMedia.Snapshot("error", new[] { "EroticHypnosis" }, empty, empty, 0, 36) { Miss = ScrolllerMiss.NotSaved });
+        Assert.Null(Reason());   // the last theme's wave, still in the queue
+        pool.Snapshot(new GoonOnlineMedia.Snapshot("error", pool.Channels, empty, empty, 0, 36) { Miss = ScrolllerMiss.Unreachable });
+        Assert.Equal("unreachable", Reason());
+        w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":false}");
+        Assert.Null(Reason());
     });
 
     [Fact]

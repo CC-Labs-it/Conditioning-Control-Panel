@@ -44,7 +44,7 @@ this file disagree, this file wins until it is amended here first. Shape and hyg
 | type | fields | meaning |
 |---|---|---|
 | `init` | `protocol, lang, reduced, motion, gentle, caps, mod` | Boot state. Protocol mismatch is fatal (`boot-error`). |
-| `scrolller-feed` | `v:1, rows:[{url, kind:'image' or 'video', mime?}]` | Up to 36 approved rows. A host can set `building` while it fetches more. Device-origin videos require the clips capability. |
+| `scrolller-feed` | `v:1, rows:[{url, kind:'image' or 'video', mime?}]` | Up to 36 approved rows. A host can set `building` while it fetches more. With no image row it can add `reason` (`used-up`, `unreachable`, `not-saved` or `empty`) once a fetch has ended without a picture: an empty screen then says why instead of waiting. Device-origin videos require the clips capability. |
 | `sparkles-receipt` | `credited, lines, stamp, sp, gentle` | Handed to `sparkles-slip.js` unchanged. |
 | `suspend` | `on, reason:'panic'\|'focus'\|'arcade'` | Level. On: stop audio and fx now, keep state. A `focus` suspend still pays per-second income as away time (ui/away.js); `panic` and `arcade` pay nothing, and panic wins over focus. |
 | `close` | `reason` | Answer `exit-done` within 300 ms; the host force-closes at 800 ms. |

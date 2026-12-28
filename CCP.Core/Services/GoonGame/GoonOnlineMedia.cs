@@ -195,8 +195,19 @@ namespace ConditioningControlPanel.Services.GoonGame
         /// <summary>PORT SEAM (WPF RemoteMediaCache.ReleaseTempFile).</summary>
         public static volatile Action<string>? ReleaseTempFile;
 
-        private static Task<string?> MaterializeAsync(string url, CancellationToken ct)
-            => Materialize is { } m ? m(url, ct) : Task.FromResult<string?>(null);
+        /// <summary>This pool's own downloader, for a surface whose player chose online pictures there
+        /// (<see cref="Chaos.DtrhRemoteMedia.AssetsTempCopier"/> keeps the Library's rule). Null = <see cref="Materialize"/>.</summary>
+        internal Func<string, Action<ScrolllerMiss, string>, CancellationToken, Task<string?>>? OwnChoiceDownload { get; set; }
+
+        private Task<string?> MaterializeAsync(int gen, string url, CancellationToken ct)
+            => OwnChoiceDownload is { } own ? own(url, (why, detail) => NoteMiss(gen, why, detail), ct)
+                : Materialize is { } m ? m(url, ct) : Task.FromResult<string?>(null);
+
+        /// <summary>The wave's most telling failure (<see cref="ScrolllerMiss"/> is ordered).</summary>
+        private void NoteMiss(int gen, ScrolllerMiss why, string detail)
+        {
+            lock (_gate) if (gen == _gen && why > _miss) (_miss, _missDetail) = (why, detail);
+        }
 
         private static void ReleaseFile(string path)
         {
@@ -204,7 +215,13 @@ namespace ConditioningControlPanel.Services.GoonGame
         }
 
         public sealed record Snapshot(string State, IReadOnlyList<string> Subs,
-            IReadOnlyList<Item> Images, IReadOnlyList<Item> Videos, int Have, int Want);
+            IReadOnlyList<Item> Images, IReadOnlyList<Item> Videos, int Have, int Want)
+        {
+            /// <summary>Why a finished wave holds no picture (no clip, for a clips-only pool). None while it runs.</summary>
+            internal ScrolllerMiss Miss { get; init; }
+            /// <summary>For the log: an HTTP code or an error type, never a path or an address.</summary>
+            internal string MissDetail { get; init; } = "";
+        }
 
         private const string OwnStillTenant = "goon-stills";
         private const string OwnClipTenant = "goon-clips";
@@ -308,6 +325,8 @@ namespace ConditioningControlPanel.Services.GoonGame
         private readonly List<Item> _videos = new();
         private bool _running;
         private bool _failed;
+        private ScrolllerMiss _miss;
+        private string _missDetail = "";
         // Per wave: how many fresh pictures this wave has landed, per kind. A refill wave
         // (More) adds another StillTarget / ClipTarget on top of what the deck holds.
         private int _stillAdded;
@@ -364,6 +383,7 @@ namespace ConditioningControlPanel.Services.GoonGame
                     if (!keepClips) drop = TakeFilesLocked();
                     _subs = clean;
                     _failed = false;
+                    (_miss, _missDetail) = (ScrolllerMiss.None, "");
                     _running = clean.Count > 0;
                     _stillAdded = 0;
                     _clipAdded = keepClips ? _clipTarget : 0;
@@ -403,6 +423,7 @@ namespace ConditioningControlPanel.Services.GoonGame
                 ct = _cts.Token;
                 _running = true;
                 _failed = false;
+                (_miss, _missDetail) = (ScrolllerMiss.None, "");
                 _stillAdded = 0;
                 _clipAdded = 0;
             }
@@ -481,7 +502,7 @@ namespace ConditioningControlPanel.Services.GoonGame
             if (ct.IsCancellationRequested || Added(isImage) >= target) return;
             // ownerReleases: the pool holds these for the whole game and releases every one on a
             // niche change or close, so the app-wide 50-file sweep must not take them mid-match.
-            var path = await MaterializeAsync(e.Url, ct).ConfigureAwait(false);
+            var path = await MaterializeAsync(gen, e.Url, ct).ConfigureAwait(false);
             if (path == null) return;
             var url = GoonOnlineMediaRules.UrlFor(path, CorePaths.EffectiveAssets);
             if (url == null)
@@ -563,7 +584,21 @@ namespace ConditioningControlPanel.Services.GoonGame
                                  + Math.Max(0, _clipTarget - _clipAdded)
                            : Math.Max(have, _stillTarget + _clipTarget);
             var state = GoonOnlineMediaRules.StateFor(true, _subs.Count, have, _running, _failed);
-            return new Snapshot(state, _subs.ToList(), _images.ToList(), _videos.ToList(), have, want);
+            bool served = _stillTarget > 0 ? _images.Count > 0 : have > 0;   // clips cannot fill a picture screen
+            var (miss, detail) = served || _running || _subs.Count == 0 ? (ScrolllerMiss.None, "") : MissLocked();
+            return new Snapshot(state, _subs.ToList(), _images.ToList(), _videos.ToList(), have, want) { Miss = miss, MissDetail = detail };
+        }
+
+        /// <summary>Why a finished wave landed nothing. A spent share never reaches the downloader (the feed answers with
+        /// cached posts only), so it is read here. Away (nobody at the PC), the server's off switch, Offline Mode and a
+        /// share book that cannot be read yet are none of these reasons and stay None.</summary>
+        private (ScrolllerMiss, string) MissLocked()
+        {
+            if (!ScrolllerPolicy.Enabled || CoreSettings.Current.OfflineMode || !ScrolllerAllowance.BookSettled) return (ScrolllerMiss.None, "");
+            if (ScrolllerAllowance.Spent) return (ScrolllerMiss.ShareUsedUp, "daily share");
+            if (_miss != ScrolllerMiss.None) return (_miss, _missDetail);
+            if (_failed) return (ScrolllerMiss.Unreachable, "post list");
+            return ScrolllerPolicy.Away ? (ScrolllerMiss.None, "") : (ScrolllerMiss.Empty, "no usable posts");
         }
 
         private void CancelLocked()

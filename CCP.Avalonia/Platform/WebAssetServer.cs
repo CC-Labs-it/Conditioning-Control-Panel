@@ -444,7 +444,9 @@ public sealed class WebAssetServer : IDisposable
     internal Func<string, string?> ScrolllerCached { get; init; } = ScrolllerDiskCache.TryGetPath;
     internal Func<string, bool> ScrolllerMayFetchFresh { get; init; } = ScrolllerPolicyService.MayFetchFresh;
     internal Func<string, CancellationToken, Task<string?>> ScrolllerFetch { get; init; } =
-        (url, ct) => ScrolllerDiskCache.GetOrFetchAsync(url, ScrolllerItemIndex.MetaFor(url), ct);
+        // For You has its own source picker, which works with the Library on "local". Every other page follows the Library.
+        (url, ct) => ScrolllerDiskCache.GetOrFetchForOwnChoiceAsync(url, ScrolllerItemIndex.MetaFor(url), ScrolllerDiskCache.MaxEntryBytes,
+            () => ScrolllerDiskCache.RemoteConsent() || Services.Fyp.FypRules.RemoteAllowed(CoreSettings.Current), null, ct);
 
     static readonly TimeSpan RelayFetchBudget = TimeSpan.FromMinutes(3);
 

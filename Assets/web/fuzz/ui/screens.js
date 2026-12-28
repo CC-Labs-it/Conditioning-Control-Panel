@@ -142,8 +142,11 @@ export function testCard(ctx, parent, kind = 'picture') {
   const card = ctx.el('div', '', null, parent);
   card.className = 'scr-card';
   const remote = ctx.pictures.source === 'scrolller';
-  const label = remote ? 'Waiting for Scrolller media.' : kind === 'gif' ? C.screenNoGif : kind === 'clip' ? C.screenNoClip : C.screenNone;
-  ctx.el('b', '', label, card);
+  const label = () => remote ? C.screenMissing[ctx.pictures.missing] || C.screenWaiting
+    : kind === 'gif' ? C.screenNoGif : kind === 'clip' ? C.screenNoClip : C.screenNone;
+  const line = ctx.el('b', '', label(), card);
+  /** The host said why (or started again): the line on show follows it. */
+  card.relabel = () => { const next = label(); if (line.textContent !== next) line.textContent = next; };
   const local = ctx.pictures.source === 'own';
   const b = ctx.el('button', '', local ? C.screenAdd : 'Choose pictures', card);
   b.type = 'button';
@@ -481,6 +484,7 @@ export function mediaSlot(ctx, parent, { kind = 'picture', card = true, visible 
     sync,
   };
   watchMedia(ctx, box.ownerDocument, sync);
+  ctx.on('pictures-progress', () => cardEl?.relabel?.());
   ctx.on('pictures-added', () => {
     if (top || !requested || !visible() || ctx.paused || ctx.state.ended || box.ownerDocument.hidden) return;
     if (slot.busy) appended = true;

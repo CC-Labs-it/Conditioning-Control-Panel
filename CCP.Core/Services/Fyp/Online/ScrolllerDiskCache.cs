@@ -241,6 +241,12 @@ internal static class ScrolllerDiskCache
         return s != null && s.MediaSource != "local" && s.HasRemoteMediaConsent;
     };
 
+    /// <summary>The consent a surface with its OWN picture choice needs (a game's picture card, the For You picker):
+    /// the user's yes to remote media. <see cref="RemoteConsent"/> also wants the Library's source off "local", which is
+    /// the default, so a yes pressed inside T&amp;C started the feed and then every file was refused without a word.
+    /// Used together with the surface's own choice, read again for every file. Replaceable by tests.</summary>
+    internal static Func<bool> OwnChoiceConsent = () => CoreSettings.Service?.Current?.HasRemoteMediaConsent == true;
+
     /// <summary>Tests only: load the books on the caller's thread instead of in the background.</summary>
     internal static bool WarmInline;
 
@@ -255,7 +261,10 @@ internal static class ScrolllerDiskCache
     private static long _saveSeq, _writtenSeq;        // a stale snapshot never overwrites a newer one
     private static Timer? _saveTimer;
     private static Timer? _sweepTimer;
-    private static readonly ConcurrentDictionary<string, Lazy<Task<string?>>> InFlight = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Lazy<Task<Landed>>> InFlight = new(StringComparer.Ordinal);
+
+    /// <summary>What a shared download came to: every asker hears the same reason.</summary>
+    private readonly record struct Landed(string? Path, ScrolllerMiss Why, string Detail, bool Cancelled);
     /// <summary>Prefix of the <c>ccp_temp_remote_</c> files the players, wallpaper and games write
     /// (WPF RemoteMediaCache.TempPrefix forwards here).</summary>
     internal const string TempPrefix = "ccp_temp_remote_";
@@ -419,45 +428,73 @@ internal static class ScrolllerDiskCache
     /// <summary><see cref="GetOrFetchAsync(string, ScrolllerCacheMeta?, CancellationToken)"/> for a
     /// consumer with its own size cap: a body the server declares larger is refused on its
     /// Content-Length, before a byte is read or charged.</summary>
-    public static async Task<string?> GetOrFetchAsync(string url, ScrolllerCacheMeta? meta, long maxBytes, CancellationToken ct)
+    public static Task<string?> GetOrFetchAsync(string url, ScrolllerCacheMeta? meta, long maxBytes, CancellationToken ct)
+        => FetchAsync(url, meta, maxBytes, RemoteConsent, null, ct);
+
+    /// <summary>The same read-or-fetch for a surface with its own picture choice: the user's yes to remote media
+    /// (<see cref="OwnChoiceConsent"/>) and <paramref name="chosen"/>, that surface's choice as it stands now.
+    /// <paramref name="miss"/> hears why a file did not come, with a detail for the log that names no path.</summary>
+    internal static Task<string?> GetOrFetchForOwnChoiceAsync(string url, ScrolllerCacheMeta? meta, long maxBytes,
+        Func<bool> chosen, Action<ScrolllerMiss, string>? miss, CancellationToken ct)
+        => FetchAsync(url, meta, maxBytes, () => OwnChoiceConsent() && chosen(), miss, ct);
+
+    private static async Task<string?> FetchAsync(string url, ScrolllerCacheMeta? meta, long maxBytes, Func<bool> consent,
+        Action<ScrolllerMiss, string>? miss, CancellationToken ct)
     {
         try
         {
-            if (!RemoteConsent()) return null;
+            if (!consent()) return null;
             await WarmAsync().WaitAsync(ct).ConfigureAwait(false);   // never a cold miss that fetches a cached url
             var hit = TryGetPath(url);
             if (hit != null) return hit;
-            if (!ScrolllerPolicy.IsScrolllerUrl(url)
-                || !ScrolllerPolicyService.MayFetchFresh(url)) return null;
-
-            Lazy<Task<string?>>? mine = null;
-            mine = new Lazy<Task<string?>>(() => Task.Run(async () =>
+            if (!ScrolllerPolicy.IsScrolllerUrl(url)) return null;
+            if (CoreSettings.Current.OfflineMode) return null;   // no connection at all: only what is already here plays
+            if (!ScrolllerPolicyService.MayFetchFresh(url))
             {
-                try { return await DownloadAsync(url, meta, maxBytes, ct).ConfigureAwait(false); }
-                finally { InFlight.TryRemove(new KeyValuePair<string, Lazy<Task<string?>>>(url, mine!)); }
+                if (ScrolllerPolicy.Enabled && ScrolllerAllowance.Spent) miss?.Invoke(ScrolllerMiss.ShareUsedUp, "daily share");
+                return null;
+            }
+
+            Lazy<Task<Landed>>? mine = null;
+            mine = new Lazy<Task<Landed>>(() => Task.Run(async () =>
+            {
+                var (why, detail) = (ScrolllerMiss.None, "");
+                try
+                {
+                    var path = await DownloadAsync(url, meta, maxBytes, ct, miss: (w, d) => { if (w > why) (why, detail) = (w, d); }).ConfigureAwait(false);
+                    return new Landed(path, why, detail, path == null && ct.IsCancellationRequested);
+                }
+                finally { InFlight.TryRemove(new KeyValuePair<string, Lazy<Task<Landed>>>(url, mine!)); }
             }));
             var running = InFlight.GetOrAdd(url, mine);
-            return await running.Value.WaitAsync(ct).ConfigureAwait(false);
+            var landed = await running.Value.WaitAsync(ct).ConfigureAwait(false);
+            // The asker that started it left (a theme change): this one still wants the file.
+            if (landed.Cancelled && !ct.IsCancellationRequested) return await FetchAsync(url, meta, maxBytes, consent, miss, ct).ConfigureAwait(false);
+            if (landed.Path == null && landed.Why != ScrolllerMiss.None) miss?.Invoke(landed.Why, landed.Detail);
+            return landed.Path;
         }
         catch { return null; }
     }
 
     /// <summary>Starts a tee for a download the caller makes itself (the caller charges the
     /// allowance). Null when the cache cannot take it.</summary>
-    public static IScrolllerCacheWriter? BeginWrite(string url, ScrolllerCacheMeta? meta)
+    public static IScrolllerCacheWriter? BeginWrite(string url, ScrolllerCacheMeta? meta) => BeginWrite(url, meta, null);
+
+    private static IScrolllerCacheWriter? BeginWrite(string url, ScrolllerCacheMeta? meta, Action<ScrolllerMiss, string>? miss)
     {
         if (string.IsNullOrEmpty(url) || !ScrolllerPolicy.Enabled) return null;
         try
         {
             string? root;
             lock (Gate) { root = Book() != null ? _bookRoot : null; }
-            if (root == null) return null;
+            if (root == null) { miss?.Invoke(ScrolllerMiss.NotSaved, "no cache folder"); return null; }
             var part = Path.Combine(root, FileNameFor(url) + "." + Guid.NewGuid().ToString("N") + PartSuffix);
             var fs = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-            return new Writer(url, ResolveMeta(url, meta), part, fs);
+            return new Writer(url, ResolveMeta(url, meta), part, fs, miss);
         }
         catch (Exception ex)
         {
+            miss?.Invoke(ScrolllerMiss.NotSaved, "open " + Brief(ex));
             Log.Debug("[scrolller cache] write refused: {E}", ex.Message);
             return null;
         }
@@ -1071,7 +1108,7 @@ internal static class ScrolllerDiskCache
 
     /// <summary>A whole part file becomes the entry for <paramref name="url"/>. Returns its path,
     /// or null (the part is deleted).</summary>
-    private static string? CommitPart(string url, ScrolllerCacheMeta meta, string part)
+    private static string? CommitPart(string url, ScrolllerCacheMeta meta, string part, Action<ScrolllerMiss, string>? miss = null)
     {
         try
         {
@@ -1082,6 +1119,7 @@ internal static class ScrolllerDiskCache
             if (!FileFits(url, meta.Kind, part))
             {
                 TryDelete(part);
+                miss?.Invoke(ScrolllerMiss.Unreachable, "the answer is not a picture");   // a filter's own page, a VPN notice
                 Log.Debug("[scrolller cache] body from {Host} is not the {Kind} its url names: not kept", Logging.UrlLog.Host(url), meta.Kind);
                 return null;
             }
@@ -1093,7 +1131,7 @@ internal static class ScrolllerDiskCache
                 if (book == null || _bookRoot == null || !ScrolllerPolicy.Enabled) { TryDelete(part); return null; }
                 final = Path.Combine(_bookRoot, FileNameFor(url));
                 try { File.Move(part, final, overwrite: true); }
-                catch
+                catch (Exception ex)
                 {
                     // The same url is already cached and open in a player: keep that copy.
                     TryDelete(part);
@@ -1103,6 +1141,7 @@ internal static class ScrolllerDiskCache
                         book.Touch(url, UtcNow());
                         return existing.Path;
                     }
+                    miss?.Invoke(ScrolllerMiss.NotSaved, "keep " + Brief(ex));
                     return null;
                 }
                 var now = UtcNow();
@@ -1115,6 +1154,7 @@ internal static class ScrolllerDiskCache
         catch (Exception ex)
         {
             TryDelete(part);
+            miss?.Invoke(ScrolllerMiss.NotSaved, "keep " + Brief(ex));
             Log.Debug("[scrolller cache] commit failed: {E}", ex.Message);
             return null;
         }
@@ -1124,7 +1164,8 @@ internal static class ScrolllerDiskCache
     /// <see cref="MaxEntryBytes"/>) is checked on the declared length BEFORE any body byte is read
     /// or charged, and again as the body flows (a chunked body has no length up front).
     /// <paramref name="http"/> is for tests.</summary>
-    internal static async Task<string?> DownloadAsync(string url, ScrolllerCacheMeta? meta, long maxBytes, CancellationToken ct, HttpClient? http = null)
+    internal static async Task<string?> DownloadAsync(string url, ScrolllerCacheMeta? meta, long maxBytes, CancellationToken ct,
+        HttpClient? http = null, Action<ScrolllerMiss, string>? miss = null)
     {
         long uncharged = 0;
         long cap = Math.Min(maxBytes, MaxEntryBytes);
@@ -1135,6 +1176,7 @@ internal static class ScrolllerDiskCache
             using var resp = await (http ?? Http.Value).GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
+                miss?.Invoke(ScrolllerMiss.Unreachable, "HTTP " + (int)resp.StatusCode);
                 Log.Debug("[scrolller cache] HTTP {Code} for {Host}", (int)resp.StatusCode, Logging.UrlLog.Host(url));
                 return null;
             }
@@ -1146,7 +1188,7 @@ internal static class ScrolllerDiskCache
                 return null;
             }
 
-            using var writer = BeginWrite(url, meta) as Writer;
+            using var writer = BeginWrite(url, meta, miss) as Writer;
             if (writer == null) return null;
             using var src = await resp.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
             var buf = new byte[81920];
@@ -1161,13 +1203,24 @@ internal static class ScrolllerDiskCache
                 // download spanning a sign-in or sign-out splits (bounded by the cap above).
                 if (uncharged >= ChargeStepBytes) { ScrolllerAllowance.Charge(uncharged); uncharged = 0; }
                 if (got > cap) return null;
-                await writer.Stream.WriteAsync(buf.AsMemory(0, n), cts.Token).ConfigureAwait(false);
+                try { await writer.Stream.WriteAsync(buf.AsMemory(0, n), cts.Token).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    miss?.Invoke(ScrolllerMiss.NotSaved, "write " + Brief(ex));
+                    Log.Debug("[scrolller cache] write failed: {E}", ex.Message);
+                    return null;
+                }
             }
-            if (!ScrolllerCacheBook.IsWhole(got, declared, reachedEnd: true)) return null;
+            if (!ScrolllerCacheBook.IsWhole(got, declared, reachedEnd: true))
+            {
+                miss?.Invoke(ScrolllerMiss.Unreachable, "cut short");
+                return null;
+            }
             return writer.CommitAndGetPath();
         }
         catch (Exception ex)
         {
+            if (!ct.IsCancellationRequested) miss?.Invoke(ScrolllerMiss.Unreachable, "download " + Brief(ex));
             Log.Debug("[scrolller cache] download from {Host} failed: {E}", Logging.UrlLog.Host(url), ex.Message);
             return null;
         }
@@ -1177,17 +1230,21 @@ internal static class ScrolllerDiskCache
         }
     }
 
+    /// <summary>An error for the log without its message (a file error's message carries the user's folder).</summary>
+    internal static string Brief(Exception ex) => $"{(ex.InnerException ?? ex).GetType().Name} 0x{(ex.InnerException ?? ex).HResult:X8}";
+
     private sealed class Writer : IScrolllerCacheWriter
     {
         private readonly string _url;
         private readonly ScrolllerCacheMeta _meta;
         private readonly string _part;
         private readonly FileStream _fs;
+        private readonly Action<ScrolllerMiss, string>? _miss;
         private int _done;
 
-        public Writer(string url, ScrolllerCacheMeta meta, string part, FileStream fs)
+        public Writer(string url, ScrolllerCacheMeta meta, string part, FileStream fs, Action<ScrolllerMiss, string>? miss)
         {
-            _url = url; _meta = meta; _part = part; _fs = fs;
+            _url = url; _meta = meta; _part = part; _fs = fs; _miss = miss;
         }
 
         public Stream Stream => _fs;
@@ -1198,8 +1255,8 @@ internal static class ScrolllerDiskCache
         {
             if (Interlocked.Exchange(ref _done, 1) != 0) return null;
             try { _fs.Flush(); _fs.Dispose(); }
-            catch { TryDelete(_part); return null; }
-            return CommitPart(_url, _meta, _part);
+            catch (Exception ex) { _miss?.Invoke(ScrolllerMiss.NotSaved, "write " + Brief(ex)); TryDelete(_part); return null; }
+            return CommitPart(_url, _meta, _part, _miss);
         }
 
         public void Dispose()
@@ -1292,5 +1349,6 @@ internal static class ScrolllerDiskCache
         WarmInline = true;
         FormatCheck = false;
         RemoteConsent = () => true;
+        OwnChoiceConsent = () => true;
     }
 }

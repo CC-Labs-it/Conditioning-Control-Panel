@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createPictures, PICTURE_SOURCES } from '../ui/pictures.js';
+import { createPictures, MISSING_REASONS, PICTURE_SOURCES } from '../ui/pictures.js';
+import { ROUTE_COPY } from '../ui/unlocks/routes/copy.js';
 import { pictureRow } from '../ui/picture-card.js';
 import { PICTURE_CARD } from '../data/content/terms.js';
 import { createEngine } from '../ui/engine.js';
@@ -62,6 +63,32 @@ test('a desktop refresh or explicit repeat selection can restart a dry Scrolller
   p.setSource('none'); refresh([]);
   p.setRemoteConsent(false); refresh([]);
   assert.equal(sent.length,4);
+});
+
+test('an empty feed carries the host\'s reason until rows arrive or the source changes', () => {
+  const pageOrigin = 'http://127.0.0.1:8807';
+  let repaints = 0;
+  const p = createPictures({ source:'scrolller', scrolller:{consent:true,origin:'device',clips:true}, pageOrigin, onProgress:()=>repaints++ });
+  assert.equal(p.missing, null);
+  p.receiveScrolller({v:1,rows:[],reason:'unreachable'});
+  assert.equal(p.missing, 'unreachable');
+  assert.equal(repaints, 1, 'an unchanged empty list still repaints the line');
+  p.receiveScrolller({v:1,rows:[],reason:'unreachable'});
+  assert.equal(repaints, 1);
+  p.receiveScrolller({v:1,rows:[],reason:'<b>anything else</b>'});
+  assert.equal(p.missing, null);
+  p.receiveScrolller({v:1,rows:[],reason:'used-up'});
+  p.receiveScrolller({v:1,rows:[{kind:'image',url:pageOrigin+'/a.jpg'}],reason:'used-up'});
+  assert.equal(p.missing, null);
+  p.receiveScrolller({v:1,rows:[],reason:'not-saved'});
+  assert.equal(p.missing, 'not-saved');
+  const before = repaints;
+  p.receiveScrolller({v:1,rows:[{kind:'video',url:pageOrigin+'/v.webm'}],reason:'empty'});
+  assert.equal(p.missing, 'empty', 'clips alone cannot fill a picture screen');
+  assert.ok(repaints > before);
+  p.setSource('own');
+  assert.equal(p.missing, null);
+  for (const reason of MISSING_REASONS) assert.ok(ROUTE_COPY.screenMissing[reason], reason);
 });
 
 test('the consent card waits for the host, and its cancellation preserves an explicit local selection', async () => {

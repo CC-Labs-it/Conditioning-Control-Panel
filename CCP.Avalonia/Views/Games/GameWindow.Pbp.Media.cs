@@ -105,7 +105,15 @@ internal sealed partial class GameWindow
         // Existing head copier enforces the Scrolller licence/cache, byte cap and temp prefix.
         GoonOnlineMedia.Materialize ??= DtrhRemoteMedia.AssetsTempCopier.Materialize;
         GoonOnlineMedia.ReleaseTempFile ??= DtrhRemoteMedia.AssetsTempCopier.Release;
-        _pbpOnline ??= GoonOnlineMedia.ForGame("pbp", PostPbpOnline);
+        // A flavour picked in the chess game is the player's own choice there; the app's yes is still needed. Without a
+        // flavour the game follows the Library's source, read for every file.
+        _pbpOnline ??= new Func<GoonOnlineMedia>(() =>
+        {
+            var pool = GoonOnlineMedia.ForGame("pbp", PostPbpOnline);
+            pool.OwnChoiceDownload = DtrhRemoteMedia.OwnChoiceCopier(() => PbpMediaRules.FetchAllowed(CoreSettings.Current.PbpMediaOnline,
+                _pbpSessionOptIn, CoreSettings.Current.MediaSource, CoreSettings.Current.HasRemoteMediaConsent));
+            return pool;
+        })();
         _pbpOnline.Start(channels);
     }
 

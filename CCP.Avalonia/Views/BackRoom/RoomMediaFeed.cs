@@ -433,7 +433,9 @@ internal sealed class RoomClipPool : IRoomClipPool
     {
         GoonOnlineMedia.Materialize = DtrhRemoteMedia.AssetsTempCopier.Materialize;
         GoonOnlineMedia.ReleaseTempFile = DtrhRemoteMedia.AssetsTempCopier.Release;
-        return new GoonDeck(GoonOnlineMedia.ForGameClips(ConsumerId, onSnapshot));
+        var pool = GoonOnlineMedia.ForGameClips(ConsumerId, onSnapshot);
+        pool.OwnChoiceDownload = DtrhRemoteMedia.OwnChoiceCopier(() => WantedBy(CoreSettings.Current));
+        return new GoonDeck(pool);
     }, () => Environment.TickCount64) { }
 
     internal RoomClipPool(Func<AppSettings?> settings, Func<Action<GoonOnlineMedia.Snapshot>, IClipDeck> newDeck, Func<long> clock)
@@ -449,12 +451,15 @@ internal sealed class RoomClipPool : IRoomClipPool
         {
             try
             {
-                var s = _settings();
-                return s != null && s.HasRemoteMediaConsent && BackRoomWire.EffectiveMediaSource(s) is "online" or "mixed";
+                return WantedBy(_settings());
             }
             catch { return false; }
         }
     }
+
+    /// <summary>The room's own source choice, else the app's, with the user's yes to remote media.</summary>
+    internal static bool WantedBy(AppSettings? s)
+        => s != null && s.HasRemoteMediaConsent && BackRoomWire.EffectiveMediaSource(s) is "online" or "mixed";
 
     /// <summary>What the set is filled FOR: the effective source and the channel list (WPF BackRoomRemotePool key).</summary>
     private static (string Key, List<string> Channels) KeyFor(AppSettings s)

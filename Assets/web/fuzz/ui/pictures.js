@@ -108,6 +108,9 @@ export function hostedFiles(rows, pageOrigin, fetchImpl = globalThis.fetch, medi
   return out;
 }
 
+/** The reasons a host may give for a feed without pictures. Anything else reads as still waiting. */
+export const MISSING_REASONS = Object.freeze(['used-up', 'unreachable', 'not-saved', 'empty']);
+
 export function createPictures({ source = null, onChange = () => {}, onAdded = () => {}, onProgress = () => {}, onMeter = () => {}, scrolller = null, send = () => {},
   pageOrigin = globalThis.location?.origin, niches = () => [], choice: savedChoice = null, onChoice = () => {} } = {}) {
   const supported = typeof scrolller?.consent === 'boolean';
@@ -157,6 +160,7 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
   let remote = [], expiry = null, awaiting = null;
   const cursors = new Map();
   let usedPercent = null, meterUpgrade = false, meterUpgradeX = null, building = false;
+  let missing = null;   // the host's reason for an empty feed, one of MISSING_REASONS
   function updateMeter(value, upgrade = false, upgradeX = null) {
     const next = Number.isInteger(value) && value >= 0 && value <= 100 ? value : null;
     const up = next !== null && upgrade === true;
@@ -222,7 +226,7 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
     if (!PICTURE_SOURCES.includes(kind) || (kind === 'scrolller' && !consent) || kind === current) return false;
     if (current === 'scrolller') releaseFeed();
     current = kind;
-    building = false;
+    building = false; missing = null;
     updateMeter(null);
     mediaCache.clear();
     clearRemote();
@@ -380,6 +384,8 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
     get rewardRevision() { return revision; },
     get source() { return current; },
     get usedPercent() { return usedPercent; },
+    /** Why the Scrolller feed has no picture (CONTRACT.md scrolller-feed reason), or null while it is loading or working. */
+    get missing() { return current === 'scrolller' ? missing : null; },
     /** The host says a bigger daily share exists for this account (frame.upgrade); never true without a meter. */
     get meterUpgrade() { return meterUpgrade; },
     /** frame.upgradeX when 2 or more beside an upgrade, else null. */
@@ -417,7 +423,7 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
       if (!supported) return;
       consent = value === true;
       const callback = awaiting; awaiting = null;
-      if (!consent) { clearRemote(); if (current === 'scrolller') setSource('none'); }
+      if (!consent) { missing = null; clearRemote(); if (current === 'scrolller') setSource('none'); }
       else if (callback) setSource('scrolller');
       else requestFeed();
       callback?.(consent, reason);
@@ -429,12 +435,13 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
       // A repeated empty frame normally changes nothing. The desktop timer offers
       // a fresh request here, after the source and consent checks above.
       if (frame?.retryPictures === true && scrolller.origin === 'device' && !rows.some(row => row.kind === 'picture')) requestFeed();
-      const wasBuilding = building;
+      const wasBuilding = building, wasMissing = missing;
       building = frame?.building === true;
+      missing = !rows.some(row => row.kind === 'picture') && MISSING_REASONS.includes(frame?.reason) ? frame.reason : null;
       const nextId = scrolller?.playWarmup && typeof frame?.poolId === 'string' && frame.poolId || null;
       const sameGeneration = poolId === nextId;
       if (sameGeneration && rows.length === remote.length && rows.every((row, i) => row.kind === remote[i].kind && row.url === remote[i].url)) {
-        if (wasBuilding !== building) onProgress();
+        if (wasBuilding !== building || wasMissing !== missing) onProgress();
         return;
       }
       const included = new Map(rows.map(row => [row.url, row.kind]));
@@ -457,6 +464,7 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
         }
       }
       if (added) onAdded(current); else notifyPictures();
+      if (wasMissing !== missing) onProgress();
     },
     /** Files from the player's own press. Pictures, gifs and videos. Answers how many were kept. */
     addOwn(files) {

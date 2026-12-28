@@ -180,6 +180,23 @@ internal static class TcMediaRules
     /// <c>scrolller-feed</c>: up to <see cref="MaxRows"/> rows, about one clip in three when the pool has
     /// clips, the rest stills, read from <paramref name="offset"/> so a refresh deals new ones first.
     /// </summary>
+    internal static JObject Feed(IReadOnlyList<string> stills, IReadOnlyList<string> clips, int offset, ScrolllerMiss miss)
+    {
+        var feed = Feed(stills, clips, offset);
+        if (stills.Count == 0 && MissCode(miss) is { } reason) feed["reason"] = reason;
+        return feed;
+    }
+
+    /// <summary>The page's word for a feed without pictures (ui/pictures.js REASONS), or null: the page then says it is waiting.</summary>
+    internal static string? MissCode(ScrolllerMiss miss) => miss switch
+    {
+        ScrolllerMiss.ShareUsedUp => "used-up",
+        ScrolllerMiss.NotSaved => "not-saved",
+        ScrolllerMiss.Unreachable => "unreachable",
+        ScrolllerMiss.Empty => "empty",
+        _ => null,
+    };
+
     public static JObject Feed(IReadOnlyList<string> stills, IReadOnlyList<string> clips, int offset)
     {
         var rows = new JArray();

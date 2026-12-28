@@ -138,6 +138,7 @@ function makeFeed(ctx) {
     }
   }
   watchMedia(ctx, root.ownerDocument, syncClips);
+  ctx.on('pictures-progress', () => { for (const t of f.tiles) t.card?.relabel?.(); });
   ctx.on('pictures', () => { pendingManual = null; for (const t of f.tiles) clearTile(t); syncClips(); });
   ctx.on('pictures-added', () => {
     for (const t of f.tiles) if (t.card) clearTile(t);

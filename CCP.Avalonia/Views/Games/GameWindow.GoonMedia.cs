@@ -87,6 +87,8 @@ internal sealed partial class GameWindow
                 if (!_goonNoise.TryGetValue(set, out var pool))
                 {
                     pool = GoonOnlineMedia.ForNoise(set, snap => PostGoonSnapshot("noise-media", snap, set))!;
+                    pool.OwnChoiceDownload = DtrhRemoteMedia.OwnChoiceCopier(() => GoonNoiseSets.FetchAllowed(CoreSettings.Current.GoonMediaOnline,
+                        _goonOptIn, CoreSettings.Current.MediaSource, CoreSettings.Current.HasRemoteMediaConsent));
                     _goonNoise[set] = pool;
                 }
                 if (GoonStartForTests is { } startNoise) startNoise(set, new[] { sub });
@@ -113,7 +115,8 @@ internal sealed partial class GameWindow
     {
         GoonOnlineMedia.Materialize = DtrhRemoteMedia.AssetsTempCopier.Materialize;
         GoonOnlineMedia.ReleaseTempFile = DtrhRemoteMedia.AssetsTempCopier.Release;
-        _goonMedia ??= new GoonOnlineMedia(s => PostGoonSnapshot("online-media", s));
+        // The player's own flavour pick; the opponent's pool keeps the Library's rule.
+        _goonMedia ??= new GoonOnlineMedia(s => PostGoonSnapshot("online-media", s)) { OwnChoiceDownload = DtrhRemoteMedia.OwnChoiceCopier(() => _goonOptIn) };
         _goonPeerMedia ??= GoonOnlineMedia.ForPeer(s => PostGoonSnapshot("peer-media", s));
     }
 

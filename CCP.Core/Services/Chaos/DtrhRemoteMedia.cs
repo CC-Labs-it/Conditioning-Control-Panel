@@ -428,6 +428,22 @@ namespace ConditioningControlPanel.Services.Chaos
         internal static Func<string, long, CancellationToken, Task<string?>> DeviceCacheFetch =
             (url, max, ct) => ScrolllerDiskCache.GetOrFetchAsync(url, null, max, ct);
 
+        /// <summary>The copy for a pool whose player chose online pictures on that surface itself (T&amp;C's picture card,
+        /// Racing Thoughts, the Back Room's own source): the Library's source may stay "local"
+        /// (<see cref="ScrolllerDiskCache.OwnChoiceConsent"/>). <paramref name="chosen"/> is that surface's choice, read
+        /// again for every file, so a choice taken back stops a running wave. Released with <see cref="AssetsTempCopier"/>'s Release.</summary>
+        internal static Func<string, Action<ScrolllerMiss, string>, CancellationToken, Task<string?>> OwnChoiceCopier(Func<bool> chosen)
+            => (url, miss, ct) => CopyForOwnChoiceAsync(url, chosen, miss, ct);
+
+        private static Task<string?> CopyForOwnChoiceAsync(string url, Func<bool> chosen, Action<ScrolllerMiss, string> miss, CancellationToken ct)
+        {
+            var assets = CorePaths.EffectiveAssets;
+            if (string.IsNullOrEmpty(assets) || !ScrolllerPolicy.IsScrolllerUrl(url)
+                || (!RemoteMediaFormats.IsRemoteImage(url) && !RemoteMediaFormats.IsRemoteVideo(url))) return Task.FromResult<string?>(null);
+            return CopyScrolllerAsync(url, Path.Combine(assets, ".temp"),
+                (u, max, token) => ScrolllerDiskCache.GetOrFetchForOwnChoiceAsync(u, null, max, chosen, miss, token), miss, ct);
+        }
+
         private static async Task<string?> CopyToAssetsTempAsync(string url, CancellationToken ct)
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)) return null;
@@ -463,16 +479,21 @@ namespace ConditioningControlPanel.Services.Chaos
         /// it, fetched by the device cache (honest user-agent, charged against the daily share as bytes arrive). The
         /// page's copy is born at the DOWNLOAD time, so the hourly sweep honours the day limit on it too.
         /// </summary>
-        internal static async Task<string?> CopyScrolllerAsync(string url, string dir, CancellationToken ct)
+        internal static Task<string?> CopyScrolllerAsync(string url, string dir, CancellationToken ct)
+            => CopyScrolllerAsync(url, dir, DeviceCacheFetch, null, ct);
+
+        private static async Task<string?> CopyScrolllerAsync(string url, string dir,
+            Func<string, long, CancellationToken, Task<string?>> fetch, Action<ScrolllerMiss, string>? miss, CancellationToken ct)
         {
             if (ScrolllerPolicyService.Blocks(url)) return null;
             string? path = null;
             try
             {
-                var cached = await DeviceCacheFetch(url, MaxCopyBytes, ct).ConfigureAwait(false);
+                var cached = await fetch(url, MaxCopyBytes, ct).ConfigureAwait(false);
                 if (cached == null) return null;
                 var info = new FileInfo(cached);
-                if (!info.Exists || info.Length > MaxCopyBytes) return null;
+                if (!info.Exists) { miss?.Invoke(ScrolllerMiss.NotSaved, "the saved file is gone"); return null; }
+                if (info.Length > MaxCopyBytes) return null;
                 Directory.CreateDirectory(dir);
                 path = Path.Combine(dir, $"{CopyPrefix}{Guid.NewGuid():N}{ScrolllerDiskCache.ExtensionOf(url)}");
                 File.Copy(cached, path);
@@ -483,6 +504,7 @@ namespace ConditioningControlPanel.Services.Chaos
             catch (Exception ex)
             {
                 if (path != null) ReleaseCopy(path);
+                if (!ct.IsCancellationRequested) miss?.Invoke(ScrolllerMiss.NotSaved, "copy " + ScrolllerDiskCache.Brief(ex));
                 Log.Debug("DtrhRemoteMedia: Scrolller copy failed: {E}", ex.Message);
                 return null;
             }

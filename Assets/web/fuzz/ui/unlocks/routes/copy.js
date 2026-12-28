@@ -27,6 +27,14 @@ export const ROUTE_COPY = Object.freeze({
   screenNone: 'Nothing chosen. Still paying.',
   screenNoGif: 'No GIFs here. Still paying.',
   screenNoClip: 'No videos here. Still paying.',
+  screenWaiting: 'Waiting for Scrolller media.',
+  /* Why there are no Scrolller pictures, by the host's reason (pictures.js MISSING_REASONS). */
+  screenMissing: Object.freeze({
+    'used-up': 'Today\'s online pictures are used up. Resets at midnight.',
+    unreachable: 'Scrolller is not answering. CCP keeps trying.',
+    'not-saved': 'CCP can\'t save pictures on this PC. Check your free disk space.',
+    empty: 'Scrolller sent no pictures this time.',
+  }),
   screenAdd: 'Add your files',
   screenNotFiles: 'Those were not pictures, GIFs or videos.',
   screenDrag: 'drag me anywhere',

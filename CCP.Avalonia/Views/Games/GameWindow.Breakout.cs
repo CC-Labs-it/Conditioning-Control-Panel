@@ -83,6 +83,8 @@ internal sealed partial class GameWindow
                 if (oldCount == 0 && _breakoutClips.Count > 0) Post(new { type = "media-warm", station = "breakout" });
             });
             pool = GoonOnlineMedia.ForGameClips("backroom-breakout", Snapshot);
+            // The page picked this source, or the Back Room's own choice did; every other source drops the pool.
+            pool.OwnChoiceDownload = DtrhRemoteMedia.OwnChoiceCopier(() => CoreSettings.Current.HasRemoteMediaConsent);
             _breakoutRemote = pool;
             _breakoutSnapshot = Snapshot;
         }
