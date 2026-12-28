@@ -198,7 +198,9 @@ export function createDealer({ media, dfeed, shell, dome, now = () => performanc
         if (known && !fitsTile(known[0], known[1], patch)) { const e = new Error('still too small for its tile'); e.code = 'lowres'; throw e; }
       }
       const need = patch ? { ...texelsFor(patch, SIZE.stillTpd, SIZE.stillMaxLong), deg: patch, allowLow } : null;
-      const s = await media.loadStill(item, sharp ? STILL_MAX : need || STILL_TILE);
+      const want = sharp ? STILL_MAX : need || STILL_TILE;
+      const s = media.loadPicture ? await media.loadPicture(item, want) : await media.loadStill(item, want);
+      if (s.kind === 'gif') return { kind: 'gif', item, cut, tex: s.tex, aspect: s.aspect, gif: s, dispose() { s.dispose(); } };
       return { kind, item, cut, tex: s.tex, aspect: s.innerAspect || s.aspect, still: s, crop: s.crop || null,
         look: s.crop || s.shape ? { still: true, crop: s.crop || null, shape: s.shape || 0 } : STILL_LOOK, dispose() { s.dispose(); } };
     }

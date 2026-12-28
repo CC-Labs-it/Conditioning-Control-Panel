@@ -66,7 +66,8 @@ export function createDoorPictures({ media, doors, onChange = null, rand = Math.
     st.loads++;
     let src = null;
     try {
-      src = it.kind === 'gif' ? await media.loadGif(it, DOORPICS.gifFps) : await media.loadStill(it, DOORPICS.stillMax);
+      src = it.kind === 'gif' ? await media.loadGif(it, DOORPICS.gifFps)
+        : media.loadPicture ? await media.loadPicture(it, DOORPICS.stillMax, DOORPICS.gifFps) : await media.loadStill(it, DOORPICS.stillMax);
     } catch (e) {
       if (gen !== s.gen || disposed) return;
       st.failed++;

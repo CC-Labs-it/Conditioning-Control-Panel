@@ -54,6 +54,14 @@ import { createUploadQueue } from './uploads.js';
 import { fitsTile } from './lowres.js';
 import { sourceAllows, readAppMedia, picturesOffer, pickValue, readStoredPictures, storePictures, PICTURES } from '../core/mine.js';
 
+/** True for a WebP whose header says it is animated: a RIFF/WEBP file that opens with VP8X, animation flag set. */
+export function movingWebp(buf) {
+  const b = new Uint8Array(buf, 0, Math.min(21, buf.byteLength));
+  if (b.length < 21) return false;
+  const at = (p, s) => [...s].every((ch, k) => b[p + k] === ch.charCodeAt(0));
+  return at(0, 'RIFF') && at(8, 'WEBP') && at(12, 'VP8X') && (b[20] & 2) !== 0;
+}
+
 /* Ship wave (lane TREE): the inner manifest, the dome pool and the pass-through for a Scrolller url are asked of the
  * page's one seam (core/webhost.js), whose defaults are the kit server's own addresses. */
 const hostRemote = (url) => domeHost().remote(url);
@@ -449,6 +457,15 @@ export function createMedia({ THREE, renderer, search = (typeof location !== 'un
       if (!res.ok) throw new Error('still ' + res.status);
       const type = (res.headers.get('content-type') || '').split(';')[0].trim() || 'image/jpeg';
       const buf = await res.arrayBuffer();
+      // a WebP can move like a GIF (ccp-bugs #2042), which only its header tells: it plays through loadGif instead,
+      // and from here on it counts as a GIF for every pick
+      if (!item.held && movingWebp(buf)) {
+        item.kind = 'gif';
+        rekind();
+        const e = new Error('a moving webp');
+        e.code = 'moves';
+        throw e;
+      }
       let dims = null;
       try { dims = imageDimensions(buf, type); } catch (e) { dims = null; }
       const blob = new Blob([buf], { type });
@@ -508,8 +525,24 @@ export function createMedia({ THREE, renderer, search = (typeof location !== 'un
       return { kind: 'still', tex, aspect, w: bmp.width, h: bmp.height, maxDim, bytes, windowed: !!win, shape,
         crop: inner ? inner.crop : null, innerAspect: inner ? aspect * inner.aspectScale : aspect, padDiag: lastDiag,
         dispose() { if (freed) return; freed = true; memAdd('stills', -bytes); tex.dispose(); try { bmp.close(); } catch (e) { /* ignore */ } } };
-    } catch (e) { stats.failures++; throw e; }
+    } catch (e) { if (e.code !== 'moves') stats.failures++; throw e; }
     finally { unslot(); }
+  }
+
+  /** What loadStill makes of an item, or the moving picture (kind 'gif') when its file turns out to be one. A file
+   *  the decoder refuses (too large, or no decoder here) stays the still it always was. */
+  async function loadPicture(item, want = STILL_TILE, maxFps = 20) {
+    if (item.kind !== 'gif') {   // a feed asset keeps calling it a still after the first look
+      try { return await loadStill(item, want); }
+      catch (e) { if (!e || e.code !== 'moves') throw e; }
+    }
+    try { return await loadGif(item, maxFps); }
+    catch (e) {
+      item.held = true;
+      item.kind = 'still';
+      rekind();
+      return loadStill(item, want);
+    }
   }
 
   /** A GIF decoded at 320 px: { tex, aspect, animated, tick(now), dispose() }; tick() reports a new frame. */
@@ -1053,7 +1086,7 @@ export function createMedia({ THREE, renderer, search = (typeof location !== 'un
     // ---- for the shell (lane A) ----
     /** Wave 12: a still's source size as read when it was last loaded, [w, h], or null. */
     sizeOf(item) { return (item && sizes.get(item.id)) || null; },
-    hold, drop, loadStill, loadGif, capturePoster, wakeVideo, grabFrame, readHead, pauseSoft, padOf,
+    hold, drop, loadStill, loadPicture, loadGif, capturePoster, wakeVideo, grabFrame, readHead, pauseSoft, padOf,
     gate, maxDecoders, stats,
     // ---- for the flipbook capture (feed/flipbook.js) ----
     makeVideo, unload, startOf, uploadNow, THREE,
