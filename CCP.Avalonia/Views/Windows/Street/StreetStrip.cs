@@ -86,6 +86,8 @@ internal sealed class StreetStrip : Viewbox
         Put(_title, 340, 17);
         Put(_pay, 578, 20);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { _go, _map, _swap } };
+        // A long word on the main button (Russian) grows to the left: the amount and the title make room.
+        _go.SizeChanged += (_, e) => { _over = Math.Max(0, e.NewSize.Width - 88); Seat(); };
         Canvas.SetRight(buttons, 9);
         Canvas.SetTop(buttons, 9);
         canvas.Children.Add(buttons);
@@ -225,11 +227,20 @@ internal sealed class StreetStrip : Viewbox
     {
         var item = _plan!.At(_plan.StartSlot(slot));
         int pay = _book is { } book ? DiscoveryRewards.Pending(book, _plan.StartSlot(slot)) : 0;
-        _title.Width = pay > 0 ? 232 : 290;
+        _pay.Content = pay > 0 ? StreetPay.Chip("+" + pay) : null;
+        Seat();
         _title.Say(StreetPlan.Name(item), Brushes.White, drop);
         ToolTip.SetTip(_go, item.Title);
-        _pay.Content = pay > 0 ? StreetPay.Chip("+" + pay) : null;
         _go.IsEnabled = _plan.Available(slot);
+    }
+
+    private double _over;
+
+    private void Seat()
+    {
+        if (_won) return;
+        _title.Width = (_pay.Content != null ? 232 : 290) - _over;
+        Canvas.SetLeft(_pay, 578 - _over);
     }
 
     private void Won(bool on)

@@ -502,6 +502,31 @@ public sealed class ExploreGuideTests
         Assert.True(over.Count==0,string.Join("\n",over));
     });
 
+    // The main button grows with its word ("Вперёд"): it never covers the amount beside it.
+    [Fact]
+    public Task TheAmountOnTheStripStaysClearOfTheButtonInEveryLanguage() => Ceremony(async owner =>
+    {
+        var column=new StackPanel();
+        owner.Content=column;
+        foreach (var language in new[] { "de","en","es","fr","it","ja","ko","pt-BR","ru","zh-CN" })
+        {
+            LocalizationManager.Instance.SetLanguage(language);
+            var strip=new StreetStrip { Width=683, Height=76 };
+            column.Children.Add(strip);
+            var book=DiscoveryBook.Load("");
+            for (int i=0;i<19;i++) book.Complete(i);
+            strip.Show(book,Free,19,Array.Empty<int>());
+            HeadlessFrame.Publish(owner);
+            await Play(strip.Clock,1);
+            HeadlessFrame.Publish(owner);
+            double Edge(Visual v,double x) => v.TranslatePoint(new Point(x,0),strip)!.Value.X;
+            var amount=strip.GetVisualDescendants().OfType<ContentControl>().First(x=>x.Content is Control && x.GetType()==typeof(ContentControl));
+            Assert.True(amount.Bounds.Width>20,language);
+            Assert.True(Edge(amount,amount.Bounds.Width)<=Edge(strip.GoButton,0),$"{language}: {Edge(amount,amount.Bounds.Width)} over {Edge(strip.GoButton,0)}");
+        }
+        Proof(owner,"strip-amounts");
+    });
+
     // Moves one surface's own clock by hand, so every frame is the same on every machine.
     private static async Task Play(StreetClock clock, double seconds)
     {
