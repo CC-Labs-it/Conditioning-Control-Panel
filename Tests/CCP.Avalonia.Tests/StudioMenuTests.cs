@@ -79,7 +79,8 @@ public sealed class StudioMenuTests
         Assert.Equal("presets", shell.CurrentTab);
         Assert.True(door.IsFocused);
         Assert.False(strip.ActiveFill.IsVisible);
-        Assert.Equal(NavStripRules.Accent("studio"), ((ISolidColorBrush)strip.Part("presets")!.Face.Background!).Color);
+        Assert.Equal(NavStripRules.Accent("studio"), ((ISolidColorBrush)strip.Part("presets")!.Fill!.Background!).Color);
+        Assert.True(strip.Part("presets")!.Fill!.IsVisible);
         Proof(shell, "strip-presets");
         Settle(shell);
         Proof(shell, "strip-presets-later");

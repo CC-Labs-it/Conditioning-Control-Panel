@@ -66,6 +66,28 @@ public sealed class RadioPillTests : IDisposable
     });
 
     [Fact]
+    public void A_right_click_switches_the_radio_off_and_never_on() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var player = new FakePlayer(); var settings = new AppSettings { OfflineMode = true };
+        var svc = MakeService(player, settings, tracks: ("b1", "Bambi One", "bimbo"));
+        var pill = new RadioPill(svc, () => settings, () => { }, () => true);
+        var w = new Window { Content = pill, Width = 500, Height = 80 };
+        try
+        {
+            w.Show(); Dispatcher.UIThread.RunJobs();
+            void RightClick() => pill.RaiseEvent(new PointerPressedEventArgs(pill, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), w, default, 0,
+                new PointerPointProperties(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed), KeyModifiers.None));
+            RightClick();
+            Assert.False(svc.IsPlaying);
+            svc.TogglePlay();
+            Assert.True(svc.IsPlaying);
+            RightClick();
+            Assert.False(svc.IsPlaying);
+        }
+        finally { w.Close(); svc.Shutdown(); }
+    });
+
+    [Fact]
     public void Play_pause_next_mute_popup_winter_language_and_detach_match_wpf_spec() => AvaloniaTestDispatcher.Run(() =>
     {
         bool session = false; int saves = 0; var player = new FakePlayer();

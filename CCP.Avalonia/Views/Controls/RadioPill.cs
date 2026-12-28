@@ -80,7 +80,12 @@ public sealed class RadioPill : Border
         _popup.Opened += (_, _) => { RenderList(); if (TopLevel.GetTopLevel(_popup.Child) is WindowBase wb && !ReferenceEquals(wb, TopLevel.GetTopLevel(this))) wb.Topmost = false; HookOutside(true); };
         _popup.Closed += (_, _) => HookOutside(false);
         Child = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _mute, _play, _next, _now, _popup } };
-        PointerPressed += (_, e) => e.Handled = true;
+        PointerPressed += (_, e) =>
+        {
+            e.Handled = true;
+            // A right click switches the radio off, like the other title-bar pills (ccp-bugs #2014).
+            if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && (Radio.IsPlaying || Radio.IsLoading)) Radio.TogglePlay();
+        };
         AttachedToVisualTree += OnAttached; DetachedFromVisualTree += OnDetached;
     }
 
