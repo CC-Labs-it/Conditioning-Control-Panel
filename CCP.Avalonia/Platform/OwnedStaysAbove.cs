@@ -44,7 +44,13 @@ internal static class OwnedStaysAbove
     internal static void NoteNativeOwner(Window window, Window? owner)
     {
         NativeOwners.Remove(window);
-        if (owner == null || !_registered) return;
+        if (owner == null)
+        {
+            // Without its owner (a minimized panel) nothing would take a lifted window down from over every other program.
+            if (Lifted.Remove(window) && !window.Topmost && Hwnd(window) is var h && h != IntPtr.Zero) Win32Overlay.SetStacking(h, false);
+            return;
+        }
+        if (!_registered) return;
         NativeOwners.Add(window, owner);
         Follow(window, owner);
     }
@@ -111,7 +117,7 @@ internal static class OwnedStaysAbove
                     else if (!w.Topmost && !pinned.Contains(w)) Lifted.AddOrUpdate(w, w);
                 Log.Information("Owned windows put back above {Owner} (owner topmost: {Topmost})", owner.GetType().Name, band);
             }
-            // Windows raises an activated window to the top of its band: a lock card, the leash ring and Lockdown's exit go back over it.
+            // Windows raises an activated window to the top of its band: open lock cards and the leash ring go back over it.
             if (band && (moved || activated)) X11Overlay.LiftKeptOnTop();
         }
         catch (Exception ex) { Log.Debug(ex, "Owned window check failed"); }

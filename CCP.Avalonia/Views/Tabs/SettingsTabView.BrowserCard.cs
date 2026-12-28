@@ -122,6 +122,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             _remixWatchActive = hasEngine;
         }
 
+        private int _volumeStartLevel, _volumeNavigation;
+
+        /// <summary>The page start script carries the level from when the browser was built. After a slider move the new
+        /// page is told while it loads, since a video can start before the load is over.</summary>
+        private async System.Threading.Tasks.Task FollowVolumeWhileLoadingAsync()
+        {
+            var navigation = ++_volumeNavigation;
+            if (WebHostMedia.VideoLevel == _volumeStartLevel) return;
+            for (var i = 0; i < 80 && navigation == _volumeNavigation; i++)
+            {
+                await System.Threading.Tasks.Task.Delay(250);
+                if (navigation == _volumeNavigation) await BrowserWebHost.FollowVideoVolumeAsync();
+            }
+        }
+
         private void InstallRemixMediaWatch(Uri uri, bool success)
         {
             Views.Windows.LockCardWindow.CompleteWebVideoNavigation(success);
@@ -179,7 +194,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void HookBrowserCard()
         {
             BrowserWebHost.AllFramesDocumentStartScript = FrameMediaScript + "\n" + Windows.MainShellWindow.BrowserMediaReporterScript
-                + "\n" + WebHostMedia.VolumeStartScript(WebHostMedia.VideoLevel);
+                + "\n" + WebHostMedia.VolumeStartScript(_volumeStartLevel = WebHostMedia.VideoLevel);
             BrowserWebHost.ConfigureNative = Platform.HomeBrowserWebView2Settings.Attach;
             BrowserWebHost.RouteBrowserPopups = true; // WPF BrowserService.cs:538-562
             // WPF BrowserService.cs:182-187 (#449/#439: black video, audio plays). Own folder: WebView2 refuses a
@@ -193,7 +208,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             BrowserWebHost.NavigationCompleted += _ => ApplyBrowserMute();
             BrowserWebHost.NavigationBeginning += () => { Views.Windows.LockCardWindow.NavigateWebVideo(); BeginRemixMediaWatch(); };
             BrowserWebHost.NavigationFinished += InstallRemixMediaWatch;
-            BrowserWebHost.NavigationFinished += (_, ok) => { if (ok) BrowserWebHost.FollowVideoVolumeAsync(); };
+            BrowserWebHost.NavigationFinished += (_, ok) => { ++_volumeNavigation; if (ok) BrowserWebHost.FollowVideoVolumeAsync(); };
+            BrowserWebHost.NavigationBeginning += () => _ = FollowVolumeWhileLoadingAsync();
             BrowserWebHost.WebMessage += OnRemixMediaMessage;
             BrowserWebHost.AttachedToVisualTree += (_, _) =>
             {
