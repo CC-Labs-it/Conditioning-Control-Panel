@@ -18,15 +18,19 @@ public sealed class LibVlcStartupOffUiThreadTests
         var builtOn = 0;
         string[]? seen = null;
         using var gate = new ManualResetEventSlim(false);
+        using var started = new ManualResetEventSlim(false);
         var task = LibVlcAudio.StartNative(Array.Empty<string>(), options =>
         {
             builtOn = Environment.CurrentManagedThreadId;
             seen = options;
+            started.Set();
             gate.Wait(TimeSpan.FromSeconds(10));
             throw new DllNotFoundException("libvlc");
         });
         // The plugin load is still running, and StartNative has already handed control back.
         Assert.False(task.IsCompleted);
+        // Holds this thread until the load has one, or the pool may give the load this very thread after the await.
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
         gate.Set();
         var native = await task;
         Assert.NotEqual(caller, builtOn);

@@ -203,7 +203,8 @@ public sealed class RoomyPagesATests
             foreach (var part in was.Names.Split(' ')) Assert.True(page.FindControl<Control>(part) != null, $"{part} is gone");
             Assert.Equal(was.Labels, page.GetLogicalDescendants().OfType<RowLabel>().Count(Own));
             Assert.Equal(was.Sections, string.Join(' ', page.GetLogicalDescendants().OfType<OptionSection>().Select(s => s.Key)));
-            Assert.Equal(was.Owned, string.Join(' ', SessionLock.FindOwnedControls(page).Where(Own).Select(c => c.Name).Order(StringComparer.Ordinal)));
+            // The V2 switch and its star have no name and are held too (SuperRowsSessionLockTests).
+            Assert.Equal(was.Owned, string.Join(' ', SessionLock.FindOwnedControls(page).Where(c => Own(c) && !(c.Name == null && c.FindLogicalAncestorOfType<SuperBox>() != null)).Select(c => c.Name).Order(StringComparer.Ordinal)));
 
             // The big button says its name and its pitch; Visuals has nothing to switch.
             var face = page.GetVisualDescendants().OfType<Control>().Single(c => c is FeatureButton or FeatureTitle);

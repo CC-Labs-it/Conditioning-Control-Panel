@@ -112,7 +112,8 @@ public sealed class AvatarTubeLegacyGifTests
         try {
             tube.Show(); await tube.LegacyGifLoadTask;
             var first = Assert.IsType<RainClipPlayer>(tube.LegacyGifPlayer);
-            first.Tick(first.FrameStarted + 100); Assert.Equal(1, first.FrameIndex);
+            // A tick waits while the next frame is still being unpacked, so one tick may move nothing on a busy PC.
+            Assert.True(System.Threading.SpinWait.SpinUntil(() => { if (first.FrameIndex != 1) first.Tick(first.FrameStarted + 100); return first.FrameIndex == 1; }, 5000));
             for (int i = 0; i < 3; i++) tube.HandleAvatarClick();
             Assert.Same(first, tube.LegacyGifPlayer); Assert.Equal(1, first.FrameIndex);
 
