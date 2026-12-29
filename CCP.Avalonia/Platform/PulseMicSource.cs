@@ -153,6 +153,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var reader = new Thread(() =>
             {
                 var stdout = p.StandardOutput.BaseStream;
+                var heard = false;
                 try
                 {
                     while (true)
@@ -160,7 +161,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         var buf = new byte[1600]; // 50 ms of 16 kHz s16 mono
                         int n = 0, r;
                         while (n < buf.Length && (r = stdout.Read(buf, n, buf.Length - n)) > 0) n += r;
-                        if (n == 0) return;
+                        if (n == 0)
+                        {
+                            if (!heard) Log.Warning("PulseMicSource: {Tool} ended without any sound from the microphone", psi.FileName);
+                            return;
+                        }
+                        heard = true;
                         onPcm(buf, n);
                         if (n < buf.Length) return;
                     }

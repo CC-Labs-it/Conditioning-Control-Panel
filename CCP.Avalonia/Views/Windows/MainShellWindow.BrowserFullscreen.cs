@@ -298,17 +298,17 @@ public partial class MainShellWindow
         }
     }
 
-    // The screens a browser fullscreen may use: the video monitor when one is picked, as for mandatory videos, else
-    // "Show content on" (WPF App.GetGlobalScreens :2833). With videos on one monitor and content on all, a browser
-    // video still spread over every screen (ccp-bugs #2037).
+    // The screens a browser fullscreen may use: "Show content on" (WPF App.GetGlobalScreens :2833), narrowed to the
+    // video monitor when that is one of them. With videos on one monitor and content on all, a browser video still
+    // spread over every screen (ccp-bugs #2037). Never a screen without content: the effects would play elsewhere (#1720).
     private (IReadOnlyList<Screen> All, Screen[] Content) GlobalContentScreens()
     {
         var screens = ScreenList.Enumerate(this);
         var s = CoreSettings.Current;
-        var target = Overlays.MandatoryVideoOverlay.VideoTarget(s.VideoTargetMonitor, s.GlobalTargetMonitor, screens.Count);
-        var content = Overlays.PinkFilterOverlay.ResolveScreenIndices(target, s.GlobalTargetMonitor,
-            s.DualMonitorEnabled, screens.Count, screens.ToList().FindIndex(x => x.IsPrimary)).Select(i => screens[i]).ToArray();
-        return (screens, content);
+        var shown = Overlays.PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor,
+            s.DualMonitorEnabled, screens.Count, screens.ToList().FindIndex(x => x.IsPrimary));
+        if (shown.Contains(s.VideoTargetMonitor)) shown = new[] { s.VideoTargetMonitor };
+        return (screens, shown.Select(i => screens[i]).ToArray());
     }
 
     // WPF ShowBrowserFullscreenMirrorsLater (:3099-3133): queued after the switch; a newer enter or exit stands it down.

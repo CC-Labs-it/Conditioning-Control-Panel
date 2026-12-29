@@ -65,6 +65,49 @@ public sealed class AudioDuckRescanTests
         finally { audio.Shutdown(); }
     }
 
+    // ccp-bugs #2048 on Linux: a browser excluded during a duck is handed back at the next rescan, and only it.
+    [Fact]
+    public void ABrowserExcludedDuringADuckIsHandedBackAtTheNextRescan()
+    {
+        var clock = new Clock();
+        var sets = new List<string>();
+        static object Stream(int id, int volume, string name) => new
+        {
+            index = id, volume = new { left = new { value = volume } },
+            properties = new Dictionary<string, string> { ["application.process.id"] = id.ToString(), ["application.name"] = name },
+        };
+        string List(int browser, int player) => System.Text.Json.JsonSerializer.Serialize(new[] { Stream(7, browser, "WebKitWebProcess"), Stream(8, player, "Player") });
+        var streams = List(60000, 40000);
+        var audio = new LibVlcAudio(args =>
+        {
+            if (args.StartsWith("-f json")) return streams;
+            sets.Add(args);
+            return "";
+        }, clock);
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var old = s.ExcludeBambiCloudFromDucking;
+        try
+        {
+            s.ExcludeBambiCloudFromDucking = false;
+            audio.Duck(50);
+            audio.Drain();
+            Assert.Equal(new[] { "set-sink-input-volume 7 30000", "set-sink-input-volume 8 20000" }, sets);
+
+            sets.Clear();
+            streams = List(30000, 20000);
+            s.ExcludeBambiCloudFromDucking = true;
+            clock.Advance(TimeSpan.FromMilliseconds(2500));
+            audio.Drain();
+            Assert.Equal(new[] { "set-sink-input-volume 7 60000" }, sets);
+
+            sets.Clear();
+            audio.Unduck(-1);
+            audio.Drain();
+            Assert.Equal(new[] { "set-sink-input-volume 8 40000" }, sets);
+        }
+        finally { s.ExcludeBambiCloudFromDucking = old; audio.Shutdown(); }
+    }
+
     [Fact]
     public void SlowSweepDoesNotAccumulateTimerWork_ForceUnduckAndExitRetireTheTimer()
     {

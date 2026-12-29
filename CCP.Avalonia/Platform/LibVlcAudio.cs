@@ -1170,7 +1170,23 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     // session is the app's own audio, so it is never swept (WPF :1030-1031).
                     if (((CoreSettings.Current?.ExcludeBambiCloudFromDucking ?? true) || BrowserVideoSurface.SessionActive)
                         && (si.Name.StartsWith("WebKit", StringComparison.Ordinal)
-                            || si.Name.Contains("webview2", StringComparison.OrdinalIgnoreCase))) continue;
+                            || si.Name.Contains("webview2", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        // Lowered before it was excluded: handed back now, not when the duck ends (#2048).
+                        DuckRecovery.PulseStream? lowered;
+                        lock (_duckLock)
+                        {
+                            if (!_duckLeases.IsDucked || epoch != _duckEpoch) return;
+                            if (!_originalVolumes.TryGetValue(si.Index, out lowered)) continue;
+                        }
+                        try
+                        {
+                            _pactl($"set-sink-input-volume {si.Index} {DuckRecovery.VolumeArgs(lowered.Volumes, si.Volumes.Length)}");
+                            lock (_duckLock) _originalVolumes.Remove(si.Index);
+                        }
+                        catch { /* the stream ended meanwhile; the unduck parks it */ }
+                        continue;
+                    }
                     var index = si.Index;
                     // PulseAudio volume units: 65536 is unity. WPF AudioService.cs:1575 skips <=0.001 on rescans
                     // so an already-silent/recycled session is not captured as its original volume, unless a

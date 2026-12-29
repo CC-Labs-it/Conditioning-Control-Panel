@@ -109,8 +109,8 @@ namespace ConditioningControlPanel.Services.Audio
         /// </summary>
         public HapticTrack Track => _track;
 
-        /// <summary>Phase F band-split: bass (&lt;~258Hz) envelope track. Empty unless
-        /// <see cref="AudioSyncSettings.BandSplit"/> was on while the chunk was analysed.</summary>
+        /// <summary>Phase F band-split: bass (&lt;~258Hz) envelope track. Empty until
+        /// <see cref="AudioSyncSettings.BandSplit"/> is on; switching it on fills the loaded chunks.</summary>
         public HapticTrack LowBandTrack => _lowTrack;
 
         /// <summary>Phase F band-split: high (~2-6.5kHz) envelope track.</summary>

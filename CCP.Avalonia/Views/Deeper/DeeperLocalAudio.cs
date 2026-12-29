@@ -57,7 +57,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 currentMedia = media;
                 mp.Media = media;
                 LibVlcAudio.PreparePreferredDevice(mp);
-                LibVlcAudio.RouteBeforePlay(mp);
             }), media.Duration, () =>
             {
                 try { mp.Stop(); sink?.Free(); mp.Dispose(); previewMedia?.Dispose(); media.Dispose(); }
@@ -96,7 +95,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             public VLCState State => p.State;
             public long Time { get => p.Time; set => p.Time = value; }
             public long Length => p.Length;
-            public bool Play() => p.Play();
+            public bool Play() { LibVlcAudio.RouteBeforePlay(p); return p.Play(); }
             public void SetPause(bool pause) => p.SetPause(pause);
             public void Stop() => p.Stop();
             public bool PreparePlayback()

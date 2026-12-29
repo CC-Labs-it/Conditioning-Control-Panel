@@ -369,6 +369,7 @@ namespace ConditioningControlPanel.Services.Audio
             // Third pass: apply threshold, sensitivity, smoothing, clamping, and onset pulses
             int highTransientRemaining = 0;   // Frames left in high-band transient pulse
             int bassOnsetRemaining = 0;       // Frames left in bass onset pulse
+            var silent = new bool[windowCount];
             for (int i = 0; i < windowCount; i++)
             {
                 var intensity = rawIntensities[i];
@@ -399,10 +400,12 @@ namespace ConditioningControlPanel.Services.Audio
                     continue;
                 }
 
-                // If below quiet threshold, set to 0 (no vibration during silence)
-                if (intensity < quietThreshold)
+                // If below quiet threshold, set to 0 (no vibration during silence). A chunk that is mostly silent
+                // has a threshold of 0, so nothing at all is silence too, never the minimum (ccp-bugs #2052).
+                if (intensity <= 0f || intensity < quietThreshold)
                 {
                     intensity = 0f;
+                    silent[i] = true;
                 }
                 else
                 {
@@ -429,7 +432,8 @@ namespace ConditioningControlPanel.Services.Audio
             // Fourth pass (Phase F band-split, opt-in): two envelopes from the SAME features.
             // Each band is normalized against its own peak, shaped by the same sensitivity curve
             // and smoothing as the combined track, and silenced wherever the combined track is
-            // silent — so the split only redistributes energy, it never invents any.
+            // silent — so the split only redistributes energy, it never invents any. Silent is the frame
+            // itself, not its smoothed level, whose tail held both bands at the minimum long after a sound.
             if (wantBands)
             {
                 lowBand = new float[windowCount];
@@ -441,7 +445,7 @@ namespace ConditioningControlPanel.Services.Audio
                     float low = features.Low[i];
                     float high = features.High[i];
 
-                    if (intensities[i] <= 0f)
+                    if (silent[i])
                     {
                         low = 0f;
                         high = 0f;

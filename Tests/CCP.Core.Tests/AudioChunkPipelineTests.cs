@@ -302,6 +302,26 @@ public sealed class AudioChunkPipelineTests : IDisposable
         }
     }
 
+    // ccp-bugs #2052: a mostly silent video has a quiet threshold of 0, and nothing at all was lifted to the minimum.
+    [Theory]
+    [InlineData(0.3)]
+    [InlineData(0.95)]
+    public void SilenceNeverBecomesTheMinimum_InAnyBand(double smoothing)
+    {
+        const int second = 44100;
+        var samples = new float[second * 40];
+        for (int i = second; i < second * 3; i++) samples[i] = (float)(0.8 * Math.Sin(i * 0.03) * (i % 11025 < 5000 ? 1 : 0.1));
+        var settings = new AudioSyncSettings { MinIntensity = 0.5, Smoothing = smoothing };
+
+        var level = new AudioAnalyzer().Analyze(samples, settings, true, out var low, out var high);
+
+        int At(double seconds) => (int)(seconds * new AudioAnalyzer().OutputSampleRate);
+        Assert.True(level[At(2)] >= 0.2);
+        for (int i = At(5); i < level.Length; i++)
+            Assert.True(level[i] < 0.01 && low[i] < 0.01 && high[i] < 0.01, $"frame {i}: {level[i]}, {low[i]}, {high[i]}");
+        Assert.Equal(0f, level[0]);
+    }
+
     [Fact]
     public async Task BandSplitSwitchedOnDuringAVideoGetsItsTracks_AndADisposedManagerIgnoresTheSliders()
     {

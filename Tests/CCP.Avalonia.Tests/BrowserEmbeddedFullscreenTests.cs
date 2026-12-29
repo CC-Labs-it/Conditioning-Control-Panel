@@ -199,22 +199,25 @@ public sealed class BrowserEmbeddedFullscreenTests
 
     // ccp-bugs #2037: videos on one monitor, "Show content on" all: the browser video still covered both screens.
     [Theory]
-    [InlineData(0, 0)]
-    [InlineData(1, 1920)]
-    [InlineData(5, 0)]    // an unplugged monitor follows "Show content on" again
-    public Task APickedVideoMonitorKeepsTheBrowserVideoOnThatScreen(int videoMonitor, int expectedX) => WithShell(true, (shell, page, host, _) =>
+    [InlineData(-2, 0, 0, 0)]
+    [InlineData(-2, 1, 1920, 0)]
+    [InlineData(-2, 5, 0, 1)]     // an unplugged monitor follows "Show content on" again
+    [InlineData(-2, -1, 0, 1)]    // no pick
+    [InlineData(0, 1, 0, 0)]      // content on one screen only: the video stays with it (#1720)
+    [InlineData(0, -2, 0, 0)]
+    public Task APickedVideoMonitorKeepsTheBrowserVideoOnThatScreen(int content, int videoMonitor, int expectedX, int copies) => WithShell(true, (shell, page, host, _) =>
     {
         var s = CoreSettings.Current;
         var old = s.VideoTargetMonitor;
         try
         {
-            s.GlobalTargetMonitor = ConditioningControlPanel.Services.UI.MonitorTarget.All;
+            s.GlobalTargetMonitor = content;
             s.VideoTargetMonitor = videoMonitor;
             host.OnNativeFullscreenEntered();
             DrainFs();
             Assert.Equal(expectedX, shell.BrowserTakeoverWindow!.Position.X / 1920 * 1920);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(videoMonitor == 5 ? 1 : 0, shell.BrowserFullscreenCopies.Count);
+            Assert.Equal(copies, shell.BrowserFullscreenCopies.Count);
             host.OnNativeFullscreenExited();
             DrainFs();
         }

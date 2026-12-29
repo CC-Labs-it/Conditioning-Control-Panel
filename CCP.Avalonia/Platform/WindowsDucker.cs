@@ -357,7 +357,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         /// <summary>The browser was lowered before the setting, or a browser video, took it out of ducking: hand it
-        /// back now, not when the duck ends (ccp-bugs #2048).</summary>
+        /// back at the next rescan, not when the duck ends (ccp-bugs #2048).</summary>
         private void ReturnExcluded(List<DuckSession> sessions, long epoch)
         {
             var returned = new HashSet<int>();
