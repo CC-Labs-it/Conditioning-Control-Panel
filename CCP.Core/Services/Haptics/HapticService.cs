@@ -843,10 +843,15 @@ namespace ConditioningControlPanel.Services
                 _mixer.SetLayer(HapticLayer.AudioSync, 0);
                 return Task.CompletedTask;
             }
-            var clamped = Math.Clamp(intensity, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
-            _mixer.SetLayer(HapticLayer.AudioSync, clamped, AudioSyncHoldMs);
+            _mixer.SetLayer(HapticLayer.AudioSync, SyncLevel(intensity), AudioSyncHoldMs);
             return Task.CompletedTask;
         }
+
+        /// <summary>The min/max range for a level that is there. Silence stays 0: lifted to the minimum, the
+        /// toy never rested, not even with Live power at 0 (ccp-bugs #2052).</summary>
+        private double SyncLevel(double v) => v <= 0
+            ? 0
+            : Math.Clamp(v, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
 
         /// <summary>
         /// PHASE F: band-split audio sync. <paramref name="lowBand"/> drives vibration motor 0,
@@ -862,11 +867,7 @@ namespace ConditioningControlPanel.Services
                 return Task.CompletedTask;
             }
 
-            double Clamp(double v) => v <= 0
-                ? 0
-                : Math.Clamp(v, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
-
-            _mixer.SetLayerPerActuator(HapticLayer.AudioSync, new[] { Clamp(lowBand), Clamp(highBand) }, AudioSyncHoldMs);
+            _mixer.SetLayerPerActuator(HapticLayer.AudioSync, new[] { SyncLevel(lowBand), SyncLevel(highBand) }, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 
@@ -894,10 +895,9 @@ namespace ConditioningControlPanel.Services
         public Task SetSyncIntensityByToyAsync(double intensity, IReadOnlyDictionary<string, double>? byToy)
         {
             if (!Settings.AudioSync.Enabled || byToy == null || byToy.Count == 0) return SetSyncIntensityAsync(intensity);
-            double Clamp(double v) => Math.Clamp(v, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
             var own = new Dictionary<string, ToyLayerValue>(StringComparer.Ordinal);
-            foreach (var (key, level) in byToy) own[key] = new ToyLayerValue(Clamp(level), null);
-            _mixer.SetLayerByToy(HapticLayer.AudioSync, Clamp(intensity), null, own, AudioSyncHoldMs);
+            foreach (var (key, level) in byToy) own[key] = new ToyLayerValue(SyncLevel(level), null);
+            _mixer.SetLayerByToy(HapticLayer.AudioSync, SyncLevel(intensity), null, own, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 
@@ -906,13 +906,10 @@ namespace ConditioningControlPanel.Services
                                                IReadOnlyDictionary<string, (double Low, double High)>? byToy)
         {
             if (!Settings.AudioSync.Enabled || byToy == null || byToy.Count == 0) return SetSyncIntensityAsync(lowBand, highBand);
-            double Clamp(double v) => v <= 0
-                ? 0
-                : Math.Clamp(v, Settings.AudioSync.MinIntensity, Settings.AudioSync.MaxIntensity);
             var own = new Dictionary<string, ToyLayerValue>(StringComparer.Ordinal);
             foreach (var (key, bands) in byToy)
-                own[key] = new ToyLayerValue(0, new[] { Clamp(bands.Low), Clamp(bands.High) });
-            _mixer.SetLayerByToy(HapticLayer.AudioSync, 0, new[] { Clamp(lowBand), Clamp(highBand) }, own, AudioSyncHoldMs);
+                own[key] = new ToyLayerValue(0, new[] { SyncLevel(bands.Low), SyncLevel(bands.High) });
+            _mixer.SetLayerByToy(HapticLayer.AudioSync, 0, new[] { SyncLevel(lowBand), SyncLevel(highBand) }, own, AudioSyncHoldMs);
             return Task.CompletedTask;
         }
 

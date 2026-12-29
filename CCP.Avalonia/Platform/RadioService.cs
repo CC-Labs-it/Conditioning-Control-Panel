@@ -597,6 +597,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     mp.EndReached += (_, _) => ThreadPool.QueueUserWorkItem(_ => Dispatcher.UIThread.Post(() => { if (!ReferenceEquals(mp, _mp)) return; _playing = _paused = false; Ended?.Invoke(); }));
                     mp.EncounteredError += (_, _) => ThreadPool.QueueUserWorkItem(_ => Dispatcher.UIThread.Post(() => { if (!ReferenceEquals(mp, _mp)) return; _playing = _paused = false; Failed?.Invoke(); }));
                     _mp = mp;
+                    LibVlcAudio.RouteBeforePlay(mp);
                     if (!mp.Play()) { Stop(); return false; }
                     _playing = true; _paused = false;
                     RecentSounds.Shared.Note("radio", path, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now);

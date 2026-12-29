@@ -241,6 +241,87 @@ public sealed class AudioChunkPipelineTests : IDisposable
         WaitUntil(() => chunks.IsChunkReady(6), "chunk 6 never finished");
     }
 
+    /// <summary>Two seconds of beats, soft and hard, over a hum, then near silence.</summary>
+    private static float[] Beats()
+    {
+        var samples = new float[44100 * 4];
+        for (int i = 0; i < 44100 * 3; i++)
+        {
+            var beat = i % 22050 < 6000 ? ((i / 22050) % 2 == 0 ? 0.9 : 0.35) : 0.05;
+            samples[i] = (float)(beat * (0.6 * Math.Sin(i * 0.012) + 0.3 * Math.Sin(i * 0.45)));
+        }
+        return samples;
+    }
+
+    // ccp-bugs #2052: the sliders were read only while a five-minute chunk was analysed.
+    [Theory]
+    [InlineData(nameof(AudioSyncSettings.Sensitivity))]
+    [InlineData(nameof(AudioSyncSettings.BassWeight))]
+    [InlineData(nameof(AudioSyncSettings.RmsWeight))]
+    [InlineData(nameof(AudioSyncSettings.OnsetWeight))]
+    [InlineData(nameof(AudioSyncSettings.Smoothing))]
+    [InlineData(nameof(AudioSyncSettings.MinIntensity))]
+    [InlineData(nameof(AudioSyncSettings.MaxIntensity))]
+    public async Task ASliderMovedDuringAVideoReshapesTheLoadedChunkWithoutDecodingAgain(string slider)
+    {
+        var decodes = 0;
+        var settings = Settings();
+        if (slider == nameof(AudioSyncSettings.MaxIntensity)) settings.Sensitivity = 3.0;   // loud enough to meet the maximum
+        using var chunks = new ChunkManager(settings, (_, _, _, _) => { decodes++; return Beats(); });
+        chunks.Initialize(_baseUrl + "/v.mp4", TimeSpan.FromSeconds(60));
+        await chunks.StartFirstChunkAsync(TestContext.Current.CancellationToken);
+        var before = Read(chunks.Track);
+
+        var property = typeof(AudioSyncSettings).GetProperty(slider)!;
+        property.SetValue(settings, slider switch
+        {
+            nameof(AudioSyncSettings.Sensitivity) => 3.0,
+            nameof(AudioSyncSettings.Smoothing) => 0.9,
+            nameof(AudioSyncSettings.MinIntensity) => 0.5,
+            nameof(AudioSyncSettings.MaxIntensity) => 0.5,
+            _ => (double)property.GetValue(settings)! > 0.5 ? 0.0 : 1.0,
+        });
+
+        // The same levels as a chunk analysed with the new settings from the start.
+        var expected = new AudioAnalyzer().Analyze(Beats(), settings);
+        WaitUntil(() => chunks.Track.GetIntensityAt(TimeSpan.Zero) == expected[0] && Same(chunks.Track, expected), slider + " never reached the track");
+        Assert.NotEqual(before, Read(chunks.Track));
+        Assert.Equal(1, decodes);
+
+        static float[] Read(HapticTrack track)
+        {
+            var levels = new float[300];
+            for (int i = 0; i < levels.Length; i++) levels[i] = track.GetIntensityAt(TimeSpan.FromSeconds(i / 100.0));
+            return levels;
+        }
+        static bool Same(HapticTrack track, float[] expected)
+        {
+            for (int i = 0; i < expected.Length - 1; i++)
+                if (Math.Abs(track.GetIntensityAt(TimeSpan.FromSeconds((i + 1e-4) / track.SamplesPerSecond)) - expected[i]) > 0.01) return false;
+            return true;
+        }
+    }
+
+    [Fact]
+    public async Task BandSplitSwitchedOnDuringAVideoGetsItsTracks_AndADisposedManagerIgnoresTheSliders()
+    {
+        var settings = Settings();
+        settings.BandSplit = false;
+        var chunks = new ChunkManager(settings, (_, _, _, _) => Beats());
+        chunks.Initialize(_baseUrl + "/v.mp4", TimeSpan.FromSeconds(60));
+        await chunks.StartFirstChunkAsync(TestContext.Current.CancellationToken);
+        Assert.False(chunks.LowBandTrack.IsChunkLoaded(0));
+
+        settings.BandSplit = true;
+        WaitUntil(() => chunks.LowBandTrack.IsChunkLoaded(0) && chunks.HighBandTrack.IsChunkLoaded(0), "no band tracks");
+
+        chunks.Dispose();
+        var level = chunks.Track.GetIntensityAt(TimeSpan.FromSeconds(0.2));
+        settings.Smoothing = 0.95;
+        await Task.Delay(ChunkManager.ReshapeDelayMs * 3, TestContext.Current.CancellationToken);
+        Assert.Equal(level, chunks.Track.GetIntensityAt(TimeSpan.FromSeconds(0.2)));
+    }
+
     [Fact]
     public async Task EmptyDecode_LeavesTheChunkNotReady_AndRaisesNoChunkReady()
     {

@@ -229,6 +229,7 @@ internal sealed partial class MandatoryVideoOverlay
                 f.Media = sinkMedia = new Media(vlc, play, VideoSelectionRules.IsRemoteMediaPath(play) ? FromType.FromLocation : FromType.FromPath);
                 foreach (var option in RemoteVideoOptions.For(play)) f.Media.AddOption(option);
                 if (MandatoryVideoScheduler.SoftwareDecodeOption(s.VideoForceHardwareDecoding) is { } sw) f.Media.AddOption(sw);
+                LibVlcAudio.RouteBeforePlay(player);
                 player.Play(f.Media);
             }
             f.Watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };

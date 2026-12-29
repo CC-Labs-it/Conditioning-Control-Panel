@@ -492,6 +492,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             player.Paused += (_, _) => { if (Volatile.Read(ref wantPaused) == 0) ApplyPause(); };
             // Armed before Play: a clip that never starts is released after the floor.
             safety.Change(TimeSpan.FromMilliseconds(SafetyFloorMs), Timeout.InfiniteTimeSpan);
+            if (volume != 0f) RouteBeforePlay(player);
             if (!player.Play() && Finish()) NoteOutputFailure(tag);
             // Off the caller's thread: libvlc's Stop must never run inside one of its own events.
             Action stop = () => ThreadPool.QueueUserWorkItem(_ => { lock (player) if (done == 0) player.Stop(); });
@@ -798,6 +799,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 });
                 player.EndReached += (_, _) => Dispose();
                 player.EncounteredError += (_, _) => { Failed = true; Dispose(); };
+                RouteBeforePlay(player);
                 if (player.Play()) return true;
                 Failed = true;
                 Dispose();
@@ -1450,6 +1452,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (id != null) player.SetOutputDevice(id);
             }
             catch (Exception ex) { Log.Debug("ApplyPreferredDevice: {Error}", ex.Message); }
+        }
+
+        /// <summary>Windows: move a player to the chosen output before its first sample. Picked once the sound was
+        /// already playing, DirectSound restarted and a short voice line lost its start (ccp-bugs #2038, as #1964 for
+        /// videos). Free when no device is chosen; elsewhere the call on Playing still does it.</summary>
+        internal static void RouteBeforePlay(MediaPlayer player)
+        {
+            if (OperatingSystem.IsWindows() && !string.IsNullOrEmpty(CoreSettings.Current.AudioOutputDeviceId)) RouteVoice(player);
         }
 
         /// <summary>pactl is on PATH (pulseaudio-utils / libpulse). Checked once.</summary>

@@ -270,6 +270,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 float amount;
                 var toLower = new List<(DuckSession S, float Original)>();
+                var excluded = new List<DuckSession>();
                 var hasNewOriginals = false;
                 lock (_lock)
                 {
@@ -282,7 +283,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     {
                         if (s.Pid == _ownPid || s.Pid == 0) continue;
                         var name = _nameOf(s.Pid);
-                        if (webView && name.Contains("webview2", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (webView && name.Contains("webview2", StringComparison.OrdinalIgnoreCase)) { excluded.Add(s); continue; }
                         float original;
                         bool existing;
                         lock (_lock)
@@ -333,6 +334,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     }
                     catch { /* the session may have ended */ }
                 }
+                ReturnExcluded(excluded, epoch);
                 if (toLower.Count == 0) return 0;
                 if (hasNewOriginals) Journal();   // before any new volume drops: a crash in between must still find the originals
                 var n = 0;
@@ -352,6 +354,28 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 return n;
             });
             if (ducked > 0) Log.Information(rescan ? "[Ducking] Rescan ducked {Count} new session(s)" : "Ducked {Count} audio sessions", ducked);
+        }
+
+        /// <summary>The browser was lowered before the setting, or a browser video, took it out of ducking: hand it
+        /// back now, not when the duck ends (ccp-bugs #2048).</summary>
+        private void ReturnExcluded(List<DuckSession> sessions, long epoch)
+        {
+            var returned = new HashSet<int>();
+            foreach (var s in sessions)
+            {
+                float original;
+                lock (_lock)
+                {
+                    if (!_leases.IsDucked || epoch != _epoch) return;
+                    if (!_originals.TryGetValue(s.Pid, out original)) continue;
+                }
+                try { s.SetVolume(original); returned.Add(s.Pid); }
+                catch { /* the session may have ended */ }
+            }
+            if (returned.Count == 0) return;
+            lock (_lock)
+                foreach (var pid in returned) { _originals.Remove(pid); if (!_pending.ContainsKey(pid)) _names.Remove(pid); }
+            Journal();
         }
 
         private void ReapplyDuckVolumes(long epoch)

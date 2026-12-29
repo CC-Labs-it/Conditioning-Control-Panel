@@ -88,20 +88,61 @@ public sealed class QuizDroneTests
         return Task.CompletedTask;
     });
 
+    private static void WriteSilence(string path)
+    {
+        using var w = new BinaryWriter(File.Create(path));
+        const int data = 8000 * 20 * 2;
+        w.Write("RIFF"u8); w.Write(36 + data); w.Write("WAVE"u8);
+        w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
+        w.Write(8000); w.Write(16000); w.Write((short)2); w.Write((short)16);
+        w.Write("data"u8); w.Write(data); w.Write(new byte[data]);
+    }
+
+    // ccp-bugs #2038: with headphones picked as the output, the device was chosen once the line was already
+    // playing; DirectSound closed and reopened and the start was lost.
+    [Theory]
+    [InlineData(true, "headphones", true)]
+    [InlineData(false, "headphones", true)]
+    [InlineData(true, "", false)]        // no device picked: nothing to do before the start
+    [InlineData(false, "", false)]
+    public void OnWindowsAChosenOutputIsTakenBeforeTheVoiceStarts(bool oneShot, string device, bool before)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var audio = new LibVlcAudio("--aout=dummy");
+        var root = Directory.CreateTempSubdirectory("voice-route-").FullName;
+        var path = Path.Combine(root, "line.wav");
+        WriteSilence(path);
+        var (old, saved) = (LibVlcAudio.RouteVoice, CoreSettings.Current.AudioOutputDeviceId);
+        var states = new System.Collections.Concurrent.ConcurrentQueue<LibVLCSharp.Shared.VLCState>();
+        LibVlcAudio.RouteVoice = player => states.Enqueue(player.State);
+        Action? stop = null;
+        try
+        {
+            CoreSettings.Current.AudioOutputDeviceId = device;
+            if (oneShot) stop = audio.PlayOneShot(path, 0.2f, "voice", null, null);
+            else { var voice = audio.PlayVoice(path, 0.2, false, () => { }); stop = () => voice?.Dispose(); }
+            Assert.Equal(before, states.TryPeek(out var first) && first == LibVLCSharp.Shared.VLCState.NothingSpecial);
+        }
+        finally
+        {
+            stop?.Invoke();
+            LibVlcAudio.RouteVoice = old;
+            CoreSettings.Current.AudioOutputDeviceId = saved;
+            Assert.True(System.Threading.SpinWait.SpinUntil(() =>
+            {
+                try { Directory.Delete(root, true); return true; }
+                catch (IOException) { return false; }
+            }, 5000));
+        }
+    }
+
     [Fact]
     public void SharedVoiceRoutesWhenPlaybackStartsAndWhenGainChanges()
     {
         var audio = new LibVlcAudio("--aout=dummy");
         var root = Directory.CreateTempSubdirectory("quiz-route-").FullName;
         var path = Path.Combine(root, "cue.wav");
-        using (var w = new BinaryWriter(File.Create(path)))
-        {
-            const int data = 8000 * 20 * 2;
-            w.Write("RIFF"u8); w.Write(36 + data); w.Write("WAVE"u8);
-            w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
-            w.Write(8000); w.Write(16000); w.Write((short)2); w.Write((short)16);
-            w.Write("data"u8); w.Write(data); w.Write(new byte[data]);
-        }
+        WriteSilence(path);
         var old = LibVlcAudio.RouteVoice;
         var routed = 0;
         LibVlcAudio.RouteVoice = player =>

@@ -276,6 +276,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     Copies++;
                     _live.Add(c);
                     _newest = c;
+                    LibVlcAudio.RouteBeforePlay(c.Player);
                     if (c.Player.Play()) return;
                 }
                 Retire(c, failed: true);

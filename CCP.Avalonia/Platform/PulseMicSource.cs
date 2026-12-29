@@ -59,12 +59,27 @@ namespace ConditioningControlPanel.Avalonia.Platform
             CoreSpeech.EnumerateInputDevicesProvider = mic.ListDevices;
         }
 
-        public bool HasDevice => _sourceOverride != null || ListDevices().Count > 1;
+        public bool HasDevice
+        {
+            get
+            {
+                if (_sourceOverride != null || ListDevices().Count > 1) return true;
+                // pactl gave no answer: that is not "no microphone". The recorder settles it when it starts.
+                lock (CacheGate) if (!_unanswered) return false;
+                return RecorderInstalled();
+            }
+        }
+
+        // Test seams.
+        internal static Func<string> ListShortSources = () => LibVlcAudio.Pactl("list short sources");
+        internal static Func<bool> RecorderInstalled = () => OnPath("parec") || OnPath("pw-record");
+        internal static void ForgetDevices() { lock (CacheGate) { _cached = null; _unanswered = false; } }
 
         // Reuse recent pactl output for a few seconds without holding CacheGate across the subprocess call.
         private static readonly object CacheGate = new();
         private static IReadOnlyList<SpeechInputDevice>? _cached;
         private static DateTime _cachedAt;
+        private static bool _unanswered;   // the last pactl call failed or timed out
 
         /// <summary>"System default" (-1), then every Pulse source that is not a sink monitor, by
         /// its source name. The picker saves index + name; <see cref="Start"/> matches by name first.</summary>
@@ -74,12 +89,17 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 if (_cached != null && DateTime.UtcNow - _cachedAt < TimeSpan.FromSeconds(5)) return _cached;
             }
-            IReadOnlyList<SpeechInputDevice> result;
-            try { result = ParseSources(LibVlcAudio.Pactl("list short sources")); }
-            catch { result = Array.Empty<SpeechInputDevice>(); }
+            IReadOnlyList<SpeechInputDevice>? result = null;
+            string? failure = null;
+            try { result = ParseSources(ListShortSources()); }
+            catch (Exception ex) { failure = ex.Message; }
             lock (CacheGate)
             {
-                _cached = result;
+                // ccp-bugs #2051: a slow or failed answer read as "no microphone", with nothing in the log.
+                // The last list that did arrive stands; without one the system default is still offered.
+                if (failure != null && !_unanswered) Log.Warning("PulseMicSource: could not list microphones: {Error}", failure);
+                _unanswered = failure != null;
+                _cached = result ?? _cached ?? ParseSources("");
                 _cachedAt = DateTime.UtcNow;
                 return _cached;
             }

@@ -197,6 +197,30 @@ public sealed class BrowserEmbeddedFullscreenTests
         AssertBackInCard(shell, page, host, window);
     });
 
+    // ccp-bugs #2037: videos on one monitor, "Show content on" all: the browser video still covered both screens.
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 1920)]
+    [InlineData(5, 0)]    // an unplugged monitor follows "Show content on" again
+    public Task APickedVideoMonitorKeepsTheBrowserVideoOnThatScreen(int videoMonitor, int expectedX) => WithShell(true, (shell, page, host, _) =>
+    {
+        var s = CoreSettings.Current;
+        var old = s.VideoTargetMonitor;
+        try
+        {
+            s.GlobalTargetMonitor = ConditioningControlPanel.Services.UI.MonitorTarget.All;
+            s.VideoTargetMonitor = videoMonitor;
+            host.OnNativeFullscreenEntered();
+            DrainFs();
+            Assert.Equal(expectedX, shell.BrowserTakeoverWindow!.Position.X / 1920 * 1920);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(videoMonitor == 5 ? 1 : 0, shell.BrowserFullscreenCopies.Count);
+            host.OnNativeFullscreenExited();
+            DrainFs();
+        }
+        finally { s.VideoTargetMonitor = old; }
+    });
+
     [Fact]
     public Task ACopyIsSkippedWhenItsThumbnailIsRefusedAndAnExitBeforeTheQueueStandsItDown() => WithShell(true, (shell, page, host, _) =>
     {

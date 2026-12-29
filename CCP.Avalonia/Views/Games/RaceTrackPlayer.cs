@@ -106,6 +106,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 _endedFired = false;
                 _pausePending = false;
                 _started = true;
+                LibVlcAudio.RouteBeforePlay(p);
                 if (!p.Play()) Log.Warning("RaceTrackPlayer.Play: the player refused to start");
             }
             catch (Exception ex) { Log.Warning("RaceTrackPlayer.Play: {E}", ex.Message); }

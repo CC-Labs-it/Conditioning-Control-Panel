@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 
 namespace ConditioningControlPanel.Models
 {
@@ -25,7 +25,8 @@ namespace ConditioningControlPanel.Models
         /// Each chunk contains intensity values for its time range
         /// Chunks can be null if not yet loaded (sparse loading)
         /// </summary>
-        private readonly Dictionary<int, float[]> _chunks = new();
+        // Playback reads this while a worker adds a chunk or reshapes one.
+        private readonly ConcurrentDictionary<int, float[]> _chunks = new();
 
         /// <summary>
         /// Duration of each chunk in seconds

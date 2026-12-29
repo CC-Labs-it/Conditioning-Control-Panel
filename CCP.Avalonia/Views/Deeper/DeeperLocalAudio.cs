@@ -57,6 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 currentMedia = media;
                 mp.Media = media;
                 LibVlcAudio.PreparePreferredDevice(mp);
+                LibVlcAudio.RouteBeforePlay(mp);
             }), media.Duration, () =>
             {
                 try { mp.Stop(); sink?.Free(); mp.Dispose(); previewMedia?.Dispose(); media.Dispose(); }

@@ -298,12 +298,15 @@ public partial class MainShellWindow
         }
     }
 
-    // WPF App.GetGlobalScreens (:2833): the screens the "Show content on" pick covers.
+    // The screens a browser fullscreen may use: the video monitor when one is picked, as for mandatory videos, else
+    // "Show content on" (WPF App.GetGlobalScreens :2833). With videos on one monitor and content on all, a browser
+    // video still spread over every screen (ccp-bugs #2037).
     private (IReadOnlyList<Screen> All, Screen[] Content) GlobalContentScreens()
     {
         var screens = ScreenList.Enumerate(this);
         var s = CoreSettings.Current;
-        var content = Overlays.PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor,
+        var target = Overlays.MandatoryVideoOverlay.VideoTarget(s.VideoTargetMonitor, s.GlobalTargetMonitor, screens.Count);
+        var content = Overlays.PinkFilterOverlay.ResolveScreenIndices(target, s.GlobalTargetMonitor,
             s.DualMonitorEnabled, screens.Count, screens.ToList().FindIndex(x => x.IsPrimary)).Select(i => screens[i]).ToArray();
         return (screens, content);
     }

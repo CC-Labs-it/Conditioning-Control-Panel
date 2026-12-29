@@ -21,6 +21,42 @@ public sealed class PulseMicSourceTests
         Assert.Equal(new[] { -1, 0, 1 }, devices.Select(d => d.Index));
     }
 
+    /// <summary>ccp-bugs #2051: a pactl that fails or times out read as "no microphone". No answer is not an answer.</summary>
+    [Fact]
+    public void A_failed_device_query_is_not_a_missing_microphone()
+    {
+        var (list, recorder) = (PulseMicSource.ListShortSources, PulseMicSource.RecorderInstalled);
+        const string mic = "56\talsa_input.usb\tPipeWire\ts32le 2ch 48000Hz\tSUSPENDED\n";
+        var source = new PulseMicSource();
+        try
+        {
+            var installed = true;
+            PulseMicSource.RecorderInstalled = () => installed;
+
+            PulseMicSource.ForgetDevices();
+            PulseMicSource.ListShortSources = () => throw new System.TimeoutException("pactl timed out");
+            Assert.True(source.HasDevice);
+            Assert.Equal("System default", Assert.Single(source.ListDevices()).Name);
+            installed = false;                      // nothing to record with: that one is certain
+            Assert.False(source.HasDevice);
+
+            PulseMicSource.ForgetDevices();         // a real answer with no microphone in it still means none
+            installed = true;
+            PulseMicSource.ListShortSources = () => "55\tx.monitor\tPipeWire\ts32le\tIDLE\n";
+            Assert.False(source.HasDevice);
+
+            PulseMicSource.ForgetDevices();
+            PulseMicSource.ListShortSources = () => mic;
+            Assert.True(source.HasDevice);
+            Assert.Equal(2, source.ListDevices().Count);
+        }
+        finally
+        {
+            (PulseMicSource.ListShortSources, PulseMicSource.RecorderInstalled) = (list, recorder);
+            PulseMicSource.ForgetDevices();
+        }
+    }
+
     /// <summary>Distro-check F6: no pactl -> fail open without spawning it; with pactl the list decides.</summary>
     [Fact]
     public void Microphone_probe_without_pactl_fails_open_without_spawning()

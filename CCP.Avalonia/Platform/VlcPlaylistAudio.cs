@@ -122,6 +122,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 mp.EncounteredError += (_, _) => ThreadPool.QueueUserWorkItem(_ => Dispatcher.UIThread.Post(() => OnVlcError(mp)));
                 _mp = mp;
                 _media = media;
+                LibVlcAudio.RouteBeforePlay(mp);
                 if (!mp.Play()) { Stop(); return false; }
                 _path = path;
                 _state = State.Playing;

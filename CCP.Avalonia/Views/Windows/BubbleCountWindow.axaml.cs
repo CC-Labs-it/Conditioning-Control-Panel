@@ -661,6 +661,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             player.Playing += (_, _) => onPlaying();
             // WPF 7.2.2 a0b6d5779 (#1549): the primary video names itself in the recent-sounds ring;
             // running = engine or session (WPF EngineOffAudioLog.cs:29), a paused session is not engine-off.
+            LibVlcAudio.RouteBeforePlay(player);
             if (!player.Play(media)) return false;
             Services.Audio.RecentSounds.Shared.Note("bubblecount-video", _videoPath, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now);
             return true;

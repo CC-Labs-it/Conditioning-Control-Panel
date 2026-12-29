@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Models;
@@ -35,6 +37,8 @@ namespace ConditioningControlPanel.Services.Audio
         public float[]? LowBandData { get; set; }
         /// <summary>Phase F band-split: high-frequency envelope for this chunk.</summary>
         public float[]? HighBandData { get; set; }
+        /// <summary>What the sound itself says, before any slider (see <see cref="AudioAnalyzer.Features"/>).</summary>
+        internal AudioAnalyzer.Features? Features { get; set; }
         public string? ErrorMessage { get; set; }
     }
 
@@ -65,6 +69,20 @@ namespace ConditioningControlPanel.Services.Audio
         private int _backgroundChunk = -1;   // the chunk _backgroundTask works on (the one _cts cancels)
         private bool _disposed;
         private int _currentlyProcessingChunk = -1;
+
+        // ccp-bugs #2052: the sliders shaped a chunk only while it was being analysed, so moving one during
+        // a video changed nothing until the next five-minute chunk. Every loaded chunk is reshaped now.
+        internal const int ReshapeDelayMs = 80;
+        private static readonly HashSet<string> ShapingSettings = new(StringComparer.Ordinal)
+        {
+            nameof(AudioSyncSettings.Sensitivity), nameof(AudioSyncSettings.BassWeight), nameof(AudioSyncSettings.RmsWeight),
+            nameof(AudioSyncSettings.OnsetWeight), nameof(AudioSyncSettings.Smoothing), nameof(AudioSyncSettings.MinIntensity),
+            nameof(AudioSyncSettings.MaxIntensity), nameof(AudioSyncSettings.BandSplit),
+        };
+        private readonly Timer _reshapeTimer;
+        private readonly object _reshapeGate = new();   // one reshape at a time, so the newest settings land last
+        private int _reshapeQueued;
+        private int _shapeVersion;
 
         /// <summary>
         /// Event fired when a chunk finishes processing
@@ -145,6 +163,60 @@ namespace ConditioningControlPanel.Services.Audio
             _highTrack = new HapticTrack(_analyzer.OutputSampleRate, settings.ChunkDurationSeconds);
 
             _downloader.ProgressChanged += OnDownloadProgress;
+            _reshapeTimer = new Timer(_ => Reshape());
+            _settings.PropertyChanged += OnSettingChanged;
+        }
+
+        private void OnSettingChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (!string.IsNullOrEmpty(e.PropertyName) && !ShapingSettings.Contains(e.PropertyName)) return;
+            Interlocked.Increment(ref _shapeVersion);
+            QueueReshape();
+        }
+
+        /// <summary>A dragged slider reports every step: at most one reshape per <see cref="ReshapeDelayMs"/>.</summary>
+        private void QueueReshape()
+        {
+            if (Interlocked.Exchange(ref _reshapeQueued, 1) != 0) return;
+            try { _reshapeTimer.Change(ReshapeDelayMs, Timeout.Infinite); }
+            catch (ObjectDisposedException) { }
+        }
+
+        private void Reshape()
+        {
+            Interlocked.Exchange(ref _reshapeQueued, 0);   // first: a change from here on queues the next one
+            try
+            {
+                lock (_reshapeGate)
+                {
+                    List<AudioChunk> loaded;
+                    lock (_lock) loaded = _chunks.Where(c => c.State == ChunkState.Ready && c.Features != null).ToList();
+                    foreach (var chunk in loaded)
+                    {
+                        var bands = _settings.BandSplit;
+                        var intensities = AudioAnalyzer.Shape(chunk.Features!, _settings, bands, out var low, out var high);
+                        lock (_lock)
+                        {
+                            // Another video, or none, since the list was taken.
+                            if (_disposed || chunk.Index >= _chunks.Count || !ReferenceEquals(_chunks[chunk.Index], chunk)) return;
+                            StoreLocked(chunk, intensities, bands, low, high);
+                        }
+                    }
+                    if (loaded.Count > 0) Log.Debug("ChunkManager: Reshaped {Count} chunk(s) to the new settings", loaded.Count);
+                }
+            }
+            catch (Exception ex) { Log.Warning(ex, "ChunkManager: Reshape failed"); }
+        }
+
+        private void StoreLocked(AudioChunk chunk, float[] intensities, bool bands, float[] low, float[] high)
+        {
+            chunk.IntensityData = intensities;
+            _track.SetChunk(chunk.Index, intensities);
+            if (!bands || low.Length == 0 || high.Length == 0) return;
+            chunk.LowBandData = low;
+            chunk.HighBandData = high;
+            _lowTrack.SetChunk(chunk.Index, low);
+            _highTrack.SetChunk(chunk.Index, high);
         }
 
         /// <summary>
@@ -395,28 +467,24 @@ namespace ConditioningControlPanel.Services.Audio
                 // Reset analyzer for each chunk to get proper normalization
                 _analyzer.Reset();
 
-                // Analyze audio. Band tracks come out of the SAME FFT pass when band split is on
-                // (Phase F) — asking for them costs one extra magnitude sum per frame.
+                // Analyze audio. Band tracks come out of the SAME FFT pass (Phase F).
+                var features = _analyzer.ExtractFeatures(samples);
+                var shapedAt = Volatile.Read(ref _shapeVersion);
                 bool wantBands = _settings.BandSplit;
-                var intensities = _analyzer.Analyze(samples, _settings, wantBands, out var lowBand, out var highBand);
+                var intensities = AudioAnalyzer.Shape(features, _settings, wantBands, out var lowBand, out var highBand);
 
                 // Store results
                 lock (_lock)
                 {
-                    chunk.IntensityData = intensities;
+                    chunk.Features = features;
                     chunk.State = ChunkState.Ready;
 
                     // Add chunk to track at the correct position
-                    _track.SetChunk(chunkIndex, intensities);
-                    if (wantBands && lowBand.Length > 0 && highBand.Length > 0)
-                    {
-                        chunk.LowBandData = lowBand;
-                        chunk.HighBandData = highBand;
-                        _lowTrack.SetChunk(chunkIndex, lowBand);
-                        _highTrack.SetChunk(chunkIndex, highBand);
-                    }
+                    StoreLocked(chunk, intensities, wantBands, lowBand, highBand);
                     _currentlyProcessingChunk = -1;
                 }
+                // A slider moved while this chunk was being shaped, before a reshape could see it.
+                if (Volatile.Read(ref _shapeVersion) != shapedAt) QueueReshape();
 
                 Progress?.Invoke(this, new ChunkProgressEventArgs(chunkIndex, "Ready", 100));
                 ChunkReady?.Invoke(this, chunk);
@@ -477,7 +545,9 @@ namespace ConditioningControlPanel.Services.Audio
         public void Dispose()
         {
             if (_disposed) return;
-            _disposed = true;
+            lock (_lock) _disposed = true;
+            _settings.PropertyChanged -= OnSettingChanged;
+            _reshapeTimer.Dispose();
             Stop();
 
             // Clean up cached video file

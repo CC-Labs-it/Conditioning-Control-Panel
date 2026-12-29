@@ -89,6 +89,38 @@ public sealed class ToyTimingTests
         }
     }
 
+    // ccp-bugs #2052: a silent moment was lifted to the minimum, so the toy never rested.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SilenceAndNoLivePowerRestTheToyWhateverTheMinimum(bool ownTiming)
+    {
+        var (settings, haptics, _) = await ConnectAsync();
+        using (haptics)
+        {
+            settings.AudioSync.MinIntensity = 0.3;
+            if (ownTiming) haptics.DeviceManager.SetLeadMs(Edge, 1000);
+            using var sync = new BrowserAudioSyncService(haptics, settings.AudioSync, (_, _, _, _) => Array.Empty<float>());
+            var (track, loud) = (QuietThenLoud(), Loud());
+
+            sync.SendAt(track, track, track, TimeSpan.FromSeconds(1));
+            Assert.Equal(0, haptics.Mixer.GetLayerFor(HapticLayer.AudioSync, Domi));
+            Assert.Equal(0, haptics.Mixer.GetLayerFor(HapticLayer.AudioSync, Edge));
+
+            sync.SendAt(loud, loud, loud, TimeSpan.FromSeconds(6));
+            Assert.True(haptics.Mixer.GetLayerFor(HapticLayer.AudioSync, Domi) >= 0.3);
+
+            settings.AudioSync.LiveIntensity = 0;
+            sync.SendAt(loud, loud, loud, TimeSpan.FromSeconds(6));
+            Assert.Equal(0, haptics.Mixer.GetLayerFor(HapticLayer.AudioSync, Domi));
+            Assert.Equal(0, haptics.Mixer.GetLayerFor(HapticLayer.AudioSync, Edge));
+
+            // A faint level is still a level: the minimum applies to it.
+            await haptics.SetSyncIntensityAsync(0.02);
+            Assert.Equal(0.3, haptics.Mixer.GetLayerFor(HapticLayer.AudioSync, Domi), 3);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

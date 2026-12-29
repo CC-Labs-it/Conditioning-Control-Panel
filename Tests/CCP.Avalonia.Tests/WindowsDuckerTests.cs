@@ -104,6 +104,31 @@ public sealed class WindowsDuckerTests : IDisposable
         Assert.False(File.Exists(JournalFile));   // nothing owed = no file
     }
 
+    // ccp-bugs #2048: "don't duck browser" switched on during a duck did nothing until the duck ended.
+    [Fact]
+    public void ABrowserExcludedDuringADuckGetsItsVolumeBackAtTheNextRescan()
+    {
+        var exclude = false;
+        var d = new WindowsDucker(body => body(Live()), pid => _name.TryGetValue(pid, out var n) ? n : "", _dir, () => exclude, Own);
+        _vol[30] = 0.9f;
+        d.Duck(80);
+        d.Drain();
+        Assert.Equal(0.18f, _vol[30], 3);
+
+        exclude = true;
+        d.Rescan();
+        d.Drain();
+        Assert.Equal(0.9f, _vol[30], 3);
+        Assert.Equal(0.16f, _vol[10], 3);                 // the others stay down
+        Assert.DoesNotContain(30, ReadJournal().Keys);    // and nothing is owed for it
+
+        _vol[30] = 0.5f;                                  // the user's own change since is left alone
+        d.Unduck(-1);
+        d.Drain();
+        Assert.Equal(0.5f, _vol[30], 3);
+        Assert.Equal(0.8f, _vol[10], 3);
+    }
+
     [Fact]
     public void TheDuckIsJournalledBeforeAnyVolumeDrops()
     {

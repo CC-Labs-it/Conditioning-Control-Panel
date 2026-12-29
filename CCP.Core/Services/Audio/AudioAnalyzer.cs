@@ -98,22 +98,45 @@ namespace ConditioningControlPanel.Services.Audio
         /// <param name="wantBands">False = identical behaviour and cost to the single-track path.</param>
         public float[] Analyze(float[] samples, AudioSyncSettings settings, bool wantBands,
                                out float[] lowBand, out float[] highBand)
-        {
-            lowBand = Array.Empty<float>();
-            highBand = Array.Empty<float>();
+            => Shape(ExtractFeatures(samples), settings, wantBands, out lowBand, out highBand);
 
+        /// <summary>
+        /// Everything the sound itself decides, frame by frame, before any slider: kept per chunk so a
+        /// slider moved during a video reshapes what is already loaded without decoding it again (ccp-bugs #2052).
+        /// </summary>
+        public sealed class Features
+        {
+            internal static readonly Features Empty = new(0);
+            internal readonly float[] Rms, Bass, Onset, Low, High;
+            internal readonly bool[] Transient, BassOnset;
+            internal int Count => Rms.Length;
+
+            internal Features(int count)
+            {
+                Rms = new float[count];
+                Bass = new float[count];
+                Onset = new float[count];
+                Low = new float[count];
+                High = new float[count];
+                Transient = new bool[count];
+                BassOnset = new bool[count];
+            }
+        }
+
+        /// <summary>The slow half: FFT, normalisation, baselines and onset detection. Reads no setting.</summary>
+        public Features ExtractFeatures(float[] samples)
+        {
             if (samples.Length < FFT_SIZE)
             {
                 Log.Warning("AudioAnalyzer: Not enough samples ({Count}) for FFT analysis", samples.Length);
-                return Array.Empty<float>();
+                return Features.Empty;
             }
 
             var windowCount = (samples.Length - FFT_SIZE) / HOP_SIZE + 1;
-            var intensities = new float[windowCount];
+            var result = new Features(windowCount);
 
             var fftBuffer = new Complex[FFT_SIZE];
             var spectrum = new float[FFT_SIZE / 2];
-            float previousIntensity = 0f;
 
             // Reset max trackers for this chunk (adaptive normalization)
             _maxRms = 0.001f;
@@ -157,17 +180,14 @@ namespace ConditioningControlPanel.Services.Audio
                 }
                 _maxBass = MathF.Max(_maxBass, bassEnergy);
 
-                // Phase F: high-band energy (2-6.5kHz). Same spectrum, one extra sum — only
-                // accumulated when the caller actually wants the band tracks.
+                // Phase F: high-band energy (2-6.5kHz). Same spectrum, one extra sum — always
+                // taken, so band split can be switched on during a video.
                 float highEnergy = 0f;
-                if (wantBands)
+                for (int j = HIGH_LOW_BIN; j <= HIGH_HIGH_BIN && j < spectrum.Length; j++)
                 {
-                    for (int j = HIGH_LOW_BIN; j <= HIGH_HIGH_BIN && j < spectrum.Length; j++)
-                    {
-                        highEnergy += spectrum[j];
-                    }
-                    _maxHigh = MathF.Max(_maxHigh, highEnergy);
+                    highEnergy += spectrum[j];
                 }
+                _maxHigh = MathF.Max(_maxHigh, highEnergy);
 
                 // Calculate onset (spectral flux) - per band
                 float onset = 0f;
@@ -207,10 +227,6 @@ namespace ConditioningControlPanel.Services.Audio
             // Second pass: normalize with adaptive baseline, detect transients
             // The key insight: subtract a slow-moving baseline to filter sustained audio (binaurals)
             // Only energy ABOVE the baseline triggers haptics
-            var rawIntensities = new float[windowCount];
-            var transientFrames = new bool[windowCount];  // Mark frames with high-band transients
-            var bassOnsetFrames = new bool[windowCount];  // Mark frames with bass onsets
-
             _highFluxHistory.Clear();
             _bassFluxHistory.Clear();
             _transientCooldown = 0;
@@ -222,7 +238,7 @@ namespace ConditioningControlPanel.Services.Audio
 
             for (int i = 0; i < windowCount; i++)
             {
-                var (rms, bass, onset, highFlux, bassFlux, _) = features[i];
+                var (rms, bass, onset, highFlux, bassFlux, high) = features[i];
 
                 // Normalize features to 0-1 range
                 var normRms = rms / _maxRms;
@@ -251,12 +267,13 @@ namespace ConditioningControlPanel.Services.Audio
                 else
                     bassBaseline += (bass - bassBaseline) * BASELINE_FALL_RATE;
 
-                // Combine features with weights, using delta-above-baseline for RMS and bass
-                // Onset (spectral flux) is already change-based so use it directly
-                rawIntensities[i] =
-                    rmsAboveBaseline * (float)settings.RmsWeight +
-                    bassAboveBaseline * (float)settings.BassWeight +
-                    normOnset * (float)settings.OnsetWeight;
+                // Shape weighs these: delta-above-baseline for RMS and bass; onset (spectral flux)
+                // is already change-based so it is used directly
+                result.Rms[i] = rmsAboveBaseline;
+                result.Bass[i] = bassAboveBaseline;
+                result.Onset[i] = normOnset;
+                result.Low[i] = normBass;
+                result.High[i] = high / _maxHigh;
 
                 // ===== HIGH-BAND TRANSIENT DETECTION (snaps, claps, hi-hats) =====
                 _highFluxHistory.Enqueue(highFlux);
@@ -276,7 +293,7 @@ namespace ConditioningControlPanel.Services.Audio
 
                     if (avgHighFlux > 0.001f && highFlux > avgHighFlux * TRANSIENT_THRESHOLD_MULT)
                     {
-                        transientFrames[i] = true;
+                        result.Transient[i] = true;
                         _transientCooldown = TRANSIENT_PULSE_FRAMES;
                         Log.Debug("AudioAnalyzer: High transient at frame {Frame}", i);
                     }
@@ -300,7 +317,7 @@ namespace ConditioningControlPanel.Services.Audio
 
                     if (avgBassFlux > 0.001f && bassFlux > avgBassFlux * BASS_ONSET_THRESHOLD_MULT)
                     {
-                        bassOnsetFrames[i] = true;
+                        result.BassOnset[i] = true;
                         _bassCooldown = BASS_PULSE_FRAMES;
                         Log.Debug("AudioAnalyzer: Bass onset at frame {Frame}", i);
                     }
@@ -309,6 +326,35 @@ namespace ConditioningControlPanel.Services.Audio
 
             Log.Debug("AudioAnalyzer: Final baselines - RMS={RmsBase:F4}, Bass={BassBase:F4}",
                 rmsBaseline / _maxRms, bassBaseline / _maxBass);
+            Log.Debug("AudioAnalyzer: Analyzed {Samples} samples into {Frames} frames. MaxRMS={MaxRms:F4}, MaxBass={MaxBass:F4}, MaxOnset={MaxOnset:F4}",
+                samples.Length, windowCount, _maxRms, _maxBass, _maxOnset);
+
+            return result;
+        }
+
+        /// <summary>
+        /// The quick half: weights, sensitivity, smoothing and the min/max range from
+        /// <paramref name="settings"/> over features already extracted. Touches no analyser state, so it
+        /// may run beside an extraction.
+        /// </summary>
+        public static float[] Shape(Features features, AudioSyncSettings settings, bool wantBands,
+                                    out float[] lowBand, out float[] highBand)
+        {
+            lowBand = Array.Empty<float>();
+            highBand = Array.Empty<float>();
+            var windowCount = features.Count;
+            if (windowCount == 0) return Array.Empty<float>();
+
+            // One reading for the whole pass: a slider may move while it runs.
+            float rmsWeight = (float)settings.RmsWeight, bassWeight = (float)settings.BassWeight, onsetWeight = (float)settings.OnsetWeight;
+            float sensitivity = (float)settings.Sensitivity, smoothing = (float)settings.Smoothing;
+            float min = (float)settings.MinIntensity, max = (float)settings.MaxIntensity;
+
+            var intensities = new float[windowCount];
+            float previousIntensity = 0f;
+            var rawIntensities = new float[windowCount];
+            for (int i = 0; i < windowCount; i++)
+                rawIntensities[i] = features.Rms[i] * rmsWeight + features.Bass[i] * bassWeight + features.Onset[i] * onsetWeight;
 
             // Calculate median intensity for quiet threshold
             var sortedIntensities = new float[windowCount];
@@ -328,9 +374,9 @@ namespace ConditioningControlPanel.Services.Audio
                 var intensity = rawIntensities[i];
 
                 // Check if this frame starts onset pulses
-                if (transientFrames[i])
+                if (features.Transient[i])
                     highTransientRemaining = TRANSIENT_PULSE_FRAMES;
-                if (bassOnsetFrames[i])
+                if (features.BassOnset[i])
                     bassOnsetRemaining = BASS_PULSE_FRAMES;
 
                 // Onset pulses override normal intensity (high transient takes priority)
@@ -361,20 +407,19 @@ namespace ConditioningControlPanel.Services.Audio
                 else
                 {
                     // Apply sensitivity curve (< 1 = more sensitive to quiet, > 1 = less sensitive)
-                    if (settings.Sensitivity != 1.0 && intensity > 0)
+                    if (sensitivity != 1.0f && intensity > 0)
                     {
-                        intensity = MathF.Pow(intensity, 1f / (float)settings.Sensitivity);
+                        intensity = MathF.Pow(intensity, 1f / sensitivity);
                     }
 
                     // Clamp to min/max range (only for non-silent parts)
-                    intensity = Math.Clamp(intensity, (float)settings.MinIntensity, (float)settings.MaxIntensity);
+                    intensity = Math.Clamp(intensity, min, max);
                 }
 
                 // Apply smoothing (exponential moving average)
-                if (settings.Smoothing > 0)
+                if (smoothing > 0)
                 {
-                    intensity = previousIntensity * (float)settings.Smoothing +
-                                intensity * (1f - (float)settings.Smoothing);
+                    intensity = previousIntensity * smoothing + intensity * (1f - smoothing);
                 }
                 previousIntensity = intensity;
 
@@ -390,13 +435,11 @@ namespace ConditioningControlPanel.Services.Audio
                 lowBand = new float[windowCount];
                 highBand = new float[windowCount];
                 float prevLow = 0f, prevHigh = 0f;
-                var sensitivity = (float)settings.Sensitivity;
-                var smoothing = (float)settings.Smoothing;
 
                 for (int i = 0; i < windowCount; i++)
                 {
-                    float low = features[i].bass / _maxBass;
-                    float high = features[i].high / _maxHigh;
+                    float low = features.Low[i];
+                    float high = features.High[i];
 
                     if (intensities[i] <= 0f)
                     {
@@ -410,8 +453,8 @@ namespace ConditioningControlPanel.Services.Audio
                             if (low > 0) low = MathF.Pow(low, 1f / sensitivity);
                             if (high > 0) high = MathF.Pow(high, 1f / sensitivity);
                         }
-                        low = Math.Clamp(low, (float)settings.MinIntensity, (float)settings.MaxIntensity);
-                        high = Math.Clamp(high, (float)settings.MinIntensity, (float)settings.MaxIntensity);
+                        low = Math.Clamp(low, min, max);
+                        high = Math.Clamp(high, min, max);
                     }
 
                     if (smoothing > 0)
@@ -426,9 +469,6 @@ namespace ConditioningControlPanel.Services.Audio
                     highBand[i] = high;
                 }
             }
-
-            Log.Debug("AudioAnalyzer: Analyzed {Samples} samples into {Intensities} intensity values. MaxRMS={MaxRms:F4}, MaxBass={MaxBass:F4}, MaxOnset={MaxOnset:F4}",
-                samples.Length, intensities.Length, _maxRms, _maxBass, _maxOnset);
 
             return intensities;
         }
