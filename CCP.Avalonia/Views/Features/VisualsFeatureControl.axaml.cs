@@ -1,8 +1,10 @@
-using Avalonia;
+using System;
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 
 namespace ConditioningControlPanel.Avalonia.Views.Features
 {
@@ -20,6 +22,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
     {
         private bool _isLoading = true;
         private AppSettings? _hooked;
+        private SettingsService? _hookedService;
+        private TopLevel? _hookedTopLevel;
 
         public VisualsFeatureControl()
         {
@@ -68,9 +72,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             };
             ChkAudio.IsCheckedChanged += (_, _) =>
             {
+                var want = ChkAudio.IsChecked ?? false;
+                TxtDurationAudioNote.IsVisible = want;
                 if (_isLoading) return;
                 var s = CoreSettings.Current;
-                var want = ChkAudio.IsChecked ?? false;
                 if (s.FlashAudioEnabled == want) return;   // an echo of the seed must not save
                 s.FlashAudioEnabled = want;
                 CoreSettings.Save();
@@ -82,15 +87,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            if (CoreSettings.Service is { } svc) svc.CurrentReplaced += RebindToCurrentSettings;
+            UnhookLifecycle();
+            _hookedService = CoreSettings.Service;
+            if (_hookedService != null) _hookedService.CurrentReplaced += RebindToCurrentSettings;
+            var top = TopLevel.GetTopLevel(this);
+            if (top != null && top.PlatformImpl != null)
+            {
+                _hookedTopLevel = top;
+                _hookedTopLevel.Closed += OnTopLevelClosed;
+            }
             RebindToCurrentSettings();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
-            if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= RebindToCurrentSettings;
-            Unhook();
+            UnhookLifecycle();
             base.OnDetachedFromVisualTree(e);
+        }
+
+        private void OnTopLevelClosed(object? sender, EventArgs e) => UnhookLifecycle();
+
+        private void UnhookLifecycle()
+        {
+            if (_hookedTopLevel != null) _hookedTopLevel.Closed -= OnTopLevelClosed;
+            _hookedTopLevel = null;
+            if (_hookedService != null) _hookedService.CurrentReplaced -= RebindToCurrentSettings;
+            _hookedService = null;
+            Unhook();
         }
 
         /// <summary>WPF's <c>ISettingsRebindable.RebindToCurrentSettings</c>: detach from whichever
@@ -126,6 +149,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 SliderGifSpeed.Value = s.FlashGifSpeedMultiplier;
                 TxtGifSpeed.Text = FormatGifSpeed(s.FlashGifSpeedMultiplier);
                 ChkAudio.IsChecked = s.FlashAudioEnabled;
+                TxtDurationAudioNote.IsVisible = s.FlashAudioEnabled;
             }
             finally { _isLoading = false; }
         }
@@ -145,7 +169,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 e.PropertyName == nameof(AppSettings.FlashGifSpeedMultiplier) ||
                 e.PropertyName == nameof(AppSettings.FlashAudioEnabled))
             {
-                Dispatcher.UIThread.Post(LoadFromSettings);
+                Dispatcher.UIThread.Post(() => { if (ReferenceEquals(sender, _hooked)) LoadFromSettings(); });
             }
         }
     }

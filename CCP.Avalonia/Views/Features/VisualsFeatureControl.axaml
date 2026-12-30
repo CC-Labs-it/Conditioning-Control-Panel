@@ -70,6 +70,15 @@
                                 <rows:RowValue Inline="True" x:Name="TxtDuration" Text="5s"/>
                             </rows:RowCell>
 
+                            <TextBlock x:Name="TxtDurationAudioNote"
+                                       rows:RowColumns.Wide="True"
+                                       IsVisible="False"
+                                       Text="{loc:Str visuals_duration_audio_note}"
+                                       Foreground="#FFA500"
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       Margin="44,-2,0,4"/>
+
                             <!-- #1194 (WPF VisualsFeatureControl.xaml:103-117): animated flashes only. 1.0x is the
                                  file's own timing; the row simply disappears into the same dial stack. -->
                             <rows:RowCell Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_playback_speed_for_animated_flash_images_gif}">

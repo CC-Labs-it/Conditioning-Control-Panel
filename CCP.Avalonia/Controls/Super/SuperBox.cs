@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -59,6 +60,12 @@ public sealed class SuperBox : Border
         CornerRadius = new CornerRadius(0, 2, 2, 0), IsHitTestVisible = false, Background = new SolidColorBrush(Gold),
     };
     private readonly TextBlock _baseOff = new() { FontSize = 11, FontStyle = FontStyle.Italic, Opacity = 0.6, Foreground = Brushes.White, Margin = new Thickness(0, 3, 0, 0) };
+    private readonly TextBlock _unifiedOff = new() { FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#FFA500")), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0), IsVisible = false };
+    private AppSettings? _hookedSettings;
+    private SettingsService? _hookedService;
+    private TopLevel? _hookedTopLevel;
+    private bool _eventsHooked;
+    private bool _closed;
     private readonly Grid _head = new() { Margin = new Thickness(0, 2, 0, 0), MinHeight = 22 };
     private readonly Button _help = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 0, 0) };
     private SuperEffect? _helpFor;
@@ -161,27 +168,31 @@ public sealed class SuperBox : Border
         _v2Row.Children.Add(toggleText);
         _v2Row.Children.Add(_v2Toggle);
 
-        var root = new StackPanel { Margin = new Thickness(16, 4, 16, 6), Children = { _head, row, _v2Row, _baseOff, _body } };
+        var root = new StackPanel { Margin = new Thickness(16, 4, 16, 6), Children = { _head, row, _v2Row, _baseOff, _unifiedOff, _body } };
         Child = new Grid { Children = { _stripe, root } };
 
         Loaded += (_, _) =>
         {
+            _closed = false;
+            UnhookAll();
             SuperAccess.HookTierEvents();
             SuperAccess.HookBaseEvents();
             SuperAccess.Changed += OnAccessChanged;
             SuperPreview.StateChanged += OnPreviewChanged;
             AmbientFxCanvas.Env.MotionGateChanged += OnMotionGate;
-            Refresh();
+            _eventsHooked = true;
+            var top = TopLevel.GetTopLevel(this);
+            if (top != null && top.PlatformImpl != null)
+            {
+                _hookedTopLevel = top;
+                _hookedTopLevel.Closed += OnTopLevelClosed;
+            }
+            _hookedService = CoreSettings.Service;
+            if (_hookedService != null) _hookedService.CurrentReplaced += RehookSettings;
+            RehookSettings();
             ArmSheen();
         };
-        Unloaded += (_, _) =>
-        {
-            SuperAccess.Changed -= OnAccessChanged;
-            SuperPreview.StateChanged -= OnPreviewChanged;
-            AmbientFxCanvas.Env.MotionGateChanged -= OnMotionGate;
-            StopRing();
-            StopSheen();
-        };
+        Unloaded += (_, _) => UnhookAll();
 
         OnBodyChanged(null);
         Paint(lit: false);
@@ -272,8 +283,66 @@ public sealed class SuperBox : Border
         _body.UpdateChild();
     }
 
-    private void OnAccessChanged(SuperEffect e) { if (e == Kind) Ui(Refresh); }
-    private void OnPreviewChanged() => Ui(Refresh);
+    /// <summary>True while the unified-overlay warning is visible (tests).</summary>
+    internal bool UnifiedWarningVisible => _unifiedOff.IsVisible;
+
+    /// <summary>Text of the unified-overlay warning (tests).</summary>
+    internal string? UnifiedWarningText => _unifiedOff.Text;
+
+    internal static bool RequiresUnifiedHost(SuperEffect effect) => effect is
+        SuperEffect.Creep or
+        SuperEffect.Afterglow or
+        SuperEffect.FlickerDeck or
+        SuperEffect.InnerBloom or
+        SuperEffect.Vortex or
+        SuperEffect.Undertow;
+
+    private void OnTopLevelClosed(object? sender, EventArgs e)
+    {
+        _closed = true;
+        UnhookAll();
+    }
+
+    private void UnhookAll()
+    {
+        if (_hookedTopLevel != null) _hookedTopLevel.Closed -= OnTopLevelClosed;
+        _hookedTopLevel = null;
+        if (_eventsHooked)
+        {
+            SuperAccess.Changed -= OnAccessChanged;
+            SuperPreview.StateChanged -= OnPreviewChanged;
+            AmbientFxCanvas.Env.MotionGateChanged -= OnMotionGate;
+            _eventsHooked = false;
+        }
+        if (_hookedService != null) _hookedService.CurrentReplaced -= RehookSettings;
+        _hookedService = null;
+        UnhookSettings();
+        StopRing();
+        StopSheen();
+    }
+
+    private void RehookSettings()
+    {
+        UnhookSettings();
+        _hookedSettings = CoreSettings.Current;
+        _hookedSettings.PropertyChanged += OnSettingsPropertyChanged;
+        Refresh();
+    }
+
+    private void UnhookSettings()
+    {
+        if (_hookedSettings != null) _hookedSettings.PropertyChanged -= OnSettingsPropertyChanged;
+        _hookedSettings = null;
+    }
+
+    private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppSettings.UnifiedOverlayHost))
+            Ui(() => { if (!_closed && ReferenceEquals(sender, _hookedSettings)) Refresh(); });
+    }
+
+    private void OnAccessChanged(SuperEffect e) { if (e == Kind) Ui(() => { if (!_closed) Refresh(); }); }
+    private void OnPreviewChanged() => Ui(() => { if (!_closed) Refresh(); });
 
     private static void Ui(Action a)
     {
@@ -448,6 +517,8 @@ public sealed class SuperBox : Border
         _head.IsVisible = !paid;
         _baseOff.Text = Loc.Get("super_base_off");
         _baseOff.IsVisible = !baseOn && (trying || (unlocked && SuperAccess.IsSwitchedOn(effect)));
+        _unifiedOff.Text = Loc.Get("super_unified_host_warning");
+        _unifiedOff.IsVisible = RequiresUnifiedHost(effect) && !CoreSettings.Current.UnifiedOverlayHost;
 
         _corner.Children.Clear();
         StopRing();

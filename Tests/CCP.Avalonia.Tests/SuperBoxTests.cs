@@ -226,4 +226,39 @@ public sealed class SuperBoxTests
             Assert.Equal(effect, box.Kind);
         }
     });
+
+    [Theory]
+    [InlineData(SuperEffect.Creep, true)]
+    [InlineData(SuperEffect.Afterglow, true)]
+    [InlineData(SuperEffect.FlickerDeck, true)]
+    [InlineData(SuperEffect.InnerBloom, true)]
+    [InlineData(SuperEffect.Vortex, true)]
+    [InlineData(SuperEffect.Undertow, true)]
+    [InlineData(SuperEffect.LightsDown, false)]
+    [InlineData(SuperEffect.Scrawl, false)]
+    public void UnifiedHostWarningAppearsOnlyForUnifiedEffectsWhenHostDisabled(SuperEffect effect, bool expectWarning) =>
+        WithBox(effect, premium: true, (box, service, _) =>
+        {
+            service.Current.UnifiedOverlayHost = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(box.UnifiedWarningVisible);
+
+            service.Current.UnifiedOverlayHost = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(expectWarning, box.UnifiedWarningVisible);
+            Assert.Equal(Loc.Get("super_unified_host_warning"), box.UnifiedWarningText);
+
+            var replacement = new AppSettings { UnifiedOverlayHost = true };
+            service.RestoreFrom(replacement);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(box.UnifiedWarningVisible);
+
+            // Closing the hosting window unhooks settings listeners cleanly.
+            var win = (Window)TopLevel.GetTopLevel(box)!;
+            win.Close();
+            Dispatcher.UIThread.RunJobs();
+            service.Current.UnifiedOverlayHost = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(box.UnifiedWarningVisible);
+        });
 }

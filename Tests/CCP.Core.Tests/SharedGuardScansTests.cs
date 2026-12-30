@@ -185,6 +185,34 @@ public sealed class SharedGuardScansTests
     }
 
     [Fact]
+    public void InlineUiHintKeys_ExistCleanlyInAllTenLanguages()
+    {
+        var dir = SourceRoots.LanguagesDirectory;
+        Assert.Equal(Languages.Length, Directory.GetFiles(dir, "*.json").Length);
+        var requiredKeys = new[]
+        {
+            "visuals_duration_audio_note",
+            "braindrain_melt_unified_warning",
+            "super_unified_host_warning",
+        };
+        foreach (var lang in Languages)
+        {
+            var path = Path.Combine(dir, lang + ".json");
+            var bytes = File.ReadAllBytes(path);
+            Assert.False(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF, lang + " carries a BOM");
+            var dict = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path))!;
+            foreach (var key in requiredKeys)
+            {
+                Assert.True(dict.TryGetValue(key, out var val) && !string.IsNullOrWhiteSpace(val), $"{lang}.json missing {key}");
+                Assert.DoesNotContain("\u2014", val);
+                Assert.DoesNotContain("\u2013", val);
+                Assert.DoesNotContain("\uFFFD", val);
+                Assert.DoesNotContain("\u00C3", val);
+            }
+        }
+    }
+
+    [Fact]
     public void WebPages_FypPlayerSharedMarkAndAtlasCarryScrolllerCreditGuards()
     {
         var fypSurfaces = ReadAsset("web", "fyp", "surfaces.js");
