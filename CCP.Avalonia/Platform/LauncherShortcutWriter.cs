@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.Versioning;
+using System.Text;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Launcher;
 using Serilog;
@@ -20,8 +20,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>Tests: the desktop and the Linux applications folder. Null = the OS answer.</summary>
         internal static string? DesktopOverride { get; set; }
         internal static string? ApplicationsOverride { get; set; }
-        /// <summary>Tests: app base directory, exec line, and desktop-trust hook. Null = runtime defaults.</summary>
+        /// <summary>Tests: app base directory, user home, exec line, and desktop-trust hook. Null = runtime defaults.</summary>
         internal static string? BaseDirectoryOverride { get; set; }
+        internal static string? HomeOverride { get; set; }
         internal static string? ExecLineOverride { get; set; }
         internal static Action<string>? TrustDesktopFileOverride { get; set; }
 
@@ -75,6 +76,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static string DesktopFolder() => DesktopOverride ?? Sandbox("Desktop")
             ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
+        private static string ResolveHome(string? home = null) =>
+            home ?? HomeOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
         /// <summary>Resolves the icon for a Linux desktop entry. Unlike Windows .lnk files, ELF binaries
         /// carry no embedded icon, so the panel resolves its shipped PNG icon first and falls back to the
         /// freedesktop app ID so the entry never renders as a blank document icon.</summary>
@@ -85,7 +89,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (!isPanel && LauncherShortcuts.ResolveIcon(gameId, baseDir) is { } gameIcon)
                 return gameIcon;
 
-            home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            home = ResolveHome(home);
             dataHome ??= Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } envData
                 ? envData
                 : (!string.IsNullOrEmpty(home) ? Path.Combine(home, ".local", "share") : "");
@@ -127,7 +131,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     var bundledWrapper = Path.Combine(normalizedBase, "conditioning-control-panel.sh");
                     if (File.Exists(bundledWrapper))
                     {
-                        home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                        home = ResolveHome(home);
                         if (!string.IsNullOrEmpty(home))
                         {
                             var userOpt = Path.GetFullPath(Path.Combine(home, ".local", "opt", "conditioning-control-panel")).TrimEnd(Path.DirectorySeparatorChar);
@@ -156,7 +160,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var (fileName, content) = LauncherShortcuts.DescribeDesktopEntry(gameId, title, execLine, icon);
             var apps = ApplicationsOverride ?? Sandbox("applications") ?? Path.Combine(
                 Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } data ? data
-                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share"), "applications");
+                    : Path.Combine(ResolveHome(), ".local", "share"), "applications");
             var desktop = DesktopFolder();
 
             bool any = false;
@@ -202,16 +206,116 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return any;
         }
 
-        private static bool HasHealthyCanonicalPanelEntry(string path)
+        internal static bool HasHealthyCanonicalPanelEntry(string path, string? home = null)
         {
             if (!File.Exists(path)) return false;
             try
             {
                 var text = File.ReadAllText(path);
-                return LauncherShortcuts.IsCcpPanelDesktopEntryContent(text)
-                    && text.Contains("\nIcon=", StringComparison.Ordinal);
+                if (!LauncherShortcuts.IsCcpPanelDesktopEntryContent(text)) return false;
+
+                bool inDesktopEntry = false;
+                string? icon = null, exec = null;
+                foreach (var rawLine in text.Split('\n'))
+                {
+                    var line = rawLine.Trim();
+                    if (line.Length == 0 || line.StartsWith('#')) continue;
+                    if (line.StartsWith('[') && line.EndsWith(']'))
+                    {
+                        inDesktopEntry = string.Equals(line, "[Desktop Entry]", StringComparison.Ordinal);
+                        continue;
+                    }
+                    if (!inDesktopEntry) continue;
+                    var eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    var key = line.Substring(0, eq).Trim();
+                    var value = line.Substring(eq + 1).Trim();
+                    if (string.Equals(key, "Icon", StringComparison.Ordinal)) icon = value;
+                    else if (string.Equals(key, "Exec", StringComparison.Ordinal)) exec = value;
+                }
+
+                if (string.IsNullOrWhiteSpace(icon) || string.IsNullOrWhiteSpace(exec)) return false;
+                if (!TryExtractExecExecutable(exec, out var executable)) return false;
+                return IsInstalledLauncherExecutable(executable, ResolveHome(home));
             }
             catch { return false; }
+        }
+
+        private static bool TryExtractExecExecutable(string execValue, out string executable)
+        {
+            executable = "";
+            var s = execValue.TrimStart();
+            if (s.Length == 0) return false;
+
+            var sb = new StringBuilder();
+            if (s[0] == '"')
+            {
+                int i = 1;
+                bool closed = false;
+                while (i < s.Length)
+                {
+                    var c = s[i++];
+                    if (c == '"')
+                    {
+                        closed = i == s.Length || char.IsWhiteSpace(s[i]);
+                        break;
+                    }
+                    if (c == '\\')
+                    {
+                        if (i >= s.Length) return false;
+                        sb.Append(s[i++]);
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+                }
+                if (!closed) return false;
+            }
+            else
+            {
+                int i = 0;
+                while (i < s.Length && !char.IsWhiteSpace(s[i]))
+                {
+                    var c = s[i++];
+                    if (c == '\\')
+                    {
+                        if (i >= s.Length) return false;
+                        sb.Append(s[i++]);
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+                }
+            }
+
+            executable = sb.ToString().Replace("%%", "%", StringComparison.Ordinal);
+            return executable.Length > 0;
+        }
+
+        private static bool IsInstalledLauncherExecutable(string executable, string? home)
+        {
+            if (!Path.IsPathFullyQualified(executable)) return false;
+            string normalized;
+            try { normalized = Path.GetFullPath(executable); }
+            catch { return false; }
+
+            if (string.Equals(normalized, "/usr/local/bin/conditioning-control-panel", StringComparison.Ordinal) ||
+                string.Equals(normalized, "/usr/bin/conditioning-control-panel", StringComparison.Ordinal))
+                return true;
+
+            if (!string.IsNullOrWhiteSpace(home))
+            {
+                try
+                {
+                    var userLauncher = Path.GetFullPath(Path.Combine(home, ".local", "bin", "conditioning-control-panel"));
+                    if (string.Equals(normalized, userLauncher, StringComparison.Ordinal))
+                        return true;
+                }
+                catch { }
+            }
+            return false;
         }
 
         private static void WriteDesktopFile(string path, string content, bool trustForDesktop)
@@ -222,7 +326,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.UserExecute);
             if (trustForDesktop)
-                (TrustDesktopFileOverride ?? TryTrustDesktopFile)(path);
+            {
+                if (TrustDesktopFileOverride is { } trustOverride) trustOverride(path);
+                else ExternalOpener.TrustDesktopFile(path);
+            }
             Log.Information("[Launcher] desktop entry written: {Path}", path);
         }
 
@@ -247,34 +354,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 }
             }
             catch (Exception ex) { Log.Debug(ex, "[Launcher] duplicate desktop entry scan failed in {Folder}", folder); }
-        }
-
-        /// <summary>GNOME desktop-icons extensions require metadata::trusted=true in addition to +x;
-        /// best-effort only when a D-Bus session is present so headless runs never hang.</summary>
-        private static void TryTrustDesktopFile(string path)
-        {
-            if (OperatingSystem.IsWindows() || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS")))
-                return;
-            try
-            {
-                var psi = new ProcessStartInfo("gio")
-                {
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true,
-                };
-                psi.ArgumentList.Add("set");
-                psi.ArgumentList.Add(path);
-                psi.ArgumentList.Add("metadata::trusted");
-                psi.ArgumentList.Add("true");
-                using var proc = Process.Start(psi);
-                if (proc != null && !proc.WaitForExit(2000))
-                {
-                    try { proc.Kill(); } catch { }
-                }
-            }
-            catch (Exception ex) { Log.Debug(ex, "[Launcher] gio metadata::trusted skipped for {Path}", path); }
         }
 
         [SupportedOSPlatform("windows")]

@@ -203,6 +203,44 @@ public sealed class ExternalOpenerTests
         });
     }
 
+    [Fact]
+    public void TrustDesktopFile_RespectsSandboxAndRoutesGioThroughExternalOpener()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Assert.True(SandboxNet.Active);
+
+        var prevDbus = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS");
+        var prevTrust = ExternalOpener.StartTrustProcess;
+        var seen = new List<ProcessStartInfo>();
+        try
+        {
+            Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/fake-dbus");
+            Assert.False(ExternalOpener.TrustDesktopFile("/tmp/test.desktop"));
+
+            ExternalOpener.StartTrustProcess = info => { seen.Add(info); return true; };
+
+            Assert.False(ExternalOpener.TrustDesktopFile("relative.desktop"));
+            Assert.Empty(seen);
+
+            Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", null);
+            Assert.False(ExternalOpener.TrustDesktopFile("/tmp/test.desktop"));
+            Assert.Empty(seen);
+
+            Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/fake-dbus");
+            Assert.True(ExternalOpener.TrustDesktopFile("/tmp/test.desktop"));
+            var psi = Assert.Single(seen);
+            Assert.Equal("gio", psi.FileName);
+            Assert.False(psi.UseShellExecute);
+            Assert.True(psi.CreateNoWindow);
+            Assert.Equal(new[] { "set", "/tmp/test.desktop", "metadata::trusted", "true" }, psi.ArgumentList);
+        }
+        finally
+        {
+            ExternalOpener.StartTrustProcess = prevTrust;
+            Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", prevDbus);
+        }
+    }
+
     private sealed class CountingLauncher : ILauncher
     {
         public readonly List<Uri> Uris = new();

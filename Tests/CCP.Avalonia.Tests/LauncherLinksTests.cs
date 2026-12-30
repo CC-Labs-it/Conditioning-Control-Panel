@@ -144,6 +144,7 @@ public sealed class LauncherLinksTests
         var root = Path.Combine(Path.GetTempPath(), "ccp-shortcut-" + Guid.NewGuid().ToString("N"));
         var (apps, desktop) = (Path.Combine(root, "apps"), Directory.CreateDirectory(Path.Combine(root, "desk")).FullName);
         var fakeBase = Directory.CreateDirectory(Path.Combine(root, "appdir")).FullName;
+        var fakeHome = Directory.CreateDirectory(Path.Combine(root, "home")).FullName;
         var pngDir = Directory.CreateDirectory(Path.Combine(fakeBase, "share", "icons", "hicolor", "256x256", "apps")).FullName;
         var shippedPng = Path.Combine(pngDir, "io.github.CodeBambi.ConditioningControlPanel.png");
         File.WriteAllBytes(shippedPng, new byte[] { 0x89, 0x50, 0x4E, 0x47 });
@@ -154,6 +155,7 @@ public sealed class LauncherLinksTests
         {
             (LauncherShortcutWriter.ApplicationsOverride, LauncherShortcutWriter.DesktopOverride) = (apps, desktop);
             LauncherShortcutWriter.BaseDirectoryOverride = fakeBase;
+            LauncherShortcutWriter.HomeOverride = fakeHome;
             LauncherShortcutWriter.TrustDesktopFileOverride = trusted.Add;
 
             Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut("dtrh"));
@@ -196,10 +198,17 @@ public sealed class LauncherLinksTests
             Assert.Contains(deskPanelPath, trusted);
 
             // An existing healthy canonical menu entry (e.g. from install.sh without --panel) is preserved.
-            var installedMenu = "[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\nExec=\"/home/u/.local/bin/conditioning-control-panel\"\nIcon=io.github.CodeBambi.ConditioningControlPanel\nTerminal=false\nCategories=Utility;\n";
+            var installedExec = Path.Combine(fakeHome, ".local", "bin", "conditioning-control-panel");
+            var installedMenu = $"[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\nExec=\"{installedExec}\"\nIcon=io.github.CodeBambi.ConditioningControlPanel\nTerminal=false\nCategories=Utility;\n";
             File.WriteAllText(appsPanelPath, installedMenu);
             Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut(null));
             Assert.Equal(installedMenu, File.ReadAllText(appsPanelPath));
+
+            // A stale local build path or broken relative Exec= in the canonical menu entry is NOT preserved.
+            var staleBuildMenu = "[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\nExec=\"/tmp/old-build/CCP.Avalonia\" --panel\nIcon=io.github.CodeBambi.ConditioningControlPanel\nTerminal=false\n";
+            File.WriteAllText(appsPanelPath, staleBuildMenu);
+            Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut(null));
+            Assert.Contains($"Exec=\"{bundledWrapper}\" --panel\n", File.ReadAllText(appsPanelPath));
 
             Assert.False(LauncherShortcutWriter.TryCreateDesktopShortcut("no-such-game"));
 
@@ -211,8 +220,59 @@ public sealed class LauncherLinksTests
         {
             (LauncherShortcutWriter.ApplicationsOverride, LauncherShortcutWriter.DesktopOverride) = (null, null);
             LauncherShortcutWriter.BaseDirectoryOverride = null;
+            LauncherShortcutWriter.HomeOverride = null;
             LauncherShortcutWriter.ExecLineOverride = null;
             LauncherShortcutWriter.TrustDesktopFileOverride = null;
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void HasHealthyCanonicalPanelEntry_AcceptsOnlyInstalledLaunchersWithIcon()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Path.Combine(Path.GetTempPath(), "ccp-healthy-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var home = Path.Combine(root, "home with spaces");
+            var path = Path.Combine(root, "entry.desktop");
+
+            void Check(string execLine, string iconLine, bool expected)
+            {
+                var content = "[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\n"
+                    + $"Exec={execLine}\n"
+                    + (iconLine.Length > 0 ? iconLine + "\n" : "")
+                    + "Terminal=false\n";
+                File.WriteAllText(path, content);
+                Assert.Equal(expected, LauncherShortcutWriter.HasHealthyCanonicalPanelEntry(path, home));
+            }
+
+            // Installed launchers in ~/.local/bin, /usr/local/bin, and /usr/bin are preserved.
+            Check($"\"{Path.Combine(home, ".local", "bin", "conditioning-control-panel")}\"", "Icon=io.github.CodeBambi.ConditioningControlPanel", true);
+            Check($"\"{Path.Combine(home, ".local", "bin", "conditioning-control-panel")}\" --panel", "Icon=/tmp/icon.png", true);
+            Check("\"/usr/local/bin/conditioning-control-panel\"", "Icon=io.github.CodeBambi.ConditioningControlPanel", true);
+            Check("/usr/local/bin/conditioning-control-panel --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", true);
+            Check("\"/usr/bin/conditioning-control-panel\" --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", true);
+            Check("/usr/bin/conditioning-control-panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", true);
+
+            // Relative Exec, stale/local build paths, other users' homes, and missing/empty Icon are rejected.
+            Check("conditioning-control-panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check("CCP.Avalonia --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check("\"/home/u/src/CCP.Avalonia/bin/Release/net8.0/CCP.Avalonia\" --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check($"\"{Path.Combine(home, ".local", "opt", "conditioning-control-panel", "CCP.Avalonia")}\" --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check($"\"{Path.Combine(home, ".local", "opt", "conditioning-control-panel", "conditioning-control-panel.sh")}\" --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check("\"/home/other/.local/bin/conditioning-control-panel\"", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check("\"/usr/bin/env\" conditioning-control-panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check("\"/usr/bin/conditioning-control-panel\"", "", false);
+            Check("\"/usr/bin/conditioning-control-panel\"", "Icon=", false);
+
+            // Icon= inside another section must not satisfy [Desktop Entry].
+            File.WriteAllText(path, "[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\nExec=/usr/bin/conditioning-control-panel\n\n[Desktop Action Extra]\nIcon=io.github.CodeBambi.ConditioningControlPanel\n");
+            Assert.False(LauncherShortcutWriter.HasHealthyCanonicalPanelEntry(path, home));
+        }
+        finally
+        {
             try { Directory.Delete(root, true); } catch { }
         }
     }
