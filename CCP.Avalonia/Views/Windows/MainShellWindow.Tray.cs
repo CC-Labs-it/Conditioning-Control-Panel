@@ -249,7 +249,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (Screens is { } screens && screens.All.Count > 0)
                 {
-                    var bounds = new PixelRect(hiddenPosition ?? Position, PixelSize.FromSize(Bounds.Size, DesktopScaling));
+                    // A panel tucked away at boot before layout finishes can still report 0x0 Bounds; fall back to Width/Height.
+                    var w = Bounds.Width > 0 ? Bounds.Width : Width;
+                    var h = Bounds.Height > 0 ? Bounds.Height : Height;
+                    var bounds = new PixelRect(hiddenPosition ?? Position, PixelSize.FromSize(new Size(w, h), DesktopScaling));
                     var reachable = screens.All.Any(screen =>
                     {
                         var overlap = screen.WorkingArea.Intersect(bounds);
@@ -261,14 +264,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         var workArea = primary.WorkingArea;
                         if (workArea.Width > 0 && workArea.Height > 0)
                         {
-                            Position = Platform.StartupPlacement.CenterIn(workArea, Bounds.Width, Bounds.Height, primary.Scaling);
+                            Position = Platform.StartupPlacement.CenterIn(workArea, w, h, primary.Scaling);
                             Serilog.Log.Information("Tray restore: window was off-screen, re-centered on primary");
                         }
                     }
                 }
             }
             catch (Exception ex) { Serilog.Log.Debug(ex, "Tray restore placement failed"); }
-            Activate();
+            App.ForceWindowToFront(this);
             ShowAvatarTube();
         }
 

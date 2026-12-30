@@ -21,6 +21,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>The launcher's Media pill and dialog, the shortcut link, the tile shortcut button and
 /// (WPF LauncherWindow.xaml :466/:553, Tiles.cs :163, LauncherMediaDialog).</summary>
+[Collection("ExternalOpener")]
 public sealed class LauncherLinksTests
 {
     private static void Run(Action body)
@@ -143,18 +144,73 @@ public sealed class LauncherLinksTests
         if (OperatingSystem.IsWindows()) return;   // the Windows branch writes a .lnk through COM
         var root = Path.Combine(Path.GetTempPath(), "ccp-shortcut-" + Guid.NewGuid().ToString("N"));
         var (apps, desktop) = (Path.Combine(root, "apps"), Directory.CreateDirectory(Path.Combine(root, "desk")).FullName);
+        var fakeBase = Directory.CreateDirectory(Path.Combine(root, "appdir")).FullName;
+        var fakeHome = Directory.CreateDirectory(Path.Combine(root, "home")).FullName;
+        var pngDir = Directory.CreateDirectory(Path.Combine(fakeBase, "share", "icons", "hicolor", "256x256", "apps")).FullName;
+        var shippedPng = Path.Combine(pngDir, "io.github.CodeBambi.ConditioningControlPanel.png");
+        File.WriteAllBytes(shippedPng, new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+        var bundledWrapper = Path.Combine(fakeBase, "conditioning-control-panel.sh");
+        File.WriteAllText(bundledWrapper, "#!/bin/sh\nexit 0\n");
+        var trusted = new System.Collections.Generic.List<string>();
         try
         {
             (LauncherShortcutWriter.ApplicationsOverride, LauncherShortcutWriter.DesktopOverride) = (apps, desktop);
+            LauncherShortcutWriter.BaseDirectoryOverride = fakeBase;
+            LauncherShortcutWriter.HomeOverride = fakeHome;
+            LauncherShortcutWriter.TrustDesktopFileOverride = trusted.Add;
+
             Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut("dtrh"));
             foreach (var folder in new[] { apps, desktop })
             {
                 var path = Path.Combine(folder, "cclabs-dtrh.desktop");
-                Assert.Contains(" --game dtrh\n", File.ReadAllText(path));
+                var text = File.ReadAllText(path);
+                Assert.Contains(" --game dtrh\n", text);
+                Assert.Contains($"Exec=\"{bundledWrapper}\" --game dtrh\n", text);
+                Assert.Contains("Icon=", text);
+                Assert.Contains("StartupWMClass=io.github.CodeBambi.ConditioningControlPanel\n", text);
                 Assert.True(File.GetUnixFileMode(path).HasFlag(UnixFileMode.UserExecute));
             }
+            Assert.Single(trusted, Path.Combine(desktop, "cclabs-dtrh.desktop"));
+
+            // Seed stale duplicate panel entries and an unrelated desktop entry before creating the panel shortcut.
+            var staleDesk = Path.Combine(desktop, "cclabs-panel.desktop");
+            var staleApps = Path.Combine(apps, "cclabs-panel.desktop");
+            var staleContent = "[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\nExec=\"/old/CCP.Avalonia\" --panel\nTerminal=false\n";
+            File.WriteAllText(staleDesk, staleContent);
+            File.WriteAllText(staleApps, staleContent);
+            var unrelated = Path.Combine(desktop, "notes.desktop");
+            File.WriteAllText(unrelated, "[Desktop Entry]\nType=Application\nName=Notes\nExec=kate\n");
+
             Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut(null));
-            Assert.Contains(" --panel\n", File.ReadAllText(Path.Combine(apps, "cclabs-panel.desktop")));
+            var canonicalName = ConditioningControlPanel.Services.Launcher.LauncherShortcuts.LinuxPanelDesktopFileName;
+            var deskPanelPath = Path.Combine(desktop, canonicalName);
+            var appsPanelPath = Path.Combine(apps, canonicalName);
+            Assert.True(File.Exists(deskPanelPath));
+            Assert.True(File.Exists(appsPanelPath));
+            var deskPanelText = File.ReadAllText(deskPanelPath);
+            Assert.Contains($"Exec=\"{bundledWrapper}\" --panel\n", deskPanelText);
+            Assert.Contains($"Icon={shippedPng}\n", deskPanelText);
+            Assert.Contains("Categories=Utility;\n", deskPanelText);
+            Assert.Contains("StartupWMClass=io.github.CodeBambi.ConditioningControlPanel\n", deskPanelText);
+            Assert.False(File.Exists(staleDesk));
+            Assert.False(File.Exists(staleApps));
+            Assert.True(File.Exists(unrelated));
+            Assert.True(File.Exists(Path.Combine(desktop, "cclabs-dtrh.desktop")));
+            Assert.Contains(deskPanelPath, trusted);
+
+            // An existing healthy canonical menu entry (e.g. from install.sh without --panel) is preserved.
+            var installedExec = Path.Combine(fakeHome, ".local", "bin", "conditioning-control-panel");
+            var installedMenu = $"[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\nExec=\"{installedExec}\"\nIcon=io.github.CodeBambi.ConditioningControlPanel\nTerminal=false\nCategories=Utility;\n";
+            File.WriteAllText(appsPanelPath, installedMenu);
+            Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut(null));
+            Assert.Equal(installedMenu, File.ReadAllText(appsPanelPath));
+
+            // A stale local build path or broken relative Exec= in the canonical menu entry is NOT preserved.
+            var staleBuildMenu = "[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\nExec=\"/tmp/old-build/CCP.Avalonia\" --panel\nIcon=io.github.CodeBambi.ConditioningControlPanel\nTerminal=false\n";
+            File.WriteAllText(appsPanelPath, staleBuildMenu);
+            Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut(null));
+            Assert.Contains($"Exec=\"{bundledWrapper}\" --panel\n", File.ReadAllText(appsPanelPath));
+
             Assert.False(LauncherShortcutWriter.TryCreateDesktopShortcut("no-such-game"));
 
             // Without a folder named by the test, a test host writes nothing anywhere.
@@ -164,6 +220,129 @@ public sealed class LauncherLinksTests
         finally
         {
             (LauncherShortcutWriter.ApplicationsOverride, LauncherShortcutWriter.DesktopOverride) = (null, null);
+            LauncherShortcutWriter.BaseDirectoryOverride = null;
+            LauncherShortcutWriter.HomeOverride = null;
+            LauncherShortcutWriter.ExecLineOverride = null;
+            LauncherShortcutWriter.TrustDesktopFileOverride = null;
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void HasHealthyCanonicalPanelEntry_AcceptsOnlyInstalledLaunchersWithIcon()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Path.Combine(Path.GetTempPath(), "ccp-healthy-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var home = Path.Combine(root, "home with spaces");
+            var path = Path.Combine(root, "entry.desktop");
+
+            void Check(string execLine, string iconLine, bool expected)
+            {
+                var content = "[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\n"
+                    + $"Exec={execLine}\n"
+                    + (iconLine.Length > 0 ? iconLine + "\n" : "")
+                    + "Terminal=false\n";
+                File.WriteAllText(path, content);
+                Assert.Equal(expected, LauncherShortcutWriter.HasHealthyCanonicalPanelEntry(path, home));
+            }
+
+            // Installed launchers in ~/.local/bin, /usr/local/bin, and /usr/bin are preserved.
+            Check($"\"{Path.Combine(home, ".local", "bin", "conditioning-control-panel")}\"", "Icon=io.github.CodeBambi.ConditioningControlPanel", true);
+            Check($"\"{Path.Combine(home, ".local", "bin", "conditioning-control-panel")}\" --panel", "Icon=/tmp/icon.png", true);
+            Check("\"/usr/local/bin/conditioning-control-panel\"", "Icon=io.github.CodeBambi.ConditioningControlPanel", true);
+            Check("/usr/local/bin/conditioning-control-panel --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", true);
+            Check("\"/usr/bin/conditioning-control-panel\" --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", true);
+            Check("/usr/bin/conditioning-control-panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", true);
+
+            // Relative Exec, stale/local build paths, other users' homes, and missing/empty Icon are rejected.
+            Check("conditioning-control-panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check("CCP.Avalonia --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check("\"/home/u/src/CCP.Avalonia/bin/Release/net8.0/CCP.Avalonia\" --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check($"\"{Path.Combine(home, ".local", "opt", "conditioning-control-panel", "CCP.Avalonia")}\" --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check($"\"{Path.Combine(home, ".local", "opt", "conditioning-control-panel", "conditioning-control-panel.sh")}\" --panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check("\"/home/other/.local/bin/conditioning-control-panel\"", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check("\"/usr/bin/env\" conditioning-control-panel", "Icon=io.github.CodeBambi.ConditioningControlPanel", false);
+            Check("\"/usr/bin/conditioning-control-panel\"", "", false);
+            Check("\"/usr/bin/conditioning-control-panel\"", "Icon=", false);
+
+            // Icon= inside another section must not satisfy [Desktop Entry].
+            File.WriteAllText(path, "[Desktop Entry]\nType=Application\nName=Conditioning Control Panel\nExec=/usr/bin/conditioning-control-panel\n\n[Desktop Action Extra]\nIcon=io.github.CodeBambi.ConditioningControlPanel\n");
+            Assert.False(LauncherShortcutWriter.HasHealthyCanonicalPanelEntry(path, home));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void TryCreateDesktopShortcut_DispatchesDesktopTrustOffCallingThread()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Path.Combine(Path.GetTempPath(), "ccp-trust-async-" + Guid.NewGuid().ToString("N"));
+        var (apps, desktop) = (Path.Combine(root, "apps"), Directory.CreateDirectory(Path.Combine(root, "desk")).FullName);
+        var prevDbus = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS");
+        var prevTrust = ExternalOpener.StartTrustProcess;
+        using var started = new System.Threading.ManualResetEventSlim(false);
+        using var release = new System.Threading.ManualResetEventSlim(false);
+        int callerThread = Environment.CurrentManagedThreadId;
+        int trustThread = -1;
+        string? trustedPath = null;
+        try
+        {
+            (LauncherShortcutWriter.ApplicationsOverride, LauncherShortcutWriter.DesktopOverride) = (apps, desktop);
+            LauncherShortcutWriter.TrustDesktopFileOverride = null;
+            Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/fake-dbus");
+            ExternalOpener.StartTrustProcess = info =>
+            {
+                trustThread = Environment.CurrentManagedThreadId;
+                trustedPath = info.ArgumentList[1];
+                started.Set();
+                release.Wait(TimeSpan.FromSeconds(5));
+                return true;
+            };
+
+            // Must return immediately without waiting for the slow D-Bus/gio process.
+            Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut("dtrh"));
+            Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.NotEqual(callerThread, trustThread);
+            Assert.Equal(Path.Combine(desktop, "cclabs-dtrh.desktop"), trustedPath);
+        }
+        finally
+        {
+            release.Set();
+            (LauncherShortcutWriter.ApplicationsOverride, LauncherShortcutWriter.DesktopOverride) = (null, null);
+            LauncherShortcutWriter.TrustDesktopFileOverride = null;
+            ExternalOpener.StartTrustProcess = prevTrust;
+            Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", prevDbus);
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void LinuxExecLine_PrefersInstalledUserWrapperWhenPresent()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Path.Combine(Path.GetTempPath(), "ccp-exec-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var home = Path.Combine(root, "home");
+            var appDir = Directory.CreateDirectory(Path.Combine(home, ".local", "opt", "conditioning-control-panel")).FullName;
+            var binDir = Directory.CreateDirectory(Path.Combine(home, ".local", "bin")).FullName;
+            File.WriteAllText(Path.Combine(appDir, "conditioning-control-panel.sh"), "#!/bin/sh\n");
+            var userWrapper = Path.Combine(binDir, "conditioning-control-panel");
+            File.WriteAllText(userWrapper, "#!/bin/sh\n");
+
+            Assert.Equal(XdgAutostart.Quote(userWrapper), LauncherShortcutWriter.ResolveLinuxExecLine(appDir, home));
+            File.Delete(userWrapper);
+            Assert.Equal(XdgAutostart.Quote(Path.Combine(appDir, "conditioning-control-panel.sh")),
+                LauncherShortcutWriter.ResolveLinuxExecLine(appDir, home));
+        }
+        finally
+        {
             try { Directory.Delete(root, true); } catch { }
         }
     }

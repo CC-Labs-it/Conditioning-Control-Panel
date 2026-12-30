@@ -119,6 +119,49 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch (Exception ex) { Log.Warning("[Reveal] failed: {Error}", ex.Message); return false; }
         }
 
+        /// <summary>Test seam for <see cref="TrustDesktopFile"/>; runs <c>gio set &lt;path&gt; metadata::trusted true</c>
+        /// in production on Linux when a D-Bus session is active.</summary>
+        internal static Func<ProcessStartInfo, bool> StartTrustProcess = info =>
+        {
+            if (SandboxNet.Active) return false;
+            using var proc = Process.Start(info);
+            if (proc == null) return false;
+            if (!proc.WaitForExit(2000))
+            {
+                try { proc.Kill(); } catch { }
+                return false;
+            }
+            return proc.ExitCode == 0;
+        };
+
+        /// <summary>GNOME desktop-icons extensions require metadata::trusted=true in addition to +x;
+        /// best-effort only when a D-Bus session is present so headless runs never hang.</summary>
+        internal static bool TrustDesktopFile(string? path)
+        {
+            if (OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(path)) return false;
+            if (!Allowed(path)) return false;
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS")))
+                return false;
+            try
+            {
+                var psi = new ProcessStartInfo("gio")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                psi.ArgumentList.Add("set");
+                psi.ArgumentList.Add(path!);
+                psi.ArgumentList.Add("metadata::trusted");
+                psi.ArgumentList.Add("true");
+                return StartTrustProcess(psi);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "[Launcher] gio metadata::trusted skipped for {Path}", path);
+                return false;
+            }
+        }
+
         /// <summary>Explorer <c>/select</c> on Windows (compiled here, not run on Linux CI), Finder <c>open -R</c> on
         /// macOS, the freedesktop FileManager1.ShowItems call elsewhere. The argument strings live in
         /// <see cref="ConditioningControlPanel.Helpers.RevealArguments"/>.</summary>
