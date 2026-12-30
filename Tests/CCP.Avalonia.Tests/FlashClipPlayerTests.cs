@@ -463,4 +463,236 @@ public sealed class FlashClipPlayerTests
         Assert.Equal(0, FlashClipPlayer.Budget.Live);
     });
 
+    [Fact]
+    public async Task TryStartReturnsBeforeGatedNativeStartupCompletesAndDecodesOffUiThread()
+    {
+        var clip = Path.Combine(AppContext.BaseDirectory, "Assets", "bubblecount-2s.mp4");
+        Assert.True(File.Exists(clip));
+        LibVLC? isolated = null;
+        try { LibVlcAudio.InitializeNative(); isolated = new LibVLC("--aout=dummy"); }
+        catch (Exception e) { Assert.Skip("LibVLC unavailable: " + e.Message); }
+        using var engine = isolated!;
+        var shared = typeof(LibVlcAudio).GetProperty("Shared", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = shared.GetValue(null);
+        var oldCheckpoint = FlashClipPlayer.NativePlayer.StartupCheckpointForTests;
+        var entered = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new ManualResetEventSlim(false);
+        var decoded = new TaskCompletionSource<Bitmap>(TaskCreationOptions.RunContinuationsAsynchronously);
+        FlashClipPlayer? player = null;
+
+        try
+        {
+            shared.SetValue(null, engine);
+            FlashClipPlayer.NativePlayer.StartupCheckpointForTests = (stage, ct) =>
+            {
+                if (stage != 0) return;
+                entered.TrySetResult(Environment.CurrentManagedThreadId);
+                gate.Wait(ct);
+            };
+
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                var uiThreadId = Environment.CurrentManagedThreadId;
+                player = FlashClipPlayer.TryStart(clip, 64, 1,
+                    frame => decoded.TrySetResult(frame),
+                    () => { }, out var atCap, flash: true);
+
+                Assert.False(atCap);
+                Assert.NotNull(player);
+                Assert.False(player!.IsDisposed);
+                Assert.Equal(1, FlashClipPlayer.Budget.Live);
+                Assert.False(decoded.Task.IsCompleted);
+
+                var startupThreadId = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.NotEqual(uiThreadId, startupThreadId);
+                Assert.False(decoded.Task.IsCompleted);
+
+                gate.Set();
+                var frame = await decoded.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                Assert.IsType<WriteableBitmap>(frame);
+
+                player.Dispose();
+                player = null;
+                for (var i = 0; i < 500 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(0, FlashClipPlayer.Budget.Live);
+                Assert.Equal(0, FlashClipPlayer.TearingDown);
+            });
+        }
+        finally
+        {
+            gate.Set();
+            player?.Dispose();
+            for (var i = 0; i < 500 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10);
+            FlashClipPlayer.NativePlayer.StartupCheckpointForTests = oldCheckpoint;
+            shared.SetValue(null, previous);
+        }
+    }
+
+    [Fact]
+    public async Task MidStartupPanicStopCancelsNativeInitWithZeroLeaksAndNoLateCallbacks()
+    {
+        var clip = Path.Combine(AppContext.BaseDirectory, "Assets", "bubblecount-2s.mp4");
+        Assert.True(File.Exists(clip));
+        LibVLC? isolated = null;
+        try { LibVlcAudio.InitializeNative(); isolated = new LibVLC("--aout=dummy"); }
+        catch (Exception e) { Assert.Skip("LibVLC unavailable: " + e.Message); }
+        using var engine = isolated!;
+        var shared = typeof(LibVlcAudio).GetProperty("Shared", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = shared.GetValue(null);
+        var oldCheckpoint = FlashClipPlayer.NativePlayer.StartupCheckpointForTests;
+        var oldPostSinkFree = FlashClipPlayer.PostSinkFree;
+        var reachedBeforePlay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new ManualResetEventSlim(false);
+        var reachedPlay = 0;
+        var postedSinkFrees = 0;
+
+        try
+        {
+            shared.SetValue(null, engine);
+            FlashClipPlayer.PostSinkFree = action =>
+            {
+                Interlocked.Increment(ref postedSinkFrees);
+                Dispatcher.UIThread.Post(action);
+            };
+            FlashClipPlayer.NativePlayer.StartupCheckpointForTests = (stage, ct) =>
+            {
+                if (stage == 1)
+                {
+                    reachedBeforePlay.TrySetResult();
+                    gate.Wait(ct);
+                }
+                else if (stage == 2)
+                {
+                    Interlocked.Exchange(ref reachedPlay, 1);
+                }
+            };
+
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                var poster = Picture();
+                var w = new FlashOverlayWindow(poster);
+                w.Show();
+                FlashOverlay.Active.Add((w, new PixelRect(0, 0, 100, 100)));
+                try
+                {
+                    FlashOverlay.StartClip(w, poster, clip, 64, 1);
+                    Assert.Equal(1, FlashClipPlayer.Budget.Live);
+
+                    await reachedBeforePlay.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    PanicSurfaces.All.Single(s => s.Id == "flash").Stop(null);
+
+                    Assert.Equal(0, FlashClipPlayer.Budget.Live);
+                    for (var i = 0; i < 500 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10);
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.Equal(0, FlashClipPlayer.Budget.Live);
+                    Assert.Equal(0, FlashClipPlayer.TearingDown);
+                    Assert.Equal(0, Volatile.Read(ref reachedPlay));
+                    Assert.Equal(0, Volatile.Read(ref postedSinkFrees));
+                    Assert.Null(w.Picture);
+
+                    // Direct TryStart mid-startup Dispose() also cancels before Play and invokes zero show callbacks.
+                    reachedBeforePlay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    gate.Reset();
+                    var directCallbacks = 0;
+                    var direct = FlashClipPlayer.TryStart(clip, 64, 1,
+                        _ => Interlocked.Increment(ref directCallbacks),
+                        () => { }, out var atCap, flash: true);
+                    Assert.False(atCap);
+                    Assert.NotNull(direct);
+                    await reachedBeforePlay.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    direct!.Dispose();
+                    Assert.Equal(0, FlashClipPlayer.Budget.Live);
+                    for (var i = 0; i < 500 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(0, FlashClipPlayer.TearingDown);
+                    Assert.Equal(0, Volatile.Read(ref reachedPlay));
+                    Assert.Equal(0, Volatile.Read(ref directCallbacks));
+                    Assert.Equal(0, Volatile.Read(ref postedSinkFrees));
+                }
+                finally
+                {
+                    gate.Set();
+                    FlashOverlay.Active.RemoveAll(x => x.Window == w);
+                    w.Close();
+                    for (var i = 0; i < 500 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10);
+                    Dispatcher.UIThread.RunJobs();
+                }
+            });
+        }
+        finally
+        {
+            gate.Set();
+            FlashClipPlayer.NativePlayer.StartupCheckpointForTests = oldCheckpoint;
+            FlashClipPlayer.PostSinkFree = oldPostSinkFree;
+            shared.SetValue(null, previous);
+        }
+    }
+
+    [Fact]
+    public async Task AsyncStartupFailureReleasesBudgetLeaseWithZeroDispatcherLeaks()
+    {
+        var clip = Path.Combine(AppContext.BaseDirectory, "Assets", "bubblecount-2s.mp4");
+        Assert.True(File.Exists(clip));
+        LibVLC? isolated = null;
+        try { LibVlcAudio.InitializeNative(); isolated = new LibVLC("--aout=dummy"); }
+        catch (Exception e) { Assert.Skip("LibVLC unavailable: " + e.Message); }
+        using var engine = isolated!;
+        var shared = typeof(LibVlcAudio).GetProperty("Shared", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = shared.GetValue(null);
+        var oldCheckpoint = FlashClipPlayer.NativePlayer.StartupCheckpointForTests;
+        var oldPostSinkFree = FlashClipPlayer.PostSinkFree;
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var postedSinkFrees = 0;
+        var frameCallbacks = 0;
+        FlashClipPlayer? player = null;
+
+        try
+        {
+            shared.SetValue(null, engine);
+            FlashClipPlayer.PostSinkFree = action =>
+            {
+                Interlocked.Increment(ref postedSinkFrees);
+                Dispatcher.UIThread.Post(action);
+            };
+            FlashClipPlayer.NativePlayer.StartupCheckpointForTests = (stage, _) =>
+            {
+                if (stage == 1)
+                {
+                    failed.TrySetResult();
+                    throw new InvalidOperationException("Simulated async VLC startup failure");
+                }
+            };
+
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                player = FlashClipPlayer.TryStart(clip, 64, 1,
+                    _ => Interlocked.Increment(ref frameCallbacks),
+                    () => { }, out var atCap, flash: true);
+
+                Assert.False(atCap);
+                Assert.NotNull(player);
+
+                await failed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                for (var i = 0; i < 500 && (!player!.IsDisposed || FlashClipPlayer.TearingDown != 0); i++)
+                    await Task.Delay(10);
+
+                Assert.True(player!.IsDisposed);
+                Assert.Equal(0, FlashClipPlayer.Budget.Live);
+                Assert.Equal(0, FlashClipPlayer.TearingDown);
+                Assert.Equal(0, Volatile.Read(ref frameCallbacks));
+                Assert.Equal(0, Volatile.Read(ref postedSinkFrees));
+            });
+        }
+        finally
+        {
+            player?.Dispose();
+            for (var i = 0; i < 500 && FlashClipPlayer.TearingDown != 0; i++) await Task.Delay(10);
+            FlashClipPlayer.NativePlayer.StartupCheckpointForTests = oldCheckpoint;
+            FlashClipPlayer.PostSinkFree = oldPostSinkFree;
+            shared.SetValue(null, previous);
+        }
+    }
+
 }
