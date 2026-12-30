@@ -31,6 +31,7 @@ internal sealed class FlashClipPlayer : IDisposable
         (path, width, speed, show) => new NativePlayer(
             LibVlcAudio.Shared ?? throw new InvalidOperationException("LibVLC unavailable"), path, width, speed, show);
     internal static Func<string, int, double, Action<Bitmap>, IDisposable> Create = DefaultCreate;
+    internal static Action<Action> PostSinkFree = static action => Dispatcher.UIThread.Post(action);
 
     private readonly ClipSlotBudget.Lease _lease;
     private IDisposable? _native;
@@ -59,7 +60,19 @@ internal sealed class FlashClipPlayer : IDisposable
         result = new FlashClipPlayer(lease);
         try
         {
-            result._native = Create(path, width, speed, frame => { if (!result.IsDisposed) show(frame); });
+            var native = ReferenceEquals(Create, DefaultCreate)
+                ? new NativePlayer(
+                    LibVlcAudio.Shared ?? throw new InvalidOperationException("LibVLC unavailable"),
+                    path, width, speed,
+                    frame => { if (!result.IsDisposed) show(frame); },
+                    onStartFailed: ex => OnStartupFailed(result, path, ex))
+                : Create(path, width, speed, frame => { if (!result.IsDisposed) show(frame); });
+            Volatile.Write(ref result._native, native);
+            if (result.IsDisposed)
+            {
+                var stray = Interlocked.Exchange(ref result._native, null);
+                if (stray != null) ScheduleTeardown(stray);
+            }
             return result;
         }
         catch (Exception ex)
@@ -108,12 +121,15 @@ internal sealed class FlashClipPlayer : IDisposable
         Interlocked.Exchange(ref _startFailures, 0);
     }
 
-    public void Dispose()
+    private static void OnStartupFailed(FlashClipPlayer player, string path, Exception ex)
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        RecordStartFailure(path, ex);
+        player.Dispose();
+    }
+
+    private static void ScheduleTeardown(IDisposable? native)
+    {
         Interlocked.Increment(ref _tearingDown);
-        _lease.Dispose();
-        var native = _native;
         _ = Task.Run(async () =>
         {
             await TeardownSlots.WaitAsync();
@@ -123,35 +139,143 @@ internal sealed class FlashClipPlayer : IDisposable
         });
     }
 
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _lease.Dispose();
+        var native = Interlocked.Exchange(ref _native, null);
+        ScheduleTeardown(native);
+    }
+
+    private static void FreeSinkSafe(VlcFrameSink? sink)
+    {
+        if (sink == null) return;
+        if (sink.FrameCount == 0 || CrashLog.DispatcherShutdownStarted())
+            sink.Free();
+        else
+            PostSinkFree(sink.Free);
+    }
+
     internal sealed class NativePlayer : IDisposable
     {
-        private readonly MediaPlayer _player;
-        private readonly Media _media;
-        private readonly VlcFrameSink _sink;
-        internal NativePlayer(LibVLC vlc, string path, int width, double speed, Action<Bitmap> show)
+        internal static Action<int, CancellationToken>? StartupCheckpointForTests;
+
+        private readonly CancellationTokenSource _startCts = new();
+        private readonly Task _startup;
+        private int _disposed;
+        private MediaPlayer? _player;
+        private Media? _media;
+        private VlcFrameSink? _sink;
+
+        internal NativePlayer(LibVLC vlc, string path, int width, double speed, Action<Bitmap> show,
+            Action<Exception>? onStartFailed = null)
         {
-            _player = new MediaPlayer(vlc) { EnableHardwareDecoding = false };
-            _media = new Media(vlc, path, FromType.FromPath);
-            _media.AddOption(ConditioningControlPanel.Services.LibVlcSilence.NoAudioOption);
-            _media.AddOption(":input-repeat=65535");
-            _sink = new VlcFrameSink(_player, () => _media, show,
-                () => { if (_sink!.Bitmap is { } frame) show(frame); }, Math.Clamp(width, 2, 480));
+            _ = CrashLog.DispatcherShutdownStarted();
             var rate = (float)Math.Clamp(speed * GentleVisuals.Speed, .25, 4);
+            var clampedWidth = Math.Clamp(width, 2, 480);
+            _startup = Task.Run(() => RunStart(vlc, path, clampedWidth, rate, show, onStartFailed));
+        }
+
+        private void RunStart(LibVLC vlc, string path, int width, float rate, Action<Bitmap> show,
+            Action<Exception>? onStartFailed)
+        {
+            MediaPlayer? player = null;
+            Media? media = null;
+            VlcFrameSink? sink = null;
+            bool playing = false;
+            Exception? failure = null;
             try
             {
-                if (!_player.Play(_media)) throw new InvalidOperationException("Clip playback refused");
-                _player.SetRate(rate);
+                var ct = _startCts.Token;
+                StartupCheckpointForTests?.Invoke(0, ct);
+                if (ct.IsCancellationRequested) return;
+
+                player = new MediaPlayer(vlc) { EnableHardwareDecoding = false };
+                if (ct.IsCancellationRequested) return;
+
+                var ownedMedia = media = new Media(vlc, path, FromType.FromPath);
+                media.AddOption(ConditioningControlPanel.Services.LibVlcSilence.NoAudioOption);
+                media.AddOption(":input-repeat=65535");
+                VlcFrameSink? ownedSink = null;
+                ownedSink = sink = new VlcFrameSink(player, () => ownedMedia, show,
+                    () => { if (ownedSink?.Bitmap is { } frame) show(frame); }, width);
+
+                StartupCheckpointForTests?.Invoke(1, ct);
+                if (ct.IsCancellationRequested) return;
+
+                if (!player.Play(media)) throw new InvalidOperationException("Clip playback refused");
+                playing = true;
+
+                StartupCheckpointForTests?.Invoke(2, ct);
+                if (ct.IsCancellationRequested) return;
+
+                player.SetRate(rate);
+
+                _player = player;
+                _media = media;
+                _sink = sink;
+                player = null;
+                media = null;
+                sink = null;
             }
-            catch { _sink.Detach(); _player.Dispose(); _media.Dispose(); _sink.Free(); throw; }
+            catch (OperationCanceledException) when (_startCts.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                if (player != null || media != null || sink != null)
+                {
+                    try
+                    {
+                        sink?.Detach();
+                        if (playing) player?.Stop();
+                        player?.Dispose();
+                        media?.Dispose();
+                        FreeSinkSafe(sink);
+                    }
+                    catch (Exception ex)
+                    {
+                        Serilog.Log.Debug(ex, "Flash clip startup cleanup failed");
+                    }
+                }
+            }
+
+            if (failure != null && Volatile.Read(ref _disposed) == 0 && !_startCts.IsCancellationRequested)
+                onStartFailed?.Invoke(failure);
         }
+
         public void Dispose()
         {
-            // Detach UI blits before stopping, and keep the buffer alive if Stop fails.
-            _sink.Detach();
-            _player.Stop();
-            _player.Dispose();
-            _media.Dispose();
-            Dispatcher.UIThread.Post(_sink.Free);
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            _startCts.Cancel();
+            try { _startup.GetAwaiter().GetResult(); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "Flash clip startup task failed during dispose"); }
+            finally
+            {
+                try
+                {
+                    if (_player != null)
+                    {
+                        // Detach UI blits before stopping, and keep the buffer alive if Stop fails.
+                        _sink?.Detach();
+                        _player.Stop();
+                        _player.Dispose();
+                        _media?.Dispose();
+                        FreeSinkSafe(_sink);
+                        _player = null;
+                        _media = null;
+                        _sink = null;
+                    }
+                }
+                finally
+                {
+                    _startCts.Dispose();
+                }
+            }
         }
     }
 }
