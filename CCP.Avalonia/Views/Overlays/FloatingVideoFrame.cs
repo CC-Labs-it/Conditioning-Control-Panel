@@ -52,7 +52,7 @@ internal sealed class FloatingVideoFrame
             var area = window.Screens.All.OrderBy(s => Distance(s.WorkingArea, x, y)).FirstOrDefault()?.WorkingArea;
             return area is { } a ? (a.X, a.Y, a.Width, a.Height) : null;
         };
-        _beat = new BeatLoop(window, _ => Tick());
+        _beat = new BeatLoop(window, _ => Tick(), pauseWhenInactive: false, runDuringExternalGame: true);
         window.PointerPressed += Press; window.PointerMoved += Move; window.PointerReleased += Release;
         window.PointerCaptureLost += (_, _) => { if (_motion.Held && _nativePointer == null) { _motion.Drop(); UpdateRate(); } };
         window.Screens.Changed += DisplaysChanged;

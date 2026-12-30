@@ -42,7 +42,8 @@ test('every camera button names a preset the camera has', () => {
 
 test('round 3 (Mort): a photo button on the camera row sends the frame on screen to the host as a PNG', () => {
   assert.match(room, /ICON\.photo\); ph\.title = 'Take a photo of her';/);
-  assert.match(room, /post\(\{ type: 'photo', png \}\);/);
+  assert.match(room, /sendPhoto\(png\);/);
+  assert.match(room, /photoFrames\(png, \{ id \}\)/);
   assert.match(room, /m\.type === 'photo-saved'\) photoSaved\(m\)/);
   // the soft white fade never plays with Gentle visuals or reduced motion
   assert.match(room, /if \(!calm\(\)\) \{ const f = el\('div', 'flash'\);/);

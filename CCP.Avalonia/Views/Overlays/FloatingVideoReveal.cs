@@ -63,7 +63,8 @@ internal sealed class FloatingVideoReveal
         RevealAt(0);
         if (_clip == null) return false;
         // Shared frame beat; parked until Show. Start re-steps t = 0, already written above.
-        _loop = new BeatLoop(frame, t => { if (t > 0) RevealAt(t * 1000); });
+        // Keeps ticking during an external 3D game shell so floating videos always reveal and vanish cleanly.
+        _loop = new BeatLoop(frame, t => { if (t > 0) RevealAt(t * 1000); }, pauseWhenInactive: false, runDuringExternalGame: true);
         _loop.Start();
         return true;
     }

@@ -333,7 +333,7 @@ internal sealed class LinuxRaceHost : IDisposable
             case RaceShellProtocol.EscapeUp: if (_escapeHeld) { _escapeHeld = false; Shell()?.OnRaceEscape(false); } break;
             default:
                 _window.HandleMessage(frame.ToString(Formatting.None));   // the window's own Glassroad and shell frames
-                if (type == "ready") Focus();
+                if (type == "ready" && CoreEngine.Video?.IsPlaying != true) Focus();
                 break;
         }
     }

@@ -15,6 +15,7 @@
 // morph values each frame.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createLook } from '../stage/look.js';
 import { createHairSim, HAIR_PARAMS } from './hairsim.js';
 import { hairPullFor } from './hairpull.js';
@@ -27,8 +28,9 @@ const HEX = /^#?[0-9a-f]{6}$/i;
 export function isHairColourParam(v) { return !!v && HEX.test(v); }
 
 export function createAddons(ctx) {
-  const { scene, model, manifest, parts, look, morphs, opts = {} } = ctx;
+  const { scene, model, manifest, parts, look, morphs, opts = {}, autoTick = true } = ctx;
   const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
   const bones = {};
   model.traverse((o) => { if (o.isBone && !bones[o.name]) bones[o.name] = o; });
   const index = { hair: null, wear: null };
@@ -76,6 +78,7 @@ export function createAddons(ctx) {
         parent.add(nb);
         nb.updateMatrixWorld(true);
         own[b.name] = nb;
+        (own.__bones ??= []).push(nb);
         own['ibm:' + b.name] = ibmOf.get(b.name);
       }
       for (const [n, i] of ibmOf) if (!own['ibm:' + n]) own['ibm:' + n] = i;
@@ -162,7 +165,7 @@ export function createAddons(ctx) {
     if (dmask) await loadDyeMask(THREE, dmask, new URL('wear/', BUILD)).catch((e) => say(`colour mask of ${id} did not load: ${e?.message || e}`));
     if (kind === 'wear' && tints.get(id)) dyePiece(THREE, group, 'w:' + id, tints.get(id));
     else if (kind === 'wear' && ctx.prepare) readyDye(THREE, group, 'w:' + id);   // in the room, where a colour can be picked
-    const rec = { group, meshes, look: sub, entry, sim: null };
+    const rec = { group, meshes, look: sub, entry, sim: null, ownBones: own.__bones || [] };
     // Soft movement: chains from the file's mesh extras, colliders from the index.
     const chainsMeta = gltf.parser.json.meshes?.[0]?.extras?.hairChains;
     if (kind === 'hair' && chainsMeta?.length) {
@@ -252,7 +255,7 @@ export function createAddons(ctx) {
     enabled: opts.hairMove !== false && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches),
     auto: true,
     last: null,
-    params: { ...HAIR_PARAMS, rate: opts.quality === 'low' ? 60 : HAIR_PARAMS.rate },
+    params: { ...HAIR_PARAMS, rate: opts.hairRate ?? (opts.quality === 'low' ? 60 : HAIR_PARAMS.rate) },
   };
   const curSim = () => hairEntry()?.sim || null;
   const baseLookUpdate = look.update;
@@ -395,9 +398,13 @@ export function createAddons(ctx) {
   }
 
   // Outfit changes happen in the panel without an event: check the wear visibility and the default hair every frame
-  // (a few comparisons).
-  const tick = () => { if (state.wear.size || state.set || lift.owned) refreshWear(); else updatePull(); if (defaults.follow) followDefaults(); requestAnimationFrame(tick); };
-  requestAnimationFrame(tick);
+  // (a few comparisons). Callers with their own stoppable render loop (room/boot.js) pass autoTick:false and call step()
+  // inside their frame callback so paused or closed rooms run zero background rAF loops.
+  const step = () => { if (state.wear.size || state.set || lift.owned) refreshWear(); else updatePull(); if (defaults.follow) followDefaults(); };
+  if (autoTick) {
+    const tick = () => { step(); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
 
   async function setHair(id, byDefault = false) {
     if (!byDefault) defaults.follow = false;
@@ -546,8 +553,43 @@ export function createAddons(ctx) {
     open();
   }
 
+  // Dispose a cached, non-worn wear or hair GLB to bound GPU memory on phone/SHM devices.
+  function evict(kind, id) {
+    if (kind === 'hair' && state.hair === id) return false;
+    if (kind === 'wear' && state.wear.has(id)) return false;
+    const rec = loaded[kind]?.get(id);
+    if (!rec) return false;
+    loaded[kind].delete(id);
+    rec.group.parent?.remove(rec.group);
+    for (const b of rec.ownBones || []) b.parent?.remove(b);
+    const subIdx = subLooks.indexOf(rec.look);
+    if (subIdx >= 0) subLooks.splice(subIdx, 1);
+    const skin = bodySkinMaterial();
+    const seenGeo = new Set(), seenMat = new Set(), seenTex = new Set();
+    rec.group.traverse((o) => {
+      if (o.geometry && !seenGeo.has(o.geometry)) { seenGeo.add(o.geometry); o.geometry.dispose?.(); }
+      if (o.userData?.netShell) return;
+      const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+      for (const m of mats) {
+        if (!m || seenMat.has(m) || m === skin || m.userData?.stageKind === 'skin') continue;
+        seenMat.add(m);
+        for (const v of Object.values(m)) {
+          if (v && v.isTexture && !seenTex.has(v)) { seenTex.add(v); v.dispose?.(); }
+        }
+        m.dispose?.();
+      }
+    });
+    return true;
+  }
+  function evictUnworn() {
+    let n = 0;
+    for (const id of [...loaded.wear.keys()]) if (evict('wear', id)) n++;
+    for (const id of [...loaded.hair.keys()]) if (evict('hair', id)) n++;
+    return n;
+  }
+
   return {
-    setHair, setWear, toggleWear, setSet, attachPanel, start, hairMotion, preload,
+    setHair, setWear, toggleWear, setSet, attachPanel, start, step, hairMotion, preload, evict, evictUnworn,
     hairPull: () => pull.value, updatePull,
     setTint, tint: (id) => tints.get(id) || null, tintable: (id) => !!dyeRule('w:' + id),
     hair: () => state.hair, wear: () => [...state.wear], set: () => state.set,
