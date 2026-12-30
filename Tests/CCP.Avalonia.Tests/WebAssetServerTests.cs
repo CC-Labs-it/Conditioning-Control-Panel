@@ -1043,4 +1043,105 @@ public class WebAssetServerTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void CapRangeForClient_CapsOnlyOpenEndedVideoRangesForChromiumEngines()
+    {
+        const long total = 20L * 1024 * 1024;
+        const string edgeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
+        const string webkitUa = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+
+        var capped = WebAssetServer.CapRangeForClient(0, total - 1, openEnded: true, "video/mp4", edgeUa);
+        Assert.True(capped.Capped);
+        Assert.Equal(0, capped.From);
+        Assert.Equal(WebAssetServer.VideoOpenRangeCapBytes - 1, capped.To);
+
+        var explicitSlice = WebAssetServer.CapRangeForClient(0, 10L * 1024 * 1024 - 1, openEnded: false, "video/mp4", edgeUa);
+        Assert.False(explicitSlice.Capped);
+        Assert.Equal(10L * 1024 * 1024 - 1, explicitSlice.To);
+
+        var nonVideo = WebAssetServer.CapRangeForClient(0, total - 1, openEnded: true, "application/octet-stream", edgeUa);
+        Assert.False(nonVideo.Capped);
+        Assert.Equal(total - 1, nonVideo.To);
+
+        var webkit = WebAssetServer.CapRangeForClient(0, total - 1, openEnded: true, "video/mp4", webkitUa);
+        Assert.False(webkit.Capped);
+        Assert.Equal(total - 1, webkit.To);
+    }
+
+    [Fact]
+    public async Task VideoOpenEndedRange_CapsToRollingSliceForChromium_AndKeepsFullRangeForWebKit()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-video-range-").FullName;
+        try
+        {
+            var web = Directory.CreateDirectory(Path.Combine(dir, "web")).FullName;
+            const int fileLen = 5 * 1024 * 1024;
+            var videoPath = Path.Combine(web, "long.mp4");
+            using (var fs = File.Create(videoPath)) fs.SetLength(fileLen);
+
+            using var server = new WebAssetServer(web);
+            using var http = Client();
+            var url = server.Url("long.mp4");
+
+            // Chromium / Windows WebView2 open-ended Range: bytes=0- gets a capped rolling 206 slice.
+            using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+            {
+                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 Chrome/131.0.0.0 Edg/131.0.0.0");
+                req.Headers.TryAddWithoutValidation("Range", "bytes=0-");
+                using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+                Assert.Equal(HttpStatusCode.PartialContent, res.StatusCode);
+                Assert.Equal(WebAssetServer.VideoOpenRangeCapBytes, res.Content.Headers.ContentLength);
+                Assert.Equal($"bytes 0-{WebAssetServer.VideoOpenRangeCapBytes - 1}/{fileLen}", res.Content.Headers.ContentRange!.ToString());
+            }
+
+            // Explicit bounded range from Chromium is honoured verbatim.
+            using (var req = new HttpRequestMessage(HttpMethod.Head, url))
+            {
+                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 Chrome/131.0.0.0 Edg/131.0.0.0");
+                req.Headers.TryAddWithoutValidation("Range", "bytes=0-4999999");
+                using var res = await http.SendAsync(req);
+                Assert.Equal(HttpStatusCode.PartialContent, res.StatusCode);
+                Assert.Equal(5_000_000, res.Content.Headers.ContentLength);
+            }
+
+            // WebKitGTK / GStreamer open-ended Range: bytes=0- keeps the full remaining Content-Range.
+            using (var req = new HttpRequestMessage(HttpMethod.Head, url))
+            {
+                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15");
+                req.Headers.TryAddWithoutValidation("Range", "bytes=0-");
+                using var res = await http.SendAsync(req);
+                Assert.Equal(HttpStatusCode.PartialContent, res.StatusCode);
+                Assert.Equal(fileLen, res.Content.Headers.ContentLength);
+                Assert.Equal($"bytes 0-{fileLen - 1}/{fileLen}", res.Content.Headers.ContentRange!.ToString());
+            }
+
+            // Client disconnecting mid-stream on a paced video stream aborts cleanly without blocking subsequent requests.
+            using (var abortClient = Client())
+            using (var req = new HttpRequestMessage(HttpMethod.Get, url))
+            {
+                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15");
+                req.Headers.TryAddWithoutValidation("Range", "bytes=0-");
+                using var res = await abortClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+                Assert.Equal(HttpStatusCode.PartialContent, res.StatusCode);
+                await using var stream = await res.Content.ReadAsStreamAsync();
+                var buf = new byte[4096];
+                Assert.True(await stream.ReadAsync(buf) > 0);
+            }
+
+            using (var followUp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
+                Assert.Equal(HttpStatusCode.OK, followUp.StatusCode);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void IsClientDisconnect_RecognizesExpectedDisconnectExceptions()
+    {
+        Assert.True(WebAssetServer.IsClientDisconnect(new HttpListenerException(32)));
+        Assert.True(WebAssetServer.IsClientDisconnect(new IOException("broken pipe")));
+        Assert.True(WebAssetServer.IsClientDisconnect(new OperationCanceledException()));
+        Assert.True(WebAssetServer.IsClientDisconnect(new ObjectDisposedException("stream")));
+        Assert.False(WebAssetServer.IsClientDisconnect(new InvalidOperationException("unexpected")));
+    }
 }
