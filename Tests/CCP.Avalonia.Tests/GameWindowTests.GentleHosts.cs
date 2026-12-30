@@ -27,7 +27,7 @@ public sealed partial class GameWindowTests
             Assert.Equal(reduced, (bool)init["reduced"]!);
             Assert.Equal(motion, (string?)JObject.FromObject(dtrh.DtrhInitMessage())["motionLevel"]);
             // One folder at every Motion level, or the options look reset after a change.
-            Assert.Equal(GameWindow.DtrhBrowserFolder(CorePaths.UserData), dtrh.Web.WindowsUserDataFolder);
+            Assert.Equal(GameWindow.DtrhBrowserFolder(CorePaths.UserData, level), dtrh.Web.WindowsUserDataFolder);
         }
         finally { breakout.Close(); dtrh.Close(); }
     });
@@ -58,28 +58,26 @@ public sealed partial class GameWindowTests
         finally { try { System.IO.Directory.Delete(folder, true); } catch { } }
     });
 
-    [Fact]
-    public void Descent_KeepsTheFolderItUsedLast()
+    // What a member saw before the update stays, and a later Motion change never moves it.
+    [Theory]
+    [InlineData("", MotionLevel.Full, "motion")]
+    [InlineData("", MotionLevel.Off, "motion")]
+    [InlineData("reduce", MotionLevel.Full, "reduce")]
+    [InlineData("motion", MotionLevel.Off, "motion")]
+    [InlineData("motion,reduce", MotionLevel.Full, "motion")]
+    [InlineData("motion,reduce", MotionLevel.Reduced, "motion")]
+    [InlineData("motion,reduce", MotionLevel.Off, "reduce")]
+    public void Descent_KeepsOneFolder(string used, MotionLevel level, string kept)
     {
         var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-dtrh-" + System.Guid.NewGuid().ToString("N"));
         string Folder(string end) => System.IO.Path.Combine(root, "browser_data_avalonia_dtrh_" + end);
-        void Used(string end, int daysAgo)
-        {
-            var saves = System.IO.Path.Combine(Folder(end), "EBWebView", "Default", "Local Storage", "leveldb");
-            System.IO.Directory.CreateDirectory(saves);
-            var file = System.IO.Path.Combine(saves, "000003.log");
-            System.IO.File.WriteAllText(file, "x");
-            System.IO.File.SetLastWriteTimeUtc(file, System.DateTime.UtcNow.AddDays(-daysAgo));
-        }
         try
         {
-            Assert.Equal(Folder("motion"), GameWindow.DtrhBrowserFolder(root));
-            Used("reduce", 5);
-            Assert.Equal(Folder("reduce"), GameWindow.DtrhBrowserFolder(root));
-            Used("motion", 9);
-            Assert.Equal(Folder("reduce"), GameWindow.DtrhBrowserFolder(root));
-            Used("motion", 1);
-            Assert.Equal(Folder("motion"), GameWindow.DtrhBrowserFolder(root));
+            foreach (var end in used.Split(',', System.StringSplitOptions.RemoveEmptyEntries))
+                System.IO.Directory.CreateDirectory(System.IO.Path.Combine(Folder(end), "EBWebView", "Default", "Local Storage", "leveldb"));
+            Assert.Equal(Folder(kept), GameWindow.DtrhBrowserFolder(root, level));
+            foreach (var later in new[] { MotionLevel.Off, MotionLevel.Reduced, MotionLevel.Full })
+                Assert.Equal(Folder(kept), GameWindow.DtrhBrowserFolder(root, later));
         }
         finally { try { System.IO.Directory.Delete(root, true); } catch { } }
     }

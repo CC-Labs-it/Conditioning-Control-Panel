@@ -14,8 +14,10 @@
  * Modest by design: amplitude tops out at MAX_PX * shakeIntensity and decays to
  * nothing inside MAX_MS. Overlapping triggers EXTEND the window and take the
  * louder amplitude - they never stack into a seizure. Hard off when the user's
- * dial is off or the OS asks for reduced motion.
+ * dial is off, Motion is off or the OS asks for reduced motion.
  * ==========================================================================*/
+
+import { motionOff } from '../shared/motion.js';
 
 const MAX_PX = 8;     // peak offset at amount 1.0 x intensity 1.0
 const MAX_MS = 400;   // longest a single jolt may ring for
@@ -32,7 +34,7 @@ export function createScreenShake({ el } = {}) {
   let raf = 0;
   let disposed = false;
 
-  const live = () => !disposed && !!el && enabled && !reduced;
+  const live = () => !disposed && !!el && enabled && !reduced && !motionOff();
 
   function rest() {
     if (raf) { cancelAnimationFrame(raf); raf = 0; }

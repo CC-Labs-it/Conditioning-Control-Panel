@@ -377,28 +377,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             catch (Exception ex) { Diag.Swallowed(ex); return true; }
         }
 
-        /// <summary>Descent keeps its options and saved looks in the browser folder it used last, whatever the Motion setting:
-        /// a folder per setting made them look reset after a change. Earlier versions left up to two; the last used one stays.
-        /// </summary>
-        internal static string DtrhBrowserFolder(string userData)
+        /// <summary>Descent keeps its options and saved looks in one browser folder, whatever the Motion setting: a folder per
+        /// setting made them look reset after a change. Earlier versions left up to two. The one the member sees today, the
+        /// folder of the current setting, is kept from then on (a marker file in it), else the only one with saves.</summary>
+        internal static string DtrhBrowserFolder(string userData, ConditioningControlPanel.Models.MotionLevel level)
         {
             var motion = System.IO.Path.Combine(userData, "browser_data_avalonia_dtrh_motion");
             var reduce = System.IO.Path.Combine(userData, "browser_data_avalonia_dtrh_reduce");
-            return LastUsed(reduce) > LastUsed(motion) ? reduce : motion;
-
-            static DateTime LastUsed(string folder)
-            {
-                var last = DateTime.MinValue;
-                try
-                {
-                    var saves = System.IO.Path.Combine(folder, "EBWebView", "Default", "Local Storage", "leveldb");
-                    if (!System.IO.Directory.Exists(saves)) return last;
-                    foreach (var file in new System.IO.DirectoryInfo(saves).EnumerateFiles())
-                        if (file.LastWriteTimeUtc > last) last = file.LastWriteTimeUtc;
-                }
-                catch (Exception ex) { Diag.Swallowed(ex); }
-                return last;
-            }
+            static bool Kept(string folder) => System.IO.File.Exists(System.IO.Path.Combine(folder, "ccp-keep"));
+            static bool Saves(string folder) => System.IO.Directory.Exists(System.IO.Path.Combine(folder, "EBWebView", "Default", "Local Storage", "leveldb"));
+            if (Kept(motion)) return motion;
+            if (Kept(reduce)) return reduce;
+            var (first, second) = level == ConditioningControlPanel.Models.MotionLevel.Off ? (reduce, motion) : (motion, reduce);
+            var pick = Saves(first) ? first : Saves(second) ? second : motion;
+            try { System.IO.Directory.CreateDirectory(pick); System.IO.File.WriteAllText(System.IO.Path.Combine(pick, "ccp-keep"), ""); }
+            catch (Exception ex) { Diag.Swallowed(ex); }
+            return pick;
         }
 
         private WindowState? _pageWindowedState;
@@ -424,7 +418,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 // WPF DtrhHostService.cs:199,213-214: the drone and drift voice start without a click.
                 Web.WindowsBrowserArguments = "--autoplay-policy=no-user-gesture-required";
-                Web.WindowsUserDataFolder = DtrhBrowserFolder(CorePaths.UserData);
+                Web.WindowsUserDataFolder = DtrhBrowserFolder(CorePaths.UserData, CoreSettings.Current.MotionLevel);
                 Web.BrowserProcessFailed += () => RecoverDtrh("process-failed");
             }
             if (HostedBrowserOptions(spec.Id) is { } hosted)

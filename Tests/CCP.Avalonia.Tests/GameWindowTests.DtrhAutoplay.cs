@@ -24,7 +24,7 @@ public sealed partial class GameWindowTests
             window.Web.OnEnvironmentRequested(args);
             Assert.Contains("--autoplay-policy=no-user-gesture-required", args.AdditionalBrowserArguments);
             Assert.Contains("--force-prefers-", args.AdditionalBrowserArguments);
-            Assert.Equal(GameWindow.DtrhBrowserFolder(CorePaths.UserData), args.UserDataFolder);
+            Assert.Equal(GameWindow.DtrhBrowserFolder(CorePaths.UserData, CoreSettings.Current.MotionLevel), args.UserDataFolder);
         }
         finally { window.Close(); }
     });

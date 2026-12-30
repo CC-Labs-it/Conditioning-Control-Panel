@@ -53,9 +53,9 @@ public sealed partial class GameWindowTests
                 }
                 finally { intake.Close(); }
             }
-            // DtRH and the shared hosted profile split by motion; other own-profile games keep their folder.
-            Assert.Equal(2, folders[MotionLevel.Off].Except(folders[MotionLevel.Full]).Count());
-            Assert.Equal(2, folders[MotionLevel.Full].Except(folders[MotionLevel.Off]).Count());
+            // The shared hosted profile splits by motion; every own-profile game keeps its folder.
+            Assert.Single(folders[MotionLevel.Off].Except(folders[MotionLevel.Full]));
+            Assert.Single(folders[MotionLevel.Full].Except(folders[MotionLevel.Off]));
         }
         finally { ConditioningControlPanel.CoreSettings.Current.MotionLevel = saved; }
     });
