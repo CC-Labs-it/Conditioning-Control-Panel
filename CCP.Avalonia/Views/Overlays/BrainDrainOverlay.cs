@@ -257,7 +257,8 @@ internal static class BrainDrainOverlay
     private static void RetryPortal()
     {
         DesktopFrames.RetryMissingPortal();
-        if (PortalFallbacks.Count == 0 || DesktopFrames.Source is not { Usable: true } source) return;
+        if (DesktopFrames.Source is not { } source) return;
+        if (source.Usable && PortalFallbacks.Count == 0) return;
         // Retire any surviving pumps as well. A new selection can revoke a previously shared display.
         TearDownHosts();
         source.RetryCapture(PortalFallbacks.ContainsValue(FrameStart.Unshared));
