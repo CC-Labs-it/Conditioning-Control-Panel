@@ -90,7 +90,7 @@ let pauseTimer = 0, snapPoll = 0;
 const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 function syncRun() {
   if (!st) return;
-  if (shouldRunLoop({ open: isOpen, revealed, hostPaused, hidden: pageHidden() })) {
+  if (shouldRunLoop({ open: isOpen, revealed, revealing, hostPaused, hidden: pageHidden() })) {
     clearTimeout(pauseTimer);
     st.run(true);
   } else {
@@ -128,9 +128,9 @@ function cardStep(name, k) {
 // The first frames on screen: six in a row under 24 ms (or 1.5 s at most; a page the browser hides draws none).
 function smoothFrames() {
   return new Promise((resolve) => {
-    let last = 0, good = 0, done = false;
-    const end = () => { if (!done) { done = true; resolve(); } };
-    setTimeout(end, 1500);
+    let last = 0, good = 0, done = false, timer = 0;
+    const end = () => { if (!done) { done = true; clearTimeout(timer); resolve(); } };
+    timer = setTimeout(end, 1500);
     const tick = (t) => { if (done) return; if (last && t - last < 24) good++; else if (last) good = 0; last = t; if (good >= 6) end(); else requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
   });
@@ -169,11 +169,12 @@ async function maybeReveal() {
     }
   }
   if (!isOpen || hostPaused || pageHidden()) { revealing = false; if (!isOpen) pauseSoon(); else syncRun(); return; }
-  st.run(true);
+  syncRun();
   if (!atOnce) await smoothFrames();
   revealing = false;
   if (!isOpen || hostPaused || pageHidden()) { if (!isOpen) pauseSoon(); else syncRun(); return; }   // closed or paused while her first frames came
   revealed = true;
+  syncRun();
   lastInput = performance.now();   // the pictures still owed wait for a quiet moment after her first seconds on screen (lane zfix5)
   mark('revealed');
   cardStep(null, 1);
@@ -1580,6 +1581,7 @@ function opened() {
 function frameProbe() {
   const t0 = performance.now(), ts = [];
   const tick = (t) => {
+    if (!isOpen || hostPaused || pageHidden()) return;
     ts.push(t);
     if (ts.length < 12 && performance.now() - t0 < 4000) { requestAnimationFrame(tick); return; }
     let worst = 0; for (let i = 1; i < ts.length; i++) worst = Math.max(worst, ts[i] - ts[i - 1]);

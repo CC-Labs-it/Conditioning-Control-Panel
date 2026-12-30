@@ -168,9 +168,9 @@ export function putSlot(list, i, rec, max = SLOTS_PRIME) {
   return out;
 }
 
-/** Whether the 3D render loop should run right now: open, revealed, not paused by a video, and visible. */
-export function shouldRunLoop({ open, revealed, hostPaused, hidden }) {
-  return Boolean(open && revealed && !hostPaused && !hidden);
+/** Whether the 3D render loop should run right now: open, revealed or actively revealing, not paused by a video, and visible. */
+export function shouldRunLoop({ open, revealed, revealing = false, hostPaused, hidden }) {
+  return Boolean(open && (revealed || revealing) && !hostPaused && !hidden);
 }
 
 /** Whether off-screen thumbnail snapshots may draw on the GPU: never while paused for a video or hidden. */

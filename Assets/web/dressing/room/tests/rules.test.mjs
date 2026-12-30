@@ -219,6 +219,10 @@ test('video playback pauses the 3D render loop and background thumbnails, and re
   assert.equal(shouldRunLoop({ open: true, revealed: true, hostPaused: false, hidden: true }), false);
   assert.equal(shouldRunLoop({ open: false, revealed: true, hostPaused: false, hidden: false }), false);
   assert.equal(shouldRunLoop({ open: true, revealed: false, hostPaused: false, hidden: false }), false);
+  assert.equal(shouldRunLoop({ open: true, revealed: false, revealing: true, hostPaused: false, hidden: false }), true);
+  assert.equal(shouldRunLoop({ open: true, revealed: false, revealing: true, hostPaused: false, hidden: true }), false);
+  assert.equal(shouldRunLoop({ open: true, revealed: false, revealing: true, hostPaused: true, hidden: false }), false);
+  assert.equal(shouldRunLoop({ open: false, revealed: false, revealing: true, hostPaused: false, hidden: false }), false);
 
   assert.equal(canTakeThumbnails({ hostPaused: false, hidden: false, width: 640, height: 480 }), true);
   assert.equal(canTakeThumbnails({ hostPaused: true, hidden: false, width: 640, height: 480 }), false);
