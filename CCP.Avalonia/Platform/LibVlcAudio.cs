@@ -837,6 +837,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         // ---- ducking (Linux, pactl) ----
 
+        internal interface IDuckWatcher : IDisposable
+        {
+            bool IsAlive { get; }
+            void StopCleanly();
+        }
+
         internal const int WatchdogMs = 300_000;
         private readonly object _duckLock = new();
         private readonly DuckLeaseTable _duckLeases = new();
@@ -847,10 +853,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private bool _pactlWarned;
         private Timer? _duckWatchdog; // WPF's safety net for a leaked duck ref: force-unduck after 5 min
         private ITimer? _duckRescan;
+        private IDuckWatcher? _duckWatcher;
         private double _duckKeep = 1.0;
         private long _duckEpoch; // a disposed timer's queued callback cannot enter the next duck window
         private long _appliedEpoch;
         private double _appliedKeep = 1.0;
+
+        /// <summary>Test seam: overrides child watcher creation when non-null.</summary>
+        internal Func<string, int, IDuckWatcher?>? WatcherFactory { get; set; }
 
         internal long DuckGeneration { get { lock (_duckLock) return _duckLeases.Generation; } }
         internal int EffectiveDuckStrength { get { lock (_duckLock) return _duckLeases.EffectiveStrength; } }
@@ -914,6 +924,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var interval = TimeSpan.FromMilliseconds(CoreAudio.DuckRescanIntervalMs);
                 _duckRescan?.Dispose();
                 _duckRescan = _duckClock.CreateTimer(_ => RescanForNewSessions(epoch), null, interval, interval);
+                EnsureDuckWatcherLocked();
                 // As WPF: our own layers are in-process, so the sweep skips them - duck them directly.
                 try { LayeredAudio.Instance?.ApplyDuck((float)(1.0 - keep)); } catch { }
                 Enqueue(() => DuckSweep(epoch, rescan: false, reapplyExisting: false));
@@ -1035,7 +1046,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             StopEndpointWatcher();
             RestoreDucksOnExit();
-            lock (_duckLock) { _retry?.Dispose(); _retry = null; }
+            IDuckWatcher? watcher;
+            lock (_duckLock)
+            {
+                _retry?.Dispose();
+                _retry = null;
+                watcher = _duckWatcher;
+                _duckWatcher = null;
+            }
+            StopDuckWatcherCleanly(watcher);
         }
 
         /// <summary>
@@ -1072,39 +1091,48 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 owed = DuckRecoveryRule.ToPersistUnique(_originalVolumes, _parked);
                 if (owed.Count == 0 && _journal is { } jPath) owed = DuckRecovery.LoadPulse(jPath);
             }
-            if (owed.Count == 0) return;
-            if (budgetMs - (int)clock.ElapsedMilliseconds <= 50) return;
-            Func<string, string> pactl = ReferenceEquals(_pactl, (Func<string, string>)Pactl)
-                ? args =>
-                {
-                    var left = budgetMs - (int)clock.ElapsedMilliseconds;
-                    if (left <= 20) throw new TimeoutException("exit backstop audio restore budget exhausted");
-                    return PactlBounded(args, left);
-                }
-                : _pactl;
-            HashSet<int> landed;
-            try
+            if (owed.Count > 0 && budgetMs - (int)clock.ElapsedMilliseconds > 50)
             {
-                var task = Task.Run(() => DuckRecovery.RestorePulse(owed, pactl, Environment.ProcessId));
-                if (!task.Wait(Math.Max(1, budgetMs - (int)clock.ElapsedMilliseconds))) return;
-                landed = task.Result;
+                Func<string, string> pactl = ReferenceEquals(_pactl, (Func<string, string>)Pactl)
+                    ? args =>
+                    {
+                        var left = budgetMs - (int)clock.ElapsedMilliseconds;
+                        if (left <= 20) throw new TimeoutException("exit backstop audio restore budget exhausted");
+                        return PactlBounded(args, left);
+                    }
+                    : _pactl;
+                try
+                {
+                    var task = Task.Run(() => DuckRecovery.RestorePulse(owed, pactl, Environment.ProcessId));
+                    if (task.Wait(Math.Max(1, budgetMs - (int)clock.ElapsedMilliseconds)))
+                    {
+                        var landed = task.Result;
+                        lock (_duckLock)
+                        {
+                            foreach (var k in landed)
+                            {
+                                _originalVolumes.Remove(k);
+                                _parked.Remove(k);
+                            }
+                        }
+                        if (_journal is { } path)
+                        {
+                            var remaining = new Dictionary<int, DuckRecovery.PulseStream>();
+                            foreach (var (k, v) in owed)
+                                if (!landed.Contains(k)) remaining[k] = v;
+                            DuckRecovery.SavePulse(path, remaining);
+                        }
+                    }
+                }
+                catch { }
             }
-            catch { return; }
+            IDuckWatcher? watcher;
             lock (_duckLock)
             {
-                foreach (var k in landed)
-                {
-                    _originalVolumes.Remove(k);
-                    _parked.Remove(k);
-                }
+                watcher = _duckWatcher;
+                _duckWatcher = null;
             }
-            if (_journal is { } path)
-            {
-                var remaining = new Dictionary<int, DuckRecovery.PulseStream>();
-                foreach (var (k, v) in owed)
-                    if (!landed.Contains(k)) remaining[k] = v;
-                DuckRecovery.SavePulse(path, remaining);
-            }
+            StopDuckWatcherCleanly(watcher);
         }
 
         private void ParkWithUniqueKeyLocked(int preferredKey, DuckRecovery.PulseStream stream)
@@ -1296,6 +1324,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
             lock (_duckLock) ArmRetryLocked();
             Journal();
+            StopDuckWatcherIfIdle();
         }
 
         /// <summary>WPF RestoreRetryTick: retry every 5 s for 3 min, as the app's stream comes back.</summary>
@@ -1348,6 +1377,176 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (_parked.Count == 0) { _retry?.Dispose(); _retry = null; }
             }
             if (landed.Count > 0) Journal();
+            StopDuckWatcherIfIdle();
+        }
+
+        // ---- parent-death duck watcher (Linux SIGKILL recovery, ccp-bugs #1879) ----
+
+        private static bool InTestHost
+        {
+            get
+            {
+                var entry = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? "";
+                return entry.StartsWith("testhost", StringComparison.OrdinalIgnoreCase)
+                    || entry.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        internal static (string FileName, string[] Args)? ResolveDuckWatcherCommand(string journalPath, int parentPid)
+        {
+            if (!OperatingSystem.IsLinux() || InTestHost) return null;
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
+            var pidArg = parentPid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            {
+                var dll = Path.Combine(AppContext.BaseDirectory, "CCP.Avalonia.dll");
+                if (!File.Exists(dll)) return null;
+                return (exe, new[] { dll, "--duck-watcher", journalPath, pidArg });
+            }
+            return (exe, new[] { "--duck-watcher", journalPath, pidArg });
+        }
+
+        private void EnsureDuckWatcherLocked()
+        {
+            if (_journal is not { } path) return;
+            if (_duckWatcher is { IsAlive: true }) return;
+            if (_duckWatcher is { } stale)
+            {
+                _duckWatcher = null;
+                ThreadPool.QueueUserWorkItem(_ => { try { stale.Dispose(); } catch { } });
+            }
+            if (WatcherFactory is { } factory)
+            {
+                _duckWatcher = factory(path, Environment.ProcessId);
+                return;
+            }
+            if (!OperatingSystem.IsLinux() || InTestHost || !ReferenceEquals(_pactl, (Func<string, string>)Pactl))
+                return;
+            _duckWatcher = StartProcessDuckWatcher(path, Environment.ProcessId);
+        }
+
+        private void StopDuckWatcherIfIdle()
+        {
+            IDuckWatcher? watcher = null;
+            lock (_duckLock)
+            {
+                if (_duckLeases.IsDucked || _originalVolumes.Count > 0 || _parked.Count > 0)
+                    return;
+                watcher = _duckWatcher;
+                _duckWatcher = null;
+            }
+            StopDuckWatcherCleanly(watcher);
+        }
+
+        private static void StopDuckWatcherCleanly(IDuckWatcher? watcher)
+        {
+            if (watcher == null) return;
+            try { watcher.StopCleanly(); }
+            catch (Exception ex) { Log.Debug(ex, "[Ducking] failed to stop duck watcher cleanly"); }
+        }
+
+        private static IDuckWatcher? StartProcessDuckWatcher(string journalPath, int parentPid)
+        {
+            if (ResolveDuckWatcherCommand(journalPath, parentPid) is not { } spec) return null;
+            try
+            {
+                var psi = new ProcessStartInfo(spec.FileName)
+                {
+                    UseShellExecute = false,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = false,
+                    RedirectStandardError = false,
+                    CreateNoWindow = true,
+                };
+                foreach (var a in spec.Args) psi.ArgumentList.Add(a);
+                var process = Process.Start(psi);
+                if (process == null) return null;
+                return new ProcessDuckWatcher(process);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "[Ducking] failed to start parent-death duck watcher");
+                return null;
+            }
+        }
+
+        private sealed class ProcessDuckWatcher(Process process) : IDuckWatcher
+        {
+            private int _stopped;
+
+            public bool IsAlive
+            {
+                get
+                {
+                    try { return Volatile.Read(ref _stopped) == 0 && !process.HasExited; }
+                    catch { return false; }
+                }
+            }
+
+            public void StopCleanly()
+            {
+                if (Interlocked.Exchange(ref _stopped, 1) != 0) return;
+                try
+                {
+                    process.StandardInput.WriteLine("clean");
+                    process.StandardInput.Flush();
+                    process.StandardInput.Close();
+                }
+                catch { }
+                try
+                {
+                    if (!process.WaitForExit(500))
+                        process.Kill(entireProcessTree: true);
+                }
+                catch { }
+                try { process.Dispose(); } catch { }
+            }
+
+            public void Dispose() => StopCleanly();
+        }
+
+        /// <summary>Early CLI entrypoint for <c>--duck-watcher &lt;journalPath&gt; &lt;parentPid&gt;</c>.</summary>
+        internal static int RunDuckWatcherEntry(string[] args)
+        {
+            if (args.Length < 3
+                || string.IsNullOrWhiteSpace(args[1])
+                || !int.TryParse(args[2], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parentPid)
+                || parentPid <= 0)
+                return 2;
+            const int WatcherBudgetMs = 5000;
+            Stopwatch? clock = null;
+            string BoundedPactl(string pactlArgs)
+            {
+                clock ??= Stopwatch.StartNew();
+                var left = WatcherBudgetMs - (int)clock.ElapsedMilliseconds;
+                if (left <= 20) throw new TimeoutException("duck watcher audio restore budget exhausted");
+                return PactlBounded(pactlArgs, Math.Min(DefaultPactlTimeoutMs, left));
+            }
+            return RunDuckWatcher(Console.In, args[1], BoundedPactl, parentPid);
+        }
+
+        /// <summary>Blocks on <paramref name="input"/> at 0% idle CPU. Exits 0 silently on <c>"clean"</c>;
+        /// on abrupt EOF (parent died, e.g. SIGKILL), recovers volumes from <paramref name="journalPath"/>.</summary>
+        internal static int RunDuckWatcher(TextReader input, string journalPath, Func<string, string> pactl, int parentPid)
+        {
+            try
+            {
+                string? line;
+                try { line = input.ReadLine(); }
+                catch { line = null; }
+
+                if (string.Equals(line?.Trim(), "clean", StringComparison.Ordinal))
+                    return 0;
+
+                if (File.Exists(journalPath))
+                    DuckRecovery.RecoverPulse(journalPath, pactl, parentPid);
+                return 0;
+            }
+            catch
+            {
+                return 1;
+            }
         }
 
         /// <summary>Every original not yet handed back (WPF SaveDuckingState via DuckRecoveryRule.ToPersistUnique).</summary>

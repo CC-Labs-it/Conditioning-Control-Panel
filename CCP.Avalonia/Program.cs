@@ -239,6 +239,8 @@ namespace ConditioningControlPanel.Avalonia
 
         private static int Run(string[] args)
         {
+            if (args.Length >= 1 && args[0] == "--duck-watcher")
+                return Platform.LibVlcAudio.RunDuckWatcherEntry(args);
             // Before anything resolves the profile folder (B256): a probe never runs on the real profile.
             if (ProbeSandbox(args, Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"),
                     () => System.IO.Directory.CreateTempSubdirectory("ccp-probe-").FullName) is { } probeProfile)
@@ -576,10 +578,9 @@ namespace ConditioningControlPanel.Avalonia
             // BuildAvaloniaApp so the XAML previewer does not start a second server.
             app = app.UseMcpServer();
 #endif
-            // SIGTERM (logout, systemd, kill) is not handled by Avalonia's X11 backend: the app ignored it and needed kill -9.
-            // Shut down through the lifetime instead, so settings flush exactly as on tray Exit.
-            using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(
-                System.Runtime.InteropServices.PosixSignal.SIGTERM, OnSigterm);
+            // SIGTERM/SIGINT/SIGHUP (logout, terminal close, Ctrl+C, systemd, kill) are not handled by Avalonia's X11 backend:
+            // shut down through the lifetime instead, so settings flush exactly as on tray Exit.
+            using var exitSignals = RegisterExitSignals(OnSigterm);
             // A cold WSLg / on-demand Xwayland first reports a 640x480 placeholder screen; Avalonia would keep it all run.
             Platform.X11ScreenSettle.WaitForRealMonitors();
             App.SplashOnStartup = true;
@@ -884,12 +885,13 @@ namespace ConditioningControlPanel.Avalonia
             web.BrowserProcessFailed += () => global::Avalonia.Threading.Dispatcher.UIThread.Post(Shutdown);
             window.Closed += (_, _) => Shutdown();
 
-            using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(
-                System.Runtime.InteropServices.PosixSignal.SIGTERM, ctx =>
-                {
-                    ctx.Cancel = true;
-                    global::Avalonia.Threading.Dispatcher.UIThread.Post(Shutdown);
-                });
+            int raceSignals = 0;
+            using var raceExitSignals = RegisterExitSignals(ctx =>
+            {
+                if (System.Threading.Interlocked.Increment(ref raceSignals) > 1) return;
+                ctx.Cancel = true;
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(Shutdown);
+            });
 
             _ = System.Threading.Tasks.Task.Run(async () =>
             {
@@ -956,15 +958,40 @@ namespace ConditioningControlPanel.Avalonia
             return 0;
         }
 
+        internal static IDisposable RegisterExitSignals(Action<System.Runtime.InteropServices.PosixSignalContext> handler)
+        {
+            var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(
+                System.Runtime.InteropServices.PosixSignal.SIGTERM, handler);
+            var sigint = System.Runtime.InteropServices.PosixSignalRegistration.Create(
+                System.Runtime.InteropServices.PosixSignal.SIGINT, handler);
+            // SIGHUP is unsupported on Windows and throws PlatformNotSupportedException.
+            var sighup = !OperatingSystem.IsWindows()
+                ? System.Runtime.InteropServices.PosixSignalRegistration.Create(
+                    System.Runtime.InteropServices.PosixSignal.SIGHUP, handler)
+                : null;
+            return new SignalRegistrationGroup(term, sigint, sighup);
+        }
+
+        private sealed class SignalRegistrationGroup(params IDisposable?[] registrations) : IDisposable
+        {
+            public void Dispose()
+            {
+                foreach (var r in registrations)
+                    try { r?.Dispose(); } catch { }
+            }
+        }
+
         private static int _sigterms;
         internal static void ResetSigterm() => _sigterms = 0;
 
-        /// <summary>ccp-bugs #1704: the first SIGTERM shuts down through the lifetime; a second one (that exit is
-        /// stuck) is left to the runtime's default termination, so "terminate" works without kill -9.</summary>
+        /// <summary>ccp-bugs #1704 / #1982: the first SIGTERM/SIGINT/SIGHUP shuts down through the lifetime;
+        /// a second one (that exit is stuck) flushes settings and restores ducks, then lets default termination run.</summary>
         internal static void OnSigterm(System.Runtime.InteropServices.PosixSignalContext ctx)
         {
             if (System.Threading.Interlocked.Increment(ref _sigterms) > 1)
             {
+                // Flush settings synchronously before restoring ducks and letting default termination exit.
+                try { (App.Settings ?? CoreSettings.Service)?.SaveImmediate(); } catch { }
                 // Preview bug 6: the default termination skips the exit that hands other apps their volume
                 // back, so put it back first (bounded; this runs on the runtime's signal thread).
                 try { Platform.LibVlcAudio.Instance?.RestoreDucksForBackstop(1500); } catch { }
