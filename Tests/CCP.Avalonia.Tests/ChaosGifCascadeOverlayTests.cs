@@ -1050,7 +1050,8 @@ public sealed class ChaosGifCascadeOverlayTests
     [Theory]
     [InlineData(1, 3, 9, 0, 60)]
     [InlineData(40, 3, 9, 0, 120)] // 120 frames, every second kept
-    [InlineData(1, 1, 1, 0, 100)] // bogus average below 20 ms
+    [InlineData(1, 1, 1, 0, 10)]  // valid 10 ms kept frames preserved
+    [InlineData(1, 0, 0, 0, 100)] // corrupt 0 ms frames fall back to 100 ms
     public async Task CascadeUsesAverageKeptFrameDuration(int repeats, byte first, byte second, byte third, int expectedMs)
     {
         var data = BuildGif(4, repeats);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -92,6 +93,71 @@ public sealed class SpiralOverlayTests(ITestOutputHelper output)
                 finally
                 {
                     SpiralOverlay.Stop(); host.Close();
+                    (s.SpiralEnabled, s.SpiralPath, s.SpiralRandomize, CoreSession.IsEngineRunningProvider,
+                        SpiralOverlay.SkipPlatformChecksForTests) = saved;
+                }
+            });
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task WarmCacheWarmsAnimatedWebpAndSkipsStaticWebp()
+    {
+        const string stillWebp = "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=";
+        const string animWebp = "UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAEAAGQAAAJWUDggMgAAADABAJ0BKgIAAgABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkYAAAAAAAAAAAABAAABAABkAAAAVlA4IC4AAAA0AQCdASoCAAIAAAAmJaAAA3AA/vtV4///S4P/+lwf/9Lg/9Lg//rV5Vesq6AA";
+        var dir = Directory.CreateTempSubdirectory("ccp-warm-webp-").FullName;
+        var anim = Path.Combine(dir, "anim.webp");
+        var still = Path.Combine(dir, "still.webp");
+        File.WriteAllBytes(anim, Convert.FromBase64String(animWebp));
+        File.WriteAllBytes(still, Convert.FromBase64String(stillWebp));
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (Application.Current is null)
+                    AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var s = CoreSettings.Current;
+                var saved = (s.SpiralEnabled, s.SpiralPath, s.SpiralRandomize, CoreSession.IsEngineRunningProvider,
+                    SpiralOverlay.SkipPlatformChecksForTests);
+                var host = new Window();
+                try
+                {
+                    if (SpiralOverlay.Decoding is { } prior) await prior;
+                    SpiralOverlay.Stop();
+                    s.SpiralEnabled = true; s.SpiralRandomize = false;
+                    CoreSession.IsEngineRunningProvider = () => true;
+                    SpiralOverlay.SkipPlatformChecksForTests = true;
+
+                    // Static webp is skipped during warm-up without failing source
+                    s.SpiralPath = still;
+                    SpiralOverlay.WarmCache();
+                    if (SpiralOverlay.Decoding is { } stillTask) await stillTask;
+                    host.Show();
+                    SpiralOverlay.Refresh(host);
+                    if (SpiralOverlay.Decoding is { } stillRefresh) await stillRefresh;
+                    Assert.True(SpiralOverlay.IsShowing);
+                    Assert.False(SpiralOverlay.IsAnimating);
+
+                    SpiralOverlay.CloseAll();
+                    // Animated webp warms off-thread and shows immediately on Refresh
+                    s.SpiralPath = anim;
+                    SpiralOverlay.WarmCache();
+                    var pending = SpiralOverlay.Decoding;
+                    Assert.NotNull(pending);
+                    await pending;
+                    SpiralOverlay.Refresh(host);
+                    Assert.True(SpiralOverlay.IsShowing);
+                    Assert.True(SpiralOverlay.IsAnimating);
+                    Assert.Null(SpiralOverlay.Decoding);
+                }
+                finally
+                {
+                    SpiralOverlay.CloseAll();
+                    host.Close();
                     (s.SpiralEnabled, s.SpiralPath, s.SpiralRandomize, CoreSession.IsEngineRunningProvider,
                         SpiralOverlay.SkipPlatformChecksForTests) = saved;
                 }
@@ -224,7 +290,8 @@ public sealed class SpiralOverlayTests(ITestOutputHelper output)
     public void Frame_plan_caps_size_frames_and_scales_the_delay()
     {
         Assert.Equal((1280, 853, 32, 1, 30), SpiralFrames.Plan(2400, 1600, 32, 30));     // the shipped spiral
-        Assert.Equal((1280, 853, 72, 2, 200), SpiralFrames.Plan(2400, 1600, 120, 10));   // 300 MB budget -> stride 2; 10 ms -> 100
+        Assert.Equal((1280, 853, 72, 2, 20), SpiralFrames.Plan(2400, 1600, 120, 10));    // 300 MB budget -> stride 2; 10 ms kept
+        Assert.Equal((1280, 853, 72, 2, 200), SpiralFrames.Plan(2400, 1600, 120, 0));    // corrupt 0 ms -> 100 x stride 2
         Assert.Equal((4, 4, 3, 1, 30), SpiralFrames.Plan(4, 4, 3, 30));
     }
 
@@ -259,16 +326,49 @@ public sealed class SpiralOverlayTests(ITestOutputHelper output)
         var dir = Directory.CreateTempSubdirectory("ccp-spiral-timing-").FullName;
         try
         {
-            // Legacy 10 ms (1 cs) and 0 ms frames normalize to 100 ms instead of 50 ms
+            // Valid 10 ms (1 cs) stays 10 ms, while corrupt 0 ms normalizes to 100 ms: (10 + 100 + 10) / 3 = 40 ms
             var shortGif = Path.Combine(dir, "short.gif");
             File.WriteAllBytes(shortGif, MakeGifWithDelaysCs(1, 0, 1));
             var (shortFrames, shortDelay) = SpiralOverlay.Decode(shortGif);
             try
             {
                 Assert.Equal(3, shortFrames.Count);
-                Assert.Equal(TimeSpan.FromMilliseconds(100), shortDelay);
+                Assert.Equal(TimeSpan.FromMilliseconds(40), shortDelay);
             }
             finally { foreach (var f in shortFrames) f.Dispose(); }
+
+            // All corrupt 0 ms frames normalize to 100 ms
+            var zeroGif = Path.Combine(dir, "zero.gif");
+            File.WriteAllBytes(zeroGif, MakeGifWithDelaysCs(0, 0, 0));
+            var (zeroFrames, zeroDelay) = SpiralOverlay.Decode(zeroGif);
+            try
+            {
+                Assert.Equal(3, zeroFrames.Count);
+                Assert.Equal(TimeSpan.FromMilliseconds(100), zeroDelay);
+            }
+            finally { foreach (var f in zeroFrames) f.Dispose(); }
+
+            // Fast 16 ms animated WebP keeps its 16 ms delay
+            const string twoFrameWebpBase64 = "UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAEAAGQAAAJWUDggMgAAADABAJ0BKgIAAgABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkYAAAAAAAAAAAABAAABAABkAAAAVlA4IC4AAAA0AQCdASoCAAIAAAAmJaAAA3AA/vtV4///S4P/+lwf/9Lg/9Lg//rV5Vesq6AA";
+            var webpBytes = Convert.FromBase64String(twoFrameWebpBase64);
+            for (int idx = 0; idx + 22 < webpBytes.Length; idx++)
+            {
+                if (webpBytes[idx] == 'A' && webpBytes[idx + 1] == 'N' && webpBytes[idx + 2] == 'M' && webpBytes[idx + 3] == 'F')
+                {
+                    webpBytes[idx + 20] = 16;
+                    webpBytes[idx + 21] = 0;
+                    webpBytes[idx + 22] = 0;
+                }
+            }
+            var fastWebp = Path.Combine(dir, "fast.webp");
+            File.WriteAllBytes(fastWebp, webpBytes);
+            var (webpFrames, webpDelay) = SpiralOverlay.Decode(fastWebp);
+            try
+            {
+                Assert.Equal(2, webpFrames.Count);
+                Assert.Equal(TimeSpan.FromMilliseconds(16), webpDelay);
+            }
+            finally { foreach (var f in webpFrames) f.Dispose(); }
 
             // Strided decode (4 frames -> maxFrames 2, step 2) with alternating 50 ms / 450 ms holds:
             // without frameDurations it visits i=0,1,2 -> (50+450+50)/3 * 2 = 366.67 ms (not 50*2=100 ms);
@@ -459,6 +559,108 @@ public sealed class SpiralOverlayTests(ITestOutputHelper output)
         var (frames, _) = SpiralOverlay.Decode(gif);
         try { Assert.Equal(3, frames.Count); }
         finally { foreach (var f in frames) f.Dispose(); Directory.Delete(dir, true); }
+    }
+
+    public static IEnumerable<object[]> DisposalPatterns() => new[]
+    {
+        new object[] { new[] { 1, 1, 1, 1, 1, 1, 1, 1 } },
+        new object[] { new[] { 3, 3, 3, 3, 3, 3, 3, 3 } },
+        new object[] { new[] { 1, 3, 3, 3, 3, 3, 3, 3 } },
+        new object[] { new[] { 1, 2, 2, 2, 2, 2, 2, 2 } },
+    };
+
+    [Theory]
+    [MemberData(nameof(DisposalPatterns))]
+    public async Task All_disposal_patterns_keep_every_frame_and_restore_previous_accurately(int[] disposals)
+    {
+        await EnsurePlatform();
+        const int size = 16;
+        const int squareY = 6;
+        int SquareX(int frame) => 2 * (frame - 1) % (size - 2);
+        byte[] gif = BuildDisposalGif(disposals, size, squareY, SquareX);
+        var dir = Directory.CreateTempSubdirectory("ccp-spiral-disposal-").FullName;
+        var path = Path.Combine(dir, "disposal.gif");
+        File.WriteAllBytes(path, gif);
+        try
+        {
+            var (frames, _) = SpiralOverlay.Decode(path);
+            try
+            {
+                Assert.Equal(disposals.Length, frames.Count);
+                for (int f = 1; f < disposals.Length; f++)
+                {
+                    var px = ReadPixelBgra(frames[f], SquareX(f), squareY);
+                    Assert.Equal((255, 255, 215, 0), (px[3], px[2], px[1], px[0])); // gold (R=255,G=215,B=0)
+                    if (disposals.SequenceEqual(new[] { 1, 3, 3, 3, 3, 3, 3, 3 }) && f >= 2)
+                    {
+                        var prev = ReadPixelBgra(frames[f], SquareX(f - 1), squareY);
+                        Assert.Equal((255, 40, 10, 60), (prev[3], prev[2], prev[1], prev[0])); // restored background
+                    }
+                    else if (disposals.SequenceEqual(new[] { 1, 1, 1, 1, 1, 1, 1, 1 }) && f == disposals.Length - 1)
+                    {
+                        var trail = ReadPixelBgra(frames[f], SquareX(1), squareY);
+                        Assert.Equal((255, 255, 215, 0), (trail[3], trail[2], trail[1], trail[0])); // kept trail
+                    }
+                }
+            }
+            finally { foreach (var f in frames) f.Dispose(); }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static byte[] ReadPixelBgra(global::Avalonia.Media.Imaging.Bitmap bmp, int x, int y)
+    {
+        var px = new byte[4];
+        var handle = System.Runtime.InteropServices.GCHandle.Alloc(px, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try { bmp.CopyPixels(new PixelRect(x, y, 1, 1), handle.AddrOfPinnedObject(), px.Length, 4); }
+        finally { handle.Free(); }
+        return px;
+    }
+
+    private static byte[] BuildDisposalGif(int[] disposals, int size, int squareY, Func<int, int> squareX)
+    {
+        byte[] palette = { 40, 10, 60, 255, 105, 180, 255, 215, 0, 0, 0, 0 };
+        var ms = new MemoryStream();
+        void U16(int v) { ms.WriteByte((byte)v); ms.WriteByte((byte)(v >> 8)); }
+        byte[] Lzw(byte[] indices)
+        {
+            var output = new List<byte>();
+            int acc = 0, bits = 0;
+            void Code(int c) { acc |= c << bits; bits += 3; while (bits >= 8) { output.Add((byte)acc); acc >>= 8; bits -= 8; } }
+            for (int i = 0; i < indices.Length; i += 2)
+            {
+                Code(4);
+                Code(indices[i]);
+                if (i + 1 < indices.Length) Code(indices[i + 1]);
+            }
+            Code(5);
+            if (bits > 0) output.Add((byte)acc);
+            return output.ToArray();
+        }
+        ms.Write(System.Text.Encoding.ASCII.GetBytes("GIF89a"));
+        U16(size); U16(size);
+        ms.WriteByte(0xF1); ms.WriteByte(0); ms.WriteByte(0);
+        ms.Write(palette);
+        ms.Write(new byte[] { 0x21, 0xFF, 0x0B });
+        ms.Write(System.Text.Encoding.ASCII.GetBytes("NETSCAPE2.0"));
+        ms.Write(new byte[] { 0x03, 0x01, 0x00, 0x00, 0x00 });
+        for (int f = 0; f < disposals.Length; f++)
+        {
+            int x = f == 0 ? 0 : squareX(f), y = f == 0 ? 0 : squareY;
+            int w = f == 0 ? size : 2, h = f == 0 ? size : 2;
+            ms.Write(new byte[] { 0x21, 0xF9, 0x04, (byte)(disposals[f] << 2), 10, 0, 0, 0 });
+            ms.WriteByte(0x2C); U16(x); U16(y); U16(w); U16(h); ms.WriteByte(0); ms.WriteByte(2);
+            var data = Lzw(System.Linq.Enumerable.Repeat((byte)(f == 0 ? 0 : 2), w * h).ToArray());
+            for (int i = 0; i < data.Length; i += 255)
+            {
+                int n = Math.Min(255, data.Length - i);
+                ms.WriteByte((byte)n);
+                ms.Write(data, i, n);
+            }
+            ms.WriteByte(0);
+        }
+        ms.WriteByte(0x3B);
+        return ms.ToArray();
     }
 
     /// <summary>A path picked while the first decode is in flight is decoded once that lands, not dropped.</summary>

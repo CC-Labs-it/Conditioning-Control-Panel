@@ -44,7 +44,10 @@ public class FlashFramesTests
     {
         Assert.Equal(120, FlashFrames.DelayMs(20 + 100, 2, 2));    // average 60 x 2
         Assert.Equal(100, FlashFrames.DelayMs(0, 0, 1));            // no delays -> 100
-        Assert.Equal(200, FlashFrames.DelayMs(10 * 3, 3, 2));       // average 10 < 20 -> 100, x 2
+        Assert.Equal(20, FlashFrames.DelayMs(10 * 3, 3, 2));        // valid 10 ms kept, x 2
+        Assert.Equal(16, FlashFrames.DelayMs(16 * 2, 2, 1));        // valid 16 ms kept
+        Assert.Equal(200, FlashFrames.DelayMs(9 * 3, 3, 2));        // corrupt < 10 ms -> 100, x 2
+        Assert.Equal(100, FlashFrames.DelayMs(0, 1, 1));            // corrupt 0 ms -> 100
         Assert.Equal(2000, FlashFrames.DelayMs(700, 1, 4));         // held to 2000
         Assert.Equal(600, FlashFrames.DelayMs(600, 1, 1));          // above the spiral's 500 -> kept
     }

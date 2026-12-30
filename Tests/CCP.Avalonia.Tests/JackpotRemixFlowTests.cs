@@ -406,5 +406,73 @@ public class JackpotRemixFlowTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public void RemixPoolAdmitsAnimatedWebpAndExcludesStaticWebp()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-remix-webp-").FullName;
+        try
+        {
+            var gif = Path.Combine(dir, "a.gif");
+            var animWebp = Path.Combine(dir, "anim.webp");
+            var stillWebp = Path.Combine(dir, "still.webp");
+            var png = Path.Combine(dir, "pic.png");
+            File.WriteAllBytes(gif, new byte[] { 1 });
+            File.WriteAllBytes(png, new byte[] { 1 });
+            var head = new byte[21];
+            "RIFF"u8.CopyTo(head); "WEBPVP8X"u8.CopyTo(head.AsSpan(8));
+            File.WriteAllBytes(stillWebp, head);
+            var animHead = (byte[])head.Clone();
+            animHead[20] = 2;
+            File.WriteAllBytes(animWebp, animHead);
+
+            Assert.True(FlashOverlay.IsRemixLoopSource(gif));
+            Assert.True(FlashOverlay.IsRemixLoopSource(animWebp));
+            Assert.False(FlashOverlay.IsRemixLoopSource(stillWebp));
+            Assert.False(FlashOverlay.IsRemixLoopSource(png));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public Task TryShowRemixRunsPoolScanOffUiThreadAndRetiresCleanly() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-remix-offui-").FullName;
+        var fixture = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "Assets/web/dtrh/assets/bubbles/effects/spirals/sp6.gif"));
+        var cached = Path.Combine(dir, "remix-fixture.gif");
+        File.Copy(fixture, cached);
+        var host = new Window();
+        var s = CoreSettings.Current;
+        var oldDirector = FlashOverlay._remix;
+        try
+        {
+            int uiThread = Environment.CurrentManagedThreadId;
+            int poolThread = -1;
+            var screen = host.Screens.All[0];
+            FlashOverlay._remix = new JackpotRemixDirector(
+                () => { poolThread = Environment.CurrentManagedThreadId; return new[] { cached }; },
+                () => false, () => false, () => true, dir, () => true, () => MotionLevel.Full, () => false,
+                (_, _, _) => Task.FromResult<string?>(null), () => ulong.MaxValue, odds: 1);
+
+            // Generation mismatch (cancelled/retired before landing) discards the popped remix without showing.
+            var staleGeneration = FlashOverlay.BeginBurst();
+            FlashOverlay.FinishBurst(staleGeneration);
+            var nextGeneration = FlashOverlay.BeginBurst();
+            Assert.True(await FlashOverlay.TryShowRemix(s, new[] { screen }, null, true, staleGeneration));
+            FlashOverlay.FinishBurst(nextGeneration);
+
+            Assert.NotEqual(-1, poolThread);
+            Assert.NotEqual(uiThread, poolThread);
+            Assert.Empty(FlashOverlay.Active);
+            Assert.False(File.Exists(cached));
+        }
+        finally
+        {
+            FlashOverlay.CloseAll(false);
+            FlashOverlay._remix = oldDirector;
+            host.Close();
+            Directory.Delete(dir, true);
+        }
+    });
+
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 }

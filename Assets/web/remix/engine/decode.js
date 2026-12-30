@@ -70,14 +70,19 @@ export async function decodeMedia(file, opts = {}) {
   // `route` is the decoder it goes through.
   const route = opts.route || kindForFile(file);
   if (!route) throw new Error(UNSUPPORTED);
-  const kind = opts.kind || route;
+  let kind = opts.kind || route;
 
   let out;
   if (route === 'video') {
     out = await decodeVideo(file, size, frames, fps);
   } else {
     const bytes = await readBytes(file);
-    out = route === 'gif' ? await decodeGif(bytes, size, frames, fps) : await decodeImage(file, bytes, size);
+    if (isWebpBytes(bytes)) {
+      out = await decodeWebp(file, bytes, size, frames, fps);
+      if (!opts.kind && out.srcFrames > 1) kind = 'gif';
+    } else {
+      out = route === 'gif' ? await decodeGif(bytes, size, frames, fps) : await decodeImage(file, bytes, size);
+    }
   }
   if (!out.strip || !out.strip.length) throw new Error('Nothing came out of that file');
 
@@ -310,6 +315,98 @@ function tick() {
 }
 
 /* ----------------------------------------------------------- image ------ */
+
+function isWebpBytes(bytes) {
+  if (!bytes || bytes.byteLength < 12) return false;
+  const u = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 21));
+  return u[0] === 0x52 && u[1] === 0x49 && u[2] === 0x46 && u[3] === 0x46
+    && u[8] === 0x57 && u[9] === 0x45 && u[10] === 0x42 && u[11] === 0x50;
+}
+
+function isAnimatedWebpBytes(bytes) {
+  if (!isWebpBytes(bytes) || bytes.byteLength < 21) return false;
+  const u = new Uint8Array(bytes, 0, 21);
+  return u[12] === 0x56 && u[13] === 0x50 && u[14] === 0x38 && u[15] === 0x58
+    && (u[20] & 0x02) !== 0;
+}
+
+async function decodeWebp(file, bytes, size, frames, fps) {
+  const Decoder = globalThis.ImageDecoder;
+  if (!isAnimatedWebpBytes(bytes) || typeof Decoder !== 'function') {
+    return decodeImage(file, bytes, size);
+  }
+  let decoder = null;
+  try {
+    if (typeof Decoder.isTypeSupported === 'function') {
+      const supported = await Decoder.isTypeSupported('image/webp');
+      if (!supported) return decodeImage(file, bytes, size);
+    }
+    decoder = new Decoder({ data: bytes, type: 'image/webp' });
+    if (decoder.tracks && decoder.tracks.ready) await decoder.tracks.ready;
+    const track = decoder.tracks && decoder.tracks.selectedTrack;
+    const count = Math.min(600, (track && track.frameCount) || 0);
+    if (count <= 1) return decodeImage(file, bytes, size);
+
+    if (frames <= 1) {
+      const res = await decoder.decode({ frameIndex: 0 });
+      const vf = res && res.image;
+      try {
+        if (!vf) return decodeImage(file, bytes, size);
+        const w0 = vf.displayWidth || vf.codedWidth || size.w;
+        const h0 = vf.displayHeight || vf.codedHeight || size.h;
+        const durUs = vf.duration;
+        const ms0 = durUs != null && durUs > 0 ? Math.round(durUs / 1000) : 100;
+        const norm0 = ms0 < 10 ? 100 : Math.min(ms0, 2000);
+        return { strip: [coverDraw(vf, w0, h0, size)], srcFrames: count, srcDurMs: norm0 * count, srcW: w0, srcH: h0 };
+      } finally {
+        if (vf && typeof vf.close === 'function') vf.close();
+      }
+    }
+
+    const durations = [];
+    let w0 = 0, h0 = 0;
+    for (let i = 0; i < count; i++) {
+      const res = await decoder.decode({ frameIndex: i });
+      const vf = res && res.image;
+      try {
+        if (!vf) break;
+        if (!w0 || !h0) {
+          w0 = vf.displayWidth || vf.codedWidth || 0;
+          h0 = vf.displayHeight || vf.codedHeight || 0;
+        }
+        const durUs = vf.duration;
+        const ms = durUs != null && durUs > 0 ? Math.round(durUs / 1000) : 100;
+        durations.push(ms < 10 ? 100 : Math.min(ms, 2000));
+      } finally {
+        if (vf && typeof vf.close === 'function') vf.close();
+      }
+    }
+    if (!w0 || !h0 || durations.length <= 1) return decodeImage(file, bytes, size);
+
+    const srcDurMs = totalDuration(durations);
+    const stripLen = Math.max(1, Math.min(frames, Math.ceil(srcDurMs / (1000 / fps))));
+    const wanted = resampleIndices(durations, stripLen, fps);
+    const need = new Set(wanted);
+    const bySource = new Map();
+    for (const k of need) {
+      const res = await decoder.decode({ frameIndex: k });
+      const vf = res && res.image;
+      try {
+        if (!vf) throw new Error('missing webp frame');
+        bySource.set(k, coverDraw(vf, w0, h0, size));
+      } finally {
+        if (vf && typeof vf.close === 'function') vf.close();
+      }
+    }
+    return { strip: wanted.map((k) => bySource.get(k)), srcFrames: durations.length, srcDurMs, srcW: w0, srcH: h0 };
+  } catch {
+    return decodeImage(file, bytes, size);
+  } finally {
+    if (decoder && typeof decoder.close === 'function') {
+      try { decoder.close(); } catch { /* teardown */ }
+    }
+  }
+}
 
 async function decodeImage(file, bytes, size) {
   let src = null;

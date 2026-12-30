@@ -26,6 +26,11 @@ internal static partial class FlashOverlay
     private static readonly JackpotRemixBuilder.FailureState RemixFailures = new();
     internal static JackpotRemixDirector? _remix;
 
+    internal static bool IsRemixLoopSource(string path) =>
+        path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+        || (path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
+            && ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile(path));
+
     private static JackpotRemixDirector EnsureRemix()
     {
         if (_remix != null) return _remix;
@@ -37,7 +42,7 @@ internal static partial class FlashOverlay
             var root = CorePaths.EffectiveAssets;
             var dir = Path.Combine(root, "images");
             return Directory.Exists(dir) ? AssetFolderExclusion.Enabled(Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
-                .Where(p => p.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)).ToList(), root, CoreSettings.Current) : Array.Empty<string>();
+                .Where(IsRemixLoopSource).ToList(), root, CoreSettings.Current) : Array.Empty<string>();
         }, () => Active.Count > 0, RemixVideoBusy,
             () => CoreFlash.IsRunning && CoreSettings.Current.FlashEnabled && CoreSettings.Current.JackpotRemixEnabled,
             folder, () => PrizeOwnership.IsGranted(PrizeOwnership.JackpotRemix), () => CoreSettings.Current.MotionLevel,
@@ -71,12 +76,13 @@ internal static partial class FlashOverlay
     {
         if (!ambient) return false;
         var director = EnsureRemix();
-        var path = director.TakeForFlash();
+        bool Retired() => _closed || generation != Volatile.Read(ref _generation) || owner?.IsCancellationRequested == true;
+        var path = await Task.Run(() => director.TakeForFlash());
         if (path == null) return false;
+        if (Retired()) { director.Consumed(path); return true; }
         var (frames, delay) = await Task.Run(() => DecodeRemix(path, s));
         if (frames.Count == 0) { director.LoadFailed(path); return false; }
         director.Consumed(path);   // frames are in memory now; the file is spent
-        bool Retired() => _closed || generation != Volatile.Read(ref _generation) || owner?.IsCancellationRequested == true;
         // WPF FlashService.cs:1094-1096: announce, the 1 s lead, then the burst's one voice line.
         if (!Announce(generation)) { frames.ForEach(f => f.Dispose()); return true; }
         var timing = new BurstLifetime(s, ambient, durationMs);

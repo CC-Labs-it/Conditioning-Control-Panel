@@ -130,4 +130,37 @@ public sealed class PbpMediaPoolTests
         }
         finally { ScrolllerPolicy.Apply(wasOn, wasCap); }
     });
+
+    [Fact]
+    public void Pbp_MediaRequestRoutesAnimatedWebpToGifsAndStaticWebpToImages() => GameWindowTests.RunBoard(() =>
+    {
+        var lib = Directory.CreateTempSubdirectory("pbp-webp-").FullName;
+        var oldAssets = CorePaths.EffectiveAssetsProvider;
+        try
+        {
+            var sub = Path.Combine(lib, "images", "nested");
+            Directory.CreateDirectory(sub);
+            var still = new byte[21]; "RIFF"u8.CopyTo(still); "WEBPVP8X"u8.CopyTo(still.AsSpan(8));
+            var anim = (byte[])still.Clone(); anim[20] = 2;
+            File.WriteAllBytes(Path.Combine(sub, "still.webp"), still);
+            File.WriteAllBytes(Path.Combine(sub, "anim.webp"), anim);
+            CorePaths.EffectiveAssetsProvider = () => lib;
+
+            var w = GameWindow.Launch(GameWindow.PbpId)!;
+            var sent = new List<JObject>();
+            w.Posted += json => sent.Add(JObject.Parse(json));
+            try
+            {
+                w.HandleMessage("{\"type\":\"ready\"}");
+                w.HandleMessage("{\"type\":\"pbp:media-request\",\"kinds\":[\"image\",\"gif\"],\"count\":8}");
+                Assert.True(w.PbpPending.Wait(TimeSpan.FromSeconds(10)));
+                Dispatcher.UIThread.RunJobs();
+                var media = sent.Last(o => (string?)o["type"] == "pbp:media");
+                Assert.EndsWith("/ccp.assets/images/nested/still.webp", (string?)media["images"]!.Single());
+                Assert.EndsWith("/ccp.assets/images/nested/anim.webp", (string?)media["gifs"]!.Single());
+            }
+            finally { w.Close(); }
+        }
+        finally { CorePaths.EffectiveAssetsProvider = oldAssets; Directory.Delete(lib, true); }
+    });
 }

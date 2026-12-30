@@ -246,6 +246,22 @@ public sealed class PbpHostRulesTests
     }
 
     [Fact]
+    public void Sample_BucketsAnimatedWebpIntoGifsAndLeavesStaticWebpInImages()
+    {
+        var pool = new (string Rel, string Url, bool IsImage)[]
+        {
+            ("images/still.webp", "u/still.webp", true),
+            ("images/loop.WEBP", "u/loop.WEBP", true),
+            ("images/classic.gif", "u/classic.gif", true),
+            ("images/photo.jpg", "u/photo.jpg", true),
+        };
+        var sampled = PbpHostRules.SampleMedia(pool, PbpHostRules.ReadKinds(null), 8, new Random(1),
+            rel => rel.Contains("loop", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(new[] { "u/still.webp", "u/photo.jpg" }, sampled.Images);
+        Assert.Equal(new[] { "u/loop.WEBP", "u/classic.gif" }, sampled.Gifs);
+    }
+
+    [Fact]
     public void Heartbeat_SleepsUntilReady_PingsOnce_ThenCloses()
     {
         Assert.Equal(PbpHostRules.WatchStep.Idle, PbpHostRules.HeartbeatStep(false, 999, false));

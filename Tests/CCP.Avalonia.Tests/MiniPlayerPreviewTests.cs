@@ -108,4 +108,53 @@ public sealed class MiniPlayerPreviewTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    private const string StillWebpBase64 =
+        "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=";
+    private const string AnimatedWebpBase64 =
+        "UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAEAAGQAAAJWUDggMgAAADABAJ0BKgIAAgABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkYAAAAAAAAAAAABAAABAABkAAAAVlA4IC4AAAA0AQCdASoCAAIAAAAmJaAAA3AA/vtV4///S4P/+lwf/9Lg/9Lg//rV5Vesq6AA";
+
+    [Fact]
+    public async Task AnimatedWebpLoopsWhileStaticWebpStaysStill()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-webp-mini-").FullName;
+        try
+        {
+            var animPath = Path.Combine(dir, "loop.webp");
+            var stillPath = Path.Combine(dir, "still.webp");
+            File.WriteAllBytes(animPath, Convert.FromBase64String(AnimatedWebpBase64));
+            File.WriteAllBytes(stillPath, Convert.FromBase64String(StillWebpBase64));
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                EnsureApp();
+
+                var animWin = new MiniPlayerWindow();
+                animWin.LoadFile(animPath);
+                animWin.Show();
+                var animImage = animWin.FindControl<Image>("ImagePreview")!;
+                Assert.True(animImage.IsVisible);
+                Assert.NotNull(animImage.Source);
+                await animWin.GifDecoding!;
+                Assert.Equal(2, animWin.GifFrameCount);
+                Assert.True(animWin.GifAnimating);
+                var first = animImage.Source;
+                animWin.NextGifFrame();
+                Assert.NotSame(first, animImage.Source);
+                animWin.Close();
+                Assert.False(animWin.GifAnimating);
+
+                var stillWin = new MiniPlayerWindow();
+                stillWin.LoadFile(stillPath);
+                stillWin.Show();
+                var stillImage = stillWin.FindControl<Image>("ImagePreview")!;
+                Assert.True(stillImage.IsVisible);
+                Assert.NotNull(stillImage.Source);
+                await stillWin.GifDecoding!;
+                Assert.Equal(0, stillWin.GifFrameCount);
+                Assert.False(stillWin.GifAnimating);
+                stillWin.Close();
+            });
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

@@ -72,13 +72,13 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>
         /// WPF AnimatedWebp.cs:242-244: the average delay of the kept frames that carry one
-        /// (none -> 100 ms, under 20 ms -> 100 ms), times the stride, held to 20..2000 ms.
+        /// (none -> 100 ms, under 10 ms -> 100 ms), times the stride, held to 10..2000 ms.
         /// </summary>
         public static double DelayMs(long keptDurationTotalMs, int keptDurationSamples, int step)
         {
             double avgMs = keptDurationSamples > 0 ? (double)keptDurationTotalMs / keptDurationSamples : 100;
-            if (avgMs < 20) avgMs = 100;
-            return Math.Clamp(avgMs * Math.Max(1, step), 20, 2000);
+            if (avgMs < 10) avgMs = 100;
+            return Math.Clamp(avgMs * Math.Max(1, step), 10, 2000);
         }
     }
 }
