@@ -78,6 +78,7 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
         {
             window.Show();
             tab.OnTabShown();
+            await tab.AssetScan;
             HeadlessFrame.Publish(window);
             await body(new Place(tab, s, window, root));
         }
@@ -243,6 +244,7 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
         long one = Time(() => Press(last.GetVisualDescendants().OfType<CheckBox>().Single()));
         long all = Time(() => p.Tab.BtnDeselectAllAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
         long refresh = Time(p.Tab.RefreshAssetTree);
+        await p.Tab.AssetScan;
         output.WriteLine($"4000 files: open {open} ms, 40 scrolls {scroll} ms, one switch {one} ms, all off {all} ms, refresh {refresh} ms, most tiles {most}, pictures held {held}");
         Assert.Equal(4000, p.Settings.DisabledAssetPaths.Count);
         Assert.True(open < 3000 && one < 1000 && all < 2000, $"open {open}, one {one}, all {all}");
@@ -288,11 +290,13 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
         // An unchanged folder keeps its cover through Refresh; a new picture brings a new one.
         var before = p.Card("two").Pictures;
         p.Tab.RefreshAssetTree();
+        await p.Tab.AssetScan;
         p.Draw();
         await p.Tab.CoverLoads;
         Assert.Same(before, p.Card("two").Pictures);
         File.WriteAllBytes(Path.Combine(p.Assets, "images", "two", "x.png"), Dot);
         p.Tab.RefreshAssetTree();
+        await p.Tab.AssetScan;
         p.Draw();
         await p.Tab.CoverLoads;
         Assert.Equal(3, p.Card("two").Pictures!.Count);
@@ -325,6 +329,7 @@ public sealed class AssetsWallTests(ITestOutputHelper output)
         // The drop door files a picture and refreshes the page: the welcome steps aside.
         Put(p.Assets, "images", 1);
         p.Tab.RefreshAssetTree();
+        await p.Tab.AssetScan;
         Assert.False(p.Tab.EmptyLibrary.IsVisible);
         Assert.True(p.Tab.FolderWall.IsVisible);
         Assert.True(p.Tab.PathBar.IsVisible);
