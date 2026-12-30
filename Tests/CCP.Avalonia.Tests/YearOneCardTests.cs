@@ -77,6 +77,7 @@ public sealed class YearOneCardTests
         // Fires trunk's safe panic/close seam right after Watch queues the Background offer, before Background runs.
         void PanicOnQueue() { if (!WinterGiftHead.YearOneCardOwed) return; WinterGiftHead.Changed -= PanicOnQueue; StartupLadder.CancelDeferred(); PromoCardWindow.CloseForPanic(); PanicAftermath.ArmQuiet(); }
         WinterGiftHead.Changed += PanicOnQueue;
+        PanicOnQueue(); // the answer can already be in: a finished request goes on inside Watch, before this line
         try
         {
             panel.Show();
@@ -132,6 +133,7 @@ public sealed class YearOneCardTests
     {
         void PanicOnQueue() { if (!WinterGiftHead.YearOneCardOwed) return; WinterGiftHead.Changed -= PanicOnQueue; StartupLadder.CancelDeferred(); PromoCardWindow.CloseForPanic(); PanicAftermath.ArmQuiet(); }
         WinterGiftHead.Changed += PanicOnQueue;
+        PanicOnQueue(); // the answer can already be in: a finished request goes on inside Watch, before this line
         try
         {
             panel.Show();

@@ -152,11 +152,16 @@ public sealed class WebcamTrackerTests
                 t.SetCalibrationLive(new WebcamCalibrationData());
                 drift.Refresh();
                 Assert.Equal(1, installs);
+                // While the fake camera is inside a frame only the newest point is kept, so wait for each one to land.
+                int landed = 0;
+                Action<global::Avalonia.Point> count = _ => landed++;
+                t.OnGazeMove += count;
                 for (int i = 0; i < 5; i++)
                 {
                     t.EmitProjectedGaze(100, 100, DateTime.UtcNow);
-                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    for (int w = 0; w < 50 && landed <= i; w++) { global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); if (landed <= i) Thread.Sleep(1); }
                 }
+                t.OnGazeMove -= count;
                 if (native)
                 {
                     var display = XOpenDisplay(IntPtr.Zero);
