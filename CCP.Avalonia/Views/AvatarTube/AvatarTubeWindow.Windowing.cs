@@ -674,29 +674,41 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// Drain's capture-excluded hosts (which follow the stage up, BrainDrainOverlay.FollowStage) and an own-window pink
         /// tint. Preview bug 13: she was slotted directly under the stage, so whenever a raise left the drain under the
         /// stage (the Deeper player's 100 ms ReassertEffects raises the stage, not the drain) she stood over the blur, and
-        /// the next stage placement put the drain back over her, so she popped over and under it.</summary>
+        /// the next stage placement put the drain back over her, so she popped over and under it.
+        /// "Keep pictures clear" sinks the drain under every window of ours, so there it is no cover: pulled under it on
+        /// one tick and passed by it on the next, she blinked four times a second (ccp-bugs #2060).</summary>
         internal static Func<IEnumerable<Window>> DrawnOverStage = static () =>
-            Views.Overlays.BrainDrainOverlay.Active.Concat(Views.Overlays.PinkFilterOverlay.Shown);
+            (CoreSettings.Current.BrainDrainKeepPicturesClear ? Array.Empty<Window>() : Views.Overlays.BrainDrainOverlay.Active)
+                .Concat(Views.Overlays.PinkFilterOverlay.Shown);
 
-        /// <summary>The stage over her centre, then every visible <see cref="DrawnOverStage"/> window on the same screen.</summary>
-        internal IReadOnlyList<Window> StageCovers(Window stage)
+        /// <summary>The stage over her centre, then every visible <see cref="DrawnOverStage"/> window on her screen. The stage
+        /// lives only as long as a picture on it, so a drain counts without one too: else she stood over the blur and
+        /// slid under it with every flash (ccp-bugs #2060).</summary>
+        internal IReadOnlyList<Window> StageCovers()
         {
-            var screen = stage.Screens.ScreenFromWindow(stage)?.Bounds;
-            var covers = new List<Window> { stage };
+            var covers = new List<Window>();
+            if (!YieldsToStage) return covers;
+            if (StageAnchor() is { } stage) covers.Add(stage);
+            var centre = Centre;
             foreach (var w in DrawnOverStage())
-                if (w.IsVisible && !ReferenceEquals(w, stage) && w.Screens.ScreenFromWindow(w)?.Bounds == screen) covers.Add(w);
+                if (w.IsVisible && !covers.Contains(w) && w.Screens.ScreenFromWindow(w)?.Bounds.Contains(centre) == true) covers.Add(w);
             return covers;
+        }
+
+        private static bool YieldsToStage => CoreSettings.Current.UnifiedOverlayHost && CoreEngine.Video?.IsPlaying != true;
+
+        private PixelPoint Centre
+        {
+            get
+            {
+                var k = RenderScaling > 0 ? RenderScaling : 1;
+                return new PixelPoint(Position.X + (int)(Bounds.Width * k / 2), Position.Y + (int)(Bounds.Height * k / 2));
+            }
         }
 
         /// <summary>WPF TryGetCompositorHostAnchor (Windowing.cs:1996-2011): no video playing and a visible stage (the
         /// unified host) covers her centre, so she sits directly under it and the tint covers her steadily.</summary>
-        internal Window? StageAnchor()
-        {
-            if (!CoreSettings.Current.UnifiedOverlayHost || CoreEngine.Video?.IsPlaying == true) return null;
-            var k = RenderScaling > 0 ? RenderScaling : 1;
-            return Views.Overlays.SharedOverlayHost.VisibleStageAt(new PixelPoint(
-                Position.X + (int)(Bounds.Width * k / 2), Position.Y + (int)(Bounds.Height * k / 2)));
-        }
+        internal Window? StageAnchor() => YieldsToStage ? Views.Overlays.SharedOverlayHost.VisibleStageAt(Centre) : null;
 
         /// <summary>Seam: periodic Windows restack of an attached visible tube directly above main
         /// (WPF Windowing.cs:215, 277-284). Off on X11, where WM_TRANSIENT_FOR holds ownership.</summary>
@@ -772,12 +784,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (_hiddenForFullscreen && enabled) { _hiddenForFullscreen = false; Show(); }
                 // WPF ReassertTopmost (Windowing.cs:1921): not over a quiz or her own open menu; the bubble rides above.
                 if (Windows.PopQuizWindow.IsOpen || Windows.QuizWindow.IsOpen || this.FindControl<ContextMenu>("AvatarContextMenu")?.IsOpen == true) return;
-                if (StageAnchor() is { } stage)
+                if (StageCovers() is { Count: > 0 } covers)
                 {
                     // Stage over her, then the bubble, then the tube (WPF: host > bubble > tube). The bubble is placed
                     // first and the tube goes under it too, since a placement moves only a window that sits too high;
                     // the bubble leads her list, so an unreadable order still slots her directly under the bubble.
-                    var covers = StageCovers(stage);
                     if (_bubbleWindow is { IsVisible: true } under)
                     {
                         StackUnderStage(under, covers);

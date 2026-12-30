@@ -20,6 +20,7 @@ namespace ConditioningControlPanel
             "- The webcam asks you to pick a picture less often.\n" +
             "- When someone else takes over your remote session, you get a notice.\n" +
             "- Pass codes say so when you need to sign in first.\n" +
+            "- Your companion stays in place when Brain Drain is on, instead of blinking through the blur.\n" +
             "- Linux: menus and hover boxes keep working while a game is open, toys stop when CCP closes or the PC goes to sleep, and the microphone is found again after a slow start.\n" +
             "\n" +
             "v7.5.3 - Profile Studio\n" +

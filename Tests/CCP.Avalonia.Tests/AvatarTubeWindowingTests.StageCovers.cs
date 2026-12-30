@@ -51,6 +51,21 @@ public sealed partial class AvatarTubeWindowingTests
             Assert.Contains(drain, mine.Covers);             // and never over the blur drawn over the stage
             Assert.DoesNotContain(closedDrain, mine.Covers); // a window that is not shown is no cover
             Assert.Equal(0, raised);                         // under the stage, never raised over it
+
+            // ccp-bugs #2060: the picture leaves and its stage with it. The blur is still there, so she stays under it.
+            lease!.Dispose(); lease = null;
+            calls.Clear();
+            Assert.Null(tube.StageAnchor());
+            tube.FullscreenCheckTick();
+            Assert.Equal(new[] { drain }, Assert.Single(calls, c => ReferenceEquals(c.W, tube)).Covers);
+            Assert.Equal(0, raised);
+
+            // No blur either: she comes back on top.
+            drain.Hide();
+            calls.Clear();
+            tube.FullscreenCheckTick();
+            Assert.Empty(calls);
+            Assert.True(raised > 0);
         }
         finally
         {
@@ -61,5 +76,23 @@ public sealed partial class AvatarTubeWindowingTests
                 SharedOverlayHost.Configure, SharedOverlayHost.LiveVideos, SharedOverlayHost.HeldRound, SharedOverlayHost.StagePlaced,
                 CoreSettings.Current.UnifiedOverlayHost) = prev;
         }
+    });
+
+    /// <summary>ccp-bugs #2060: "Keep pictures clear" sinks the blur under her, so she never goes looking for a place under it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task A_blur_that_keeps_pictures_clear_is_no_cover(bool keepClear) => Run(detached: true, (main, tube) =>
+    {
+        var old = CoreSettings.Current.BrainDrainKeepPicturesClear;
+        var hosts = (List<Window>)BrainDrainOverlay.Active;
+        var drain = new Window();
+        try
+        {
+            CoreSettings.Current.BrainDrainKeepPicturesClear = keepClear;
+            hosts.Add(drain);
+            Assert.Equal(!keepClear, AvatarTubeWindow.DrawnOverStage().Contains(drain));
+        }
+        finally { hosts.Remove(drain); CoreSettings.Current.BrainDrainKeepPicturesClear = old; }
     });
 }
