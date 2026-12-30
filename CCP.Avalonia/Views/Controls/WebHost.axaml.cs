@@ -934,13 +934,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         internal void OnTopLevelNavigationStarted(Uri? target)
         {
+            if (_panicBlank)
+            {
+                ClearActiveNavigation();
+                return;
+            }
             NavigationStarting?.Invoke();
             LastNavigationError = null;
             if (ActiveNavigation is { } replaced) RememberReplacedNavigation(replaced);
             else if (!_awaitingReplacementStart) _replacedNavigations.Clear();
             _awaitingReplacementStart = false;
             ActiveNavigation = null;
-            if (_panicBlank && target != PanicBlank) return;
             AcceptNavigation(target);
         }
 
@@ -953,9 +957,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         internal void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
         {
+            var target = e.Request;
+            if (_panicBlank)
+            {
+                ClearActiveNavigation();
+                e.Cancel = target != PanicBlank;
+                return;
+            }
             NavigationStarting?.Invoke();
             LastNavigationError = null;
-            var target = e.Request;
             if (ActiveNavigation is { } replaced) RememberReplacedNavigation(replaced);
             else if (!_awaitingReplacementStart) _replacedNavigations.Clear();
             _awaitingReplacementStart = false;

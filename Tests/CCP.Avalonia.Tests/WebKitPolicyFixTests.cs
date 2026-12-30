@@ -70,17 +70,77 @@ public sealed class WebKitPolicyFixTests
     }
 
     [Fact]
-    public void DecidePolicy_ResponseDecision_AlwaysFallsThroughToWebKitMimeHandler()
+    public void DecidePolicy_ResponseDecision_IgnoresUnsupportedMimeOrAttachmentDownload_AndFallsThroughOtherwise()
     {
         bool navCalled = false, popupCalled = false;
-        var outcome = WebKitPolicyFix.EvaluatePolicyDecision(
+        var supportedOutcome = WebKitPolicyFix.EvaluatePolicyDecision(
             WebKitPolicyFix.PolicyDecisionResponse,
             "https://media.hypnotube.com/videos/clip.mp4",
             _ => { navCalled = true; return false; },
-            _ => { popupCalled = true; return true; });
-        Assert.Equal(WebKitPolicyFix.PolicyOutcome.Fallthrough, outcome);
+            _ => { popupCalled = true; return true; },
+            isResponseMimeSupported: true,
+            isResponseDownload: false);
+        Assert.Equal(WebKitPolicyFix.PolicyOutcome.Fallthrough, supportedOutcome);
+
+        var unsupportedMimeOutcome = WebKitPolicyFix.EvaluatePolicyDecision(
+            WebKitPolicyFix.PolicyDecisionResponse,
+            "https://hypnotube.com/download/archive.zip",
+            _ => { navCalled = true; return true; },
+            _ => { popupCalled = true; return false; },
+            isResponseMimeSupported: false,
+            isResponseDownload: false);
+        Assert.Equal(WebKitPolicyFix.PolicyOutcome.Ignore, unsupportedMimeOutcome);
+
+        var attachmentDownloadOutcome = WebKitPolicyFix.EvaluatePolicyDecision(
+            WebKitPolicyFix.PolicyDecisionResponse,
+            "https://media.hypnotube.com/videos/clip.mp4",
+            _ => { navCalled = true; return true; },
+            _ => { popupCalled = true; return false; },
+            isResponseMimeSupported: true,
+            isResponseDownload: true);
+        Assert.Equal(WebKitPolicyFix.PolicyOutcome.Ignore, attachmentDownloadOutcome);
+
         Assert.False(navCalled);
         Assert.False(popupCalled);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("inline", false)]
+    [InlineData("inline; filename=\"clip.mp4\"", false)]
+    [InlineData("attachment", true)]
+    [InlineData("ATTACHMENT; filename=\"clip.mp4\"", true)]
+    [InlineData("  attachment ; filename=\"clip.zip\"", true)]
+    [InlineData("attachment-extra", false)]
+    public void IsAttachmentContentDisposition_RecognizesAttachmentHeadersOnly(string? header, bool expected)
+    {
+        Assert.Equal(expected, WebKitPolicyFix.IsAttachmentContentDisposition(header));
+    }
+
+    [Fact]
+    public void DecidePolicy_FailsClosed_WhenPolicyCheckThrowsOrDecisionTypeIsUnknown()
+    {
+        Assert.Equal(WebKitPolicyFix.PolicyOutcome.Ignore,
+            WebKitPolicyFix.EvaluatePolicyDecision(
+                WebKitPolicyFix.PolicyDecisionNavigationAction,
+                "https://hypnotube.com/video/bambi-bae-113979.html",
+                _ => throw new InvalidOperationException("boom"),
+                _ => false));
+
+        Assert.Equal(WebKitPolicyFix.PolicyOutcome.Ignore,
+            WebKitPolicyFix.EvaluatePolicyDecision(
+                WebKitPolicyFix.PolicyDecisionNewWindowAction,
+                "https://hypnotube.com/video/bambi-bae-113979.html",
+                _ => true,
+                _ => throw new InvalidOperationException("boom")));
+
+        Assert.Equal(WebKitPolicyFix.PolicyOutcome.Ignore,
+            WebKitPolicyFix.EvaluatePolicyDecision(
+                99,
+                "https://hypnotube.com/video/bambi-bae-113979.html",
+                _ => true,
+                _ => false));
     }
 
     [Fact]
@@ -213,4 +273,52 @@ public sealed class WebKitPolicyFixTests
         Assert.NotNull(retry);
         Assert.Equal((950, 750), coalescer.Take(viewA, retry!));
     }
+
+    [Fact]
+    public Task PanicBlankNavigation_StaysSilentOnBothLinuxAndWindows() =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            ChatThresholdLinksTests.Setup();
+            var media = new Uri("http://127.0.0.1:5555/scrolller-media/images/a.mp4");
+            var blank = new Uri("about:blank");
+            var allowCalls = 0;
+            var host = new WebHost { NativeViewFactory = () => new NativeWebView() };
+            Assert.True(host.RecreateNativeView());
+            host.Source = media;
+            host.NewScrolllerEngine()(false); // also verifies failed gate does not show gate error during panic
+            host.AllowNavigation = _ => { allowCalls++; return false; };
+
+            int startingCount = 0, beginningCount = 0, completedCount = 0;
+            host.NavigationStarting += () => startingCount++;
+            host.NavigationBeginning += () => beginningCount++;
+            host.NavigationCompleted += _ => completedCount++;
+
+            WebHost.StopScrolllerForPanic();
+            Assert.Null(host.Source);
+
+            // Linux path (WebKitPolicyFix CheckNavigationPolicy + load-changed STARTED + NavigationCompleted).
+            Assert.True(host.CheckNavigationPolicy(blank));
+            Assert.False(host.CheckNavigationPolicy(media));
+            host.OnTopLevelNavigationStarted(blank);
+            host.OnNavigationCompleted(blank);
+
+            // Windows path (NativeWebView NavigationStarted + NavigationCompleted).
+            var blankArgs = new WebViewNavigationStartingEventArgs { Request = blank };
+            host.OnNavigationStarted(null, blankArgs);
+            Assert.False(blankArgs.Cancel);
+
+            var redirectArgs = new WebViewNavigationStartingEventArgs { Request = media };
+            host.OnNavigationStarted(null, redirectArgs);
+            Assert.True(redirectArgs.Cancel);
+            host.OnNavigationCompleted(media);
+
+            Assert.Equal(0, allowCalls);
+            Assert.Equal(0, startingCount);
+            Assert.Equal(0, beginningCount);
+            Assert.Equal(0, completedCount);
+            Assert.Null(host.ActiveNavigation);
+            Assert.Null(host.CurrentUrl);
+            Assert.False(host.FindControl<Border>("Fallback")!.IsVisible);
+            return Task.CompletedTask;
+        });
 }

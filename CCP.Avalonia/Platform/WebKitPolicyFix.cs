@@ -16,17 +16,25 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 ///   <item>Returning TRUE from <c>decide-policy</c> without calling <c>webkit_policy_decision_ignore</c>
 ///         lets WebKit finalize the decision as <c>use()</c>, so cancelled navigations and handled/suppressed
 ///         popups still proceed.</item>
-///   <item>Returning TRUE for <c>WEBKIT_POLICY_DECISION_TYPE_RESPONSE</c> bypasses WebKit's default
-///         MIME-type response decision handler.</item>
+///   <item>Returning TRUE for <c>WEBKIT_POLICY_DECISION_TYPE_RESPONSE</c> bypasses WebKit's response
+///         handling, while blindly falling through lets WebKit <c>use()</c> undisplayable MIME types or
+///         attachment downloads; we explicitly ignore unsupported MIME types and <c>Content-Disposition:
+///         attachment</c> responses and fall through otherwise.</item>
 ///   <item><c>WebKitWebView::create</c> is never connected, so JavaScript <c>window.open</c> clicks
 ///         silently drop instead of routing through <c>WebHost</c>'s popup policy.</item>
 ///   <item><c>decide-policy</c> fires for every subframe (e.g. ad iframes on HypnoTube video pages) as well
-///         as the main frame; driving top-level navigation lifecycle from <c>load-changed</c>
-///         (<c>STARTED</c>/<c>REDIRECTED</c>/<c>FINISHED</c>, main frame only) stops subframe loads from
-///         poisoning <c>ActiveNavigation</c> or tearing down fullscreen, audio sync and Deeper.</item>
+///         as the main frame. Note on WebKitGTK policy semantics: <c>WebKitNavigationPolicyDecision</c>
+///         and <c>WebKitNavigationAction</c> do not expose an <c>is_main_frame</c> predicate
+///         (<c>get_frame_name</c> only returns HTML <c>target</c> attributes and is <c>NULL</c> for both
+///         main-frame loads and unnamed iframes), so <c>NAVIGATION_ACTION</c> still checks
+///         <c>CheckNavigationPolicy</c>, <c>RESPONSE</c> checks only MIME/attachment support (never
+///         <c>AllowNavigation</c> on subframes/subresources), and driving top-level navigation lifecycle
+///         from <c>load-changed</c> (<c>STARTED</c>/<c>REDIRECTED</c>/<c>FINISHED</c>, main frame only)
+///         stops subframe loads from poisoning <c>ActiveNavigation</c> or tearing down fullscreen, audio
+///         sync and Deeper.</item>
 /// </list>
 /// All GLib/GTK calls run on the GLib thread via <c>g_idle_add</c>, against the WebKit library Avalonia
-/// already loaded (<c>RTLD_NOLOAD</c>). Never throws.
+/// already loaded (<c>RTLD_NOLOAD</c>). Never throws; policy failures fail closed by ignoring the decision.
 /// </summary>
 internal static class WebKitPolicyFix
 {
@@ -49,18 +57,67 @@ internal static class WebKitPolicyFix
         int decisionType,
         string? rawUri,
         Func<Uri?, bool> allowNavigation,
-        Func<Uri?, bool> handleNewWindow)
+        Func<Uri?, bool> handleNewWindow,
+        bool isResponseMimeSupported = true,
+        bool isResponseDownload = false)
     {
-        switch (decisionType)
+        try
         {
-            case PolicyDecisionNavigationAction:
-                return allowNavigation(ParseAbsoluteUri(rawUri)) ? PolicyOutcome.Fallthrough : PolicyOutcome.Ignore;
-            case PolicyDecisionNewWindowAction:
-                return handleNewWindow(ParseAbsoluteUri(rawUri)) ? PolicyOutcome.Ignore : PolicyOutcome.Fallthrough;
-            default:
-                // WEBKIT_POLICY_DECISION_TYPE_RESPONSE (2): fall through to WebKit's default MIME handler.
-                return PolicyOutcome.Fallthrough;
+            switch (decisionType)
+            {
+                case PolicyDecisionNavigationAction:
+                    return allowNavigation(ParseAbsoluteUri(rawUri)) ? PolicyOutcome.Fallthrough : PolicyOutcome.Ignore;
+                case PolicyDecisionNewWindowAction:
+                    return handleNewWindow(ParseAbsoluteUri(rawUri)) ? PolicyOutcome.Ignore : PolicyOutcome.Fallthrough;
+                case PolicyDecisionResponse:
+                    // Refuse responses whose MIME type cannot be displayed or that trigger an attachment download;
+                    // otherwise fall through to WebKit's default webkit_policy_decision_use() without re-running
+                    // main-frame AllowNavigation on subframe/subresource responses.
+                    return isResponseMimeSupported && !isResponseDownload
+                        ? PolicyOutcome.Fallthrough
+                        : PolicyOutcome.Ignore;
+                default:
+                    // Fail closed on unknown policy decision types.
+                    return PolicyOutcome.Ignore;
+            }
         }
+        catch (Exception ex)
+        {
+            Log.Debug("WebKitPolicyFix: policy evaluation threw, ignoring decision: {E}", ex.Message);
+            return PolicyOutcome.Ignore;
+        }
+    }
+
+    internal static bool IsAttachmentContentDisposition(string? headerValue)
+    {
+        if (string.IsNullOrEmpty(headerValue)) return false;
+        var span = headerValue.AsSpan().TrimStart();
+        const string prefix = "attachment";
+        if (span.Length < prefix.Length || !span[..prefix.Length].Equals(prefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return span.Length == prefix.Length || span[prefix.Length] is ';' or ' ' or '\t';
+    }
+
+    private static bool IsAttachmentHeaderPtr(IntPtr ptr)
+    {
+        if (ptr == IntPtr.Zero) return false;
+        int i = 0;
+        while (true)
+        {
+            byte b = Marshal.ReadByte(ptr, i);
+            if (b is (byte)' ' or (byte)'\t') { i++; continue; }
+            break;
+        }
+        ReadOnlySpan<byte> prefix = "attachment"u8;
+        for (int k = 0; k < prefix.Length; k++)
+        {
+            byte b = Marshal.ReadByte(ptr, i + k);
+            if (b == 0) return false;
+            if (b >= (byte)'A' && b <= (byte)'Z') b = (byte)(b + 32);
+            if (b != prefix[k]) return false;
+        }
+        byte next = Marshal.ReadByte(ptr, i + prefix.Length);
+        return next is 0 or (byte)';' or (byte)' ' or (byte)'\t';
     }
 
     internal static Uri? ParseAbsoluteUri(string? rawUri) =>
@@ -146,6 +203,8 @@ internal static class WebKitPolicyFix
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int IdleFn(IntPtr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint IdleAddFn(IdleFn callback, IntPtr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Fn1(IntPtr a);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Fn2(IntPtr a, IntPtr b);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Fn1Int(IntPtr a);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Fn1Void(IntPtr a);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int DecidePolicyFn(IntPtr view, IntPtr decision, int type, IntPtr data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr CreateWindowFn(IntPtr view, IntPtr action, IntPtr data);
@@ -236,7 +295,8 @@ internal static class WebKitPolicyFix
 
         private bool InvokeAllowNavigation(Uri? navUri)
         {
-            bool allowed = true;
+            // Fail closed if disposed or if WebKitGlibWait aborts on shutdown.
+            bool allowed = false;
             WebKitGlibWait.Invoke(() =>
             {
                 if (Volatile.Read(ref _disposed) == 0) allowed = _allowNavigation(navUri);
@@ -246,7 +306,8 @@ internal static class WebKitPolicyFix
 
         private bool InvokeHandleNewWindow(Uri? popupUri)
         {
-            bool handled = false;
+            // Fail closed (mark handled -> ignore) if disposed or shutting down.
+            bool handled = true;
             WebKitGlibWait.Invoke(() =>
             {
                 if (Volatile.Read(ref _disposed) == 0) handled = _handleNewWindow(popupUri);
@@ -296,13 +357,44 @@ internal static class WebKitPolicyFix
             }
         }
 
+        private bool IsAttachmentDownload(IntPtr decision)
+        {
+            if (_api.SoupHeadersGetOne == null || _api.ContentDispositionName == IntPtr.Zero) return false;
+            var response = _api.ResponseGetResponse(decision);
+            if (response == IntPtr.Zero) return false;
+            var headers = _api.ResponseGetHttpHeaders(response);
+            if (headers == IntPtr.Zero) return false;
+            var valuePtr = _api.SoupHeadersGetOne(headers, _api.ContentDispositionName);
+            return IsAttachmentHeaderPtr(valuePtr);
+        }
+
         private int OnDecidePolicy(IntPtr view, IntPtr decision, int type, IntPtr _)
         {
-            if (Volatile.Read(ref _disposed) != 0 || decision == IntPtr.Zero
-                || (type != PolicyDecisionNavigationAction && type != PolicyDecisionNewWindowAction))
-                return 0;
+            if (decision == IntPtr.Zero) return 0;
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                try { _api.PolicyDecisionIgnore(decision); } catch { }
+                return 1;
+            }
             try
             {
+                if (type == PolicyDecisionResponse)
+                {
+                    var mimeSupported = _api.ResponseIsMimeSupported(decision) != 0;
+                    var isDownload = IsAttachmentDownload(decision);
+                    if (EvaluatePolicyDecision(type, null, _allowNavThunk, _handlePopupThunk, mimeSupported, isDownload) == PolicyOutcome.Ignore)
+                    {
+                        _api.PolicyDecisionIgnore(decision);
+                        return 1;
+                    }
+                    return 0;
+                }
+                if (type != PolicyDecisionNavigationAction && type != PolicyDecisionNewWindowAction)
+                {
+                    _api.PolicyDecisionIgnore(decision);
+                    return 1;
+                }
+
                 var action = _api.DecisionGetAction(decision);
                 var request = action != IntPtr.Zero ? _api.ActionGetRequest(action) : IntPtr.Zero;
                 var uriPtr = request != IntPtr.Zero ? _api.RequestGetUri(request) : IntPtr.Zero;
@@ -318,8 +410,9 @@ internal static class WebKitPolicyFix
             }
             catch (Exception ex)
             {
-                Log.Debug("WebKitPolicyFix: decide-policy failed: {E}", ex.Message);
-                return 0;
+                Log.Debug("WebKitPolicyFix: decide-policy failed, ignoring decision: {E}", ex.Message);
+                try { _api.PolicyDecisionIgnore(decision); } catch { }
+                return 1;
             }
         }
 
@@ -413,12 +506,16 @@ internal static class WebKitPolicyFix
     private sealed class Api
     {
         public required Fn1 DecisionGetAction, ActionGetRequest, RequestGetUri, ViewGetUri, ObjectRef;
+        public required Fn1 ResponseGetResponse, ResponseGetHttpHeaders;
+        public required Fn1Int ResponseIsMimeSupported;
         public required Fn1Void PolicyDecisionIgnore, ObjectUnref;
         public required ConnectDecideFn ConnectDecide;
         public required ConnectCreateFn ConnectCreate;
         public required ConnectLoadFn ConnectLoad;
         public required DisconnectFn Disconnect;
         public required IdleAddFn IdleAdd;
+        public Fn2? SoupHeadersGetOne;
+        public IntPtr ContentDispositionName;
 
         private static Api? _cached;
 
@@ -435,12 +532,26 @@ internal static class WebKitPolicyFix
             static T F<T>(IntPtr lib, string sym) where T : Delegate =>
                 Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(lib, sym));
 
+            Fn2? soupGetOne = null;
+            IntPtr cdName = IntPtr.Zero;
+            IntPtr soup = IntPtr.Zero;
+            foreach (var name in new[] { "libsoup-3.0.so.0", "libsoup-2.4.so.1" })
+                if ((soup = ScrolllerWebKitFilter.LoadedLibrary(name)) != IntPtr.Zero) break;
+            if (soup != IntPtr.Zero && NativeLibrary.TryGetExport(soup, "soup_message_headers_get_one", out var sym))
+            {
+                soupGetOne = Marshal.GetDelegateForFunctionPointer<Fn2>(sym);
+                cdName = Marshal.StringToCoTaskMemUTF8("Content-Disposition");
+            }
+
             _cached = new Api
             {
                 DecisionGetAction = F<Fn1>(webkit, "webkit_navigation_policy_decision_get_navigation_action"),
                 ActionGetRequest = F<Fn1>(webkit, "webkit_navigation_action_get_request"),
                 RequestGetUri = F<Fn1>(webkit, "webkit_uri_request_get_uri"),
                 ViewGetUri = F<Fn1>(webkit, "webkit_web_view_get_uri"),
+                ResponseGetResponse = F<Fn1>(webkit, "webkit_response_policy_decision_get_response"),
+                ResponseGetHttpHeaders = F<Fn1>(webkit, "webkit_uri_response_get_http_headers"),
+                ResponseIsMimeSupported = F<Fn1Int>(webkit, "webkit_response_policy_decision_is_mime_type_supported"),
                 PolicyDecisionIgnore = F<Fn1Void>(webkit, "webkit_policy_decision_ignore"),
                 ObjectRef = F<Fn1>(gobject, "g_object_ref"),
                 ObjectUnref = F<Fn1Void>(gobject, "g_object_unref"),
@@ -449,6 +560,8 @@ internal static class WebKitPolicyFix
                 ConnectLoad = F<ConnectLoadFn>(gobject, "g_signal_connect_data"),
                 Disconnect = F<DisconnectFn>(gobject, "g_signal_handler_disconnect"),
                 IdleAdd = F<IdleAddFn>(glib, "g_idle_add"),
+                SoupHeadersGetOne = soupGetOne,
+                ContentDispositionName = cdName,
             };
             return _cached;
         }
