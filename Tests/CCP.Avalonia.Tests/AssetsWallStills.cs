@@ -74,6 +74,7 @@ public sealed class AssetsWallStills
                 HeadlessFrame.Publish(shell);
                 var tab = shell.Named<AssetsTabView>("AssetsTab")!;
                 tab.RefreshAssetTree();
+                await tab.AssetScan;
                 tab.RefreshRemoteMediaPicker();
                 if (folder != null) tab.OpenFolder(tab.AssetTree[0].Children.Single(c => c.Name == folder));
                 HeadlessFrame.Publish(shell);

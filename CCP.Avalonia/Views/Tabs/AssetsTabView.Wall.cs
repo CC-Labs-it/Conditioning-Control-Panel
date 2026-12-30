@@ -79,11 +79,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>Texts set from code follow the language too.</summary>
         private void Reword(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
         {
+            if (_closed) return;
             foreach (var card in _cards.Values) card.Repaint();
             PaintPath();
             UpdateAssetCounts();
             RefreshRemoteMediaPicker();
         });
+
+        private void CancelWallWork(bool closing)
+        {
+            Interlocked.Increment(ref _thumbGeneration);
+            Interlocked.Increment(ref _coverGeneration);
+            foreach (var card in _cards.Values)
+            {
+                card.Turn++;
+                if (closing) card.Drop();
+            }
+            if (closing)
+            {
+                _keptCovers.Clear();
+                _keptPictures.Clear();
+                foreach (var item in _currentFolderFiles) item.Drop();
+            }
+        }
 
         private static void Keep<T>(LinkedList<T> kept, T item, int most, Action<T> drop) where T : class
         {
@@ -293,25 +311,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void ShowCover(AssetFolderCard card)
         {
+            if (_closed || !Volatile.Read(ref _isTabVisible)) return;
             _keptCovers.Remove(card);
             CoverLoads = Task.WhenAll(CoverLoads, LoadCoverAsync(card));
         }
 
         private async Task LoadCoverAsync(AssetFolderCard card)
         {
+            if (_closed || !Volatile.Read(ref _isTabVisible)) return;
             int turn = ++card.Turn;
+            long coverGen = Volatile.Read(ref _coverGeneration);
             var node = card.Node;
             var fromPacks = node.IsPackFolder ? PackCover(node) : null;
             try
             {
                 var (picks, stamp) = await Task.Run(() =>
                 {
+                    if (_closed || !Volatile.Read(ref _isTabVisible) || coverGen != Volatile.Read(ref _coverGeneration) || turn != Volatile.Read(ref card.Turn))
+                        return (new List<PictureSource>(), string.Empty);
                     var chosen = fromPacks ?? DiskCover(node.FullPath);
                     return (chosen, string.Join("|", chosen.Select(p => p.Stamp)));
                 });
-                if (turn != card.Turn || stamp == card.Stamp && card.Pictures != null) return;
-                var made = await Task.WhenAll(picks.Select(p => Task.Run(() => MakePictureAsync(p, CoverSide, () => turn == Volatile.Read(ref card.Turn)))));
-                if (turn != card.Turn) { foreach (var bmp in made) bmp?.Dispose(); return; }
+                if (_closed || !Volatile.Read(ref _isTabVisible) || coverGen != Volatile.Read(ref _coverGeneration) || turn != card.Turn) return;
+                if (stamp == card.Stamp && card.Pictures != null) return;
+                var made = await Task.WhenAll(picks.Select(p => Task.Run(() =>
+                    MakePictureAsync(p, CoverSide, () => !_closed && Volatile.Read(ref _isTabVisible) && coverGen == Volatile.Read(ref _coverGeneration) && turn == Volatile.Read(ref card.Turn)))));
+                if (_closed || !Volatile.Read(ref _isTabVisible) || coverGen != Volatile.Read(ref _coverGeneration) || turn != card.Turn)
+                {
+                    foreach (var bmp in made) bmp?.Dispose();
+                    return;
+                }
                 card.Show(made.OfType<Bitmap>().ToList(), stamp);
             }
             catch (Exception ex) { Log.Debug("Folder cover: {E}", ex.Message); }
@@ -378,15 +407,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void ShowPicture(AssetThumbnailViewModel item)
         {
+            if (_closed || !Volatile.Read(ref _isTabVisible)) return;
             _keptPictures.Remove(item);
             item.Wanted = true;
             if (item.Thumbnail != null || item.IsLoadingThumbnail || item.Failed) return;
-            ThumbnailLoads = Task.WhenAll(ThumbnailLoads, LoadThumbnailAsync(item, _thumbGeneration));
+            ThumbnailLoads = Task.WhenAll(ThumbnailLoads, LoadThumbnailAsync(item, Volatile.Read(ref _thumbGeneration)));
         }
 
         private void ClearFiles()
         {
-            ++_thumbGeneration;
+            Interlocked.Increment(ref _thumbGeneration);
             ThumbnailsItemsControl.Items = Array.Empty<object>();
             _keptPictures.Clear();
             foreach (var old in _currentFolderFiles) old.Drop();
@@ -398,12 +428,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void ShowFiles(IEnumerable<AssetThumbnailViewModel> files)
         {
             _currentFolderFiles.AddRange(files);
-            var generation = _thumbGeneration;
+            var generation = Volatile.Read(ref _thumbGeneration);
             var loads = new List<Task>();
-            foreach (var item in _currentFolderFiles.Take(FirstLook))
+            if (!_closed && Volatile.Read(ref _isTabVisible))
             {
-                item.Wanted = true;
-                loads.Add(LoadThumbnailAsync(item, generation));
+                foreach (var item in _currentFolderFiles.Take(FirstLook))
+                {
+                    item.Wanted = true;
+                    loads.Add(LoadThumbnailAsync(item, generation));
+                }
             }
             ThumbnailLoads = Task.WhenAll(loads);
             ThumbnailsItemsControl.IsVisible = _currentFolderFiles.Count > 0;
@@ -414,6 +447,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// that scrolled away before its turn is skipped.</summary>
         private async Task LoadThumbnailAsync(AssetThumbnailViewModel item, int generation)
         {
+            if (_closed || !Volatile.Read(ref _isTabVisible) || generation != Volatile.Read(ref _thumbGeneration)) return;
             if (TryCachedPackThumb(item)) return;
             item.IsLoadingThumbnail = true;
             bool skipped = false;
@@ -423,25 +457,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var source = new PictureSource(item.FullPath, item.IsVideo, item.PackStore, item.PackId, item.PackFile);
                 bmp = await Task.Run(() => MakePictureAsync(source, PictureSide, () =>
                 {
-                    skipped = generation != Volatile.Read(ref _thumbGeneration) || !item.Wanted;
+                    skipped = _closed || !Volatile.Read(ref _isTabVisible) || generation != Volatile.Read(ref _thumbGeneration) || !item.Wanted;
                     return !skipped;
                 }));
+                if (_closed || !Volatile.Read(ref _isTabVisible) || generation != Volatile.Read(ref _thumbGeneration))
+                {
+                    if (item.PackFile == null) bmp?.Dispose();
+                    bmp = null;
+                    return;
+                }
                 if (bmp != null) await Dispatcher.UIThread.InvokeAsync(() =>
                 {
+                    if (_closed || !Volatile.Read(ref _isTabVisible) || generation != Volatile.Read(ref _thumbGeneration))
+                    {
+                        if (item.PackFile == null) bmp.Dispose();
+                        return;
+                    }
                     if (item.PackFile != null) CachePackThumb(item, bmp);
-                    if (generation == _thumbGeneration) item.Thumbnail = bmp;
-                    else if (item.PackFile == null) bmp.Dispose();
+                    item.Thumbnail = bmp;
                 });
             }
             finally
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                if (_closed)
                 {
                     item.IsLoadingThumbnail = false;
-                    if (generation != _thumbGeneration) return;
-                    item.Failed = !skipped && bmp == null;   // unreadable: not asked for again on every scroll
-                    if (skipped && item.Wanted) ShowPicture(item);      // it came back while its turn was being skipped
-                });
+                }
+                else
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        item.IsLoadingThumbnail = false;
+                        if (_closed || generation != Volatile.Read(ref _thumbGeneration)) return;
+                        item.Failed = !skipped && bmp == null;   // unreadable: not asked for again on every scroll
+                        if (skipped && item.Wanted && Volatile.Read(ref _isTabVisible)) ShowPicture(item);      // it came back while its turn was being skipped
+                    });
+                }
             }
         }
 
@@ -453,19 +504,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             try
             {
                 if (!wanted()) return null;
+                Bitmap? result;
                 if (source.Video)
                 {
                     var path = source.Entry != null ? source.Store?.GetPackFileTempPath(source.PackId!, source.Entry) : source.Path;
                     if (path == null) return null;
-                    try { return await LoadVideoThumbnail(path).ConfigureAwait(false); }
+                    try { result = await LoadVideoThumbnail(path).ConfigureAwait(false); }
                     finally { if (source.Entry != null) source.Store?.DeleteTempFile(path); }
                 }
-                if (source.Entry == null && OperatingSystem.IsWindows()
-                    && Platform.ShellVideoThumbnail.Load(source.Path!, _ => null, side) is { } shell) return shell;
-                using Stream? file = source.Entry != null
-                    ? source.Store?.GetPackFileStream(source.PackId!, source.Entry)
-                    : File.OpenRead(source.Path!);
-                return file == null ? null : Helpers.UprightBitmap.DecodeToWidth(file, side);
+                else if (source.Entry == null && OperatingSystem.IsWindows()
+                    && Platform.ShellVideoThumbnail.Load(source.Path!, _ => null, side) is { } shell)
+                {
+                    result = shell;
+                }
+                else
+                {
+                    using Stream? file = source.Entry != null
+                        ? source.Store?.GetPackFileStream(source.PackId!, source.Entry)
+                        : File.OpenRead(source.Path!);
+                    result = file == null ? null : Helpers.UprightBitmap.DecodeToWidth(file, side);
+                }
+                if (result != null && !wanted())
+                {
+                    result.Dispose();
+                    return null;
+                }
+                return result;
             }
             catch { return null; }   // unreadable or unsupported: no picture, as WPF
             finally { _thumbGate.Release(); }

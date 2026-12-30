@@ -99,6 +99,7 @@ public sealed class AssetsTabTests
         try
         {
             tab.RefreshAssetTree();
+            await tab.AssetScan;
             tab.OpenFolder(tab.AssetTree.Single(n => n.IsPackFolder).Children.Single().Children.Single());
             await tab.ThumbnailLoads;
             Assert.NotNull(extracted);
@@ -135,6 +136,7 @@ public sealed class AssetsTabTests
             File.WriteAllBytes(Path.Combine(root, "videos", "w.mp4"), new byte[16]);
             var tab = new AssetsTabView();
             tab.OnTabShown();
+            await tab.AssetScan;
             await body(tab, service.Current);
             await tab.ThumbnailLoads;
         }
@@ -155,6 +157,7 @@ public sealed class AssetsTabTests
         var assets = ConditioningControlPanel.CorePaths.EffectiveAssets;
         for (int i = 0; i < 40; i++) Directory.CreateDirectory(Path.Combine(assets, "images", $"{i:00}" + new string('x', 90)));
         tab.RefreshAssetTree();
+        await tab.AssetScan;
         shell.CompleteTabTransition();
         shell.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
@@ -201,6 +204,7 @@ public sealed class AssetsTabTests
         {
             shell.ShowTab("settings");
             shell.ShowTab("assets");
+            await tab.AssetScan;
             var packs = tab.AssetTree.Single(n => n.IsPackFolder);
             var pack = Assert.Single(packs.Children);
             Assert.Equal("test-pack", pack.Name); // WPF BuildPackTree: not built in -> raw pack id, not the manifest name
@@ -252,6 +256,7 @@ public sealed class AssetsTabTests
             Assert.Equal(3, preset.EnabledImageCount);
             Assert.Equal(3, preset.EnabledVideoCount);
             tab.RefreshAssetTree();
+            await tab.AssetScan;
             Assert.Equal("image", ((AssetTreeItem)tab.OpenedFolder!).PackFileType);
             await tab.ThumbnailLoads;
             Dispatcher.UIThread.RunJobs();
@@ -295,6 +300,7 @@ public sealed class AssetsTabTests
         try
         {
             tab.OnTabShown();
+            await tab.AssetScan;
             var pack = Assert.Single(tab.AssetTree.Single(n => n.IsPackFolder).Children);
             var videos = Assert.Single(pack.Children);
             Assert.Equal(ContentPackStore.VideoType, videos.PackFileType);
@@ -313,6 +319,7 @@ public sealed class AssetsTabTests
             // Deactivating hides the pack from the Library but keeps it installed (WPF BuildPackTree reads active ids only).
             store.DeactivatePack("library-pack");
             tab.RefreshAssetTree();
+            await tab.AssetScan;
             Assert.DoesNotContain(tab.AssetTree, n => n.IsPackFolder);
             Assert.True(store.IsPackInstalled("library-pack"));
         }
@@ -383,13 +390,16 @@ public sealed class AssetsTabTests
 
             // The combo switches the live selection, and the online half re-deals the channels.
             tab.CmbAssetPresets.SelectedItem = s.AssetPresets.Single(p => p.IsDefault);
+            await tab.AssetScan;
             Assert.Empty(s.DisabledAssetPaths);
             tab.CmbAssetPresets.SelectedItem = mine;
+            await tab.AssetScan;
             Assert.Contains("images/a.png", s.DisabledAssetPaths);
             Assert.Equal(1, resets);
 
             // The default row refuses Update and Delete.
             tab.CmbAssetPresets.SelectedItem = s.AssetPresets.Single(p => p.IsDefault);
+            await tab.AssetScan;
             tab.BtnUpdateAssetPreset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             tab.BtnDeleteAssetPreset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Pump(() => told.Count >= 3);
@@ -612,6 +622,7 @@ public sealed class AssetsTabTests
         var sub = tab.AssetTree.Single(n => n.Name == "images").Children.Single();
         tab.OpenFolder(sub);
         tab.BtnRefreshAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await tab.AssetScan;
         Dispatcher.UIThread.RunJobs();
         Assert.Single(tab.CurrentFolderFiles);
         Assert.Same(tab.OpenedFolder, tab.AssetTree.Single(n => n.Name == "images").Children.Single());
@@ -937,6 +948,143 @@ public sealed class AssetsTabTests
         Assert.Equal(1.0, a.Children[1].Cue.CueValue);
     }
 
+    [Fact]
+    public Task OnTabShownScansOffUiThreadUpdatesPresetsInSinglePassAndUsesCachedCountsOnReShow() => Run(async (shell, tab, s) =>
+    {
+        var assets = ConditioningControlPanel.CorePaths.EffectiveAssets;
+        var preset = new AssetPreset
+        {
+            Id = "sub-excluded",
+            Name = "Sub Excluded",
+            DisabledAssetFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "images/sub" },
+            DisabledAssetPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+        };
+        s.AssetPresets.Add(preset);
+
+        shell.ShowTab("settings");
+        shell.ShowTab("assets");
+        await tab.AssetScan;
+
+        var def = s.AssetPresets.Single(p => p.IsDefault);
+        Assert.Equal(3, def.EnabledImageCount);
+        Assert.Equal(2, def.EnabledVideoCount);
+        Assert.Contains("images/sub/c.png", preset.DisabledAssetPaths);
+        Assert.Equal(2, preset.EnabledImageCount);
+        Assert.Equal(2, preset.EnabledVideoCount);
+        Assert.Equal(Loc.GetF("label_0_images_1_videos_active", 3, 2), tab.TxtAssetCounts.Text);
+
+        // Re-show paints cached tree/counts immediately before the fresh scan completes, then picks up new disk files.
+        Png(Path.Combine(assets, "images", "d.png"));
+        shell.ShowTab("settings");
+        shell.ShowTab("assets");
+        Assert.Equal(2, tab.AssetTree.Count);
+        Assert.Equal(Loc.GetF("label_0_images_1_videos_active", 3, 2), tab.TxtAssetCounts.Text);
+        await tab.AssetScan;
+        Assert.Equal(Loc.GetF("label_0_images_1_videos_active", 4, 2), tab.TxtAssetCounts.Text);
+        Assert.Equal(4, def.EnabledImageCount);
+        Assert.Equal(3, preset.EnabledImageCount);
+    });
+
+    [Fact]
+    public Task BackgroundScanCancelsOnHideAndTopLevelClosedWithoutMutatingTree() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        LocalizationManager.Instance.SetLanguage("en");
+        var root = Directory.CreateTempSubdirectory("ccp-assets-cancel-").FullName;
+        var provider = ConditioningControlPanel.CorePaths.EffectiveAssetsProvider;
+        var oldSettings = ConditioningControlPanel.CoreSettings.ServiceProvider;
+        var svc = new SettingsService();
+        try
+        {
+            ConditioningControlPanel.CoreSettings.ServiceProvider = () => svc;
+            ConditioningControlPanel.CorePaths.EffectiveAssetsProvider = () => root;
+            Png(Path.Combine(root, "images", "a.png"));
+            Directory.CreateDirectory(Path.Combine(root, "videos"));
+
+            // 1. Hiding mid-scan cancels _scanCts and skips UI commit.
+            var tab1 = new AssetsTabView();
+            var win1 = new Window { Width = 800, Height = 600, Content = tab1 };
+            try
+            {
+                win1.Show();
+                Dispatcher.UIThread.RunJobs();
+                tab1.OnTabShown();
+                var scan1 = tab1.AssetScan;
+                tab1.IsVisible = false;
+                Assert.True(tab1.IsScanCancelled);
+                await scan1;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(tab1.AssetTree);
+            }
+            finally { win1.Close(); }
+
+            // 2. Closing TopLevel mid-scan cancels _scanCts via TopLevel.Closed and skips UI commit.
+            var tab2 = new AssetsTabView();
+            var win2 = new Window { Width = 800, Height = 600, Content = tab2 };
+            win2.Show();
+            Dispatcher.UIThread.RunJobs();
+            tab2.OnTabShown();
+            var scan2 = tab2.AssetScan;
+            win2.Close();
+            Assert.True(tab2.IsScanCancelled);
+            await scan2;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(tab2.AssetTree);
+        }
+        finally
+        {
+            svc.SealForReset();
+            ConditioningControlPanel.CoreSettings.ServiceProvider = oldSettings;
+            ConditioningControlPanel.CorePaths.EffectiveAssetsProvider = provider;
+            try { Directory.Delete(root, true); } catch { }
+        }
+    });
+
+    [Fact]
+    public Task ScrollToFoldersZoneRefocusesFirstCardWhenScanCompletes() => Run(async (shell, tab, s) =>
+    {
+        shell.ShowTab("settings");
+        shell.ShowTab("folders");
+        Assert.True(tab.IsFoldersZoneFocused);
+        await tab.AssetScan;
+        Dispatcher.UIThread.RunJobs();
+        var focused = (shell.FocusManager!.GetFocusedElement() as Control)?.DataContext as AssetFolderCard;
+        Assert.NotNull(focused);
+        Assert.Equal("images", focused.Node.Name);
+    });
+
+    [Fact]
+    public Task MidScanSelectionChangeIsPreservedAndCancelledRefreshSkipsInform() => Run(async (shell, tab, s) =>
+    {
+        var assets = ConditioningControlPanel.CorePaths.EffectiveAssets;
+        var images = tab.AssetTree.Single(n => n.Name == "images");
+        tab.SetFolderEnabled(images, false);
+        Assert.Contains("images", s.DisabledAssetFolders);
+
+        // Add a new file under the excluded folder so the background scan expands it against the pre-scan snapshot,
+        // then re-enable the folder on the UI thread before the scan commits.
+        Png(Path.Combine(assets, "images", "d.png"));
+        tab.RefreshAssetTree();
+        var scan = tab.AssetScan;
+        tab.SetFolderEnabled(images, true);
+        await scan;
+        Assert.Empty(s.DisabledAssetPaths);
+        Assert.Empty(s.DisabledAssetFolders);
+        Assert.Equal(Loc.GetF("label_0_images_1_videos_active", 4, 2), tab.TxtAssetCounts.Text);
+
+        // Cancelling a refresh scan by hiding must not display the completion Inform dialog.
+        var informed = 0;
+        tab.Inform = (_, _, _) => { informed++; return Task.CompletedTask; };
+        tab.BtnRefreshAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var refreshScan = tab.AssetScan;
+        tab.IsVisible = false;
+        await refreshScan;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, informed);
+    });
+
     private static void SaveStill(Window window, string name)
     {
         if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is not { Length: > 0 } dir) return;
@@ -988,6 +1136,7 @@ public sealed class AssetsTabTests
             Dispatcher.UIThread.RunJobs();
             var tab = shell.Named<AssetsTabView>("AssetsTab")!;
             Assert.True(tab.IsVisible);
+            await tab.AssetScan;
             await body(shell, tab, svc.Current);
         }
         finally

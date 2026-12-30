@@ -139,6 +139,7 @@ public sealed class ShellUiUpdatesRefreshTests
             (string Title, string Message)? informed = null;
             tab.Inform = (title, message, _) => { informed = (title, message); return Task.CompletedTask; };
             tab.OnTabShown();
+            await tab.AssetScan;
 
             // Mutate disk: remove both old videos, add one new video and one new image.
             File.Delete(oldVid1);
@@ -149,6 +150,7 @@ public sealed class ShellUiUpdatesRefreshTests
 
             // Click Assets Refresh through the real button seam.
             tab.BtnRefreshAssets.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await tab.AssetScan;
             Dispatcher.UIThread.RunJobs();
             await Task.Yield();
 

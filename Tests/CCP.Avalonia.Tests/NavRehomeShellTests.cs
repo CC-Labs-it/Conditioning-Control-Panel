@@ -169,7 +169,7 @@ public sealed class NavRehomeShellTests
     [Fact]
     public async Task TheFoldersKeyLandsOnTheAssetsFolderChip_AndOneHelpButtonShowsTheLitPillsHelp()
     {
-        await AvaloniaTestDispatcher.RunAsync(() =>
+        await AvaloniaTestDispatcher.RunAsync(async () =>
         {
             Setup();
             var motionBefore = CoreSettings.Current.MotionLevel;
@@ -182,15 +182,17 @@ public sealed class NavRehomeShellTests
                 Dispatcher.UIThread.RunJobs();
 
                 w.ShowTab("assets");
+                var assets = w.Named<AssetsTabView>("AssetsTab")!;
+                await assets.AssetScan;
                 Dispatcher.UIThread.RunJobs();
                 var strip = w.Named<SectionTabStrip>("SectionStrip")!;
                 // Already on the page, so only the zone landing (ScrollToZone) can repaint the chip.
-                w.Named<AssetsTabView>("AssetsTab")!.FindControl<TextBlock>("TxtAssetsFolderPath")!.Text = "";
+                assets.FindControl<TextBlock>("TxtAssetsFolderPath")!.Text = "";
                 w.ShowTab("folders");   // old favourites, tips and tours still say it; the pill is gone since 2026-12-24
                 Assert.Equal("assets", strip.ActivePillKey);
+                await assets.AssetScan;
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal("folders", w.CurrentTab);
-                var assets = w.Named<AssetsTabView>("AssetsTab")!;
                 Assert.True(assets.IsVisible);
                 Assert.Equal(CorePaths.EffectiveAssets, assets.FindControl<TextBlock>("TxtAssetsFolderPath")!.Text);
                 // The landing glows the chip and the preset picker once (WPF AssetsTabView :25-68).
@@ -243,7 +245,6 @@ public sealed class NavRehomeShellTests
                 Assert.Equal(strip.PillFor("assets")!.Bounds.Size, host.Bounds.Size);
             }
             finally { w?.Close(); CoreSettings.Current.MotionLevel = motionBefore; }
-            return Task.CompletedTask;
         });
     }
 

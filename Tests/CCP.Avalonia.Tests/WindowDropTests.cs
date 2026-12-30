@@ -106,7 +106,9 @@ public sealed class WindowDropTests
         Assert.Equal(new[] { imported }, Pool());
         Assert.Equal(imported, global::ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlay.NextFlashPath(Pool()));
         Assert.Equal("assets", shell.CurrentTab);
-        Assert.Contains(shell.Named<global::ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView>("AssetsTab")!.AssetTree, n => n.Name == "images");
+        var assetsTab = shell.Named<global::ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView>("AssetsTab")!;
+        await assetsTab.AssetScan;
+        Assert.Contains(assetsTab.AssetTree, n => n.Name == "images");
         done.Close();
     });
 

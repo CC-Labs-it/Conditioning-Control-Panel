@@ -24,6 +24,7 @@ using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Content;
+using ConditioningControlPanel.Services.Packs;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Tabs
@@ -50,18 +51,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private readonly ObservableCollection<AssetTreeItem> _assetTree = new();
         private readonly List<AssetThumbnailViewModel> _currentFolderFiles = new();
         private readonly SemaphoreSlim _thumbGate = new(4);
+        private static readonly ConditionalWeakTable<AssetTreeItem, CachedFolderCounts> s_cachedCounts = new();
         private AssetTreeItem? _selectedFolder;
         private bool _isLoadingPreset;
         private int _thumbGeneration;
+        private long _coverGeneration;
         private int _mediaLogSeenCount;
         private CancellationTokenSource? _mediaLogPulse;
+        private CancellationTokenSource? _scanCts;
+        private long _scanGeneration;
+        private long _selectionEpoch;
+        private bool _closed;
+        private bool _isTabVisible = true;
+        private TopLevel? _hookedTopLevel;
+        private string? _lastScannedAssetsPath;
+        private DiskInventory? _cachedInventory;
+        private IReadOnlyList<PackInventoryEntry> _cachedPacks = Array.Empty<PackInventoryEntry>();
 
         /// <summary>Every thumbnail decode started by the last folder load (tests await it).</summary>
         internal Task ThumbnailLoads { get; private set; } = Task.CompletedTask;
+        /// <summary>The active background library scan (tests await it).</summary>
+        internal Task AssetScan { get; private set; } = Task.CompletedTask;
         internal Func<string, Task<Bitmap?>> LoadVideoThumbnail = Platform.VideoThumbnail.LoadForAssetsAsync;
         internal bool MediaLogPulsing => _mediaLogPulse is { IsCancellationRequested: false };
         internal IReadOnlyList<AssetTreeItem> AssetTree => _assetTree;
         internal IReadOnlyList<AssetThumbnailViewModel> CurrentFolderFiles => _currentFolderFiles;
+        internal bool IsScanCancelled => _scanCts == null || _scanCts.IsCancellationRequested;
 
         // The WPF MessageBox / input-window calls, as seams: (title, prompt, default) -> text or null;
         // (title, message) -> yes; (title, message) -> shown.
@@ -89,7 +104,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Inform = (title, msg, icon) => MessageDialog.ShowAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg, icon);
             IsVisibleChanged(this);
             InitializePackCardFx();
-            Unloaded += (_, _) => StopPackPreviews();
+            AttachedToVisualTree += OnAttachedToVisualTree;
+            DetachedFromVisualTree += OnDetachedFromVisualTree;
+            Unloaded += (_, _) =>
+            {
+                StopPackPreviews();
+                CancelBackgroundWork(closing: false);
+            };
             BtnPickAssetsFolder.Click += BtnPickAssetsFolder_Click;
             InitializeRemoteMediaPicker();   // AssetsTabView.MediaPicker.cs; re-syncs on every show
         }
@@ -98,14 +119,82 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             => view.PropertyChanged += (_, e) =>
             {
                 // MainWindow.AssetsFx.cs:OnAssetsTabVisibilityChanged: hidden stops the motion.
-                if (e.Property == IsVisibleProperty && !view.IsVisible)
+                if (e.Property == IsVisibleProperty)
                 {
-                    view.StopMediaLogPulse(resetOpacity: true);
-                    view.DetachPackCardSheen();
-                    view.StopPackPreviewRotation();
+                    Volatile.Write(ref view._isTabVisible, view.IsVisible);
+                    if (!view.IsVisible)
+                    {
+                        view.StopMediaLogPulse(resetOpacity: true);
+                        view.DetachPackCardSheen();
+                        view.StopPackPreviewRotation();
+                        view.CancelBackgroundWork(closing: false);
+                    }
+                    else
+                    {
+                        view.PaintAssetsFolder();
+                        view.ResumePackPreviewRotationIfLoaded();
+                    }
                 }
-                if (e.Property == IsVisibleProperty && view.IsVisible) { view.PaintAssetsFolder(); view.ResumePackPreviewRotationIfLoaded(); }
             };
+
+        private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            Volatile.Write(ref _isTabVisible, IsVisible);
+            HookTopLevelClosed();
+        }
+
+        private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => UnhookTopLevelClosed();
+
+        private bool IsTopLevelClosed => _closed || TopLevel.GetTopLevel(this) is { PlatformImpl: null };
+
+        private void HookTopLevelClosed()
+        {
+            var top = TopLevel.GetTopLevel(this);
+            if (top == null) return;
+            if (top.PlatformImpl == null)
+            {
+                _closed = true;
+                UnhookTopLevelClosed();
+                CancelBackgroundWork(closing: true);
+                return;
+            }
+            if (ReferenceEquals(_hookedTopLevel, top)) return;
+            UnhookTopLevelClosed();
+            _hookedTopLevel = top;
+            _hookedTopLevel.Closed += OnTopLevelClosed;
+        }
+
+        private void UnhookTopLevelClosed()
+        {
+            if (_hookedTopLevel == null) return;
+            _hookedTopLevel.Closed -= OnTopLevelClosed;
+            _hookedTopLevel = null;
+        }
+
+        private void OnTopLevelClosed(object? sender, EventArgs e)
+        {
+            _closed = true;
+            UnhookTopLevelClosed();
+            StopPackPreviews();
+            StopMediaLogPulse(resetOpacity: false);
+            CancelBackgroundWork(closing: true);
+        }
+
+        private void CancelBackgroundWork(bool closing)
+        {
+            CancelAssetScan();
+            CancelWallWork(closing);
+        }
+
+        private void CancelAssetScan()
+        {
+            Interlocked.Increment(ref _scanGeneration);
+            var prev = _scanCts;
+            _scanCts = null;
+            if (prev == null) return;
+            try { prev.Cancel(); } catch { }
+            prev.Dispose();
+        }
 
         // ---- LIBRARY > FOLDERS (WPF AssetsTabView.xaml.cs:25-68, nav rework 7e50c9381) ----------
 
@@ -180,7 +269,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         private static AppSettings S => CoreSettings.Current;
-        private static string Rel(string file) => Path.GetRelativePath(CorePaths.EffectiveAssets, file).Replace('\\', '/');
+        private static string Rel(string file) => Rel(CorePaths.EffectiveAssets, file);
+        private static string Rel(string assetsPath, string file) => Path.GetRelativePath(assetsPath, file).Replace('\\', '/');
         private static bool IsMedia(string f) => MediaExtensions.Contains(Path.GetExtension(f).ToLowerInvariant());
 
         private static List<string> MediaFiles(string dir)
@@ -191,15 +281,56 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // ---- Tree (MainWindow.Assets.cs:461-772) -------------------------------------------
 
+        private sealed class CachedFolderCounts
+        {
+            public int AllImages;
+            public int AllVideos;
+            public int CheckedImages;
+            public int CheckedVideos;
+            public string[] RelativeMediaPaths = Array.Empty<string>();
+            public int[] FileKind = Array.Empty<int>(); // 0 = media-only, 1 = count-image, 2 = count-video
+        }
+
+        private sealed record ScannedFile(string RelativePath, int Kind);
+
+        private sealed record ScannedFolder(
+            string FullPath,
+            string Name,
+            List<ScannedFile> Files,
+            List<ScannedFolder> Children);
+
+        private sealed record DiskInventory(
+            string AssetsPath,
+            ScannedFolder? ImagesRoot,
+            ScannedFolder? VideosRoot,
+            List<string> AllRelativePaths);
+
+        private sealed record PackInventoryEntry(string PackId, string DisplayName, List<PackFileEntry> Files);
+
+        private sealed record PresetScanResult(string Id, List<string> AddedDisabledPaths, int Images, int Videos);
+
+        private sealed record ScanOutput(
+            DiskInventory Inventory,
+            List<PackInventoryEntry> Packs,
+            List<AssetTreeItem> Nodes,
+            List<string> ExpandedActivePaths,
+            int AllImages,
+            int AllVideos,
+            List<PresetScanResult> Presets);
+
         internal void RefreshAssetTree()
         {
+            if (IsTopLevelClosed) return;
+            HookTopLevelClosed();
+            if (_closed) return;
+
             // :467 one-time heal for extensionless media; the tree it just built predates the renames.
             AssetExtensionRepair.RunOnceInBackground(_ => Dispatcher.UIThread.Post(() =>
             {
                 try
                 {
                     // WPF MainWindow.Assets.cs:477: a tab torn down before the repair finished is left alone.
-                    if (!IsLoaded || VisualRoot == null) return;
+                    if (!IsLoaded || VisualRoot == null || IsTopLevelClosed) return;
                     // WPF reloaded Flash/Video/BubbleCount here: the dealt queues predate the renames.
                     InvalidateAssetPoolsAfterSelectionChange();
                     RefreshAssetTree();
@@ -207,30 +338,396 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 catch (Exception ex) { Log.Warning("AssetExtensionRepair: post-repair refresh failed: {Error}", ex.Message); }
             }));
 
-            // WPF keeps the open folder across a rescan/preset switch; re-find it in the new tree.
-            var openFolder = _selectedFolder;
-            var openPath = openFolder?.FullPath;
-            _assetTree.Clear();
             var assetsPath = CorePaths.EffectiveAssets;
-            // Files added to an unticked folder since it was unticked stay unticked (#1231).
-            if (AssetFolderExclusion.ExpandFromDisk(S, assetsPath) > 0) InvalidateAssetPoolsAfterSelectionChange();
-
-            foreach (var name in new[] { "images", "videos" })
+            if (!string.Equals(_lastScannedAssetsPath, assetsPath, StringComparison.Ordinal))
             {
-                var dir = Path.Combine(assetsPath, name);
-                if (!Directory.Exists(dir)) continue;
-                var node = BuildFolderTree(dir, name);
-                node.IsExpanded = true;
-                _assetTree.Add(node);
+                _cachedInventory = null;
+                _cachedPacks = Array.Empty<PackInventoryEntry>();
+                _assetTree.Clear();
+                ClearFiles();
             }
-            AddContentPacksNode();
-            UpdateAssetCounts();
-            AssetTreeItem? reopen = null;
-            if (openFolder is { IsPackFolder: true })
-                reopen = Everything(_assetTree).FirstOrDefault(n => n.IsPackFolder && KeyOf(n) == KeyOf(openFolder));
-            else if (!string.IsNullOrEmpty(openPath)) reopen = Find(_assetTree, openPath);
-            if (reopen != null) SelectFolder(reopen);
-            else GoHome();
+            else if (_cachedInventory != null && _assetTree.Count > 0)
+            {
+                // Paint prior cached tree/counts immediately on the UI thread while the fresh background scan runs.
+                if (AssetFolderExclusion.Expand(S.DisabledAssetPaths, S.DisabledAssetFolders, _cachedInventory.AllRelativePaths) > 0)
+                    InvalidateAssetPoolsAfterSelectionChange();
+                ApplySelectionToCachedNodes(_assetTree, S.DisabledAssetPaths);
+                UpdateAssetCounts();
+                RepaintCards();
+                RefreshThumbnailCheckboxes();
+            }
+
+            CancelAssetScan();
+            var cts = new CancellationTokenSource();
+            _scanCts = cts;
+            long gen = Volatile.Read(ref _scanGeneration);
+            long selectionEpoch = _selectionEpoch;
+
+            var disabledSnapshot = new HashSet<string>(S.DisabledAssetPaths, StringComparer.OrdinalIgnoreCase);
+            var disabledFoldersSnapshot = S.DisabledAssetFolders.ToArray();
+            var packStore = ContentPackStore.Current;
+            var builtInPacks = ContentPackService.Current?.GetBuiltInPacks();
+            var presetSnapshots = S.AssetPresets
+                .Where(p => !p.IsDefault)
+                .Select(p => (
+                    p.Id,
+                    DisabledPaths: new HashSet<string>(p.DisabledAssetPaths ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase),
+                    DisabledFolders: (p.DisabledAssetFolders ?? new HashSet<string>()).ToArray()))
+                .ToList();
+
+            AssetScan = RunAssetScanAsync(
+                assetsPath,
+                disabledSnapshot,
+                disabledFoldersSnapshot,
+                packStore,
+                builtInPacks,
+                presetSnapshots,
+                selectionEpoch,
+                cts.Token,
+                gen);
+        }
+
+        private async Task RunAssetScanAsync(
+            string assetsPath,
+            HashSet<string> disabledSnapshot,
+            string[] disabledFoldersSnapshot,
+            ContentPackStore? packStore,
+            IReadOnlyList<ContentPack>? builtInPacks,
+            List<(string Id, HashSet<string> DisabledPaths, string[] DisabledFolders)> presetSnapshots,
+            long selectionEpoch,
+            CancellationToken ct,
+            long gen)
+        {
+            try
+            {
+                var output = await Task.Run(() =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var inventory = BuildDiskInventory(assetsPath, ct);
+
+                    var expandedActive = new List<string>();
+                    if (disabledFoldersSnapshot.Length > 0)
+                    {
+                        foreach (var rel in inventory.AllRelativePaths)
+                        {
+                            var norm = AssetFolderExclusion.Norm(rel);
+                            if (AssetFolderExclusion.IsUnderAny(norm, disabledFoldersSnapshot) && disabledSnapshot.Add(norm))
+                                expandedActive.Add(norm);
+                        }
+                    }
+
+                    var packs = new List<PackInventoryEntry>();
+                    if (packStore != null)
+                    {
+                        foreach (var id in packStore.GetActivePackIds())
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            var name = builtInPacks?.FirstOrDefault(p => p.Id == id)?.Name ?? id;
+                            packs.Add(new PackInventoryEntry(id, name, packStore.GetPackFiles(id)));
+                        }
+                    }
+
+                    var nodes = new List<AssetTreeItem>();
+                    int allImages = 0, allVideos = 0;
+                    foreach (var rootFolder in new[] { inventory.ImagesRoot, inventory.VideosRoot })
+                    {
+                        if (rootFolder == null) continue;
+                        var (node, img, vid) = BuildTreeFromScannedFolder(rootFolder, disabledSnapshot);
+                        node.IsExpanded = true;
+                        nodes.Add(node);
+                        allImages += img;
+                        allVideos += vid;
+                    }
+
+                    if (packs.Count > 0)
+                    {
+                        var (packRoot, packImages, packVideos) = BuildPackRootNode(packs, disabledSnapshot);
+                        if (packRoot != null)
+                        {
+                            nodes.Add(packRoot);
+                            allImages += packImages;
+                            allVideos += packVideos;
+                        }
+                    }
+
+                    var presets = ComputePresetsFromInventory(inventory, packs, presetSnapshots, ct);
+                    return new ScanOutput(inventory, packs, nodes, expandedActive, allImages, allVideos, presets);
+                }, ct).ConfigureAwait(false);
+
+                if (ct.IsCancellationRequested || gen != Volatile.Read(ref _scanGeneration) || _closed) return;
+
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (ct.IsCancellationRequested || gen != Volatile.Read(ref _scanGeneration) || IsTopLevelClosed) return;
+
+                    var openFolder = _selectedFolder;
+                    var openPath = openFolder?.FullPath;
+
+                    var expandedCount = 0;
+                    if (_selectionEpoch != selectionEpoch)
+                    {
+                        expandedCount += AssetFolderExclusion.Expand(S.DisabledAssetPaths, S.DisabledAssetFolders, output.Inventory.AllRelativePaths);
+                        ApplySelectionToCachedNodes(output.Nodes, S.DisabledAssetPaths);
+                    }
+                    else
+                    {
+                        foreach (var path in output.ExpandedActivePaths)
+                            if (S.DisabledAssetPaths.Add(path)) expandedCount++;
+                    }
+                    if (expandedCount > 0) InvalidateAssetPoolsAfterSelectionChange();
+
+                    _cachedInventory = output.Inventory;
+                    _cachedPacks = output.Packs;
+                    _lastScannedAssetsPath = output.Inventory.AssetsPath;
+
+                    _assetTree.Clear();
+                    foreach (var node in output.Nodes) _assetTree.Add(node);
+
+                    var presets = S.AssetPresets;
+                    if (!presets.Any(p => p.IsDefault)) presets.Insert(0, AssetPreset.CreateDefault());
+                    if (presets.FirstOrDefault(p => p.IsDefault) is { } def)
+                    {
+                        def.EnabledImageCount = output.AllImages;
+                        def.EnabledVideoCount = output.AllVideos;
+                    }
+                    foreach (var pr in output.Presets)
+                    {
+                        var target = presets.FirstOrDefault(p => p.Id == pr.Id);
+                        if (target == null) continue;
+                        if (pr.AddedDisabledPaths.Count > 0)
+                        {
+                            target.DisabledAssetPaths ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            foreach (var path in pr.AddedDisabledPaths) target.DisabledAssetPaths.Add(path);
+                        }
+                        if (target.EnabledImageCount != pr.Images) target.EnabledImageCount = pr.Images;
+                        if (target.EnabledVideoCount != pr.Videos) target.EnabledVideoCount = pr.Videos;
+                    }
+                    RefreshAssetPresetsComboBox();
+
+                    UpdateAssetCounts();
+                    AssetTreeItem? reopen = null;
+                    if (openFolder is { IsPackFolder: true })
+                        reopen = Everything(_assetTree).FirstOrDefault(n => n.IsPackFolder && KeyOf(n) == KeyOf(openFolder));
+                    else if (!string.IsNullOrEmpty(openPath)) reopen = Find(_assetTree, openPath);
+                    if (reopen != null) SelectFolder(reopen);
+                    else GoHome();
+
+                    if (IsFoldersZoneFocused && IsLoaded && IsVisible && !IsTopLevelClosed)
+                    {
+                        TopLevel.GetTopLevel(this)?.UpdateLayout();
+                        FolderWall.FocusItem(0);
+                    }
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Log.Warning("Asset scan failed: {Error}", ex.Message); }
+        }
+
+        private static DiskInventory BuildDiskInventory(string assetsPath, CancellationToken ct)
+        {
+            var allRelPaths = new List<string>();
+            ScannedFolder? ScanDir(string dir, string name)
+            {
+                ct.ThrowIfCancellationRequested();
+                var files = new List<ScannedFile>();
+                foreach (var file in MediaFiles(dir))
+                {
+                    var rel = Rel(assetsPath, file);
+                    var ext = Path.GetExtension(file).ToLowerInvariant();
+                    var kind = CountImageExtensions.Contains(ext) ? 1 : CountVideoExtensions.Contains(ext) ? 2 : 0;
+                    files.Add(new ScannedFile(rel, kind));
+                    allRelPaths.Add(rel);
+                }
+
+                string[] subDirs;
+                try { subDirs = Directory.GetDirectories(dir); }
+                catch (Exception ex) when (ex is DirectoryNotFoundException or UnauthorizedAccessException or IOException) { subDirs = Array.Empty<string>(); }
+                // Windows lists folders by name; Linux gives them in the disk's own order.
+                Array.Sort(subDirs, StringComparer.OrdinalIgnoreCase);
+
+                var children = new List<ScannedFolder>(subDirs.Length);
+                foreach (var sub in subDirs)
+                    if (ScanDir(sub, Path.GetFileName(sub)) is { } child) children.Add(child);
+
+                return new ScannedFolder(dir, name, files, children);
+            }
+
+            ScannedFolder? imagesRoot = null, videosRoot = null;
+            var imgDir = Path.Combine(assetsPath, "images");
+            if (Directory.Exists(imgDir)) imagesRoot = ScanDir(imgDir, "images");
+            var vidDir = Path.Combine(assetsPath, "videos");
+            if (Directory.Exists(vidDir)) videosRoot = ScanDir(vidDir, "videos");
+            return new DiskInventory(assetsPath, imagesRoot, videosRoot, allRelPaths);
+        }
+
+        private static (AssetTreeItem Node, int AllImages, int AllVideos) BuildTreeFromScannedFolder(
+            ScannedFolder folder,
+            HashSet<string> disabledPaths)
+        {
+            var node = new AssetTreeItem { Name = folder.Name, FullPath = folder.FullPath, IsChecked = true };
+            var rels = new string[folder.Files.Count];
+            var kinds = new int[folder.Files.Count];
+            int allImg = 0, allVid = 0, chkImg = 0, chkVid = 0, chkFiles = 0;
+
+            for (int i = 0; i < folder.Files.Count; i++)
+            {
+                var f = folder.Files[i];
+                rels[i] = f.RelativePath;
+                kinds[i] = f.Kind;
+                bool enabled = !disabledPaths.Contains(f.RelativePath);
+                if (enabled) chkFiles++;
+                if (f.Kind == 1) { allImg++; if (enabled) chkImg++; }
+                else if (f.Kind == 2) { allVid++; if (enabled) chkVid++; }
+            }
+
+            node.FileCount = folder.Files.Count;
+            node.CheckedFileCount = chkFiles;
+            s_cachedCounts.AddOrUpdate(node, new CachedFolderCounts
+            {
+                AllImages = allImg,
+                AllVideos = allVid,
+                CheckedImages = chkImg,
+                CheckedVideos = chkVid,
+                RelativeMediaPaths = rels,
+                FileKind = kinds,
+            });
+
+            int totalImg = allImg, totalVid = allVid;
+            foreach (var childFolder in folder.Children)
+            {
+                var (childNode, ci, cv) = BuildTreeFromScannedFolder(childFolder, disabledPaths);
+                childNode.Parent = node;
+                node.Children.Add(childNode);
+                totalImg += ci;
+                totalVid += cv;
+            }
+            node.UpdateCheckState();
+            return (node, totalImg, totalVid);
+        }
+
+        private static (AssetTreeItem? Root, int AllImages, int AllVideos) BuildPackRootNode(
+            IReadOnlyList<PackInventoryEntry> packs,
+            HashSet<string> disabledPaths)
+        {
+            var root = new AssetTreeItem { Name = "Content Packs", IsPackFolder = true, IsExpanded = true };
+            int allImg = 0, allVid = 0;
+            foreach (var pack in packs)
+            {
+                var node = AssetPackTree.Build(pack.PackId, pack.DisplayName, pack.Files, disabledPaths);
+                if (node == null) continue;
+                node.Parent = root;
+                root.Children.Add(node);
+                foreach (var leaf in node.Children)
+                {
+                    var type = leaf.PackFileType;
+                    var isImg = type == ContentPackStore.ImageType;
+                    var typed = pack.Files.Where(f => f.FileType == type).ToList();
+                    var keys = typed.Select(f => ContentPackStore.SelectionKey(pack.PackId, f)).ToArray();
+                    var kinds = Enumerable.Repeat(isImg ? 1 : 2, keys.Length).ToArray();
+                    var counts = new CachedFolderCounts
+                    {
+                        AllImages = isImg ? leaf.FileCount : 0,
+                        AllVideos = isImg ? 0 : leaf.FileCount,
+                        CheckedImages = isImg ? leaf.CheckedFileCount : 0,
+                        CheckedVideos = isImg ? 0 : leaf.CheckedFileCount,
+                        RelativeMediaPaths = keys,
+                        FileKind = kinds,
+                    };
+                    s_cachedCounts.AddOrUpdate(leaf, counts);
+                    if (isImg) allImg += leaf.FileCount;
+                    else allVid += leaf.FileCount;
+                }
+            }
+            if (root.Children.Count == 0) return (null, 0, 0);
+            root.FileCount = root.Children.Sum(n => n.FileCount);
+            root.CheckedFileCount = root.Children.Sum(n => n.GetTotalCheckedFileCount());
+            root.IsChecked = root.CheckedFileCount > 0;
+            return (root, allImg, allVid);
+        }
+
+        private static List<PresetScanResult> ComputePresetsFromInventory(
+            DiskInventory inventory,
+            IReadOnlyList<PackInventoryEntry> packs,
+            List<(string Id, HashSet<string> DisabledPaths, string[] DisabledFolders)> presetSnapshots,
+            CancellationToken ct)
+        {
+            var results = new List<PresetScanResult>(presetSnapshots.Count);
+            foreach (var preset in presetSnapshots)
+            {
+                ct.ThrowIfCancellationRequested();
+                var added = new List<string>();
+                if (preset.DisabledFolders.Length > 0)
+                {
+                    foreach (var rel in inventory.AllRelativePaths)
+                    {
+                        var norm = AssetFolderExclusion.Norm(rel);
+                        if (AssetFolderExclusion.IsUnderAny(norm, preset.DisabledFolders) && preset.DisabledPaths.Add(norm))
+                            added.Add(norm);
+                    }
+                }
+
+                int images = 0, videos = 0;
+                CountScannedFolder(inventory.ImagesRoot, preset.DisabledPaths, ref images, ref videos);
+                CountScannedFolder(inventory.VideosRoot, preset.DisabledPaths, ref images, ref videos);
+                foreach (var pack in packs)
+                {
+                    foreach (var file in pack.Files)
+                    {
+                        if (preset.DisabledPaths.Contains(ContentPackStore.SelectionKey(pack.PackId, file))) continue;
+                        if (file.FileType == ContentPackStore.ImageType) images++;
+                        else if (file.FileType == ContentPackStore.VideoType) videos++;
+                    }
+                }
+                results.Add(new PresetScanResult(preset.Id, added, images, videos));
+            }
+            return results;
+        }
+
+        private static void CountScannedFolder(ScannedFolder? folder, HashSet<string> disabledPaths, ref int images, ref int videos)
+        {
+            if (folder == null) return;
+            foreach (var f in folder.Files)
+            {
+                if (disabledPaths.Contains(f.RelativePath)) continue;
+                if (f.Kind == 1) images++;
+                else if (f.Kind == 2) videos++;
+            }
+            foreach (var child in folder.Children) CountScannedFolder(child, disabledPaths, ref images, ref videos);
+        }
+
+        private static void ApplySelectionToCachedNodes(IEnumerable<AssetTreeItem> nodes, ISet<string> disabledPaths)
+        {
+            foreach (var node in nodes)
+            {
+                if (s_cachedCounts.TryGetValue(node, out var counts))
+                {
+                    int chkFiles = 0, chkImg = 0, chkVid = 0;
+                    for (int i = 0; i < counts.RelativeMediaPaths.Length; i++)
+                    {
+                        if (disabledPaths.Contains(counts.RelativeMediaPaths[i])) continue;
+                        chkFiles++;
+                        if (counts.FileKind[i] == 1) chkImg++;
+                        else if (counts.FileKind[i] == 2) chkVid++;
+                    }
+                    node.CheckedFileCount = chkFiles;
+                    counts.CheckedImages = chkImg;
+                    counts.CheckedVideos = chkVid;
+                }
+                ApplySelectionToCachedNodes(node.Children, disabledPaths);
+                if (node.IsPackRoot)
+                {
+                    node.CheckedFileCount = node.Children.Sum(c => c.GetTotalCheckedFileCount());
+                    node.IsChecked = node.CheckedFileCount > 0;
+                }
+                else if (node.IsPackFolder && node.PackFileType == null)
+                {
+                    node.IsChecked = node.Children.Any(c => c.IsChecked);
+                }
+                else
+                {
+                    node.UpdateCheckState();
+                }
+            }
         }
 
         private static AssetTreeItem? Find(IEnumerable<AssetTreeItem> nodes, string path)
@@ -241,27 +738,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (Find(n.Children, path) is { } hit) return hit;
             }
             return null;
-        }
-
-        private static AssetTreeItem BuildFolderTree(string path, string name)
-        {
-            var node = new AssetTreeItem { Name = name, FullPath = path, IsChecked = true };
-            var files = MediaFiles(path);
-            node.FileCount = files.Count;
-            node.CheckedFileCount = files.Count(f => !S.DisabledAssetPaths.Contains(Rel(f)));
-            string[] subDirs;
-            try { subDirs = Directory.GetDirectories(path); }
-            catch (Exception ex) when (ex is DirectoryNotFoundException or UnauthorizedAccessException or IOException) { subDirs = Array.Empty<string>(); }
-            // Windows lists folders by name; Linux gives them in the disk's own order.
-            Array.Sort(subDirs, StringComparer.OrdinalIgnoreCase);
-            foreach (var dir in subDirs)
-            {
-                var child = BuildFolderTree(dir, Path.GetFileName(dir));
-                child.Parent = node;
-                node.Children.Add(child);
-            }
-            node.UpdateCheckState();
-            return node;
         }
 
         /// <summary>Shows a folder: its folders as cards, then its own pictures and videos.</summary>
@@ -278,7 +754,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private static void RecalculateFolderCheckState(AssetTreeItem folder)
         {
-            if (IsPackLeaf(folder))
+            if (s_cachedCounts.TryGetValue(folder, out var counts))
+            {
+                int chkFiles = 0, chkImg = 0, chkVid = 0;
+                for (int i = 0; i < counts.RelativeMediaPaths.Length; i++)
+                {
+                    if (S.DisabledAssetPaths.Contains(counts.RelativeMediaPaths[i])) continue;
+                    chkFiles++;
+                    if (counts.FileKind[i] == 1) chkImg++;
+                    else if (counts.FileKind[i] == 2) chkVid++;
+                }
+                folder.CheckedFileCount = chkFiles;
+                counts.CheckedImages = chkImg;
+                counts.CheckedVideos = chkVid;
+            }
+            else if (IsPackLeaf(folder))
             {
                 var files = ContentPackStore.Current?.GetPackFiles(folder.PackId!, folder.PackFileType) ?? new List<PackFileEntry>();
                 folder.CheckedFileCount = files.Count(f => !S.DisabledAssetPaths.Contains(ContentPackStore.SelectionKey(folder.PackId!, f)));
@@ -316,17 +806,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void SetFoldersEnabled(IEnumerable<AssetTreeItem> folders, bool enabled)
         {
+            _selectionEpoch++;
             foreach (var folder in folders)
             {
                 UpdateFolderFilesCheckState(folder, enabled);
                 MarkFolderExclusion(folder, enabled);
                 folder.SetCheckedRecursive(enabled);
+                SetCachedCountsEnabledRecursive(folder, enabled);
                 folder.Parent?.UpdateCheckStateFromChildren();
             }
             RefreshThumbnailCheckboxes();
             UpdateAssetCounts();
             RepaintCards();
             InvalidateAssetPoolsAfterSelectionChange();
+        }
+
+        private static void SetCachedCountsEnabledRecursive(AssetTreeItem folder, bool enabled)
+        {
+            if (s_cachedCounts.TryGetValue(folder, out var counts))
+            {
+                counts.CheckedImages = enabled ? counts.AllImages : 0;
+                counts.CheckedVideos = enabled ? counts.AllVideos : 0;
+            }
+            foreach (var child in folder.Children) SetCachedCountsEnabledRecursive(child, enabled);
         }
 
         private static void MarkFolderExclusion(AssetTreeItem folder, bool isChecked)
@@ -337,7 +839,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private static void UpdateFolderFilesCheckState(AssetTreeItem folder, bool isChecked)
         {
-            if (IsPackLeaf(folder))
+            if (s_cachedCounts.TryGetValue(folder, out var counts))
+            {
+                foreach (var rel in counts.RelativeMediaPaths)
+                {
+                    if (isChecked) S.DisabledAssetPaths.Remove(rel);
+                    else S.DisabledAssetPaths.Add(rel);
+                }
+            }
+            else if (IsPackLeaf(folder))
                 foreach (var file in ContentPackStore.Current?.GetPackFiles(folder.PackId!, folder.PackFileType) ?? new List<PackFileEntry>())
                 {
                     var key = ContentPackStore.SelectionKey(folder.PackId!, file);
@@ -380,6 +890,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         internal void UpdateFileCheckState(AssetThumbnailViewModel file)
         {
+            _selectionEpoch++;
             if (file.IsChecked)
             {
                 S.DisabledAssetPaths.Remove(file.RelativePath);
@@ -389,7 +900,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             InvalidateAssetPoolsAfterSelectionChange();
             if (_selectedFolder != null)
             {
-                _selectedFolder.CheckedFileCount = _currentFolderFiles.Count(f => f.IsChecked);
+                int checkedCount = 0, checkedImg = 0, checkedVid = 0;
+                foreach (var f in _currentFolderFiles)
+                {
+                    if (!f.IsChecked) continue;
+                    checkedCount++;
+                    if (f.PackFile != null)
+                    {
+                        if (f.PackFile.FileType == ContentPackStore.ImageType) checkedImg++;
+                        else if (f.PackFile.FileType == ContentPackStore.VideoType) checkedVid++;
+                    }
+                    else
+                    {
+                        var ext = Path.GetExtension(f.Name).ToLowerInvariant();
+                        if (CountImageExtensions.Contains(ext)) checkedImg++;
+                        else if (CountVideoExtensions.Contains(ext)) checkedVid++;
+                    }
+                }
+                _selectedFolder.CheckedFileCount = checkedCount;
+                if (s_cachedCounts.TryGetValue(_selectedFolder, out var counts))
+                {
+                    counts.CheckedImages = checkedImg;
+                    counts.CheckedVideos = checkedVid;
+                }
                 _selectedFolder.UpdateCheckState();
             }
             UpdateAssetCounts();
@@ -482,6 +1015,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Overlays.MandatoryVideoOverlay.Instance.Scheduler.RefreshVideosPath();
             Windows.BubbleCountHost.Instance.Scheduler.RefreshVideosPath();
             RefreshAssetTree();
+            var scan = AssetScan;
+            var scanCts = _scanCts;
+            await scan;
+            if (IsTopLevelClosed || !IsVisible || !ReferenceEquals(scan, AssetScan) || scanCts?.IsCancellationRequested == true)
+                return;
             await Inform(Loc.Get("title_success"), Loc.Get("msg_assets_refreshed"), MessageIcon.None);
         }
 
@@ -503,7 +1041,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             int images = 0, videos = 0;
             foreach (var folder in items)
             {
-                if (IsPackLeaf(folder))
+                if (s_cachedCounts.TryGetValue(folder, out var counts))
+                {
+                    images += all ? counts.AllImages : counts.CheckedImages;
+                    videos += all ? counts.AllVideos : counts.CheckedVideos;
+                }
+                else if (IsPackLeaf(folder))
                 {
                     var files = ContentPackStore.Current?.GetPackFiles(folder.PackId!, folder.PackFileType) ?? new List<PackFileEntry>();
                     var count = files.Count(f => all || !S.DisabledAssetPaths.Contains(ContentPackStore.SelectionKey(folder.PackId!, f)));
@@ -534,45 +1077,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             var presets = S.AssetPresets;
             if (!presets.Any(p => p.IsDefault)) presets.Insert(0, AssetPreset.CreateDefault());
-            if (presets.FirstOrDefault(p => p.IsDefault) is { } def)
+            if (presets.FirstOrDefault(p => p.IsDefault) is { } def && _assetTree.Count > 0)
                 (def.EnabledImageCount, def.EnabledVideoCount) = ActiveCounts(_assetTree, all: true);
             RefreshAssetPresetsComboBox();
-            UpdatePresetCountsFromCurrentState();
+            if (_cachedInventory != null && string.Equals(_cachedInventory.AssetsPath, CorePaths.EffectiveAssets, StringComparison.Ordinal))
+            {
+                var snapshots = presets.Where(p => !p.IsDefault)
+                    .Select(p => (
+                        p.Id,
+                        DisabledPaths: new HashSet<string>(p.DisabledAssetPaths ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase),
+                        DisabledFolders: (p.DisabledAssetFolders ?? new HashSet<string>()).ToArray()))
+                    .ToList();
+                foreach (var pr in ComputePresetsFromInventory(_cachedInventory, _cachedPacks, snapshots, CancellationToken.None))
+                {
+                    var target = presets.FirstOrDefault(p => p.Id == pr.Id);
+                    if (target == null) continue;
+                    if (pr.AddedDisabledPaths.Count > 0)
+                    {
+                        target.DisabledAssetPaths ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var path in pr.AddedDisabledPaths) target.DisabledAssetPaths.Add(path);
+                    }
+                    if (target.EnabledImageCount != pr.Images) target.EnabledImageCount = pr.Images;
+                    if (target.EnabledVideoCount != pr.Videos) target.EnabledVideoCount = pr.Videos;
+                }
+            }
             // WPF MainWindow.Assets.cs:1438: the media-source picker re-syncs on every visit here.
             InitializeRemoteMediaPicker();
-        }
-
-        private static void UpdatePresetCountsFromCurrentState()
-        {
-            var basePath = CorePaths.EffectiveAssets;
-            foreach (var preset in S.AssetPresets.Where(p => !p.IsDefault))
-            {
-                AssetFolderExclusion.ExpandFromDisk(preset.DisabledAssetPaths, preset.DisabledAssetFolders, basePath);
-                int Count(string sub, string[] exts)
-                {
-                    var dir = Path.Combine(basePath, sub);
-                    if (!Directory.Exists(dir)) return 0;
-                    try
-                    {
-                        return Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Count(f =>
-                            exts.Contains(Path.GetExtension(f).ToLowerInvariant())
-                            && preset.DisabledAssetPaths?.Contains(Rel(f)) != true);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
-                }
-                var images = Count("images", CountImageExtensions);
-                var videos = Count("videos", CountVideoExtensions);
-                if (ContentPackStore.Current is { } store)
-                    foreach (var id in store.GetActivePackIds())
-                        foreach (var file in store.GetPackFiles(id))
-                        {
-                            if (preset.DisabledAssetPaths?.Contains(ContentPackStore.SelectionKey(id, file)) == true) continue;
-                            if (file.FileType == ContentPackStore.ImageType) images++;
-                            else if (file.FileType == ContentPackStore.VideoType) videos++;
-                        }
-                if (preset.EnabledImageCount != images) preset.EnabledImageCount = images;
-                if (preset.EnabledVideoCount != videos) preset.EnabledVideoCount = videos;
-            }
         }
 
         internal void RefreshAssetPresetsComboBox()
@@ -598,6 +1128,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             var preset = AssetPresetService.Apply(S, presetId);
             if (preset == null) return;
+            _selectionEpoch++;
             RefreshAssetTree();
             RefreshThumbnailCheckboxes();
             // WPF MainWindow.Assets.cs:1592: a preset can carry its own niches and media source (#1142).
