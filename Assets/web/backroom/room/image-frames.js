@@ -7,6 +7,247 @@ import { GifReader } from '../../dtrh/vendor/omggif/omggif.module.js';
 const text = (b, p, n = 4) => String.fromCharCode(...b.subarray(p, p + n));
 const u24 = (b, p) => b[p] | b[p + 1] << 8 | b[p + 2] << 16;
 
+const MAX_WORKERS = 2;
+const IDLE_TERMINATE_MS = 250;
+const workers = [];
+let nextJobId = 1;
+let idleTimer = null;
+let deadWorkerCtor = null;
+let hookedTarget = null;
+
+function workerError(message = 'GIF worker unavailable') {
+  return Object.assign(new Error(message), { workerUnavailable: true });
+}
+
+function canUseWorker() {
+  return typeof Worker === 'function'
+    && Worker !== deadWorkerCtor
+    && typeof OffscreenCanvas === 'function'
+    && typeof createImageBitmap === 'function';
+}
+
+function totalActiveJobs() {
+  let n = 0;
+  for (const entry of workers) n += entry.jobs.size;
+  return n;
+}
+
+function clearIdleTimer() {
+  if (idleTimer === null) return;
+  clearTimeout(idleTimer);
+  idleTimer = null;
+}
+
+function scheduleIdleTerminate() {
+  if (idleTimer !== null || !workers.length || totalActiveJobs() > 0) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (totalActiveJobs() === 0) terminateGifWorkers();
+  }, IDLE_TERMINATE_MS);
+  idleTimer?.unref?.();
+}
+
+function ensurePageHideHook() {
+  const target = typeof window !== 'undefined' ? window : globalThis;
+  if (typeof target?.addEventListener === 'function' && hookedTarget !== target) {
+    hookedTarget = target;
+    target.addEventListener('pagehide', terminateGifWorkers);
+  }
+}
+
+function dropWorker(entry, err) {
+  const idx = workers.indexOf(entry);
+  if (idx >= 0) workers.splice(idx, 1);
+  if (!entry.ready) deadWorkerCtor = entry.ctor;
+  try { entry.worker.terminate?.(); } catch {}
+  for (const job of entry.jobs.values()) {
+    job.closed = true;
+    if (job.pendingInit) {
+      const p = job.pendingInit;
+      job.pendingInit = null;
+      p.reject(err);
+    }
+    if (job.pendingDecode) {
+      const p = job.pendingDecode;
+      job.pendingDecode = null;
+      p.reject(err);
+    }
+  }
+  entry.jobs.clear();
+}
+
+function acquireWorker() {
+  clearIdleTimer();
+  ensurePageHideHook();
+  let best = null;
+  for (const entry of workers) {
+    if (!best || entry.jobs.size < best.jobs.size) best = entry;
+  }
+  if (!best || (best.jobs.size > 0 && workers.length < MAX_WORKERS)) {
+    const ctor = Worker;
+    let worker;
+    try {
+      worker = new ctor(new URL('./gif-worker.js', import.meta.url), { type: 'module' });
+    } catch (err) {
+      deadWorkerCtor = ctor;
+      throw workerError(err?.message || 'Worker creation failed');
+    }
+    const entry = { worker, ctor, jobs: new Map(), ready: false };
+    worker.onmessage = (event) => {
+      const msg = event?.data;
+      if (!msg || typeof msg !== 'object') return;
+      const job = entry.jobs.get(msg.id);
+      if (!job || job.closed) {
+        if (msg.type === 'frame' && msg.bitmap) {
+          try { msg.bitmap.close?.(); } catch {}
+        }
+        return;
+      }
+      if (msg.type === 'init') {
+        entry.ready = true;
+        const p = job.pendingInit;
+        job.pendingInit = null;
+        if (!p) return;
+        if (msg.ok) {
+          p.resolve({ frameCount: msg.frameCount, width: msg.width, height: msg.height, outW: msg.outW, outH: msg.outH });
+        } else if (msg.reason === 'budget') {
+          p.reject(new MediaLimitError(msg.error || 'Animation exceeds media budget'));
+        } else if (msg.reason === 'unavailable') {
+          p.reject(workerError(msg.error || 'Worker canvas unavailable'));
+        } else {
+          p.reject(new Error(msg.error || 'GIF worker init failed'));
+        }
+        return;
+      }
+      if (msg.type === 'frame') {
+        const p = job.pendingDecode;
+        job.pendingDecode = null;
+        if (!p) {
+          try { msg.bitmap?.close?.(); } catch {}
+          return;
+        }
+        const bitmap = msg.bitmap;
+        try {
+          bitmap.displayWidth = msg.width;
+          bitmap.displayHeight = msg.height;
+          bitmap.duration = msg.durationUs;
+        } catch {
+          // Non-extensible bitmap fallback; gif-decode checks r.duration and width/height.
+        }
+        p.resolve({ image: bitmap, duration: msg.durationUs });
+        return;
+      }
+      if (msg.type === 'error') {
+        const p = job.pendingDecode || job.pendingInit;
+        job.pendingDecode = null;
+        job.pendingInit = null;
+        p?.reject(new Error(msg.error || 'GIF worker decode failed'));
+      }
+    };
+    worker.onerror = () => {
+      dropWorker(entry, workerError('GIF worker crashed'));
+    };
+    workers.push(entry);
+    best = entry;
+  }
+  return best;
+}
+
+export function terminateGifWorkers() {
+  clearIdleTimer();
+  deadWorkerCtor = null;
+  for (const entry of workers.splice(0)) {
+    try { entry.worker.terminate?.(); } catch {}
+    for (const job of entry.jobs.values()) {
+      job.closed = true;
+      if (job.pendingInit) {
+        const p = job.pendingInit;
+        job.pendingInit = null;
+        p.reject(workerError('GIF worker terminated'));
+      }
+      if (job.pendingDecode) {
+        const p = job.pendingDecode;
+        job.pendingDecode = null;
+        p.reject(workerError('GIF worker terminated'));
+      }
+    }
+    entry.jobs.clear();
+  }
+}
+
+async function workerDecoder(data, type, { maxEdge = 512, signal = null } = {}) {
+  const entry = acquireWorker();
+  const id = nextJobId++;
+  const job = { id, closed: false, pendingInit: null, pendingDecode: null };
+  entry.jobs.set(id, job);
+
+  const cleanupJob = () => {
+    if (job.closed) return;
+    job.closed = true;
+    entry.jobs.delete(id);
+    try { entry.worker.postMessage({ type: 'close', id }); } catch {}
+    if (job.pendingInit) {
+      const p = job.pendingInit;
+      job.pendingInit = null;
+      p.reject(new DOMException('Media load cancelled', 'AbortError'));
+    }
+    if (job.pendingDecode) {
+      const p = job.pendingDecode;
+      job.pendingDecode = null;
+      p.reject(new Error('Closed or nonsequential image'));
+    }
+    if (totalActiveJobs() === 0) scheduleIdleTerminate();
+  };
+
+  const onAbort = () => cleanupJob();
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  let meta;
+  try {
+    if (signal?.aborted) throw new DOMException('Media load cancelled', 'AbortError');
+    const copy = data instanceof ArrayBuffer ? data.slice(0) : new Uint8Array(data).slice().buffer;
+    meta = await new Promise((resolve, reject) => {
+      job.pendingInit = { resolve, reject };
+      try {
+        entry.worker.postMessage({ type: 'init', id, data: copy, mediaType: type, maxEdge }, [copy]);
+      } catch (err) {
+        job.pendingInit = null;
+        reject(workerError(err?.message || 'Worker postMessage failed'));
+      }
+    });
+  } catch (err) {
+    signal?.removeEventListener('abort', onAbort);
+    cleanupJob();
+    throw err;
+  }
+
+  let last = -1;
+  return {
+    tracks: { ready: Promise.resolve(), selectedTrack: { frameCount: meta.frameCount } },
+    completed: Promise.resolve(),
+    async decode({ frameIndex: i }) {
+      if (job.closed || (i !== 0 && i !== last + 1) || job.pendingDecode) {
+        throw new Error('Closed or nonsequential image');
+      }
+      const result = await new Promise((resolve, reject) => {
+        job.pendingDecode = { resolve, reject };
+        try {
+          entry.worker.postMessage({ type: 'decode', id, frameIndex: i });
+        } catch (err) {
+          job.pendingDecode = null;
+          reject(workerError(err?.message || 'Worker postMessage failed'));
+        }
+      });
+      last = i;
+      return result;
+    },
+    close() {
+      signal?.removeEventListener('abort', onAbort);
+      cleanupJob();
+    },
+  };
+}
+
 export function webpFrames(data) {
   const b = new Uint8Array(data), v = new DataView(data), frames = [];
   if (text(b, 0) !== 'RIFF' || text(b, 8) !== 'WEBP') throw new Error('Not WebP');
@@ -31,7 +272,7 @@ export function webpFrames(data) {
   return { width, height, background, frames };
 }
 
-export async function compatibilityDecoder(data, type) {
+export async function compatMainThreadDecoder(data, type) {
   if (data.byteLength > 32 * 1024 * 1024) throw new MediaLimitError('Image transfer exceeds media budget');
   let gif = null, frames, width, height, background = 'rgba(0,0,0,0)';
   if (type === 'image/gif') {
@@ -78,4 +319,19 @@ export async function compatibilityDecoder(data, type) {
     },
     close() { closed = true; restore = null; canvas.width = canvas.height = 1; },
   };
+}
+
+export async function compatibilityDecoder(data, type, { maxEdge = 512, signal = null } = {}) {
+  if (data.byteLength > 32 * 1024 * 1024) throw new MediaLimitError('Image transfer exceeds media budget');
+  if (type !== 'image/gif' && !(type === 'image/webp' && typeof createImageBitmap === 'function')) return null;
+  if (signal?.aborted) throw new DOMException('Media load cancelled', 'AbortError');
+  if (canUseWorker()) {
+    try {
+      return await workerDecoder(data, type, { maxEdge, signal });
+    } catch (err) {
+      if (err?.name === 'AbortError' || err?.name === 'MediaLimitError') throw err;
+      if (!err?.workerUnavailable) throw err;
+    }
+  }
+  return await compatMainThreadDecoder(data, type);
 }

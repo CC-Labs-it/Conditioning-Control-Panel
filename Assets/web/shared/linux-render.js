@@ -13,7 +13,8 @@ export function createLinuxScale() {
   function reset() { count = slow = time = clear = 0; }
   return {
     get scale() { return levels[index]; },
-    sample(ms, target) {
+    sample(ms, target, opts) {
+      if (opts?.transient) { reset(); return false; }
       if (!(ms > 0 && ms <= 1000)) { reset(); return false; }
       time += ms;
       count++;

@@ -89,10 +89,17 @@ test('a clip opens muted and looping, and is capped to the same edge a GIF is', 
   assert.equal(v.muted, true);
   assert.equal(v.loop, true);
   assert.equal(v.crossOrigin, 'anonymous', 'ccp.assets is CORS-mapped so the canvas stays readable');
-  assert.equal(dom.canvas.width, 384, 'MAX_EDGE on the long side');
-  assert.equal(dom.canvas.height, 216, 'aspect kept');
+  assert.equal(dom.canvas.width, 512, 'MAX_EDGE on the long side');
+  assert.equal(dom.canvas.height, 288, 'aspect kept');
   assert.equal(src.animated, true);
   src.dispose();
+
+  const perfDom = stubDom({ width: 1920, height: 1080 });
+  const perfSrc = await clipSource('https://ccp.assets/.temp/a.webm', { maxEdge: 384 });
+  assert.ok(perfSrc, 'explicit maxEdge opens cleanly');
+  assert.equal(perfDom.canvas.width, 384, 'explicit maxEdge clamps to 384');
+  assert.equal(perfDom.canvas.height, 216, 'aspect kept for explicit maxEdge');
+  perfSrc.dispose();
 });
 
 test('the room clock owns the frame rate, and every frame lands in the canvas', async () => {

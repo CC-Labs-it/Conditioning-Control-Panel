@@ -61,3 +61,24 @@ test('Back Room honours full quality and retains the original non-Linux behavior
   assert.equal(b.dpr(1000,620),1.25);
   assert.equal(other.dpr(1000,620),1.25);
 });
+
+test('transient wall-media bursts do not step down createLinuxScale or render budget DPR', () => {
+  const s = createLinuxScale();
+  for (let i = 0; i < 20; i++) {
+    assert.equal(s.sample(300, frame, { transient: true }), false);
+  }
+  assert.equal(s.scale, 1);
+
+  const b = createRenderBudget(gtk, 2);
+  const initial = b.dpr(1000, 620);
+  for (let i = 0; i < 20; i++) {
+    assert.equal(b.sample(290, frame, 'auto', { mediaBusy: true }), false);
+  }
+  assert.equal(b.dpr(1000, 620), initial);
+
+  // Sustained non-transient slow frames still step down and later recover.
+  for (let i = 0; i < 16; i++) b.sample(290, frame, 'auto');
+  assert.ok(b.dpr(1000, 620) < initial);
+  for (let i = 0; i < 1000; i++) b.sample(20, frame, 'auto');
+  assert.equal(b.dpr(1000, 620), initial);
+});
