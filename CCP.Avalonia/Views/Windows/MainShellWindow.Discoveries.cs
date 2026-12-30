@@ -293,6 +293,7 @@ public partial class MainShellWindow
                     ? this.FindControl<Control>(item.Anchor) : root?.FindControl<Control>(item.Anchor);
                 if (item.Key=="look")
                     target = StudioRackIfCreated?.FindControl<Control>("PanelBubblePop")?.FindControl<Control>("BubbleLookRow");
+                if (target != null && root is Tabs.PresetsTabView folds) folds.Unfold(target);
                 if (target is { IsEffectivelyVisible:true })
                 {
                     target.BringIntoView();

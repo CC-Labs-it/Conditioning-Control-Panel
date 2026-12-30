@@ -35,6 +35,7 @@ public class Sync7ShellTests
         var tab = new PresetsTabView();
         var line = tab.FindControl<TextBlock>("TxtPresetScope");
         Assert.NotNull(line);
+        tab.Unfold(line);   // Presets starts folded
         Assert.True(line.IsVisible);
         Assert.Equal(Loc.Get("sd_presets_scope"), line.Text);
         Assert.Equal(global::Avalonia.Media.TextWrapping.Wrap, line.TextWrapping);

@@ -97,6 +97,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             PresetsZone.SizeChanged += (_, _) => FitChipRail();
             TakeawayZone.SizeChanged += (_, _) => FitChipRail();
             PresetCardsPanel.SizeChanged += (_, _) => FitChipRail();
+            WireFolds();
         }
 
         /// <summary>One line of preset chips: a 38 px chip and its 7 px gap.</summary>
@@ -112,8 +113,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// The tallest the preset chip rail may be: what the rack column has left once the zones'
         /// own furniture and <see cref="SessionListFloor"/> are paid for, but never under one line.
         /// </summary>
-        internal static double ChipRailMax(double column, double presetChrome, double sessionChrome, double takeaway) =>
-            Math.Max(ChipLine, column - presetChrome - sessionChrome - takeaway - SessionListFloor);
+        internal static double ChipRailMax(double column, double presetChrome, double sessionChrome, double takeaway,
+            double floor = SessionListFloor) =>
+            Math.Max(ChipLine, column - presetChrome - sessionChrome - takeaway - floor);
 
         /// <summary>
         /// 7.4.2 (ccp-bugs #1466, WPF d0cb3d2029): the chips wrapped onto every line they needed and
@@ -128,7 +130,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             double max = ChipRailMax(column,
                 PresetsZone.DesiredSize.Height - PresetChipsScroller.DesiredSize.Height,
                 SessionsZone.DesiredSize.Height - SessionRackScroller.DesiredSize.Height,
-                TakeawayZone.DesiredSize.Height);
+                TakeawayZone.DesiredSize.Height, SessionRackScroller.IsVisible ? SessionListFloor : 0);
             if (Math.Abs(PresetChipsScroller.MaxHeight - max) > 0.5) PresetChipsScroller.MaxHeight = max;
         }
 
@@ -560,6 +562,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             int at = 0;
             foreach (var preset in presets)
                 PresetCardsPanel.Children.Insert(at++, PresetChip(preset));
+            TxtPresetCount.Text = presets.Count.ToString();
             RefreshCardSheen();
         }
 
@@ -605,6 +608,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             if (CoreSettings.Current.UserPresets.FirstOrDefault(p => p.Id == id) is not { } preset) return false;
             SelectPreset(preset);
+            Unfold(PresetCardsPanel);
             PresetCardsPanel.Children.OfType<Border>().FirstOrDefault(chip => chip.Tag as string == id)?.BringIntoView();
             return true;
         }
@@ -843,7 +847,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 ? new SolidColorBrush(Color.FromRgb(255, 100, 100))
                 : this.TryFindResource("PinkBrush", out var pink) ? pink as IBrush : null;
             DropZoneStatus.IsVisible = true;
-            DispatcherTimer.RunOnce(() => DropZoneStatus.IsVisible = false, TimeSpan.FromSeconds(3));
+            _statusOpenedTakeaway |= IsFolded("takeaway");
+            Unfold(DropZoneStatus);
+            DispatcherTimer.RunOnce(() => { DropZoneStatus.IsVisible = false; CloseAfterStatus(); }, TimeSpan.FromSeconds(3));
         }
 
         private Border PresetChip(Preset preset)

@@ -41,7 +41,7 @@ public class Win32AwarenessMicrophoneProbeTests
             Assert.Equal(1, Volatile.Read(ref calls));                // no second sweep piled on the hung one
         }
         finally { release.Set(); }
-        Assert.True(SpinWait.SpinUntil(() => probe.IsInUse(now.AddSeconds(7)), 5_000));   // the finished answer arrives
+        Assert.True(SpinWait.SpinUntil(() => probe.IsInUse(now.AddSeconds(4)), 5_000));   // the finished answer arrives; still inside the cache, so no new sweep may start
         Assert.Equal(1, Volatile.Read(ref calls));
     }
 

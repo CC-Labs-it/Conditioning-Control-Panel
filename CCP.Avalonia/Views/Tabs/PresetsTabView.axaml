@@ -84,6 +84,25 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
         </ControlTheme>
+        <!-- The chevron at the right of each zone header: open points down, folded points right. -->
+        <ControlTheme x:Key="SdFoldButton" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}" CornerRadius="14">
+                        <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover">
+                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+            </Style>
+        </ControlTheme>
         <ControlTheme x:Key="SdZoneRule" TargetType="Border">
             <Setter Property="Height" Value="1"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
@@ -609,7 +628,7 @@
                         BorderBrush="{DynamicResource SectionHueStudioBorderBrush}"
                         rows:RowHue.Hue="{DynamicResource SectionHueStudio}">
                     <StackPanel>
-                        <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="0,0,0,6">
+                        <Grid x:Name="PresetsHeader" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" Background="Transparent" Cursor="Hand" Margin="0,0,0,6">
                             <rows:OptionEmblem Grid.Column="0" Kind="Layers" Theme="{StaticResource SdZoneEmblem}"/>
                             <TextBlock Grid.Column="1" Theme="{StaticResource SdZoneTitle}" Text="{loc:Str sd_head_presets}"
                                        Foreground="{DynamicResource SectionHueStudioBrush}"/>
@@ -621,8 +640,13 @@
                                     </LinearGradientBrush>
                                 </Border.Background>
                             </Border>
-                            <Button Grid.Column="3" x:Name="HelpBtnPresets"
+                            <TextBlock Grid.Column="3" x:Name="TxtPresetCount" Theme="{StaticResource SdZoneHint}" Text=""/>
+                            <Button Grid.Column="4" x:Name="HelpBtnPresets"
                                     Theme="{StaticResource HelpButtonStyle}" Tag="Presets"/>
+                            <Button Grid.Column="5" x:Name="BtnFoldPresets" Theme="{StaticResource SdFoldButton}"
+                                    ToolTip.Tip="{loc:Str remote_hud_fold_tip}">
+                                <fx:IconGlyph Kind="ChevronDown" Size="15" Foreground="{DynamicResource TextMutedBrush}"/>
+                            </Button>
                         </Grid>
 
                         <!-- ccp-bugs #1427: says what a preset carries and what it leaves alone. -->
@@ -672,7 +696,7 @@
                         rows:RowHue.Hue="{DynamicResource SectionHueNotifications}">
                     <Grid RowDefinitions="Auto,Auto,Auto,*">
 
-                        <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" Margin="0,0,0,6">
+                        <Grid Grid.Row="0" x:Name="SessionsHeader" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto" Background="Transparent" Cursor="Hand" Margin="0,0,0,6">
                             <rows:OptionEmblem Grid.Column="0" Kind="Often" Value="0.3" Theme="{StaticResource SdZoneEmblem}"/>
                             <TextBlock Grid.Column="1" Theme="{StaticResource SdZoneTitle}" Text="{loc:Str sd_head_sessions}"
                                        Foreground="{DynamicResource SectionHueNotificationsBrush}"/>
@@ -702,6 +726,10 @@
                             </Button>
                             <Button Grid.Column="6" x:Name="HelpBtnSessions"
                                     Theme="{StaticResource HelpButtonStyle}" Tag="Sessions"/>
+                            <Button Grid.Column="7" x:Name="BtnFoldSessions" Theme="{StaticResource SdFoldButton}"
+                                    ToolTip.Tip="{loc:Str remote_hud_fold_tip}">
+                                <fx:IconGlyph Kind="ChevronDown" Size="15" Foreground="{DynamicResource TextMutedBrush}"/>
+                            </Button>
                         </Grid>
 
                         <!-- THE RACK TOOLBAR. WPF is one 28px Grid row: chips left, an empty *
@@ -781,7 +809,7 @@
                 <Border Grid.Row="2" x:Name="TakeawayZone"
                         Theme="{StaticResource SectionPanel}" Margin="5,8,5,5" Padding="14,12">
                     <StackPanel>
-                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,10">
+                        <Grid x:Name="TakeawayHeader" ColumnDefinitions="Auto,*,Auto,Auto" Background="Transparent" Cursor="Hand" Margin="0,0,0,6">
                             <TextBlock Grid.Column="0" Theme="{StaticResource SdZoneTag}" Text="{loc:Str sd_zone_takeaway}"/>
                             <Border Grid.Column="1" Theme="{StaticResource SdZoneRule}">
                                 <Border.Background>
@@ -793,12 +821,17 @@
                             </Border>
                             <TextBlock Grid.Column="2" x:Name="TxtTakeawayCount"
                                        Theme="{StaticResource SdZoneHint}" Text=""/>
+                            <Button Grid.Column="3" x:Name="BtnFoldTakeaway" Theme="{StaticResource SdFoldButton}"
+                                    ToolTip.Tip="{loc:Str remote_hud_fold_tip}">
+                                <fx:IconGlyph Kind="ChevronDown" Size="15" Foreground="{DynamicResource TextMutedBrush}"/>
+                            </Button>
                         </Grid>
 
                         <!-- THE STRIP. A DockPanel because the line needs a flexible middle: the
                              right-hand doors are docked and get their width FIRST, the order chips
                              take what is left. Docked children claim their edge in declaration
                              order, so the Catalogue chip is declared first to sit furthest right. -->
+                        <StackPanel x:Name="TakeawayBody">
                         <DockPanel LastChildFill="True">
                             <Border DockPanel.Dock="Right"
                                     x:Name="SessionDropZone"
@@ -851,6 +884,7 @@
                                    Text="{loc:Str sd_takeaway_empty}" IsVisible="False"
                                    Foreground="{DynamicResource TextDimBrush}" FontSize="11.5"
                                    Margin="2,4,0,0"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
             </Grid>

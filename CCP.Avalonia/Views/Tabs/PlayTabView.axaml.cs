@@ -213,6 +213,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// its subtitle, no glow. A rail door or the default landing on Eyes arrives here.</summary>
         internal void ScrollToTop()
         {
+            _landing = null;
             try { WallScroll.Offset = new Vector(WallScroll.Offset.X, 0); }
             catch (Exception ex) { Log.Debug("Play ScrollToTop: {E}", ex.Message); }
         }
@@ -224,20 +225,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             zone = (zone ?? "").Trim().ToLowerInvariant();
             if (ZoneHeader(zone) is not { } header) { Log.Debug("Play ScrollToZone({Zone}): unknown zone", zone); return; }
+            // At once, on a page laid out here: a job left for "when the window is idle" can come late or measure a page
+            // that has no size yet, and then the pill lights while the page stays at the top. Once more after the
+            // layout pass, for a page that was only just built.
+            Land(header, zone);
             Dispatcher.UIThread.Post(() =>
             {
-                try
-                {
-                    double y = 0;
-                    // Measured against the viewport, so the content's own margin cannot shift the landing.
-                    if (zone != "games" && header.TranslatePoint(default, WallScroll) is { } p)
-                        y = Math.Max(0, WallScroll.Offset.Y + p.Y - ZoneTopGap);
-                    WallScroll.Offset = new Vector(WallScroll.Offset.X, y);
-                    Dispatcher.UIThread.Post(() => global::ConditioningControlPanel.Avalonia.Controls.NavGlow.Once(header,
-                        global::ConditioningControlPanel.Avalonia.Views.Controls.NavStripRules.Accent(Services.UI.NavSections.Play), why: "play." + zone), DispatcherPriority.Loaded);
-                }
-                catch (Exception ex) { Log.Debug("Play ScrollToZone({Zone}): {E}", zone, ex.Message); }
-            }, DispatcherPriority.Background);
+                if (!IsVisible || _landing != zone) return;
+                Land(header, zone);
+                Dispatcher.UIThread.Post(() => global::ConditioningControlPanel.Avalonia.Controls.NavGlow.Once(header,
+                    global::ConditioningControlPanel.Avalonia.Views.Controls.NavStripRules.Accent(Services.UI.NavSections.Play), why: "play." + zone), DispatcherPriority.Loaded);
+            }, DispatcherPriority.Loaded);
+        }
+
+        private string? _landing;
+
+        private void Land(Control header, string zone)
+        {
+            try
+            {
+                _landing = zone;
+                WallScroll.UpdateLayout();
+                double y = 0;
+                // Measured against the viewport, so the content's own margin cannot shift the landing.
+                if (zone != "games" && header.TranslatePoint(default, WallScroll) is { } p)
+                    y = Math.Max(0, WallScroll.Offset.Y + p.Y - ZoneTopGap);
+                WallScroll.Offset = new Vector(WallScroll.Offset.X, y);
+            }
+            catch (Exception ex) { Log.Debug("Play ScrollToZone({Zone}): {E}", zone, ex.Message); }
         }
 
         /// <summary>WPF MainWindow.PlayTab.cs:83-120 RefreshPlayCards: the tier lockbands (same loc

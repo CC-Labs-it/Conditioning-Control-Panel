@@ -278,8 +278,10 @@ public sealed class PresetsTabCornerGifWireTests
         try
         {
             shell.ShowTab("presets");
+            var tab = shell.Named<PresetsTabView>("PresetsTab")!;
+            tab.Unfold(tab.FindControl<WrapPanel>("PresetCardsPanel")!);   // Presets starts folded
             Dispatcher.UIThread.RunJobs();
-            await body(shell, shell.Named<PresetsTabView>("PresetsTab")!);
+            await body(shell, tab);
         }
         finally
         {

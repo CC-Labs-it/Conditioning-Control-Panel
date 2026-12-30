@@ -395,7 +395,7 @@ public sealed class PresetsFocalFxTests
         try
         {
             (settings.MotionLevel, settings.PerformanceMode) = (MotionLevel.Full, false);
-            var view = new PresetsTabView(); host = new Window { Width = 1200, Height = 900, Content = view };
+            var view = new PresetsTabView(); view.Unfold(view.FindControl<WrapPanel>("PresetCardsPanel")!); host = new Window { Width = 1200, Height = 900, Content = view };
             animation.Attach(host); host.Show(); host.Activate(); Settle(animation); body(host, view, animation);
         }
         finally { host?.Close(); Settle(animation); (settings.MotionLevel, settings.PerformanceMode) = old; }

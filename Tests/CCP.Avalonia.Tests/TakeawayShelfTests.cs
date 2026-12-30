@@ -368,6 +368,7 @@ public sealed class TakeawayShelfTests
         AmbientFxCanvas.Env.RaiseMotionGateChanged();
         shell.ShowTab("presets"); await shell.TakeawayLoad;
         Dispatcher.UIThread.RunJobs();
+        { var page = shell.Named<PresetsTabView>("PresetsTab")!; page.Unfold(page.FindControl<StackPanel>("TakeawayShelf")!); }   // Takeaway starts folded
         var shelf = shell.Named<PresetsTabView>("PresetsTab")!.FindControl<StackPanel>("TakeawayShelf")!;
         foreach (var chip in new[] { shop ? shelf.Children[^1] : shelf.Children[0] })
         {

@@ -42,6 +42,7 @@ public sealed class PresetsTabSelectionTests
                 var manager = new SessionManager(files);
                 manager.LoadAllSessions();
                 var view = new PresetsTabView();
+                view.Unfold(view.FindControl<WrapPanel>("PresetCardsPanel")!);   // Presets starts folded
                 host = new Window { Content = view, Width = 1100, Height = 760 };
                 host.Show();
                 view.UseSessionManager(manager);

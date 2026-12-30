@@ -22,6 +22,7 @@ namespace ConditioningControlPanel
             "- Pass codes say so when you need to sign in first.\n" +
             "- Your companion stays in place when Brain Drain is on, instead of blinking through the blur.\n" +
             "- Down the Rabbit Hole keeps its options and saved looks when you change the Motion setting.\n" +
+            "- Presets, Sessions and Takeaway open and close from their own header, and Sessions gets most of the page.\n" +
             "- Linux: your own track in Racing Thoughts, the waveform in the Deeper editor and toys that follow a video's sound work again.\n" +
             "- Linux: menus and hover boxes keep working while a game is open, toys stop when CCP closes or the PC goes to sleep, and the microphone is found again after a slow start.\n" +
             "\n" +

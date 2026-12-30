@@ -161,6 +161,21 @@ public sealed class NavSectionRailTests
         finally { CoreSettings.Current.MotionLevel = motion; }
     });
 
+    /// <summary>The owner's 7.5.4 screenshot: Sessions lit, the page still at its top. The scroll happens with the click,
+    /// also on the first visit and when the lit pill is pressed again; nothing waits for an idle moment.</summary>
+    [Fact]
+    public void TheSessionsPillScrollsWithTheClick() => Run(w =>
+    {
+        w.ShowTab("playsessions");
+        var play = w.Named<ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView>("PlayTab")!;
+        var scroll = play.FindControl<ScrollViewer>("WallScroll")!;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(scroll.Offset.Y > 0, "the first visit stayed at the top");
+        play.ScrollToTop();
+        Click(w.PageStrip!.PillFor("playsessions")!);
+        Assert.True(scroll.Offset.Y > 0, "the lit pill did nothing");
+    });
+
     private static void PlayZonePills(MainShellWindow w)
     {
         w.OpenNavSection(NavSections.Play);

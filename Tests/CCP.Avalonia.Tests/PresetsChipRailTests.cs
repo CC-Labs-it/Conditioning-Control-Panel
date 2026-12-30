@@ -135,6 +135,7 @@ public sealed class PresetsChipRailTests
             // still shows every row as a player sees it once the tab has settled.
             var clock = new TestAnimationClock();
             var view = new PresetsTabView();
+            view.Unfold(view.FindControl<WrapPanel>("PresetCardsPanel")!);   // Presets starts folded
             var window = new Window { Width = 1200, Height = 790, Content = view };
             clock.Attach(window);
             window.Show();
@@ -170,6 +171,7 @@ public sealed class PresetsChipRailTests
     private static (Window Window, PresetsTabView View) Paint(double width, double height)
     {
         var view = new PresetsTabView();
+        view.Unfold(view.FindControl<WrapPanel>("PresetCardsPanel")!);   // Presets starts folded
         var window = new Window { Width = width, Height = height, Content = view };
         window.Show();
         Settle();

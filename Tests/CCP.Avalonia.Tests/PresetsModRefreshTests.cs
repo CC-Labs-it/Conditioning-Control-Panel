@@ -56,6 +56,7 @@ public sealed class PresetsModRefreshTests
         CoreMods.ActiveModIdProvider = () => modId;
         CoreMods.MakeModAwareProvider = text => { if (text == preset.Name) nameReads++; return prefix + " " + text; };
         var view = new PresetsTabView();
+        view.Unfold(view.FindControl<WrapPanel>("PresetCardsPanel")!);   // Presets starts folded
         var host = new Window { Width = 1200, Height = 900, Content = view };
         try
         {

@@ -10425,6 +10425,10 @@ namespace ConditioningControlPanel.Models
         /// </summary>
         public bool DashboardBrowserCollapsed { get; set; } = true;
 
+        /// <summary>The folded sections of Presets and sessions, comma separated: "presets", "sessions", "takeaway".
+        /// Presets and Takeaway start folded so the session list has the room (ccp-bugs #1466).</summary>
+        public string PresetsPageFolded { get; set; } = "presets,takeaway";
+
         private List<string> _railFavorites = new();
         /// <summary>
         /// The dashboard rail's FAVORITES: Ctrl+K palette row ids ("tab.deeper", "door.play",
