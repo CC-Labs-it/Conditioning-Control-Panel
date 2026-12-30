@@ -505,7 +505,8 @@ internal static class X11Overlay
         }
     }
 
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TopLevel, IntPtr[]> SavedWindowTypes = new();
+    private sealed record SavedOverrideProperties(IntPtr[] WindowTypes, byte[]? WmClass);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TopLevel, SavedOverrideProperties> SavedWindowProperties = new();
 
     /// <summary>Toggles X11 override-redirect on a window across attach/detach transitions (unmapping
     /// while mapped so the WM stops or starts managing it), preserving pre-existing window type atoms
@@ -551,8 +552,11 @@ internal static class X11Overlay
                 if (overrideRedirect)
                 {
                     var existing = ReadLongs(xid, typeAtom, (IntPtr)4 /* XA_ATOM */);
-                    if (!SavedWindowTypes.TryGetValue(window, out _))
-                        SavedWindowTypes.Add(window, existing);
+                    if (!SavedWindowProperties.TryGetValue(window, out _))
+                    {
+                        var existingClass = ReadBytes(xid, (IntPtr)67 /* XA_WM_CLASS */, (IntPtr)31 /* XA_STRING */);
+                        SavedWindowProperties.Add(window, new SavedOverrideProperties(existing, existingClass));
+                    }
                     if (overlayTypeAtom != IntPtr.Zero)
                     {
                         var updated = WithAtom(existing, overlayTypeAtom);
@@ -568,17 +572,21 @@ internal static class X11Overlay
                 {
                     if (!haveAttrs || currentOverride)
                         XChangeWindowAttributes(_display, xid, CWOverrideRedirect, setAttrs);
-                    if (SavedWindowTypes.TryGetValue(window, out var saved))
+                    if (SavedWindowProperties.TryGetValue(window, out var saved))
                     {
+                        var savedTypes = saved.WindowTypes;
                         var current = ReadLongs(xid, typeAtom, (IntPtr)4 /* XA_ATOM */);
                         if (Array.IndexOf(current, kdeAtom) >= 0)
-                            saved = WithAtom(saved, kdeAtom) ?? saved;
-                        if (saved.Length > 0)
-                            XChangeProperty(_display, xid, typeAtom, (IntPtr)4, 32, 0, saved, saved.Length);
+                            savedTypes = WithAtom(savedTypes, kdeAtom) ?? savedTypes;
+                        if (savedTypes.Length > 0)
+                            XChangeProperty(_display, xid, typeAtom, (IntPtr)4, 32, 0, savedTypes, savedTypes.Length);
                         else
                             XDeleteProperty(_display, xid, typeAtom);
-                        XDeleteProperty(_display, xid, (IntPtr)67 /* XA_WM_CLASS */);
-                        SavedWindowTypes.Remove(window);
+                        if (saved.WmClass is { Length: > 0 } wmClass)
+                            XChangeProperty(_display, xid, (IntPtr)67 /* XA_WM_CLASS */, (IntPtr)31 /* XA_STRING */, 8, 0, wmClass, wmClass.Length);
+                        else
+                            XDeleteProperty(_display, xid, (IntPtr)67 /* XA_WM_CLASS */);
+                        SavedWindowProperties.Remove(window);
                     }
                     if (ownerXid != IntPtr.Zero) XSetTransientForHint(_display, xid, ownerXid);
                     else XDeleteProperty(_display, xid, (IntPtr)68 /* XA_WM_TRANSIENT_FOR */);
@@ -756,6 +764,20 @@ internal static class X11Overlay
             var items = new IntPtr[(int)n];
             for (var i = 0; i < items.Length; i++) items[i] = Marshal.ReadIntPtr(data, i * IntPtr.Size);
             return items;
+        }
+        finally { if (data != IntPtr.Zero) XFree(data); }
+    }
+
+    private static byte[]? ReadBytes(IntPtr xid, IntPtr property, IntPtr type)
+    {
+        if (XGetWindowProperty(_display, xid, property, IntPtr.Zero, (IntPtr)256, false, type,
+                out _, out var format, out var n, out _, out var data) != 0) return null;
+        try
+        {
+            if (format != 8 || data == IntPtr.Zero) return null;
+            var bytes = new byte[(int)n];
+            if (bytes.Length > 0) Marshal.Copy(data, bytes, 0, bytes.Length);
+            return bytes;
         }
         finally { if (data != IntPtr.Zero) XFree(data); }
     }

@@ -498,6 +498,21 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.Equal(new PixelPoint(163, work.Y - 260), tube.Position);
     });
 
+    [Fact]
+    public void DetachedX11RaiseUsesOverrideRedirectPathOnlyWithDefaultRaiseTopmost()
+    {
+        Assert.True(AvatarTubeWindow.ShouldRaiseDetachedOverrideRedirect(
+            isAttached: false, AvatarTubeWindow.RaiseTopmost, OverlayBackend.X11));
+        Assert.False(AvatarTubeWindow.ShouldRaiseDetachedOverrideRedirect(
+            isAttached: true, AvatarTubeWindow.RaiseTopmost, OverlayBackend.X11));
+        Assert.False(AvatarTubeWindow.ShouldRaiseDetachedOverrideRedirect(
+            isAttached: false, AvatarTubeWindow.RaiseTopmost, OverlayBackend.Win32));
+        Assert.False(AvatarTubeWindow.ShouldRaiseDetachedOverrideRedirect(
+            isAttached: false, AvatarTubeWindow.RaiseTopmost, OverlayBackend.None));
+        Assert.False(AvatarTubeWindow.ShouldRaiseDetachedOverrideRedirect(
+            isAttached: false, _ => true, OverlayBackend.X11));
+    }
+
     /// <summary>WPF RestoreSavedPlacement (Windowing.cs:2715-2720): a free tube comes back at its saved size.</summary>
     [Fact]
     public Task DetachedRestoresSavedScale() => Run(detached: true, (main, tube) =>

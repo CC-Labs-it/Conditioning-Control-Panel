@@ -706,8 +706,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             Platform.Win32AwarenessForegroundProbe.ReadTubeFullscreen, static () => Platform.X11ActiveWindow.ReadTubeSample() is { IsFullscreen: true } s
                 && !IsOwnWindow(s.Handle) && !FakeFullscreen(s.ProcessName));
 
+        private static readonly Func<TopLevel, bool> DefaultRaiseTopmost = Platform.X11Overlay.RaiseManaged;
+
         /// <summary>Seam: WPF ReassertTopmost's raise (HWND_TOPMOST, no activation).</summary>
-        internal static Func<TopLevel, bool> RaiseTopmost = Platform.X11Overlay.RaiseManaged;
+        internal static Func<TopLevel, bool> RaiseTopmost = DefaultRaiseTopmost;
+
+        internal static bool ShouldRaiseDetachedOverrideRedirect(bool isAttached, Func<TopLevel, bool> raiseTopmost, Platform.OverlayBackend backend)
+            => !isAttached && ReferenceEquals(raiseTopmost, DefaultRaiseTopmost) && backend == Platform.OverlayBackend.X11;
 
         /// <summary>Seam: WPF ReassertTopmost's PinBelowCompositorHost (Windowing.cs:1939-1953, #776): under the stage and
         /// every window drawn over it (<see cref="StageCovers"/>), moved only when she sits over one of them (the Lights Down
@@ -833,9 +838,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     StackUnderStage(this, covers);
                     return;
                 }
-                if (!_isAttached
-                    && ReferenceEquals(RaiseTopmost, (Func<TopLevel, bool>)Platform.X11Overlay.RaiseManaged)
-                    && Platform.X11Overlay.BackendOf(TryGetPlatformHandle()) == Platform.OverlayBackend.X11)
+                if (ShouldRaiseDetachedOverrideRedirect(_isAttached, RaiseTopmost, Platform.X11Overlay.BackendOf(TryGetPlatformHandle())))
                 {
                     Platform.X11Overlay.Raise(this);
                     if (_bubbleWindow is { IsVisible: true } x11Bubble) Platform.X11Overlay.Raise(x11Bubble);
