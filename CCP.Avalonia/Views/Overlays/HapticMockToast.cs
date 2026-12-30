@@ -103,6 +103,7 @@ internal sealed class HapticMockToastWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         CanResize = false;
+        Opened += (_, _) => { try { Platform.X11Overlay.SetClickThrough(this, true); } catch { } };
         Content = new TextBlock
         {
             Text = "Mock haptics connected\nLush / Edge / Solace",

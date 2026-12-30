@@ -165,8 +165,33 @@ public sealed class SandboxNetTests
         var hits = Scan(new[] { "CCP.Core", "CCP.Avalonia", "ConditioningControlPanel", "CCP.VR" }, "*.cs", optOut)
             .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VideoDownloader.cs:"))
             // The VR home bridge upstream (WPF 7.4.7) refuses in the sandbox itself, before DNS (tested below).
-            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VrBridgeNet.cs:"));
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}VrBridgeNet.cs:"))
+            // Local/LAN haptics transports bypass system proxy env vars and refuse in the sandbox before DNS (tested below).
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}ButtplugTransport.cs:"))
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LovenseProviderV2.cs:"))
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LovenseToyEventsClient.cs:"));
         Assert.Empty(hits);
+    }
+
+    [Theory]
+    [InlineData("sandbox-probe-no-dns.invalid")]
+    [InlineData("192.168.1.50")]
+    public async Task HapticsTransportsRefuseInTheSandboxBeforeDnsOrProxyBypass(string host)
+    {
+        var bpRefused = await Assert.ThrowsAsync<WebSocketException>(async () =>
+            await ConditioningControlPanel.Services.Haptics.ButtplugDirectWebsocketConnector.OpenWebSocketAsync(
+                new Uri($"ws://{host}:12345"), CancellationToken.None));
+        Assert.Equal("refused: sandbox", bpRefused.Message);
+
+        using var lovense = new ConditioningControlPanel.Services.Haptics.LovenseProviderV2();
+        var httpRefused = await Assert.ThrowsAsync<HttpRequestException>(async () =>
+            await lovense.SendSandboxProbeAsync(new Uri($"https://{host}:30010/command")));
+        Assert.Equal("refused: sandbox", httpRefused.Message);
+
+        var wsRefused = await Assert.ThrowsAsync<WebSocketException>(async () =>
+            await ConditioningControlPanel.Services.Haptics.LovenseToyEventsClient.OpenCandidateSocketAsync(
+                new Uri($"wss://{host}:30010/v1"), CancellationToken.None));
+        Assert.Equal("refused: sandbox", wsRefused.Message);
     }
 
     /// <summary>The VR home bridge upstream opts out of the proxy too, so it refuses a sandboxed connect before DNS.
