@@ -164,6 +164,37 @@ internal static class Win32Overlay
             : ConditioningControlPanel.SuperCore.LightsDownStack.Wrong;
     }
 
+    /// <summary>Windows: <paramref name="window"/> stands under <paramref name="above"/>, but another program's window covers
+    /// it there or its topmost bit is gone. Seats it directly under the lowest of them; our own windows between stay.</summary>
+    internal static void Unbury(TopLevel window, IReadOnlyList<TopLevel> above)
+    {
+        if (!OperatingSystem.IsWindows() || window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var me } || me == IntPtr.Zero
+            || !GetWindowRect(me, out var mine)) return;
+        var over = new List<IntPtr>(above.Count);
+        foreach (var a in above) if (a.TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var h } && h != IntPtr.Zero) over.Add(h);
+        var topDown = new List<IntPtr>();
+        var seen = new HashSet<IntPtr>();
+        for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && seen.Count < 4096 && seen.Add(h); h = GetWindow(h, 2 /* GW_HWNDNEXT */))
+            topDown.Add(h);
+        Unbury(me, over, topDown, !IsTopmost(me), h => IsWindowVisible(h) && GetWindowThreadProcessId(h, out var pid) != 0 && pid != Environment.ProcessId
+            && GetWindowRect(h, out var r) && r.Left < mine.Right && r.Right > mine.Left && r.Top < mine.Bottom && r.Bottom > mine.Top
+            && !(DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var cloaked, sizeof(int)) == 0 && cloaked != 0), StackBelow);
+    }
+
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
+    internal static bool Unbury(IntPtr me, IReadOnlyList<IntPtr> above, IReadOnlyList<IntPtr> topDown, bool lostTopmost,
+        Func<IntPtr, bool> foreignOver, Func<IntPtr, IntPtr, bool> insertBelow)
+    {
+        int lowest = -1, at = IndexOf(topDown, me);
+        foreach (var a in above) lowest = Math.Max(lowest, IndexOf(topDown, a));
+        if (lowest < 0 || at <= lowest) return false;
+        var buried = lostTopmost;
+        for (int i = lowest + 1; i < at && !buried; i++) buried = foreignOver(topDown[i]);
+        return buried && insertBelow(me, topDown[lowest]);
+    }
+
     /// <summary>Seat a group of windows, in the order they already have, directly under the lowest of <paramref name="above"/>.</summary>
     internal static bool StackGroupUnder(IReadOnlyList<IntPtr> group, IReadOnlyList<IntPtr> above)
     {

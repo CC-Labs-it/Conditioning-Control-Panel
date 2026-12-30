@@ -665,10 +665,15 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>Seam: WPF ReassertTopmost's PinBelowCompositorHost (Windowing.cs:1939-1953, #776): under the stage and
         /// every window drawn over it (<see cref="StageCovers"/>), moved only when she sits over one of them (the Lights Down
         /// walk, <see cref="Platform.X11Overlay.StackUnder"/>). An order that cannot be read keeps the old rule, directly
-        /// under the first of them.</summary>
+        /// under the first of them. A blur can last for hours, so another program's topmost window that came over her is
+        /// passed again on the same tick, as the raise does without a cover.</summary>
         internal static Func<Window, IReadOnlyList<Window>, bool> StackUnderStage = static (w, covers) =>
-            Platform.X11Overlay.StackUnder(w, covers) != ConditioningControlPanel.SuperCore.LightsDownStack.Unknown
-            || Views.Overlays.SharedOverlayHost.StackBelow(w, covers);
+        {
+            if (Platform.X11Overlay.StackUnder(w, covers) == ConditioningControlPanel.SuperCore.LightsDownStack.Unknown)
+                return Views.Overlays.SharedOverlayHost.StackBelow(w, covers);
+            Platform.Win32Overlay.Unbury(w, covers);
+            return true;
+        };
 
         /// <summary>Seam: windows drawn over the stage that WPF draws ON its host, so she belongs under them too: Brain
         /// Drain's capture-excluded hosts (which follow the stage up, BrainDrainOverlay.FollowStage) and an own-window pink
