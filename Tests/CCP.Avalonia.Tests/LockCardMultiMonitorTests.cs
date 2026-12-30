@@ -169,4 +169,83 @@ public sealed class LockCardMultiMonitorTests
             ScreenList.QueryOverride = oldQuery;
         }
     });
+
+    [Fact]
+    public void LinuxLockCardAllowsResizeToDefeatMinMaxWmHintsAndPreservesWindowsNoResize() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current == null)
+            ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+
+        Assert.True(LockCardWindow.PlatformCoverCanResize(linux: true));
+        Assert.False(LockCardWindow.PlatformCoverCanResize(linux: false));
+
+        var target = MakeScreen(1.0, new PixelRect(0, 0, 1920, 1080), primary: true);
+        var oldQuery = ScreenList.QueryOverride;
+        ScreenList.QueryOverride = _ => new[] { target };
+        try
+        {
+            LockCardWindow.ShowOnAllMonitors("obey", 1, strictMode: false, isTest: true);
+            Dispatcher.UIThread.RunJobs();
+            var card = LockCardWindow.Primary!;
+            Assert.Equal(OperatingSystem.IsLinux(), card.CanResize);
+            Assert.Equal(WindowState.Normal, card.WindowState);
+        }
+        finally
+        {
+            LockCardWindow.ForceCloseAll();
+            ScreenList.QueryOverride = oldQuery;
+        }
+    });
+
+    [Fact]
+    public void LinuxPostMapSettleRestoresFullScreenBoundsAndCentering() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current == null)
+            ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+
+        var target = MakeScreen(1.0, new PixelRect(100, 50, 1920, 1080), primary: true);
+        var oldQuery = ScreenList.QueryOverride;
+        var prevRaise = LockCardWindow.RaiseCardWindowForTests;
+        var raised = new List<Window>();
+        ScreenList.QueryOverride = _ => new[] { target };
+        LockCardWindow.RaiseCardWindowForTests = raised.Add;
+        try
+        {
+            LockCardWindow.ShowOnAllMonitors("obey", 1, strictMode: false, isTest: true);
+            Dispatcher.UIThread.RunJobs();
+            var card = LockCardWindow.Primary!;
+            raised.Clear();
+
+            // Simulate WM displacement, stale size, and Maximized state after Opened.
+            card.WindowState = WindowState.Maximized;
+            card.Position = new PixelPoint(340, 210);
+            card.Width = 800;
+            card.Height = 600;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(card.TrySettleLinuxCoverStep());
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(card.TrySettleLinuxCoverStep());
+
+            Assert.Equal(WindowState.Normal, card.WindowState);
+            Assert.Equal(target.Bounds.Position, card.Position);
+            Assert.Equal(new Size(1920, 1080), card.ClientSize);
+            Assert.Contains(card, raised);
+
+            var border = card.FindControl<Border>("CardBorder")!;
+            var centre = border.TranslatePoint(new Point(border.Bounds.Width / 2, border.Bounds.Height / 2), card)!.Value;
+            Assert.InRange(Math.Abs(centre.X - 960), 0, 2);
+            Assert.InRange(Math.Abs(centre.Y - 540), 0, 2);
+        }
+        finally
+        {
+            LockCardWindow.RaiseCardWindowForTests = prevRaise;
+            LockCardWindow.ForceCloseAll();
+            ScreenList.QueryOverride = oldQuery;
+        }
+    });
 }

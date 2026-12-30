@@ -465,6 +465,54 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.Equal(dropped, tube.Position);
     });
 
+    [Fact]
+    public Task DetachedDragUsesRootPointerSeamAndAllowsUpperThirdNegativeY() => Run(detached: true, (main, tube) =>
+    {
+        tube.DragByPointer = true;
+        var work = (tube.Screens.ScreenFromWindow(tube) ?? tube.Screens.Primary)!.WorkingArea;
+        tube.Position = new PixelPoint(123, work.Y + 40);
+        var title = tube.FindControl<Border>("TitleBox")!;
+        var start = title.TranslatePoint(new Point(title.Bounds.Width / 2, title.Bounds.Height / 2), tube)!.Value;
+
+        (PixelPoint At, bool Pressed, bool Escape)? pointer = (new PixelPoint(400, 300), true, false);
+        tube.DragPointerReader = () => pointer;
+
+        tube.MouseDown(start, MouseButton.Left);
+        // Move root pointer up by 300 px while keeping local mouse coords unchanged to prove root seam wins over PointToScreen.
+        pointer = (new PixelPoint(440, 0), true, false);
+        tube.MouseMove(start, RawInputModifiers.LeftMouseButton);
+
+        Assert.Equal(new PixelPoint(163, work.Y - 260), tube.Position);
+        Assert.True(tube.Position.Y < work.Y);
+
+        // Pressed == false from DragPointerReader finishes the drag and ClampOnScreen preserves negative Y.
+        pointer = (new PixelPoint(440, 0), false, false);
+        tube.MouseMove(start, RawInputModifiers.LeftMouseButton);
+
+        Assert.Equal(new PixelPoint(163, work.Y - 260), tube.Position);
+        Assert.Equal((double)(work.Y - 260), CoreSettings.Current.AvatarTubeTop);
+
+        // Drag is finished; further moves do not shift the window.
+        pointer = (new PixelPoint(600, 200), true, false);
+        tube.MouseMove(start, RawInputModifiers.LeftMouseButton);
+        Assert.Equal(new PixelPoint(163, work.Y - 260), tube.Position);
+    });
+
+    [Fact]
+    public void DetachedX11RaiseUsesOverrideRedirectPathOnlyWithDefaultRaiseTopmost()
+    {
+        Assert.True(AvatarTubeWindow.ShouldRaiseDetachedOverrideRedirect(
+            isAttached: false, AvatarTubeWindow.RaiseTopmost, OverlayBackend.X11));
+        Assert.False(AvatarTubeWindow.ShouldRaiseDetachedOverrideRedirect(
+            isAttached: true, AvatarTubeWindow.RaiseTopmost, OverlayBackend.X11));
+        Assert.False(AvatarTubeWindow.ShouldRaiseDetachedOverrideRedirect(
+            isAttached: false, AvatarTubeWindow.RaiseTopmost, OverlayBackend.Win32));
+        Assert.False(AvatarTubeWindow.ShouldRaiseDetachedOverrideRedirect(
+            isAttached: false, AvatarTubeWindow.RaiseTopmost, OverlayBackend.None));
+        Assert.False(AvatarTubeWindow.ShouldRaiseDetachedOverrideRedirect(
+            isAttached: false, _ => true, OverlayBackend.X11));
+    }
+
     /// <summary>WPF RestoreSavedPlacement (Windowing.cs:2715-2720): a free tube comes back at its saved size.</summary>
     [Fact]
     public Task DetachedRestoresSavedScale() => Run(detached: true, (main, tube) =>

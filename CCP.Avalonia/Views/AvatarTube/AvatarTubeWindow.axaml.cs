@@ -249,6 +249,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (e.Key == Key.Enter) { _ = SendChatAsync(); e.Handled = true; }
                 else if (e.Key == Key.Escape) { _inputPanel.IsVisible = false; e.Handled = true; }
             };
+            _txtUserInput.AddHandler(PointerPressedEvent, (_, _) =>
+            {
+                if (!_isAttached && X11Overlay.BackendOf(TryGetPlatformHandle()) == OverlayBackend.X11)
+                    X11Overlay.ActivateClickThrough(this);
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
             // WPF WireModerationCounter (AvatarTubeWindow.xaml.cs:374), cooldown half.
             if (CoreModerationLog.Counter is { } counter)
             {
@@ -2014,7 +2019,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 try
                 {
                     // WPF ChatInput.cs:685: keep an attached tube at the shell level while a host is open.
-                    if (!SuppressSelfRaiseForGameHost) FocusChatWindow(this);
+                    if (!SuppressSelfRaiseForGameHost)
+                    {
+                        FocusChatWindow(this);
+                        if (!_isAttached && X11Overlay.BackendOf(TryGetPlatformHandle()) == OverlayBackend.X11)
+                            X11Overlay.ActivateClickThrough(this);
+                    }
                     _txtUserInput.Focus();
                     _txtUserInput.SelectAll();
                 }

@@ -140,9 +140,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly StackPanel _voicePanel, _completionPanel;
         private readonly Grid _mainGrid;
 
+        /// <summary>Linux X11 turns CanResize=false into min==max WM_NORMAL_HINTS that fight
+        /// full-monitor cover placement; the card is undecorated so no resize grips exist.</summary>
+        internal static bool PlatformCoverCanResize(bool linux) => linux;
+
         public LockCardWindow()
         {
             AvaloniaXamlLoader.Load(this);
+            CanResize = PlatformCoverCanResize(OperatingSystem.IsLinux());
 
             _mainGrid = this.FindControl<Grid>("MainGrid")!;
             _cardBorder = this.FindControl<Border>("CardBorder")!;
@@ -166,10 +171,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Windows borrows input when needed; other window managers receive Activate().
             Deactivated += (_, _) =>
             {
-                if (!_isPrimary || _isCompleted) return;
+                if (_isCompleted) return;
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (_isCompleted || _fadingOut || !IsVisible) return;
+                    if (OperatingSystem.IsLinux()) RaiseAboveVideos();
+                    if (!_isPrimary) return;
                     Platform.ForegroundGrab.Take(Platform.ForegroundGrab.Handle(this));
                     Activate();
                     FocusInput();
@@ -354,6 +361,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Activate();
                 FocusInput();
             }
+            if (_covered) RaiseAboveVideos();
 
             Log.Information("Lock Card shown - PhraseChars: {Chars}, Repeats: {Repeats}, Strict: {Strict}, Voice: {Voice}, Foreground: {Foreground}",
                 (_phrase ?? "").Length, _requiredRepeats, _strictMode, _voiceMode, Platform.ForegroundGrab.Owns(Platform.ForegroundGrab.Handle(this)));
@@ -1376,12 +1384,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (screen is null) return;
             _covered = true;
+            CanResize = PlatformCoverCanResize(OperatingSystem.IsLinux());
+            WindowState = WindowState.Normal;
             var b = screen.Bounds;
             var scale = screen.Scaling > 0 ? screen.Scaling : 1.0;
             if (Position != b.Position || Math.Abs(ClientSize.Width * RenderScaling - b.Width) > 1
                 || Math.Abs(ClientSize.Height * RenderScaling - b.Height) > 1)
             {
-                WindowState = WindowState.Normal;
                 Position = b.Position;
                 Width = b.Width / scale;
                 Height = b.Height / scale;
@@ -1394,10 +1403,78 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // the monitor rect is stamped back at the new scale and the content size is read again.
             _coverPx = b;
             _coverScale = scale;
-            if (_coverHooked || !OperatingSystem.IsWindows()) return;   // elsewhere a move after mapping is the window manager's call
+            if (_coverHooked) return;
             _coverHooked = true;
-            Opened += (_, _) => SettleCover();
-            ScalingChanged += (_, _) => SettleCover();
+            if (OperatingSystem.IsWindows())
+            {
+                Opened += (_, _) => SettleCover();
+                ScalingChanged += (_, _) => SettleCover();
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                Opened += (_, _) => SettleLinuxCover();
+                ScalingChanged += (_, _) => SettleLinuxCover();
+            }
+        }
+
+        internal static Action<Window>? RaiseCardWindowForTests { get; set; }
+
+        private static void RaiseCardWindow(Window w)
+        {
+            if (RaiseCardWindowForTests is { } testRaise) { testRaise(w); return; }
+            if (Platform.X11Overlay.BackendOf(w.TryGetPlatformHandle()) != Platform.OverlayBackend.X11) return;
+            Platform.X11Overlay.Raise(w);
+        }
+
+        internal void RaiseAboveVideos()
+        {
+            foreach (var card in Fanout())
+                if (card.IsVisible) RaiseCardWindow(card);
+            if (Views.Controls.Leash.LeashHoldRing.Current is { IsVisible: true, Topmost: true } ring)
+                RaiseCardWindow(ring);
+            if (EmergencyExitWindow.Current is { IsVisible: true, Topmost: true } exit)
+                RaiseCardWindow(exit);
+        }
+
+        private void SettleLinuxCover()
+        {
+            if (Platform.X11Overlay.BackendOf(TryGetPlatformHandle()) != Platform.OverlayBackend.X11) return;
+            var run = ++_coverRun;
+            var tries = 0;
+            DispatcherTimer.Run(() =>
+            {
+                if (run != _coverRun || !IsVisible || _isCompleted) return false;
+                if (TrySettleLinuxCoverStep()) return false;
+                return ++tries < 10;
+            }, TimeSpan.FromMilliseconds(80));
+        }
+
+        internal bool TrySettleLinuxCoverStep()
+        {
+            if (_coverPx.Width <= 0 || !IsVisible || _isCompleted) return true;
+            if (DisplayChangeCoordinator.RenderQuiesced) return false;
+            var liveScale = DesktopScaling > 0 ? DesktopScaling : _coverScale;
+            bool rootMoved = Platform.X11Overlay.BackendOf(TryGetPlatformHandle()) == Platform.OverlayBackend.X11
+                && Platform.X11Overlay.TryGetRootOrigin(this, out var rootOrigin)
+                && rootOrigin != _coverPx.Position;
+            bool mismatched = WindowState != WindowState.Normal
+                || Position != _coverPx.Position
+                || CoverIsStale(ClientSize, liveScale, _coverPx.Size)
+                || rootMoved;
+            if (mismatched)
+            {
+                WindowState = WindowState.Normal;
+                Position = _coverPx.Position;
+                Width = _coverPx.Width / liveScale;
+                Height = _coverPx.Height / liveScale;
+                Platform.X11Overlay.MoveResize(this, _coverPx);
+                InvalidateMeasure();
+                InvalidateArrange();
+                RaiseAboveVideos();
+                return false;
+            }
+            RaiseAboveVideos();
+            return true;
         }
 
         /// <summary>The scale switch lands in steps (the desktop scale first, the render scale a moment later), so the

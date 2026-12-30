@@ -146,6 +146,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             };
             ApplyModeChrome();
             InitInputShape();
+            if (!_isAttached) ApplyX11OverrideRedirectMode();
         }
 
         private void ReleaseWindowing()
@@ -172,6 +173,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _lastArtLayout = null;
             _makeRoom.Rearm();
             FitToScreen();
+            if (!_isAttached) ApplyX11OverrideRedirectMode();
             // Width/Height settle on layout and RefreshTubeLayout runs later in OnOpened; wait for
             // the fitted layout before measuring art insets and claiming MakeRoom (WPF xaml.cs:606-614).
             Dispatcher.UIThread.Post(() =>
@@ -303,6 +305,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             }
             UpdatePosition();
             if (!attached) InputRect = null;   // free: no shell under her margin to protect
+            ApplyX11OverrideRedirectMode();
             ApplyStacking();                   // owned by main when attached, free and Topmost when not
             ApplyBubbleStacking();             // the bubble rides in the tube's band (WPF DemoteSpeechBubble / ReassertTopmost)
             SyncSpeechPopupOpen();             // attached, it also goes with main
@@ -371,6 +374,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             }
         }
 
+        private void ApplyX11OverrideRedirectMode()
+        {
+            if (Platform.X11Overlay.BackendOf(TryGetPlatformHandle()) != Platform.OverlayBackend.X11) return;
+            bool wasVisible = IsVisible;
+            if (Platform.X11Overlay.SetOverrideRedirectMode(this, !_isAttached, _isAttached ? _parentWindow : null) && wasVisible)
+                _appliedShape = null;
+        }
+
         /// <summary>WPF ClampAvatarPosition after a resize: at least half of her on a connected screen.</summary>
         private void ClampOnScreen()
         {
@@ -379,12 +390,32 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var size = TubePixelSize;
             var (x, y) = TubeWindowMath.ClampDetached(Position.X, Math.Max(Position.Y, work.Y - size.Height / 2.0),
                 size.Width, size.Height, work);
-            Position = new PixelPoint(x, y);
+            var next = new PixelPoint(x, y);
+            Position = next;
+            if (!_isAttached && Platform.X11Overlay.BackendOf(TryGetPlatformHandle()) == Platform.OverlayBackend.X11)
+                Platform.X11Overlay.MoveResize(this, new PixelRect(next, size));
         }
 
         private IPointer? _dragPointer;
         private Point _dragAnchor;
         internal bool DragByPointer { get; set; } = OperatingSystem.IsLinux();
+        internal Func<(PixelPoint At, bool Pressed, bool Escape)?>? DragPointerReader { get; set; }
+
+        private (PixelPoint At, bool Pressed, bool Escape)? ReadDragPointer()
+        {
+            if (DragPointerReader is { } reader) return reader();
+            return Platform.X11Overlay.BackendOf(TryGetPlatformHandle()) == Platform.OverlayBackend.X11
+                ? Platform.X11Pointer.Read()
+                : null;
+        }
+
+        private PixelPoint ReadWindowOrigin()
+        {
+            if (Platform.X11Overlay.BackendOf(TryGetPlatformHandle()) == Platform.OverlayBackend.X11
+                && Platform.X11Overlay.TryGetRootOrigin(this, out var rootOrigin))
+                return rootOrigin;
+            return Position;
+        }
 
         /// <summary>Only painted parts start a drag. On Linux the WM can clamp the transparent
         /// top margin to the desktop edge, leaving the upper third unreachable.</summary>
@@ -397,9 +428,17 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _restorePending = false;   // she is being moved by hand now; the saved spot is stale
             if (!DragByPointer) { BeginMoveDrag(e); return; }
             if (_dragPointer != null) return;
-            // Use the same physical rounding for press and move, including a half-DIP grip.
-            var press = this.PointToScreen(e.GetPosition(this));
-            _dragAnchor = new Point((press.X - Position.X) / DesktopScaling, (press.Y - Position.Y) / DesktopScaling);
+            // Pair pointer and origin strictly from the same coordinate source.
+            if (ReadDragPointer() is { } ptr)
+            {
+                var origin = ReadWindowOrigin();
+                _dragAnchor = new Point((ptr.At.X - origin.X) / DesktopScaling, (ptr.At.Y - origin.Y) / DesktopScaling);
+            }
+            else
+            {
+                var press = this.PointToScreen(e.GetPosition(this));
+                _dragAnchor = new Point((press.X - Position.X) / DesktopScaling, (press.Y - Position.Y) / DesktopScaling);
+            }
             _dragPointer = e.Pointer;
             e.Pointer.Capture(this);
             e.Handled = true;
@@ -408,11 +447,19 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void OnDetachedDrag(object? sender, PointerEventArgs e)
         {
             if (e.Pointer != _dragPointer || _isAttached || !IsVisible || PlatformImpl == null) return;
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { FinishDetachedDrag(); return; }
+            var pointer = ReadDragPointer();
+            if (pointer is { Pressed: false } || (pointer == null && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed))
+            {
+                FinishDetachedDrag();
+                return;
+            }
             if (ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.RenderQuiesced) return;
-            var point = this.PointToScreen(e.GetPosition(this));
-            Position = new PixelPoint(point.X - (int)Math.Round(_dragAnchor.X * DesktopScaling),
+            var point = pointer?.At ?? this.PointToScreen(e.GetPosition(this));
+            var next = new PixelPoint(point.X - (int)Math.Round(_dragAnchor.X * DesktopScaling),
                 point.Y - (int)Math.Round(_dragAnchor.Y * DesktopScaling));
+            Position = next;
+            if (!_isAttached && Platform.X11Overlay.BackendOf(TryGetPlatformHandle()) == Platform.OverlayBackend.X11)
+                Platform.X11Overlay.MoveResize(this, new PixelRect(next, TubePixelSize));
             e.Handled = true;
         }
 
@@ -659,8 +706,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             Platform.Win32AwarenessForegroundProbe.ReadTubeFullscreen, static () => Platform.X11ActiveWindow.ReadTubeSample() is { IsFullscreen: true } s
                 && !IsOwnWindow(s.Handle) && !FakeFullscreen(s.ProcessName));
 
+        private static readonly Func<TopLevel, bool> DefaultRaiseTopmost = Platform.X11Overlay.RaiseManaged;
+
         /// <summary>Seam: WPF ReassertTopmost's raise (HWND_TOPMOST, no activation).</summary>
-        internal static Func<TopLevel, bool> RaiseTopmost = Platform.X11Overlay.RaiseManaged;
+        internal static Func<TopLevel, bool> RaiseTopmost = DefaultRaiseTopmost;
+
+        internal static bool ShouldRaiseDetachedOverrideRedirect(bool isAttached, Func<TopLevel, bool> raiseTopmost, Platform.OverlayBackend backend)
+            => !isAttached && ReferenceEquals(raiseTopmost, DefaultRaiseTopmost) && backend == Platform.OverlayBackend.X11;
 
         /// <summary>Seam: WPF ReassertTopmost's PinBelowCompositorHost (Windowing.cs:1939-1953, #776): under the stage and
         /// every window drawn over it (<see cref="StageCovers"/>), moved only when she sits over one of them (the Lights Down
@@ -784,6 +836,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                         covers = covers.Prepend(under).ToArray();
                     }
                     StackUnderStage(this, covers);
+                    return;
+                }
+                if (ShouldRaiseDetachedOverrideRedirect(_isAttached, RaiseTopmost, Platform.X11Overlay.BackendOf(TryGetPlatformHandle())))
+                {
+                    Platform.X11Overlay.Raise(this);
+                    if (_bubbleWindow is { IsVisible: true } x11Bubble) Platform.X11Overlay.Raise(x11Bubble);
                     return;
                 }
                 RaiseTopmost(this);

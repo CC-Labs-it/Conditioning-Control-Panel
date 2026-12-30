@@ -341,7 +341,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// and close when it is done. The flash no longer takes clicks while it leaves.</summary>
         internal void BeginExit(FlashExitState exit, bool fromDisplayedAlpha = false)
         {
-            if (Exit != null || Shatter != null || DeckShatter != null) return;
+            if (_closed || Exit != null || Shatter != null || DeckShatter != null) return;
             LeaveOnStage();
             if (fromDisplayedAlpha) _alpha = DisplayedAlpha;
             else SyncLiveSettings();
@@ -366,14 +366,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             StartExitClock();
         }
 
+        private PixelRect _shatterBounds;
+        private bool _shatterScalingHooked;
+
         /// <summary>WPF BuildShatter/DrawShards: hard-edged pieces of the letterboxed image,
         /// no glow halo, stepping the shared pixel-space physics on the monitor it is on now.</summary>
         internal bool TryBeginShatter(MotionLevel motion, Random rng, bool ninePieces = false)
         {
-            if (Exit != null || Shatter != null || DeckShatter != null || _image.Source is not { } source) return false;
+            if (_closed || Exit != null || Shatter != null || DeckShatter != null || _image.Source is not { } source) return false;
             if (motion != MotionLevel.Off) LeaveOnStage();
-            var (x, y, fit, scale, bounds) = PictureOnScreen(source);
-            var state = FlashShatter.Create(x, y, fit.Width * scale, fit.Height * scale,
+            var (x, y, fit, winScale, bounds) = PictureOnScreen(source);
+            if (fit.Width <= 0 || fit.Height <= 0 || bounds.Width <= 0 || bounds.Height <= 0) return false;
+            var state = FlashShatter.Create(x, y, fit.Width * winScale, fit.Height * winScale,
                 bounds.X, bounds.Y, bounds.Width, bounds.Height, motion, rng, ninePieces);
             if (state.Shards.Length == 0) return false; // Motion Off falls through to FlashExit, like WPF.
             // WPF FlashLayer.cs:103,181-188 holds the current frame for the entire shatter.
@@ -390,47 +394,83 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // WPF FlashLayer.cs:194-196: break the hanging media at its frozen tilt.
             if (FlashOverlay.Drifting.Find(e => e.Window == this).Motion is { Style: FlashMotionStyle.Pendulum } pend)
                 FlashShatter.TakeOverHangingRect(state, pend.PivotX, pend.PivotY, pend.Rope, pend.AngleRad, pend.MediaW, pend.MediaH);
-            (x, y, fit) = (state.RectX, state.RectY, new Size(state.RectW / scale, state.RectH / scale));
             Shatter = state;
+            _shatterBounds = bounds;
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
             StopFadeClock();
             SyncLiveSettings();
             StopTakingClicks();
             // WPF draws across its full-screen compositor. Give this short-lived break the same room.
             Position = bounds.Position;
-            Width = bounds.Width / scale;
-            Height = bounds.Height / scale;
             _card.IsVisible = false;
-            var pivot = new Point((state.PivotX - x) / scale, (state.PivotY - y) / scale);
-            var center = new Point(fit.Width / 2 - pivot.X, fit.Height / 2 - pivot.Y);
             _shards = new Panel
             {
-                Width = fit.Width, Height = fit.Height,
-                RenderTransformOrigin = new RelativePoint(pivot, RelativeUnit.Absolute),
-                RenderTransform = new TransformGroup { Children = {
-                    new TranslateTransform(-center.X, -center.Y), new ScaleTransform(DwellScale, DwellScale), new TranslateTransform(center.X, center.Y), new RotateTransform(state.FrozenAngleRad * 180 / Math.PI) } },
                 HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left,
                 VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top,
-                Margin = new Thickness((x - bounds.X) / scale, (y - bounds.Y) / scale, 0, 0),
             };
-            foreach (var shard in state.Shards)
+            foreach (var _ in state.Shards)
             {
-                var cut = new Rect(shard.U0 * fit.Width, shard.V0 * fit.Height,
-                    (shard.U1 - shard.U0) * fit.Width, (shard.V1 - shard.V0) * fit.Height);
                 _shards.Children.Add(new Border
                 {
                     Name = "FlashShard",
                     Background = _look.HasGlow ? null : Brushes.Black,
                     Child = new Image { Source = source, Stretch = Stretch.Fill },
-                    Clip = new RectangleGeometry(cut),
-                    RenderTransformOrigin = new RelativePoint(cut.Center, RelativeUnit.Absolute),
                     RenderTransform = new TransformGroup { Children = { new RotateTransform(), new TranslateTransform() } },
                 });
+            }
+            LayoutShatter(winScale);
+            if (!Staged && X11Overlay.BackendOf(TryGetPlatformHandle()) == OverlayBackend.X11)
+            {
+                X11Overlay.TrackPhysicalBounds(this, bounds);
+                X11Overlay.MoveResize(this, bounds);
+            }
+            if (!_shatterScalingHooked && !Staged)
+            {
+                _shatterScalingHooked = true;
+                ScalingChanged += (_, _) =>
+                {
+                    if (_closed || Staged || Shatter == null || _shards == null) return;
+                    LayoutShatter(DesktopScaling > 0 ? DesktopScaling : 1);
+                };
             }
             if (Staged) RenderOptions.SetRequiresFullOpacityHandling(_shards, false); // no extra layer per shard
             _root.Children.Add(_shards);
             StartExitClock();
             return true;
+        }
+
+        private void LayoutShatter(double winScale)
+        {
+            if (Shatter is not { } state || _shards is not { } shards) return;
+            var fitW = state.RectW / winScale;
+            var fitH = state.RectH / winScale;
+            var pivot = new Point((state.PivotX - state.RectX) / winScale, (state.PivotY - state.RectY) / winScale);
+            var center = new Point(fitW / 2 - pivot.X, fitH / 2 - pivot.Y);
+            Width = _shatterBounds.Width / winScale;
+            Height = _shatterBounds.Height / winScale;
+            shards.Width = fitW;
+            shards.Height = fitH;
+            shards.Margin = new Thickness((state.RectX - _shatterBounds.X) / winScale, (state.RectY - _shatterBounds.Y) / winScale, 0, 0);
+            shards.RenderTransformOrigin = new RelativePoint(pivot, RelativeUnit.Absolute);
+            shards.RenderTransform = new TransformGroup
+            {
+                Children =
+                {
+                    new TranslateTransform(-center.X, -center.Y),
+                    new ScaleTransform(DwellScale, DwellScale),
+                    new TranslateTransform(center.X, center.Y),
+                    new RotateTransform(state.FrozenAngleRad * 180 / Math.PI),
+                },
+            };
+            for (var i = 0; i < state.Shards.Length && i < shards.Children.Count; i++)
+            {
+                var shard = state.Shards[i];
+                var cut = new Rect(shard.U0 * fitW, shard.V0 * fitH,
+                    (shard.U1 - shard.U0) * fitW, (shard.V1 - shard.V0) * fitH);
+                var child = shards.Children[i];
+                child.Clip = new RectangleGeometry(cut);
+                child.RenderTransformOrigin = new RelativePoint(cut.Center, RelativeUnit.Absolute);
+            }
         }
 
         /// <summary>The letterboxed picture's top-left in screen px, its size in DIPs, the scaling and its monitor.</summary>
@@ -443,7 +483,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var local = imageOrigin + new Point((_image.Bounds.Width - fit.Width) / 2, (_image.Bounds.Height - fit.Height) / 2);
             var x = Position.X + local.X * scale;
             var y = Position.Y + local.Y * scale;
-            var monitor = Screens.ScreenFromPoint(new PixelPoint((int)(x + fit.Width * scale / 2), (int)(y + fit.Height * scale / 2))) ?? SpawnScreen;
+            var center = new PixelPoint((int)(x + fit.Width * scale / 2), (int)(y + fit.Height * scale / 2));
+            var monitor = ScreenList.Enumerate(this).FirstOrDefault(s =>
+                    center.X >= s.Bounds.X && center.X < s.Bounds.Right && center.Y >= s.Bounds.Y && center.Y < s.Bounds.Bottom)
+                ?? Screens.ScreenFromPoint(center)
+                ?? SpawnScreen;
             return (x, y, fit, scale, monitor?.Bounds ?? new PixelRect(Position, PixelSize.FromSize(Bounds.Size, scale)));
         }
 
@@ -459,11 +503,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// would clip at its edge (WPF draws exits on a full-screen layer). Grow the window around the
         /// picture, which stays the same size at the same screen spot: half its longer side on every
         /// edge, plus 1.1x its height below for the melt.</summary>
-        private void GrowForExit()
+        internal void GrowForExit()
         {
+            if (_closed || Staged) return;
             var pic = _card.Bounds;
             double w = Bounds.Width, h = Bounds.Height;
-            if (pic.Width <= 0 || pic.Height <= 0) return;
+            if (pic.Width <= 0 || pic.Height <= 0 || w <= 0 || h <= 0)
+            {
+                UpdateLayout();
+                pic = _card.Bounds;
+                w = Bounds.Width;
+                h = Bounds.Height;
+            }
+            if (pic.Width <= 0 || pic.Height <= 0 || w <= 0 || h <= 0) return;
             var k = DesktopScaling > 0 ? DesktopScaling : 1;
             var side = Math.Max(pic.Width, pic.Height) / 2;
             _card.Width = pic.Width;
@@ -472,9 +524,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _card.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top;
             _card.Margin = new Thickness(side + pic.X, side + pic.Y, 0, 0);
             var shift = (int)Math.Round(side * k);
-            Position = new PixelPoint(Position.X - shift, Position.Y - shift);
-            Width = w + 2 * side;
-            Height = h + 2 * side + pic.Height * 1.1;
+            var nextPos = new PixelPoint(Position.X - shift, Position.Y - shift);
+            var nextW = w + 2 * side;
+            var nextH = h + 2 * side + pic.Height * 1.1;
+            var nextBounds = new PixelRect(nextPos, PixelSize.FromSize(new Size(nextW, nextH), k));
+            Position = nextPos;
+            Width = nextW;
+            Height = nextH;
+            if (!Staged && X11Overlay.BackendOf(TryGetPlatformHandle()) == OverlayBackend.X11)
+            {
+                X11Overlay.TrackPhysicalBounds(this, nextBounds);
+                X11Overlay.MoveResize(this, nextBounds);
+            }
         }
 
         /// <summary>One exit frame on real elapsed time (P40); closes the window when it is done.</summary>
