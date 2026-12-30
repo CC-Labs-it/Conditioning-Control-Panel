@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Threading.Tasks;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Launcher;
 using Serilog;
@@ -328,7 +329,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (trustForDesktop)
             {
                 if (TrustDesktopFileOverride is { } trustOverride) trustOverride(path);
-                else ExternalOpener.TrustDesktopFile(path);
+                else _ = Task.Run(() => ExternalOpener.TrustDesktopFile(path));
             }
             Log.Information("[Launcher] desktop entry written: {Path}", path);
         }

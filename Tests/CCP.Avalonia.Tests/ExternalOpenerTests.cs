@@ -231,6 +231,8 @@ public sealed class ExternalOpenerTests
             var psi = Assert.Single(seen);
             Assert.Equal("gio", psi.FileName);
             Assert.False(psi.UseShellExecute);
+            Assert.False(psi.RedirectStandardOutput);
+            Assert.False(psi.RedirectStandardError);
             Assert.True(psi.CreateNoWindow);
             Assert.Equal(new[] { "set", "/tmp/test.desktop", "metadata::trusted", "true" }, psi.ArgumentList);
         }

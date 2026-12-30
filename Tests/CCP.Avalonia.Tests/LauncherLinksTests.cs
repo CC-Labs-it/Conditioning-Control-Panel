@@ -21,6 +21,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>The launcher's Media pill and dialog, the shortcut link, the tile shortcut button and
 /// (WPF LauncherWindow.xaml :466/:553, Tiles.cs :163, LauncherMediaDialog).</summary>
+[Collection("ExternalOpener")]
 public sealed class LauncherLinksTests
 {
     private static void Run(Action body)
@@ -273,6 +274,50 @@ public sealed class LauncherLinksTests
         }
         finally
         {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void TryCreateDesktopShortcut_DispatchesDesktopTrustOffCallingThread()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Path.Combine(Path.GetTempPath(), "ccp-trust-async-" + Guid.NewGuid().ToString("N"));
+        var (apps, desktop) = (Path.Combine(root, "apps"), Directory.CreateDirectory(Path.Combine(root, "desk")).FullName);
+        var prevDbus = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS");
+        var prevTrust = ExternalOpener.StartTrustProcess;
+        using var started = new System.Threading.ManualResetEventSlim(false);
+        using var release = new System.Threading.ManualResetEventSlim(false);
+        int callerThread = Environment.CurrentManagedThreadId;
+        int trustThread = -1;
+        string? trustedPath = null;
+        try
+        {
+            (LauncherShortcutWriter.ApplicationsOverride, LauncherShortcutWriter.DesktopOverride) = (apps, desktop);
+            LauncherShortcutWriter.TrustDesktopFileOverride = null;
+            Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/fake-dbus");
+            ExternalOpener.StartTrustProcess = info =>
+            {
+                trustThread = Environment.CurrentManagedThreadId;
+                trustedPath = info.ArgumentList[1];
+                started.Set();
+                release.Wait(TimeSpan.FromSeconds(5));
+                return true;
+            };
+
+            // Must return immediately without waiting for the slow D-Bus/gio process.
+            Assert.True(LauncherShortcutWriter.TryCreateDesktopShortcut("dtrh"));
+            Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.NotEqual(callerThread, trustThread);
+            Assert.Equal(Path.Combine(desktop, "cclabs-dtrh.desktop"), trustedPath);
+        }
+        finally
+        {
+            release.Set();
+            (LauncherShortcutWriter.ApplicationsOverride, LauncherShortcutWriter.DesktopOverride) = (null, null);
+            LauncherShortcutWriter.TrustDesktopFileOverride = null;
+            ExternalOpener.StartTrustProcess = prevTrust;
+            Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", prevDbus);
             try { Directory.Delete(root, true); } catch { }
         }
     }

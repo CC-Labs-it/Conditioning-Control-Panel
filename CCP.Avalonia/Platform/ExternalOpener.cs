@@ -147,8 +147,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var psi = new ProcessStartInfo("gio")
                 {
                     UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
                     CreateNoWindow = true,
                 };
                 psi.ArgumentList.Add("set");
