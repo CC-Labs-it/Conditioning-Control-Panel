@@ -128,6 +128,7 @@ namespace ConditioningControlPanel.Services
             nameof(AppSettings.SuperPreviewUsedWeek),
             // Which Studio option sections are open: how this PC's screen looks, nobody's setting.
             nameof(AppSettings.StudioSectionsOpen),
+            nameof(AppSettings.PresetsPageFolded),
             // Names a baked Rain clip pack folder on this PC; another PC has no such folder.
             nameof(AppSettings.RainPackHash),
             // Profile equip state records what this PC owes the server and last saw of it.
@@ -220,6 +221,7 @@ namespace ConditioningControlPanel.Services
             restored.PassEndsUtc = current.PassEndsUtc;
             restored.SuperPreviewUsedWeek = current.SuperPreviewUsedWeek;
             restored.StudioSectionsOpen = new Dictionary<string, bool>(current.StudioSectionsOpen);
+            restored.PresetsPageFolded = current.PresetsPageFolded;
             restored.ModPersonalityPreset = current.ModPersonalityPreset; // the setter copies
             restored.ScrolllerOfficialNoteSeen = current.ScrolllerOfficialNoteSeen;
             restored.AssetsNudgeShown = current.AssetsNudgeShown;

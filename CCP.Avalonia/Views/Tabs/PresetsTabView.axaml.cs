@@ -96,6 +96,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             RackColumn.SizeChanged += (_, _) => FitChipRail();
             PresetsZone.SizeChanged += (_, _) => FitChipRail();
             TakeawayZone.SizeChanged += (_, _) => FitChipRail();
+            SessionsZone.SizeChanged += (_, _) => FitChipRail();
             PresetCardsPanel.SizeChanged += (_, _) => FitChipRail();
             WireFolds();
         }
@@ -117,6 +118,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             double floor = SessionListFloor) =>
             Math.Max(ChipLine, column - presetChrome - sessionChrome - takeaway - floor);
 
+        /// <summary>Whole lines of chips only, so the rail never ends in a slice of the next line.</summary>
+        internal static double WholeLines(double max) => Math.Max(1, Math.Floor(max / ChipLine)) * ChipLine;
+
         /// <summary>
         /// 7.4.2 (ccp-bugs #1466, WPF d0cb3d2029): the chips wrapped onto every line they needed and
         /// the session list took what was left, one row at three lines of presets. The rail scrolls
@@ -131,6 +135,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 PresetsZone.DesiredSize.Height - PresetChipsScroller.DesiredSize.Height,
                 SessionsZone.DesiredSize.Height - SessionRackScroller.DesiredSize.Height,
                 TakeawayZone.DesiredSize.Height, SessionRackScroller.IsVisible ? SessionListFloor : 0);
+            max = WholeLines(max);
             if (Math.Abs(PresetChipsScroller.MaxHeight - max) > 0.5) PresetChipsScroller.MaxHeight = max;
         }
 
@@ -508,6 +513,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     RepaintSessionRack();
                 }
                 SelectSession(found);
+                Unfold(SessionRackPanel);
                 SessionRackPanel.Children.OfType<Border>()
                     .FirstOrDefault(row => (row.Tag as Session)?.Id == sessionId)?.BringIntoView();
             }
@@ -847,9 +853,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 ? new SolidColorBrush(Color.FromRgb(255, 100, 100))
                 : this.TryFindResource("PinkBrush", out var pink) ? pink as IBrush : null;
             DropZoneStatus.IsVisible = true;
-            _statusOpenedTakeaway |= IsFolded("takeaway");
-            Unfold(DropZoneStatus);
-            DispatcherTimer.RunOnce(() => { DropZoneStatus.IsVisible = false; CloseAfterStatus(); }, TimeSpan.FromSeconds(3));
+            DispatcherTimer.RunOnce(() => DropZoneStatus.IsVisible = false, TimeSpan.FromSeconds(3));
         }
 
         private Border PresetChip(Preset preset)
@@ -1207,6 +1211,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 IsTabStop = true,
                 Child = grid,
             };
+            Overlays.SnowEdges.SetRoom(row, 6);   // the filter chips stand 9 px above the first row
             row.PointerReleased += SessionRow_PointerReleased;
             row.KeyDown += SessionRow_KeyDown;
             CardTransforms(row);

@@ -46,10 +46,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         internal void ToggleFold(string key)
         {
-            _statusOpenedTakeaway = false;
             var folded = _folds.Where(f => IsFolded(f.Key)).Select(f => f.Key).ToHashSet();
-            if (!folded.Remove(key)) folded.Add(key);
-            CoreSettings.Current.PresetsPageFolded = string.Join(',', _folds.Select(f => f.Key).Where(folded.Contains));
+            bool close = !folded.Remove(key);
+            if (close) folded.Add(key);
+            // Only this section's choice is saved: another one may stand open just because a guide pointed at it.
+            var saved = SavedFolds();
+            if (close) saved.Add(key); else saved.Remove(key);
+            CoreSettings.Current.PresetsPageFolded = string.Join(',', _folds.Select(f => f.Key).Where(saved.Contains));
             CoreSettings.Save();
             ShowFolds(folded);
         }
@@ -64,16 +67,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             UpdateLayout();
         }
 
-        private bool _statusOpenedTakeaway;
-
-        /// <summary>The line about an import showed for its three seconds; Takeaway folds again unless the member touched it.</summary>
-        private void CloseAfterStatus()
-        {
-            if (!_statusOpenedTakeaway) return;
-            _statusOpenedTakeaway = false;
-            ShowFolds(_folds.Where(f => IsFolded(f.Key)).Select(f => f.Key).Append("takeaway").ToHashSet());
-        }
-
         private void ShowFolds(HashSet<string> folded)
         {
             foreach (var (key, header, chevron, body) in _folds)
@@ -86,6 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // Sessions takes what the others leave; folded, it stands right under Presets.
             RackColumn.RowDefinitions[1].Height = folded.Contains("sessions") ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
             FitChipRail();
+            RefreshCardSheen();
         }
     }
 }

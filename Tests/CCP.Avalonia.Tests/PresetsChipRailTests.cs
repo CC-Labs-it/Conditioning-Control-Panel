@@ -103,10 +103,10 @@ public sealed class PresetsChipRailTests
                     Settle();
                     Assert.True(list.Viewport.Height >= PresetsTabView.SessionListFloor - 1 || rail.Viewport.Height <= PresetsTabView.ChipLine + 0.5,
                         $"at {h:0} px the list is {list.Viewport.Height:0} px and the rail {rail.Viewport.Height:0} px");
-                    Assert.Equal(PresetsTabView.ChipRailMax(view.FindControl<Grid>("RackColumn")!.Bounds.Height,
+                    Assert.Equal(PresetsTabView.WholeLines(PresetsTabView.ChipRailMax(view.FindControl<Grid>("RackColumn")!.Bounds.Height,
                         view.FindControl<Border>("PresetsZone")!.DesiredSize.Height - rail.DesiredSize.Height,
                         view.FindControl<Border>("SessionsZone")!.DesiredSize.Height - list.DesiredSize.Height,
-                        view.FindControl<Border>("TakeawayZone")!.DesiredSize.Height), rail.MaxHeight, 0.5);
+                        view.FindControl<Border>("TakeawayZone")!.DesiredSize.Height)), rail.MaxHeight, 0.5);
                 }
                 // Grown back past the first size: the rail is given its room back.
                 Assert.True(rail.Viewport.Height >= tallRail - 0.5);

@@ -85,6 +85,33 @@ public sealed class PresetsFoldTests
     });
 
     [Fact]
+    public Task A_section_a_guide_opened_is_not_saved_as_open() => With(790, (_, view) =>
+    {
+        view.Unfold(view.FindControl<Border>("BtnNewPreset")!);
+        view.ToggleFold("takeaway");
+        Assert.Equal("presets", CoreSettings.Current.PresetsPageFolded);
+        Assert.False(view.IsFolded("presets"));
+        Assert.False(view.IsFolded("takeaway"));
+    });
+
+    [Fact]
+    public Task The_import_line_shows_while_takeaway_is_folded() => With(790, (_, view) =>
+    {
+        view.HandlePresetDrop("C:/no-such-file.preset.json"); Settle();
+        Assert.True(view.IsFolded("takeaway"));
+        Assert.True(view.FindControl<TextBlock>("DropZoneStatus")!.IsEffectivelyVisible);
+    });
+
+    [Fact]
+    public Task A_revealed_session_opens_the_list() => With(790, (_, view) =>
+    {
+        view.ToggleFold("sessions"); Settle();
+        var id = ((ConditioningControlPanel.Models.Session)view.FindControl<StackPanel>("SessionRackPanel")!.Children.OfType<Border>().First().Tag!).Id;
+        Assert.NotNull(view.RevealSession(id));
+        Assert.False(view.IsFolded("sessions"));
+    });
+
+    [Fact]
     public Task Everything_folded_leaves_three_header_lines_together() => With(790, (_, view) =>
     {
         view.ToggleFold("sessions"); Settle();

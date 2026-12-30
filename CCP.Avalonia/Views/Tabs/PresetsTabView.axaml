@@ -809,7 +809,7 @@
                 <Border Grid.Row="2" x:Name="TakeawayZone"
                         Theme="{StaticResource SectionPanel}" Margin="5,8,5,5" Padding="14,12">
                     <StackPanel>
-                        <Grid x:Name="TakeawayHeader" ColumnDefinitions="Auto,*,Auto,Auto" Background="Transparent" Cursor="Hand" Margin="0,0,0,6">
+                        <Grid x:Name="TakeawayHeader" ColumnDefinitions="Auto,*,Auto,Auto,Auto" Background="Transparent" Cursor="Hand" Margin="0,0,0,6">
                             <TextBlock Grid.Column="0" Theme="{StaticResource SdZoneTag}" Text="{loc:Str sd_zone_takeaway}"/>
                             <Border Grid.Column="1" Theme="{StaticResource SdZoneRule}">
                                 <Border.Background>
@@ -819,9 +819,15 @@
                                     </LinearGradientBrush>
                                 </Border.Background>
                             </Border>
-                            <TextBlock Grid.Column="2" x:Name="TxtTakeawayCount"
+                            <!-- Import ticker. Hidden until ShowDropZoneStatus has something; it is the drag-drop
+                                 system's only feedback surface, so it stands on the header, which never folds. -->
+                            <TextBlock Grid.Column="2" x:Name="DropZoneStatus" Text=""
+                                       FontSize="11" FontFamily="Consolas, Courier New" VerticalAlignment="Center"
+                                       MaxWidth="320" Margin="10,0,10,0" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource PinkBrush}" IsVisible="False"/>
+                            <TextBlock Grid.Column="3" x:Name="TxtTakeawayCount"
                                        Theme="{StaticResource SdZoneHint}" Text=""/>
-                            <Button Grid.Column="3" x:Name="BtnFoldTakeaway" Theme="{StaticResource SdFoldButton}"
+                            <Button Grid.Column="4" x:Name="BtnFoldTakeaway" Theme="{StaticResource SdFoldButton}"
                                     ToolTip.Tip="{loc:Str remote_hud_fold_tip}">
                                 <fx:IconGlyph Kind="ChevronDown" Size="15" Foreground="{DynamicResource TextMutedBrush}"/>
                             </Button>
@@ -852,13 +858,6 @@
                             <!-- Export session used to sit here (#961). It moved to the session floor
                                  under Start in the 7.4.1 lift: on this strip it sat closer to the
                                  takeaways than to the session it exports. -->
-
-                            <!-- Import ticker. Hidden until ShowDropZoneStatus has something; it
-                                 is the drag-drop system's only feedback surface. -->
-                            <TextBlock DockPanel.Dock="Right" x:Name="DropZoneStatus" Text=""
-                                       FontSize="11" FontFamily="Consolas, Courier New" VerticalAlignment="Center"
-                                       MaxWidth="240" Margin="10,0,10,0" TextTrimming="CharacterEllipsis"
-                                       Foreground="{DynamicResource PinkBrush}" IsVisible="False"/>
 
                             <!-- The fill. Clipped rather than wrapped or scrolled: on a narrow
                                  window the last pinned chip is cut, and everything is still one
