@@ -99,6 +99,76 @@ public sealed class ExitBackstopTests
         }
     }
 
+    [Theory]
+    [InlineData(PosixSignal.SIGINT)]
+    [InlineData(PosixSignal.SIGHUP)]
+    public void SigintAndSighup_SecondSignalFlushesSettingsBeforeRestoringDucks(PosixSignal signal)
+    {
+        if (signal == PosixSignal.SIGHUP && OperatingSystem.IsWindows()) return;
+        var dir = Directory.CreateTempSubdirectory("ccp-signal-flush-").FullName;
+        var settingsPath = Path.Combine(dir, "settings.json");
+        var journal = Path.Combine(dir, DuckRecovery.PulseFileName);
+        var oldInstance = LibVlcAudio.Instance;
+        var oldSettingsProvider = CoreSettings.ServiceProvider;
+        var oldMaster = CoreSettings.Current.MasterVolume;
+        var spotifyPid = Environment.ProcessId == 4242 ? 4243 : 4242;
+        var events = new List<string>();
+        var settings = new ConditioningControlPanel.Services.SettingsService(settingsPath);
+        settings.Current.MasterVolume = 77;
+        settings.BeforeAtomicPublishForTest = () => { lock (events) events.Add("save"); };
+        var listing = $"{{\"index\":7,\"volume\":{{\"front-left\":{{\"value\":65536}}}},\"properties\":{{\"application.process.id\":\"{spotifyPid}\",\"application.process.binary\":\"spotify\"}}}}";
+        var audio = new LibVlcAudio(args =>
+        {
+            if (args.StartsWith("-f json")) return "[" + listing + "]";
+            lock (events) events.Add(args);
+            return "";
+        }, journal);
+        try
+        {
+            CoreSettings.Current.MasterVolume = 100;
+            CoreSettings.ServiceProvider = () => settings;
+            LibVlcAudio.Instance = audio;
+            audio.Duck(80);
+            audio.Drain();
+            lock (events) events.Clear();
+
+            var first = new PosixSignalContext(signal);
+            Program.OnSigterm(first);
+            Assert.True(first.Cancel);
+            Assert.False(File.Exists(settingsPath));
+
+            var second = new PosixSignalContext(signal);
+            Program.OnSigterm(second);
+            Assert.False(second.Cancel);
+            Assert.True(File.Exists(settingsPath));
+            Assert.Contains("\"MasterVolume\": 77", File.ReadAllText(settingsPath));
+            lock (events) Assert.Equal(new[] { "save", "set-sink-input-volume 7 65536" }, events);
+            Assert.False(File.Exists(journal));
+        }
+        finally
+        {
+            Program.ResetSigterm();
+            CoreSettings.ServiceProvider = oldSettingsProvider;
+            LibVlcAudio.Instance = oldInstance;
+            CoreSettings.Current.MasterVolume = oldMaster;
+            ConditioningControlPanel.Services.SettingsService.DisarmAllPendingSaves();
+            audio.Shutdown();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void RegisterExitSignals_SucceedsOnCurrentPlatform_AndProgramUsesItEverywhere()
+    {
+        using var reg = Program.RegisterExitSignals(Program.OnSigterm);
+        Assert.NotNull(reg);
+
+        var src = File.ReadAllText(Path.Combine(Root(), "CCP.Avalonia", "Program.cs"));
+        Assert.Contains("RegisterExitSignals(OnSigterm)", src);
+        Assert.Contains("RegisterExitSignals(ctx =>", src);
+        Assert.Contains("!OperatingSystem.IsWindows()", src);
+    }
+
     [Fact]
     public void OnDesktopExit_SavesAndArmsTheBackstopBeforeTheTeardownThatCanHang()
     {

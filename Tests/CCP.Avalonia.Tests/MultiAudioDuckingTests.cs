@@ -495,4 +495,163 @@ public sealed class MultiAudioDuckingTests : IDisposable
             CoreSettings.Current.MasterVolume = oldMaster;
         }
     }
+
+    private sealed class FakeDuckWatcher(string journalPath, List<string> events) : LibVlcAudio.IDuckWatcher
+    {
+        public bool IsAlive { get; private set; } = true;
+        public bool JournalExistedAtStop { get; private set; }
+
+        public void StopCleanly()
+        {
+            if (!IsAlive) return;
+            IsAlive = false;
+            JournalExistedAtStop = File.Exists(journalPath);
+            lock (events) events.Add("watcher:clean");
+        }
+
+        public void Dispose() => StopCleanly();
+    }
+
+    [Fact]
+    public void Linux_RunDuckWatcher_CleanMarkerExitsSilentlyWithoutTouchingPactlOrJournal()
+    {
+        var journal = Path.Combine(_dir, DuckRecovery.PulseFileName);
+        DuckRecovery.SavePulse(journal, new Dictionary<int, DuckRecovery.PulseStream>
+        {
+            [7] = new(123, "spotify", new[] { "65536", "65536" }),
+        });
+        int pactlCalls = 0;
+
+        int exitCode = LibVlcAudio.RunDuckWatcher(new StringReader("clean\n"), journal, _ =>
+        {
+            pactlCalls++;
+            return "";
+        }, OwnPid);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(0, pactlCalls);
+        Assert.True(File.Exists(journal));
+    }
+
+    [Fact]
+    public void Linux_RunDuckWatcher_AbruptEofRestoresVolumesAndDeletesJournal()
+    {
+        var journal = Path.Combine(_dir, DuckRecovery.PulseFileName);
+        DuckRecovery.SavePulse(journal, new Dictionary<int, DuckRecovery.PulseStream>
+        {
+            [7] = new(123, "spotify", new[] { "65536", "65536" }),
+            [9] = new(456, "vlc", new[] { "40000", "40000" }),
+        });
+        var currentVols = new Dictionary<int, int> { [7] = 13107, [9] = 8000 };
+        var sets = new List<string>();
+
+        int exitCode = LibVlcAudio.RunDuckWatcher(new StringReader(""), journal, args =>
+        {
+            if (args.StartsWith("-f json"))
+                return PulseStreams((7, currentVols[7], 123, "spotify"), (9, currentVols[9], 456, "vlc"));
+            sets.Add(args);
+            var parts = args.Split(' ');
+            if (parts.Length >= 3 && int.TryParse(parts[1], out var idx) && int.TryParse(parts[2], out var v))
+                currentVols[idx] = v;
+            return "";
+        }, OwnPid);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(65536, currentVols[7]);
+        Assert.Equal(40000, currentVols[9]);
+        Assert.False(File.Exists(journal));
+        Assert.Equal(2, sets.Count);
+    }
+
+    [Fact]
+    public void Linux_DuckWatcher_StartsOnAcquireAndStopsOnlyAfterRestoreClearsJournal()
+    {
+        var oldMaster = CoreSettings.Current.MasterVolume;
+        CoreSettings.Current.MasterVolume = 100;
+        var journal = Path.Combine(_dir, DuckRecovery.PulseFileName);
+        var currentVol = 65536;
+        var events = new List<string>();
+        var watchers = new List<FakeDuckWatcher>();
+        var audio = new LibVlcAudio(args =>
+        {
+            if (args.StartsWith("-f json")) return PulseStreams((7, currentVol, 123, "spotify"));
+            lock (events) events.Add("pactl:" + args);
+            var parts = args.Split(' ');
+            if (parts.Length >= 3 && int.TryParse(parts[2], out var v)) currentVol = v;
+            return "";
+        }, journal)
+        {
+            WatcherFactory = (path, _) =>
+            {
+                lock (events) events.Add("watcher:start");
+                var w = new FakeDuckWatcher(path, events);
+                watchers.Add(w);
+                return w;
+            },
+        };
+        try
+        {
+            // 1. Acquire starts watcher; Dispose unducks and stops watcher ONLY after restore and journal delete.
+            var lease1 = audio.AcquireDuck(80);
+            audio.Drain();
+            Assert.Single(watchers);
+            Assert.True(watchers[0].IsAlive);
+
+            lease1.Dispose();
+            audio.Drain();
+            Assert.False(watchers[0].IsAlive);
+            Assert.False(watchers[0].JournalExistedAtStop);
+            Assert.Equal(new[]
+            {
+                "watcher:start",
+                "pactl:set-sink-input-volume 7 13107 13107",
+                "pactl:set-sink-input-volume 7 65536 65536",
+                "watcher:clean",
+            }, events);
+
+            // 2. Re-ducking starts a fresh watcher; ForceUnduck stops it cleanly after restore.
+            events.Clear();
+            _ = audio.AcquireDuck(50);
+            audio.Drain();
+            Assert.Equal(2, watchers.Count);
+            Assert.True(watchers[1].IsAlive);
+
+            audio.ForceUnduck();
+            audio.Drain();
+            Assert.False(watchers[1].IsAlive);
+            Assert.False(watchers[1].JournalExistedAtStop);
+            Assert.Equal(new[]
+            {
+                "watcher:start",
+                "pactl:set-sink-input-volume 7 32768 32768",
+                "pactl:set-sink-input-volume 7 65536 65536",
+                "watcher:clean",
+            }, events);
+
+            // 3. Backstop / Shutdown also stop watcher cleanly after restoring.
+            events.Clear();
+            _ = audio.AcquireDuck(60);
+            audio.Drain();
+            Assert.Equal(3, watchers.Count);
+            Assert.True(watchers[2].IsAlive);
+
+            audio.RestoreDucksForBackstop(1500);
+            Assert.False(watchers[2].IsAlive);
+            Assert.False(watchers[2].JournalExistedAtStop);
+            Assert.Equal(65536, currentVol);
+            Assert.False(File.Exists(journal));
+        }
+        finally
+        {
+            audio.Shutdown();
+            CoreSettings.Current.MasterVolume = oldMaster;
+        }
+    }
+
+    [Fact]
+    public void Linux_StubbedPactlInTests_NeverResolvesRealWatcherProcess()
+    {
+        var journal = Path.Combine(_dir, DuckRecovery.PulseFileName);
+        Assert.Null(LibVlcAudio.ResolveDuckWatcherCommand(journal, OwnPid));
+    }
 }
