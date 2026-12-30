@@ -241,6 +241,14 @@ test('compatibilityDecoder uses worker, keeps caller buffer intact, attaches Vid
   for (const fn of listeners.get('pagehide') || []) fn();
   assert.equal(createdWorkers[0].terminated, true);
 
+  // Calling terminateGifWorkers directly (as screens.dispose does) leaves pagehide hook intact for subsequent workers
+  terminateGifWorkers();
+  const decReopen = await compatibilityDecoder(gifBuf, 'image/gif', { maxEdge: 512 });
+  assert.equal(createdWorkers.length, 2);
+  for (const fn of listeners.get('pagehide') || []) fn();
+  assert.equal(createdWorkers[1].terminated, true);
+  decReopen.close();
+
   // Full decodedSource integration over worker path
   const src = await decodedSource('/anim.gif', { maxEdge: 384 });
   assert.equal(src.canvas.width, 384);

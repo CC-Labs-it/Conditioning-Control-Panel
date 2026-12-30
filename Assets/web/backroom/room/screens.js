@@ -255,7 +255,6 @@ export async function createScreens(o) {
   const screenBudget = createScreenAnimationBudget();
   const sourceChanged = () => { sourceVersion++; refreshAt = -Infinity; };
   window.addEventListener('br-media-changed', sourceChanged);
-  window.addEventListener('pagehide', terminateGifWorkers);
   const controller = new AbortController();
   const free = src => src.dispose ? src.dispose() : src.texture.dispose();
 
@@ -386,7 +385,6 @@ export async function createScreens(o) {
     dispose() {
       disposed = true; dealing = false; mediaBusyUntil = 0;
       controller.abort(); window.removeEventListener('br-media-changed', sourceChanged);
-      window.removeEventListener('pagehide', terminateGifWorkers);
       sourceCredit.drop(CREDIT_KEY);
       if (atlas) atlas.dispose();
       for (const src of new Set([...house, ...gallery])) src.dispose ? src.dispose() : src.texture.dispose();
