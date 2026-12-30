@@ -106,4 +106,63 @@ public sealed class BrainDrainEditorRowTests
             }
             return Task.CompletedTask;
         });
+
+    [Fact]
+    public Task MeltUnifiedWarningTracksUnifiedOverlayHostAndUnhooksOnClose() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .WithInterFont()
+                .With(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                .ConfigureFonts(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Register)
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        service.Current.UnifiedOverlayHost = true;
+        var card = new BrainDrainFeatureControl();
+        var host = new Window { Content = card };
+        try
+        {
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var warn = card.FindControl<TextBlock>("TxtMeltUnifiedWarning")!;
+            Assert.False(warn.IsVisible);
+
+            service.Current.UnifiedOverlayHost = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(warn.IsVisible);
+
+            var replacement = new AppSettings { UnifiedOverlayHost = true };
+            service.RestoreFrom(replacement);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(warn.IsVisible);
+
+            // Detaching stops reacting until re-attached.
+            host.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            service.Current.UnifiedOverlayHost = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(warn.IsVisible);
+
+            host.Content = card;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(warn.IsVisible);
+
+            // Closing the host unhooks listeners cleanly.
+            host.Close();
+            Dispatcher.UIThread.RunJobs();
+            service.Current.UnifiedOverlayHost = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(warn.IsVisible);
+        }
+        finally
+        {
+            host.Close();
+            CoreSettings.ServiceProvider = null;
+            service.SealForReset();
+        }
+        return Task.CompletedTask;
+    });
 }

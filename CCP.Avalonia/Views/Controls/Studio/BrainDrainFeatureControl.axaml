@@ -99,6 +99,15 @@
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                 </rows:RowCell>
 
+                                <TextBlock x:Name="TxtMeltUnifiedWarning"
+                                           rows:RowColumns.Wide="True"
+                                           IsVisible="False"
+                                           Text="{loc:Str braindrain_melt_unified_warning}"
+                                           Foreground="#FFA500"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"
+                                           Margin="44,-2,0,4"/>
+
                                 </rows:RowColumns>
                                 </feat:OptionSection>
 

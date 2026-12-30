@@ -291,8 +291,14 @@ internal sealed partial class GameWindow
         var sep = Path.DirectorySeparatorChar;
         var rootWithSep = rootFull.TrimEnd(sep) + sep;
         string rootRealWithSep;
-        try { rootRealWithSep = ResolveRealPath(rootFull).TrimEnd(sep) + sep; }
+        string userDataRealWithSep;
+        try
+        {
+            rootRealWithSep = ResolveRealPath(rootFull).TrimEnd(sep) + sep;
+            userDataRealWithSep = ResolveRealPath(Path.GetFullPath(CorePaths.UserData)).TrimEnd(sep) + sep;
+        }
         catch { return list; }
+        var userDataLibraryWithSep = userDataRealWithSep + "assets" + sep;
 
         var visitedDirs = new HashSet<string>(StringComparer.Ordinal);
         var stack = new Stack<string>();
@@ -318,7 +324,8 @@ internal sealed partial class GameWindow
             {
                 var name = Path.GetFileName(sub);
                 if (string.IsNullOrEmpty(name) || name.StartsWith('.')) continue;
-                if (!LinkStaysInside(sub, rootWithSep, rootRealWithSep)) continue;
+                if (!IsAllowedGlassroadLinkedTarget(sub, rootWithSep, rootRealWithSep, userDataRealWithSep, userDataLibraryWithSep, isDirectory: true, out _))
+                    continue;
                 stack.Push(sub);
             }
 
@@ -330,23 +337,74 @@ internal sealed partial class GameWindow
                 var name = Path.GetFileName(path);
                 if (string.IsNullOrEmpty(name) || name.StartsWith('.')) continue;
                 if (!GlassroadOwnMediaSelection.TryClassify(path, out bool isImage)) continue;
-                if (!LinkStaysInside(path, rootWithSep, rootRealWithSep)) continue;
+                if (!IsAllowedGlassroadLinkedTarget(path, rootWithSep, rootRealWithSep, userDataRealWithSep, userDataLibraryWithSep, isDirectory: false, out var realPath))
+                    continue;
+                if (!GlassroadOwnMediaSelection.TryClassify(realPath, out _)) continue;
                 list.Add(new GlassroadOwnMediaSelection.Source(path, isImage));
             }
         }
         return list;
     }
 
-    private static bool LinkStaysInside(string path, string rootWithSep, string rootRealWithSep)
+    private static bool IsAllowedGlassroadLinkedTarget(
+        string path,
+        string rootWithSep,
+        string rootRealWithSep,
+        string userDataRealWithSep,
+        string userDataLibraryWithSep,
+        bool isDirectory,
+        out string realPath)
     {
+        realPath = "";
         try
         {
+            var sep = Path.DirectorySeparatorChar;
             var full = Path.GetFullPath(path);
             if (!full.StartsWith(rootWithSep, StringComparison.Ordinal)) return false;
-            var resolved = ResolveRealPath(full);
-            return resolved.StartsWith(rootRealWithSep, StringComparison.Ordinal);
+
+            realPath = ResolveRealPath(full);
+            if (isDirectory ? !Directory.Exists(realPath) : !File.Exists(realPath)) return false;
+
+            static bool HasDotSegment(string rel) =>
+                rel.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries).Any(seg => seg.StartsWith('.'));
+
+            var realWithSep = realPath.TrimEnd(sep) + sep;
+            // Reject symlinks resolving into CorePaths.UserData (profile folder), except its default library (<UserData>/assets without dot-folders).
+            if (realWithSep.StartsWith(userDataRealWithSep, StringComparison.Ordinal))
+            {
+                if (!realWithSep.StartsWith(userDataLibraryWithSep, StringComparison.Ordinal)) return false;
+                var relLib = realPath.Length > userDataLibraryWithSep.Length ? realPath[userDataLibraryWithSep.Length..] : "";
+                if (HasDotSegment(relLib)) return false;
+            }
+
+            if (realWithSep.StartsWith(rootRealWithSep, StringComparison.Ordinal))
+            {
+                var relReal = Path.GetRelativePath(rootRealWithSep.TrimEnd(sep), realPath);
+                return !HasDotSegment(relReal);
+            }
+
+            var chosen = FirstTargetOutside(full, rootWithSep, rootRealWithSep);
+            var past = realPath == chosen
+                ? ""
+                : realPath.StartsWith(chosen + sep, StringComparison.Ordinal)
+                    ? realPath[(chosen.Length + 1)..]
+                    : realPath;
+            return !HasDotSegment(past);
         }
         catch { return false; }
+    }
+
+    private static string FirstTargetOutside(string full, string rootWithSep, string rootRealWithSep)
+    {
+        var sep = Path.DirectorySeparatorChar;
+        var cur = rootRealWithSep.TrimEnd(sep);
+        foreach (var seg in full[rootWithSep.Length..].Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            cur = ResolveRealPath(Path.Combine(cur, seg));
+            var curWithSep = cur.TrimEnd(sep) + sep;
+            if (!curWithSep.StartsWith(rootRealWithSep, StringComparison.Ordinal)) return cur;
+        }
+        return cur;
     }
 
     private static string ResolveRealPath(string path, int depth = 0)

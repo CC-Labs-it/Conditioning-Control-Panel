@@ -752,13 +752,50 @@ public class WebAssetServerTests
 
             if (OperatingSystem.IsLinux())
             {
+                var profileImage = Path.Combine(CorePaths.UserData, "gr-link-leak.png");
+                Directory.CreateDirectory(CorePaths.UserData);
+                File.WriteAllBytes(profileImage, png);
+                Directory.CreateDirectory(Path.Combine(outside, ".hidden"));
+                File.WriteAllBytes(Path.Combine(outside, ".hidden", "secret.png"), png);
+                File.WriteAllText(Path.Combine(outside, "notes.txt"), "secret");
+                File.WriteAllBytes(Path.Combine(outside, "song.mp3"), new byte[] { 1, 2 });
                 try
                 {
                     File.CreateSymbolicLink(Path.Combine(folder, "escape.png"), Path.Combine(outside, "leak.png"));
-                    Assert.Equal(HttpStatusCode.NotFound,
+                    Directory.CreateSymbolicLink(Path.Combine(folder, "linked"), outside);
+                    File.CreateSymbolicLink(Path.Combine(folder, "profile.png"), profileImage);
+                    File.CreateSymbolicLink(Path.Combine(folder, "bad.png"), Path.Combine(outside, "notes.txt"));
+                    File.CreateSymbolicLink(Path.Combine(folder, "audio.png"), Path.Combine(outside, "song.mp3"));
+
+                    // User-placed external media symlinks are allowed
+                    Assert.Equal(HttpStatusCode.OK,
                         (await http.GetAsync(server.RaceAtlasFolderUrl("escape.png", 128) + $"&ccp_t={server.Token}")).StatusCode);
+                    Assert.Equal(HttpStatusCode.OK,
+                        (await http.GetAsync(server.RaceAtlasFolderUrl("linked/leak.png", 128) + $"&ccp_t={server.Token}")).StatusCode);
+                    Assert.Equal(HttpStatusCode.OK,
+                        (await http.GetAsync(server.GlassroadFolderUrl("escape.png") + $"?ccp_t={server.Token}")).StatusCode);
+                    Assert.Equal(HttpStatusCode.OK,
+                        (await http.GetAsync(server.GlassroadFolderUrl("linked/leak.png") + $"?ccp_t={server.Token}")).StatusCode);
+
+                    // Profile folder, dot-folder past the link, non-media, and audio remain refused
+                    Assert.Equal(HttpStatusCode.NotFound,
+                        (await http.GetAsync(server.RaceAtlasFolderUrl("profile.png", 128) + $"&ccp_t={server.Token}")).StatusCode);
+                    Assert.Equal(HttpStatusCode.NotFound,
+                        (await http.GetAsync(server.RaceAtlasFolderUrl("linked/.hidden/secret.png", 128) + $"&ccp_t={server.Token}")).StatusCode);
+                    Assert.Equal(HttpStatusCode.NotFound,
+                        (await http.GetAsync(server.RaceAtlasFolderUrl("bad.png", 128) + $"&ccp_t={server.Token}")).StatusCode);
+                    Assert.Equal(HttpStatusCode.NotFound,
+                        (await http.GetAsync(server.RaceAtlasFolderUrl("audio.png", 128) + $"&ccp_t={server.Token}")).StatusCode);
+                    Assert.Equal(HttpStatusCode.NotFound,
+                        (await http.GetAsync(server.GlassroadFolderUrl("profile.png") + $"?ccp_t={server.Token}")).StatusCode);
+                    Assert.Equal(HttpStatusCode.NotFound,
+                        (await http.GetAsync(server.GlassroadFolderUrl("linked/.hidden/secret.png") + $"?ccp_t={server.Token}")).StatusCode);
+                    Assert.Equal(HttpStatusCode.NotFound,
+                        (await http.GetAsync(server.GlassroadFolderUrl("bad.png") + $"?ccp_t={server.Token}")).StatusCode);
+                    Assert.Equal(HttpStatusCode.NotFound,
+                        (await http.GetAsync(server.GlassroadFolderUrl("audio.png") + $"?ccp_t={server.Token}")).StatusCode);
                 }
-                catch { }
+                finally { try { File.Delete(profileImage); } catch { } }
             }
         }
         finally { Directory.Delete(dir, true); }

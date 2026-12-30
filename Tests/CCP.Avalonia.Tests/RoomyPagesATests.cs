@@ -24,6 +24,7 @@ using ConditioningControlPanel.Avalonia.Views.Windows.Street;
 using ConditioningControlPanel.Controls.Preview;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -355,6 +356,54 @@ public sealed class RoomyPagesATests
             StreetClock.CalmForTests = null;
             shell.Close();
             LocalizationManager.Instance.SetLanguage("en");
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Visuals_duration_audio_note_tracks_FlashAudioEnabled_live() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Boot();
+        var prevProvider = CoreSettings.ServiceProvider;
+        var prevLang = LocalizationManager.Instance.CurrentLanguage;
+        LocalizationManager.Instance.SetLanguage("en");
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        service.Current.FlashAudioEnabled = false;
+        var page = new VisualsFeatureControl();
+        var window = new Window { Width = 1178, Height = 532, Content = page };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var note = page.FindControl<TextBlock>("TxtDurationAudioNote")!;
+            var chk = page.FindControl<CheckBox>("ChkAudio")!;
+            Assert.False(note.IsVisible);
+            Assert.Equal(Loc.Get("visuals_duration_audio_note"), note.Text);
+
+            // User toggle shows and hides the note live.
+            chk.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(note.IsVisible);
+            Assert.True(service.Current.FlashAudioEnabled);
+
+            // External setting change and CurrentReplaced update the note.
+            service.Current.FlashAudioEnabled = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(note.IsVisible);
+
+            var replacement = new AppSettings { FlashAudioEnabled = true };
+            service.RestoreFrom(replacement);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(note.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            CoreSettings.ServiceProvider = prevProvider;
+            LocalizationManager.Instance.SetLanguage(prevLang);
+            service.SealForReset();
         }
         return Task.CompletedTask;
     });

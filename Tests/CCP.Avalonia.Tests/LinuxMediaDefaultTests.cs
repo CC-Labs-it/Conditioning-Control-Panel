@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using Xunit;
@@ -77,5 +78,44 @@ public sealed class LinuxMediaDefaultTests : IDisposable
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         Assert.False(MainShellWindow.IsPersonalFolderRoot(Path.Combine(profile, "ccp media")));
         Assert.True(MainShellWindow.IsPersonalFolderRoot(profile));
+    }
+
+    [Fact]
+    public void PeekDefaultAssetsPathNeverCreatesCcpMediaWhenMissing()
+    {
+        Assert.Equal(Legacy, App.DefaultAssetsPath(true, Home, Data, sandboxed: false, createIfMissing: false));
+        Assert.False(Directory.Exists(Media));
+
+        // When ~/ccp media already exists, peeking returns it without modifying it.
+        Directory.CreateDirectory(Media);
+        Assert.Equal(Media, App.DefaultAssetsPath(true, Home, Data, sandboxed: false, createIfMissing: false));
+    }
+
+    [Fact]
+    public void FolderPickerPathResolutionNeverCreatesMissingMediaFolder()
+    {
+        var prevProvider = CoreSettings.ServiceProvider;
+        var service = new ConditioningControlPanel.Services.SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        try
+        {
+            service.Current.CustomAssetsPath = null;
+            var (oldAssets, start, defaults) = MainShellWindow.ResolveAssetsPickerPaths();
+            Assert.False(string.IsNullOrWhiteSpace(oldAssets));
+            Assert.False(string.IsNullOrWhiteSpace(start));
+            Assert.False(string.IsNullOrWhiteSpace(defaults));
+            Assert.False(Directory.Exists(Media));
+
+            // Missing custom path falls back to non-creating defaults.
+            service.Current.CustomAssetsPath = Path.Combine(_root, "missing-custom");
+            var resolved = MainShellWindow.ResolveAssetsPickerPaths();
+            Assert.Equal(defaults, resolved.OldAssets);
+            Assert.False(Directory.Exists(Path.Combine(_root, "missing-custom")));
+        }
+        finally
+        {
+            CoreSettings.ServiceProvider = prevProvider;
+            service.SealForReset();
+        }
     }
 }

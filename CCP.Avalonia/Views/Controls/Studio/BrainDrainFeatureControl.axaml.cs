@@ -128,6 +128,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             // follows BrainDrainVolume itself, so a playing clip picks the change up too.
             _volume = this.FindControl<Slider>("SliderVolume")!;
             _volumeText = this.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVolume")!;
+            _meltUnifiedWarning = this.FindControl<TextBlock>("TxtMeltUnifiedWarning")!;
             LoadEditors();
             _volume.ValueChanged += (_, e) =>
             {
@@ -143,8 +144,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
         private readonly CheckBox _disableBlur, _keepClear, _enable, _melt, _highRefresh, _allowCapture;
         private readonly Slider _volume, _intensity, _blur;
         private readonly global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue _volumeText;
+        private readonly TextBlock _meltUnifiedWarning;
         private bool _loading;
         private SettingsModel? _hooked;
+        private SettingsService? _hookedService;
+        private TopLevel? _hookedTopLevel;
 
         // WPF LoadFromSettings (.xaml.cs:88-106): every editor on the panel paints from the settings.
         private void LoadEditors()
@@ -162,6 +166,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
                 _highRefresh.IsChecked = s.BrainDrainHighRefresh;
                 _blur.Value = s.BrainDrainBlurStrength;
                 _melt.IsChecked = s.BrainDrainMeltEnabled;
+                _meltUnifiedWarning.IsVisible = !s.UnifiedOverlayHost;
                 _disableBlur.IsChecked = s.BrainDrainDisableVisualBlur;
                 _allowCapture.IsChecked = s.AllowOverlayCapture;
             }
@@ -185,7 +190,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
                 or nameof(SettingsModel.BrainDrainVolume) or nameof(SettingsModel.BrainDrainHighRefresh)
                 or nameof(SettingsModel.BrainDrainBlurStrength) or nameof(SettingsModel.BrainDrainMeltEnabled)
                 or nameof(SettingsModel.BrainDrainDisableVisualBlur)
-                or nameof(SettingsModel.AllowOverlayCapture))
+                or nameof(SettingsModel.AllowOverlayCapture)
+                or nameof(SettingsModel.UnifiedOverlayHost))
                 Dispatcher.UIThread.Post(() => { if (ReferenceEquals(sender, _hooked)) LoadEditors(); });
         }
 
@@ -194,7 +200,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            if (CoreSettings.Service is { } svc) { svc.CurrentReplaced += LoadKeepClear; svc.CurrentReplaced += Rehook; }
+            UnhookAll();
+            _hookedService = CoreSettings.Service;
+            if (_hookedService != null) { _hookedService.CurrentReplaced += LoadKeepClear; _hookedService.CurrentReplaced += Rehook; }
+            var top = TopLevel.GetTopLevel(this);
+            if (top != null && top.PlatformImpl != null)
+            {
+                _hookedTopLevel = top;
+                _hookedTopLevel.Closed += OnTopLevelClosed;
+            }
             LoadKeepClear();
             Rehook();
             RefreshClipCount(); // WPF .xaml.cs:40-43: re-scan whenever the rack is shown.
@@ -202,10 +216,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
-            if (CoreSettings.Service is { } svc) { svc.CurrentReplaced -= LoadKeepClear; svc.CurrentReplaced -= Rehook; }
+            UnhookAll();
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        private void OnTopLevelClosed(object? sender, EventArgs e) => UnhookAll();
+
+        private void UnhookAll()
+        {
+            if (_hookedTopLevel != null) _hookedTopLevel.Closed -= OnTopLevelClosed;
+            _hookedTopLevel = null;
+            if (_hookedService != null) { _hookedService.CurrentReplaced -= LoadKeepClear; _hookedService.CurrentReplaced -= Rehook; }
+            _hookedService = null;
             if (_hooked != null) _hooked.PropertyChanged -= OnSettingsChanged;
             _hooked = null;
-            base.OnDetachedFromVisualTree(e);
         }
 
         private void LoadKeepClear() => _keepClear.IsChecked = CoreSettings.Current.BrainDrainKeepPicturesClear;

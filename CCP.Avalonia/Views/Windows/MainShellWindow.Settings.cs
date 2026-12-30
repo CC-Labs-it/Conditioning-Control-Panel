@@ -58,6 +58,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         internal Task RequestPickAssetsFolder() => PickAssetsFolder(this);
 
+        internal static (string OldAssets, string Start, string Defaults) ResolveAssetsPickerPaths()
+        {
+            var app = global::Avalonia.Application.Current as App;
+            var defaults = app?.PeekDefaultAssetsRoot ?? Path.Combine(CorePaths.UserData, "assets");
+            var current = CoreSettings.Current.CustomAssetsPath;
+            var hasCustom = !string.IsNullOrWhiteSpace(current) && Directory.Exists(current);
+            var oldAssets = hasCustom ? current! : (app != null ? defaults : CorePaths.EffectiveAssets);
+            var start = hasCustom ? current! : defaults;
+            if (!Directory.Exists(start))
+            {
+                var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                start = !string.IsNullOrWhiteSpace(home) && Directory.Exists(home) ? home : CorePaths.UserData;
+            }
+            return (oldAssets, start, defaults);
+        }
+
         /// <summary>
         /// The picker behind <see cref="RequestPickAssetsFolder"/>, owned by <paramref name="owner"/>
         /// (the shell, or the first-run wizard). Returns the folder it applied, or null.
@@ -70,11 +86,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 var storage = owner.StorageProvider;
-                var oldAssets = CorePaths.EffectiveAssets;
-                var current = CoreSettings.Current.CustomAssetsPath;
-                var start = !string.IsNullOrWhiteSpace(current) && Directory.Exists(current)
-                    ? current
-                    : CorePaths.EffectiveAssets;
+                var (oldAssets, start, defaults) = ResolveAssetsPickerPaths();
 
                 var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
                 {
@@ -84,8 +96,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 });
                 if (folders.Count != 1 || folders[0].TryGetLocalPath() is not { } selected) return null;
 
-                var defaults = (global::Avalonia.Application.Current as App)?.DefaultAssetsRoot
-                    ?? Path.Combine(CorePaths.UserData, "assets");
                 return await ApplyAssetsFolder(owner, selected, oldAssets, defaults);
             }
             catch (Exception ex)

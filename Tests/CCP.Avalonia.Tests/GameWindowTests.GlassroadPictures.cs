@@ -292,6 +292,7 @@ public sealed partial class GameWindowTests
         var root = Directory.CreateTempSubdirectory("gr-folder-pick-");
         var assets = Directory.CreateTempSubdirectory("gr-assets-fallback-");
         var outside = Directory.CreateTempSubdirectory("gr-outside-");
+        var profileLeak = Path.Combine(CorePaths.UserData, "gr-profile-leak.jpg");
         try
         {
             var pickedDir = Path.Combine(root.FullName, "ccp media");
@@ -306,9 +307,21 @@ public sealed partial class GameWindowTests
             File.WriteAllText(Path.Combine(pickedDir, "index.json"), "{}");
             File.WriteAllBytes(Path.Combine(assets.FullName, "images", "fallback.png"), new byte[] { 6 });
             File.WriteAllBytes(Path.Combine(outside.FullName, "secret.jpg"), new byte[] { 7 });
+            File.WriteAllText(Path.Combine(outside.FullName, "notes.txt"), "secret");
+            File.WriteAllBytes(Path.Combine(outside.FullName, "audio.mp3"), new byte[] { 8 });
+            Directory.CreateDirectory(CorePaths.UserData);
+            File.WriteAllBytes(profileLeak, new byte[] { 9 });
+            bool hasSymlink = false;
             if (OperatingSystem.IsLinux())
             {
-                try { File.CreateSymbolicLink(Path.Combine(pickedDir, "escape.jpg"), Path.Combine(outside.FullName, "secret.jpg")); }
+                try
+                {
+                    File.CreateSymbolicLink(Path.Combine(pickedDir, "linked.jpg"), Path.Combine(outside.FullName, "secret.jpg"));
+                    File.CreateSymbolicLink(Path.Combine(pickedDir, "profile.jpg"), profileLeak);
+                    File.CreateSymbolicLink(Path.Combine(pickedDir, "bad.jpg"), Path.Combine(outside.FullName, "notes.txt"));
+                    File.CreateSymbolicLink(Path.Combine(pickedDir, "song.jpg"), Path.Combine(outside.FullName, "audio.mp3"));
+                    hasSymlink = true;
+                }
                 catch { }
             }
 
@@ -341,7 +354,7 @@ public sealed partial class GameWindowTests
             Assert.Equal("cancelled", (string?)cancelled["reason"]);
             Assert.Null(s.GlassroadMediaFolder);
 
-            // 2. Pick real folder persists setting, excludes dot-folders/audio/svg/json, and serves via ccp.race-folder/
+            // 2. Pick real folder persists setting, excludes dot-folders/audio/svg/json/profile/bad links, allows valid media symlink, and serves via ccp.race-folder/
             w.GlassroadPickFolder = () => Task.FromResult<string?>(pickedDir);
             w.HandleMessage("{\"type\":\"own-media-pick\"}");
             WaitPending(w);
@@ -351,11 +364,13 @@ public sealed partial class GameWindowTests
             Assert.True((bool)pickedFrame["asked"]!);
             Assert.Equal("ccp media", (string?)pickedFrame["folderName"]);
             var rows = (JArray)pickedFrame["rows"]!;
-            Assert.Equal(2, rows.Count);
+            Assert.Equal(hasSymlink ? 3 : 2, rows.Count);
             Assert.Contains(rows, r => ((string?)r["url"] ?? "").Contains("/ccp.race-folder/") && ((string?)r["url"] ?? "").EndsWith("/a.gif") && (string?)r["kind"] == "image");
             Assert.Contains(rows, r => ((string?)r["url"] ?? "").Contains("/ccp.race-folder/") && ((string?)r["url"] ?? "").EndsWith("/sub/clip.mp4") && (string?)r["kind"] == "video");
+            if (hasSymlink)
+                Assert.Contains(rows, r => ((string?)r["url"] ?? "").Contains("/ccp.race-folder/") && ((string?)r["url"] ?? "").EndsWith("/linked.jpg") && (string?)r["kind"] == "image");
 
-            // 3. Server resolves valid files inside picked folder and rejects dot-segments, audio, svg, json, wrong gen, and symlink escapes
+            // 3. Server resolves valid files (including external media symlink) inside picked folder and rejects dot-segments, audio, svg, json, wrong gen, profile/non-media symlinks
             var server = GameWindow.Server();
             var validUri = new Uri((string)rows[0]["url"]!);
             Assert.NotNull(server.ResolveFile(validUri.AbsolutePath));
@@ -365,8 +380,13 @@ public sealed partial class GameWindowTests
             Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/vector.svg"));
             Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/index.json"));
             Assert.Null(server.ResolveFile($"/ccp.race-folder/999999/a.gif"));
-            if (File.Exists(Path.Combine(pickedDir, "escape.jpg")))
-                Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/escape.jpg"));
+            if (hasSymlink)
+            {
+                Assert.NotNull(server.ResolveFile($"/ccp.race-folder/{genSeg}/linked.jpg"));
+                Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/profile.jpg"));
+                Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/bad.jpg"));
+                Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/song.jpg"));
+            }
 
             // 4. Subsequent init advertises folderName and own-media-list enumerates persisted folder
             w.PostGlassroadInit();
@@ -390,6 +410,7 @@ public sealed partial class GameWindowTests
             GameWindow.CloseAllForPanic();
             s.GlassroadMediaFolder = prevFolder;
             CorePaths.EffectiveAssetsProvider = prevAssets;
+            try { File.Delete(profileLeak); } catch { }
             try { root.Delete(true); } catch { }
             try { assets.Delete(true); } catch { }
             try { outside.Delete(true); } catch { }
@@ -397,21 +418,37 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
-    public void GlassroadPictures_FolderPickerExcludesDirectorySymlinkEscapes() => RunGlassroad((_, _, _) =>
+    public void GlassroadPictures_FolderPickerAllowsExternalMediaDirectorySymlinksWithSafetyGuards() => RunGlassroad((_, _, _) =>
     {
         if (!OperatingSystem.IsLinux()) return;
         var s = CoreSettings.Current;
         var prevFolder = s.GlassroadMediaFolder;
         var root = Directory.CreateTempSubdirectory("gr-dir-link-");
         var outside = Directory.CreateTempSubdirectory("gr-dir-outside-");
+        var profileLeak = Path.Combine(CorePaths.UserData, "gr-dir-profile-leak.jpg");
         try
         {
             var pickedDir = Path.Combine(root.FullName, "picked");
             Directory.CreateDirectory(pickedDir);
+            Directory.CreateDirectory(Path.Combine(outside.FullName, ".hidden"));
             File.WriteAllBytes(Path.Combine(pickedDir, "a.gif"), new byte[] { 1 });
-            File.WriteAllBytes(Path.Combine(outside.FullName, "secret.jpg"), new byte[] { 2 });
-            var dirLink = Path.Combine(pickedDir, "escape-dir");
-            try { File.CreateSymbolicLink(dirLink, outside.FullName); }
+            File.WriteAllBytes(Path.Combine(outside.FullName, "ext.jpg"), new byte[] { 2 });
+            File.WriteAllBytes(Path.Combine(outside.FullName, ".hidden", "secret.jpg"), new byte[] { 3 });
+            File.WriteAllText(Path.Combine(outside.FullName, "notes.txt"), "nope");
+            File.WriteAllBytes(Path.Combine(outside.FullName, "audio.mp3"), new byte[] { 4 });
+            Directory.CreateDirectory(CorePaths.UserData);
+            File.WriteAllBytes(profileLeak, new byte[] { 5 });
+
+            var dirLink = Path.Combine(pickedDir, "linked-dir");
+            try
+            {
+                File.CreateSymbolicLink(dirLink, outside.FullName);
+                File.CreateSymbolicLink(Path.Combine(pickedDir, "profile-dir"), CorePaths.UserData);
+                File.CreateSymbolicLink(Path.Combine(outside.FullName, "cycle-back"), pickedDir);
+                File.CreateSymbolicLink(Path.Combine(outside.FullName, "bypass.jpg"), Path.Combine(outside.FullName, ".hidden", "secret.jpg"));
+                File.CreateSymbolicLink(Path.Combine(pickedDir, "loop-a"), Path.Combine(pickedDir, "loop-b"));
+                File.CreateSymbolicLink(Path.Combine(pickedDir, "loop-b"), Path.Combine(pickedDir, "loop-a"));
+            }
             catch { return; }
             if (!Directory.Exists(dirLink)) return;
 
@@ -433,16 +470,29 @@ public sealed partial class GameWindowTests
 
             var pickedFrame = sent.Last(o => (string?)o["type"] == "own-media");
             var rows = (JArray)pickedFrame["rows"]!;
-            Assert.DoesNotContain(rows, r => ((string?)r["url"] ?? "").Contains("escape-dir"));
-            Assert.Single(rows);
+            Assert.Equal(2, rows.Count);
+            Assert.Contains(rows, r => ((string?)r["url"] ?? "").EndsWith("/a.gif"));
+            Assert.Contains(rows, r => ((string?)r["url"] ?? "").EndsWith("/linked-dir/ext.jpg"));
+            Assert.DoesNotContain(rows, r => ((string?)r["url"] ?? "").Contains(".hidden"));
+            Assert.DoesNotContain(rows, r => ((string?)r["url"] ?? "").Contains("bypass.jpg"));
+            Assert.DoesNotContain(rows, r => ((string?)r["url"] ?? "").Contains("profile-dir"));
+            Assert.DoesNotContain(rows, r => ((string?)r["url"] ?? "").Contains("notes.txt"));
+            Assert.DoesNotContain(rows, r => ((string?)r["url"] ?? "").Contains("audio.mp3"));
+
             var server = GameWindow.Server();
             var genSeg = new Uri((string)rows[0]["url"]!).AbsolutePath.TrimStart('/').Split('/')[1];
-            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/escape-dir/secret.jpg"));
+            Assert.NotNull(server.ResolveFile($"/ccp.race-folder/{genSeg}/linked-dir/ext.jpg"));
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/linked-dir/.hidden/secret.jpg"));
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/linked-dir/bypass.jpg"));
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/linked-dir/notes.txt"));
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/linked-dir/audio.mp3"));
+            Assert.Null(server.ResolveFile($"/ccp.race-folder/{genSeg}/profile-dir/gr-dir-profile-leak.jpg"));
         }
         finally
         {
             GameWindow.CloseAllForPanic();
             s.GlassroadMediaFolder = prevFolder;
+            try { File.Delete(profileLeak); } catch { }
             try { root.Delete(true); } catch { }
             try { outside.Delete(true); } catch { }
         }

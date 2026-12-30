@@ -875,7 +875,7 @@ public sealed class WebAssetServer : IDisposable
 
         string root;
         string fileRel;
-        bool isAssets = false, isTcFolder = false;
+        bool isAssets = false, isTcFolder = false, isGlassroadFolder = false;
         if (sub.StartsWith("assets/", StringComparison.Ordinal))
         {
             if (AssetsRoot?.Invoke() is not { Length: > 0 } assets) return null;
@@ -888,6 +888,7 @@ public sealed class WebAssetServer : IDisposable
         {
             if (GlassroadFolder is not { Length: > 0 } picked) return null;
             root = Path.GetFullPath(picked).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            isGlassroadFolder = true;
             var rest = sub["folder/".Length..];
             int genSlash = rest.IndexOf('/');
             if (genSlash <= 0 || !int.TryParse(rest[..genSlash], out int gen) || gen != Volatile.Read(ref _glassroadFolderGen))
@@ -927,7 +928,7 @@ public sealed class WebAssetServer : IDisposable
         if (!Inside(full, root) || !File.Exists(full)) return null;
 
         bool inside = LinksStayInside(full, root);
-        if (!inside && !((isAssets || isTcFolder) && LinkedMediaAllowed(full, root))) return null;
+        if (!inside && !((isAssets || isTcFolder || isGlassroadFolder) && LinkedMediaAllowed(full, root))) return null;
 
         try { realPath = RealPath(full); }
         catch { return null; }
@@ -1576,7 +1577,23 @@ public sealed class WebAssetServer : IDisposable
             full = Path.GetFullPath(Path.Combine(root, rel));
             if (!Inside(full, root) || !File.Exists(full)) return null;
         }
-        if (!LinksStayInside(full, root) && !((asset || tcFolder) && LinkedMediaAllowed(full, root))) return null;
+        bool inside = LinksStayInside(full, root);
+        if (!inside && !((asset || tcFolder || glassroadFolder) && LinkedMediaAllowed(full, root))) return null;
+        if (glassroadFolder)
+        {
+            try
+            {
+                var realPath = RealPath(full);
+                if (!File.Exists(realPath) || !IsGlassroadFolderMediaExtension(Path.GetExtension(realPath))) return null;
+                if (inside)
+                {
+                    var realRoot = RealPath(root.TrimEnd(Path.DirectorySeparatorChar));
+                    var relReal = Path.GetRelativePath(realRoot, realPath);
+                    if (relReal.Split('/', '\\').Any(seg => seg.StartsWith('.'))) return null;
+                }
+            }
+            catch { return null; }
+        }
         // Brain-drain whisper clips pass this too; GameWindow.PbpWhispers leaves unchecked ones out of the offer.
         // An Arcademy preset sample (?ccp_preset=) is held to that preset's selection; WPF's ccp.assets serves the whole folder.
         var preset = string.IsNullOrEmpty(presetId) ? null : CoreSettings.Current.AssetPresets?.FirstOrDefault(p => p != null && p.Id == presetId);

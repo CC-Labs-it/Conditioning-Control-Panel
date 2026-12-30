@@ -2449,18 +2449,25 @@ namespace ConditioningControlPanel.Avalonia
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), CorePaths.UserData,
             sandboxed: !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR")));
 
+        internal string PeekDefaultAssetsRoot => _defaultAssetsPath ?? DefaultAssetsPath(OperatingSystem.IsLinux(),
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), CorePaths.UserData,
+            sandboxed: !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR")),
+            createIfMissing: false);
+
         private string? _defaultAssetsPath;
 
         /// <summary>
         /// The media folder used while CustomAssetsPath is empty. Windows keeps WPF's
         /// UserData/assets; Linux uses ~/ccp media (user request), created with its subfolders on
-        /// first use. A Linux profile that already has files in UserData/assets keeps using it -
-        /// nothing is moved and nothing switches silently. A CCP_USERDATA_DIR sandbox (tests, live
-        /// checks), an unknown home or an unreadable legacy folder also keep UserData/assets, so
-        /// nothing outside the sandbox is created; so does a home where ~/ccp media cannot be
+        /// first use (unless <paramref name="createIfMissing"/> is false, used when peeking before
+        /// the user confirms a folder pick). A Linux profile that already has files in UserData/assets
+        /// keeps using it - nothing is moved and nothing switches silently. A CCP_USERDATA_DIR sandbox
+        /// (tests, live checks), an unknown home or an unreadable legacy folder also keep UserData/assets,
+        /// so nothing outside the sandbox is created; so does a home where ~/ccp media cannot be
         /// created (read-only or Flatpak-confined). Decided once per process.
         /// </summary>
-        internal static string DefaultAssetsPath(bool isLinux, string home, string userData, bool sandboxed)
+        internal static string DefaultAssetsPath(bool isLinux, string home, string userData, bool sandboxed,
+            bool createIfMissing = true)
         {
             var legacy = Path.Combine(userData, "assets");
             if (!isLinux || sandboxed || string.IsNullOrWhiteSpace(home)) return legacy;
@@ -2479,6 +2486,7 @@ namespace ConditioningControlPanel.Avalonia
                 return legacy;
             }
             var media = Path.Combine(home, "ccp media");
+            if (!createIfMissing) return Directory.Exists(media) ? media : legacy;
             CorePaths.EnsureCustomAssetsDirectories(media);
             if (Directory.Exists(media)) return media;
             Serilog.Log.Warning("Media folder: could not create {Media}; keeping {Legacy}", media, legacy);
