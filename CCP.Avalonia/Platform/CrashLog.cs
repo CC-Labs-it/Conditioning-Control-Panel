@@ -119,6 +119,8 @@ internal sealed class CrashLog
 
     private static void BeginExit() => BeginExit(() =>
     {
+        // Row B220: this exit runs no exit handler, so the other programs' volume is given back here.
+        try { LibVlcAudio.Instance?.RestoreDucksForBackstop(1500); } catch { }
         // WPF App.xaml.cs:2584: the render-failure exit writes the session footer before it terminates.
         try { LogPipeline.WriteSessionFooter(); } catch { }
         try { Serilog.Log.CloseAndFlush(); } catch { }

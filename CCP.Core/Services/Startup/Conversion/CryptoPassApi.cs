@@ -46,7 +46,7 @@ namespace ConditioningControlPanel.Services.Startup.Conversion
             (string UnifiedId, string Token)? id;
             try { id = BackRoomApi.AppIdentity(); }
             catch (Exception ex) { Serilog.Log.Debug("[Pass] no identity: {E}", ex.GetType().Name); id = null; }
-            if (id == null) return new CryptoPassRedeem(false, 0, null, "offline");
+            if (id == null) return new CryptoPassRedeem(false, 0, null, "signed_out");
 
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(Timeout);
@@ -94,7 +94,7 @@ namespace ConditioningControlPanel.Services.Startup.Conversion
 
             var word = Str(o?["error"]);
             if (word is "unknown_code" or "already_redeemed" or "too_fast" or "expired") return new CryptoPassRedeem(false, 0, null, word);
-            var reason = status switch { 400 => "unknown_code", 409 => "already_redeemed", 410 => "expired", 429 => "too_fast", _ => "offline" };
+            var reason = status switch { 401 => "signed_out", 400 => "unknown_code", 409 => "already_redeemed", 410 => "expired", 429 => "too_fast", _ => "offline" };
             return new CryptoPassRedeem(false, 0, null, reason);
         }
     }

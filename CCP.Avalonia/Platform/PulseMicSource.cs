@@ -136,7 +136,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return SpeechEngine.ResolveInputDevice(ListDevices(), s.SpeechInputDeviceIndex, s.SpeechInputDeviceName)?.Name;
         }
 
-        public IDisposable Start(Action<byte[], int> onPcm)
+        public IDisposable Start(Action<byte[], int> onPcm) => Open(onPcm, null);
+
+        public IDisposable Start(Action<byte[], int> onPcm, Action onEnded) => Open(onPcm, onEnded);
+
+        private IDisposable Open(Action<byte[], int> onPcm, Action? onEnded)
         {
             var src = ResolveSource();
             var psi = OnPath("parec")
@@ -150,6 +154,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             var p = Process.Start(psi) ?? throw new InvalidOperationException($"{psi.FileName} did not start");
             p.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Log.Debug("PulseMicSource: {Tool}: {Line}", psi.FileName, e.Data); };
             p.BeginErrorReadLine();
+            var stop = new Stop(p);
             var reader = new Thread(() =>
             {
                 var stdout = p.StandardOutput.BaseStream;
@@ -176,11 +181,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 {
                     try { Log.Debug("PulseMicSource: {Tool} stream ended, exit code {Code}", psi.FileName, p.WaitForExit(2000) ? p.ExitCode : null); }
                     catch { /* Stop already disposed the process */ }
+                    // The recorder went away by itself (sound server restart, microphone gone): row B147.
+                    if (!stop.Asked) { try { onEnded?.Invoke(); } catch (Exception ex) { Log.Debug("PulseMicSource: end callback: {E}", ex.Message); } }
                 }
             }) { IsBackground = true, Name = "mic-" + psi.FileName };
             reader.Start();
             Log.Information("PulseMicSource: {Tool} capturing from {Source}", psi.FileName, src ?? "default");
-            return new Stop(p);
+            return stop;
         }
 
         private static bool OnPath(string tool) =>
@@ -189,8 +196,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private sealed class Stop(Process p) : IDisposable
         {
+            private volatile bool _asked;
+            internal bool Asked => _asked;
             public void Dispose()
             {
+                _asked = true;
                 try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch { }
                 try { p.WaitForExit(2000); } catch { }
                 p.Dispose();

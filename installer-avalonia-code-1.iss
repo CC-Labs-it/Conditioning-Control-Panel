@@ -1,19 +1,24 @@
 // Pascal Script for custom installer logic
 
-// Returns True when the VC++ 2015-2022 x64 runtime is NOT installed, so the
-// bundled bootstrapper only runs on machines that need it. The runtime sets
+// Returns True when the VC++ 2015-2022 x64 runtime is NOT installed or is older
+// than 14.40 (row B73: the webcam and wake word library faults on an older one and
+// takes the app down), so the bundled bootstrapper only runs on machines that need it. The runtime sets
 // Installed=1 under this key; setup runs in 64-bit mode (see
 // ArchitecturesInstallIn64BitMode) so this resolves to the real 64-bit hive.
 function VCRedistNeeded(): Boolean;
 var
-  Installed: Cardinal;
+  Installed, Major, Minor: Cardinal;
 begin
   Result := True;
   if RegQueryDWordValue(HKEY_LOCAL_MACHINE,
        'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Installed', Installed) then
   begin
-    if Installed = 1 then
-      Result := False;
+    if (Installed = 1)
+      and RegQueryDWordValue(HKEY_LOCAL_MACHINE,
+        'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Major', Major)
+      and RegQueryDWordValue(HKEY_LOCAL_MACHINE,
+        'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Minor', Minor) then
+      Result := (Major < 14) or ((Major = 14) and (Minor < 40));
   end;
 end;
 

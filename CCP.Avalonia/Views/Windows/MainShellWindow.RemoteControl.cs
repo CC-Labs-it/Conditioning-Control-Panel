@@ -165,6 +165,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             EventHandler idle = (_, _) => Dispatcher.UIThread.Post(OnRemoteControllerIdleChanged);
             EventHandler ended = (_, _) => Dispatcher.UIThread.Post(OnRemoteSessionEnded);
             EventHandler<string> command = (_, a) => Dispatcher.UIThread.Post(() => OnRemoteCommandReceived(a));
+            EventHandler swapped = (_, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (_remoteControlClosed || !r.ControllerConnected) return;
+                NotifyRemoteControllerJoined();
+                RemoteHudPill?.Refresh();
+            });
+            r.ControllerSwapped += swapped;
             r.ControllerConnectedChanged += connected;
             r.ControllerIdleChanged += idle;
             r.SessionEnded += ended;
@@ -178,6 +185,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (r.ResumeSession == ResumeRemoteSession) r.ResumeSession = null;
                 if (r.StartSession == StartSessionFromRemote) r.StartSession = null;
                 if (RemoteCommands.IsSessionRemoteStarted == isRemoteSession) RemoteCommands.IsSessionRemoteStarted = null;
+                r.ControllerSwapped -= swapped;
                 r.ControllerConnectedChanged -= connected;
                 r.ControllerIdleChanged -= idle;
                 r.SessionEnded -= ended;

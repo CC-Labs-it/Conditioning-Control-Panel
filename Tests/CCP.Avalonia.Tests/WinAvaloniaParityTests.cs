@@ -231,4 +231,51 @@ public sealed class WinAvaloniaParityTests
         Assert.Equal(1, api.Closes);
     }
 
+    /// <summary>Row B147: a wake word wait has no timeout, so it must hear that the microphone is gone: a driver error,
+    /// or a device that just stops delivering. A stop of our own says nothing.</summary>
+    [Theory]
+    [InlineData("requeue")]
+    [InlineData("stall")]
+    [InlineData("silent from the start")]
+    [InlineData("disposed")]
+    public void ACaptureThatEndsByItselfSaysSoOnce(string how)
+    {
+        var waits = (WinMmMicSource.Session.FirstBufferWait, WinMmMicSource.Session.NextBufferWait);
+        var api = new Capture { FailRequeue = how == "requeue" };
+        using var ended = new ManualResetEventSlim();
+        var ends = 0;
+        try
+        {
+            var brief = TimeSpan.FromMilliseconds(300);
+            var never = TimeSpan.FromMinutes(5);
+            (WinMmMicSource.Session.FirstBufferWait, WinMmMicSource.Session.NextBufferWait) =
+                (how == "silent from the start" ? brief : never, how == "stall" ? brief : never);
+            using (var session = new WinMmMicSource.Session(0, (_, _) => { }, api, () => { Interlocked.Increment(ref ends); ended.Set(); }))
+            {
+                if (how != "silent from the start") api.Complete();
+                if (how == "disposed") Assert.False(ended.Wait(TimeSpan.FromMilliseconds(500)));
+                else Assert.True(ended.Wait(TimeSpan.FromSeconds(5)));
+            }
+            Assert.Equal(how == "disposed" ? 0 : 1, Volatile.Read(ref ends));
+            Assert.Equal(1, api.Closes);
+            Assert.Equal(3, api.Unprepared);
+        }
+        finally { (WinMmMicSource.Session.FirstBufferWait, WinMmMicSource.Session.NextBufferWait) = waits; }
+    }
+
+    /// <summary>Row B87: the click listener of the gaze correction has its own thread, never the caller's.</summary>
+    [Fact]
+    public void TheGazeClickHookInstallsAndLeavesOffTheCallersThread()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows hook");
+        using var hook = GazeDriftMouseHook.Start((_, _) => { });
+        Assert.NotNull(hook);
+        var type = typeof(GazeDriftMouseHook);
+        var own = (uint)type.GetField("_thread", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(hook)!;
+        Assert.NotEqual(0u, own);
+        Assert.NotEqual(GetCurrentThreadId(), own);
+        hook!.Dispose();
+        hook.Dispose();
+    }
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 }

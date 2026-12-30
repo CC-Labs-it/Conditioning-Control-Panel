@@ -108,10 +108,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static uint ResolveDevice(IReadOnlyList<SpeechInputDevice> devices, int savedIndex, string? savedName)
             => (uint)(SpeechEngine.ResolveInputDevice(devices, savedIndex, savedName)?.Index ?? 0);
 
-        public IDisposable Start(Action<byte[], int> onPcm)
+        public IDisposable Start(Action<byte[], int> onPcm) => Open(onPcm, null);
+
+        public IDisposable Start(Action<byte[], int> onPcm, Action onEnded) => Open(onPcm, onEnded);
+
+        private Session Open(Action<byte[], int> onPcm, Action? onEnded)
         {
             var s = CoreSettings.Current;
-            return new Session(ResolveDevice(ListDevices(), s.SpeechInputDeviceIndex, s.SpeechInputDeviceName), onPcm);
+            return new Session(ResolveDevice(ListDevices(), s.SpeechInputDeviceIndex, s.SpeechInputDeviceName), onPcm, onEnded: onEnded);
         }
 
         internal static WaveFormatEx CaptureFormat => new()
@@ -148,12 +152,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
             private readonly bool[] _prepared = new bool[BufferCount];
             private readonly AutoResetEvent _ready = new(false);
             private readonly Thread? _reader;
-            private volatile bool _stopping;
+            private volatile bool _stopping, _disposeAsked;
             private int _released;
+            private readonly Action? _onEnded;
+
+            /// <summary>A live microphone fills a buffer every 50 ms, silence included. An unplugged one may never
+            /// report an error, so this long without a buffer is the end. A Bluetooth headset takes its time to begin.</summary>
+            internal static TimeSpan FirstBufferWait = TimeSpan.FromSeconds(12), NextBufferWait = TimeSpan.FromSeconds(5);
             internal bool IsStopping => _stopping;
 
-            internal Session(uint device, Action<byte[], int> onPcm, CaptureApi? api = null)
+            internal Session(uint device, Action<byte[], int> onPcm, CaptureApi? api = null, Action? onEnded = null)
             {
+                _onEnded = onEnded;
                 _api = api ?? new CaptureApi();
                 var fmt = CaptureFormat;
                 try
@@ -198,6 +208,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             {
                 try
                 {
+                    var quiet = System.Diagnostics.Stopwatch.StartNew();
+                    var wait = FirstBufferWait;
                     while (!_stopping)
                     {
                         _ready.WaitOne(200);
@@ -227,15 +239,24 @@ namespace ConditioningControlPanel.Avalonia.Platform
                                 catch (Exception ex) { Log.Debug(ex, "WinMmMicSource: consumer threw"); }
                             }
                             if (!_stopping) Check(_api.Add(_hwi, p), "requeue");
+                            quiet.Restart();   // after the consumer: a slow one is not a silent microphone
+                            wait = NextBufferWait;
                         }
+                        if (_onEnded != null && !_stopping && quiet.Elapsed > wait) throw new TimeoutException("the microphone stopped delivering sound");
                     }
                 }
                 catch (Exception ex) { Log.Warning(ex, "WinMmMicSource: capture stopped"); }
-                finally { _stopping = true; Release(); }
+                finally
+                {
+                    _stopping = true;
+                    Release();
+                    if (!_disposeAsked) { try { _onEnded?.Invoke(); } catch (Exception ex) { Log.Debug(ex, "WinMmMicSource: end callback threw"); } }
+                }
             }
 
             public void Dispose()
             {
+                _disposeAsked = true;
                 _stopping = true;
                 try { _ready.Set(); } catch (ObjectDisposedException) { }
                 // The worker returns native buffers only after the active callback has finished.

@@ -69,7 +69,17 @@ public sealed class SherpaWakeCaptureTests
         internal int Stops;
         public bool HasDevice => true;
         public System.Collections.Generic.IReadOnlyList<ConditioningControlPanel.SpeechInputDevice> ListDevices() => Array.Empty<ConditioningControlPanel.SpeechInputDevice>();
-        public IDisposable Start(Action<byte[], int> feed) { Feed = feed; return new Stop(this); }
+        internal Action? Ended;
+        internal bool Refuse;
+        internal int Starts;
+        public IDisposable Start(Action<byte[], int> feed)
+        {
+            Starts++;
+            if (Refuse) throw new InvalidOperationException("no device");
+            Feed = feed;
+            return new Stop(this);
+        }
+        public IDisposable Start(Action<byte[], int> feed, Action onEnded) { Ended = onEnded; return Start(feed); }
         private sealed class Stop(Mic mic) : IDisposable { public void Dispose() { mic.Feed = null; mic.Stops++; } }
     }
     private static string Model()
@@ -136,6 +146,44 @@ public sealed class SherpaWakeCaptureTests
             Assert.Null(transcript);
             Assert.False(kws.IsListening);
             Assert.Equal(2, mic.Stops);
+        }
+        finally { cancel.Cancel(); shell.RequestExit(); ConditioningControlPanel.CoreSettings.Current.SpeechNoiseSuppression = noise; ConditioningControlPanel.CoreSettings.Current.SpeechWakeWords = words; Directory.Delete(root, true); }
+    });
+
+    /// <summary>Row B147: the microphone goes away under the wake wait, then is refused twice, then is back. The loop
+    /// notices, rests longer each time, and hears the wake word again.</summary>
+    [Fact]
+    public System.Threading.Tasks.Task AMicrophoneThatGoesAwayIsPickedUpAgain() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var root = Model();
+        var mic = new Mic();
+        using var kws = new SherpaWakeSpotter(root, (_, _, _) => new Handle(), _ => new Handle(), (_, _, samples) => samples.Length > 0);
+        using var speech = new ConditioningControlPanel.Services.Speech.SpeechEngine(mic, Array.Empty<string>());
+        using var cancel = new System.Threading.CancellationTokenSource();
+        var shell = new ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+        var rests = new System.Collections.Generic.List<int>();
+        var hit = false;
+        shell.WakeSpeechOverride = speech;
+        shell.WakeSpeechReadyOverride = () => true;
+        shell.WakeSpotterOverride = kws;
+        shell.WakeMicOverride = mic;
+        shell.WakeRetryDelayOverride = (ms, _) => { rests.Add(ms); if (rests.Count == 3) mic.Refuse = false; return System.Threading.Tasks.Task.Delay(5); };
+        shell.WakeHeardOverride = _ => { hit = true; cancel.Cancel(); };
+        var noise = ConditioningControlPanel.CoreSettings.Current.SpeechNoiseSuppression;
+        var words = ConditioningControlPanel.CoreSettings.Current.SpeechWakeWords;
+        ConditioningControlPanel.CoreSettings.Current.SpeechWakeWords = "hey bambi";
+        ConditioningControlPanel.CoreSettings.Current.SpeechNoiseSuppression = false;
+        try
+        {
+            var loop = shell.WakeLoopAsync(cancel.Token);
+            await Until(() => mic.Feed != null && kws.IsListening);
+            mic.Refuse = true;
+            mic.Ended!();
+            await Until(() => mic.Starts == 4 && mic.Feed != null && kws.IsListening);
+            Assert.Equal(new[] { 1000, 3000, 8000 }, rests);
+            mic.Feed!(new byte[] { 1, 0 }, 2);
+            await Until(() => hit);
+            await loop;
         }
         finally { cancel.Cancel(); shell.RequestExit(); ConditioningControlPanel.CoreSettings.Current.SpeechNoiseSuppression = noise; ConditioningControlPanel.CoreSettings.Current.SpeechWakeWords = words; Directory.Delete(root, true); }
     });

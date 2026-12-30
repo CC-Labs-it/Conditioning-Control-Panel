@@ -534,12 +534,13 @@ public sealed partial class AccountSeedTests
         Assert.Single(wire.Syncs);                                // the push after the read
 
         await AccountSeed.Logout();
+        Assert.Equal(2, wire.Syncs.Count());                      // row B243: the last push, cooldown or not
         var s = CoreSettings.Current;                             // signed straight back in, same push, not loaded yet
         (s.UnifiedId, s.AuthToken) = ("u1", "tok");
         CoreAccount.UnifiedUserId = "u1";
         sync.UtcNow = () => T0.AddMinutes(5);
         Assert.False(await sync.PushAsync("level-up"));
-        Assert.Single(wire.Syncs);
+        Assert.Equal(2, wire.Syncs.Count());
     });
 
     [Fact]

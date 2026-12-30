@@ -66,7 +66,7 @@ public class CryptoPassApiTests
     [InlineData(410, "{\"ok\":false,\"error\":\"expired\"}", "expired")]
     [InlineData(400, "<html>", "unknown_code")]
     [InlineData(503, "{\"ok\":false,\"error\":\"crypto_off\"}", "offline")]
-    [InlineData(401, "{\"error\":\"invalid_token\"}", "offline")]
+    [InlineData(401, "{\"error\":\"invalid_token\"}", "signed_out")]
     [InlineData(200, "{\"ok\":true}", "offline")]                 // a yes with no pass is not a yes
     [InlineData(200, "{\"ok\":true,\"pass\":{\"tier\":7,\"ends_at\":\"2027-01-01T00:00:00Z\"}}", "offline")]
     public void Redeem_Refusals(int status, string body, string reason)

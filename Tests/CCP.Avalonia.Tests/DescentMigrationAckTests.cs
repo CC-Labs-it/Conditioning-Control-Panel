@@ -82,7 +82,7 @@ public sealed partial class AccountSeedTests
         s.PlayerLevel = 40;
         if (directSwitch) global::ConditioningControlPanel.Avalonia.Views.Dialogs.LoginDialog.ClearIfOtherAccount("b");
         else await AccountSeed.Logout();
-        Assert.Single(wireA.Syncs); // pre-logout push could not submit while cooling down
+        Assert.Equal(directSwitch ? 1 : 2, wireA.Syncs.Count()); // row B243: the push before a sign-out goes even while cooling down
         Assert.Equal(0, s.TotalConditioningMinutes);
         Assert.False(s.CompanionProgressData.ContainsKey(555));
         Assert.True(s.ProfileCosmetics.IsEmpty);

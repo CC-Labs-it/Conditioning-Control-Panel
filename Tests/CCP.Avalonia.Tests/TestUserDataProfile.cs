@@ -46,6 +46,7 @@ internal static class TestUserDataProfile
         ConditioningControlPanel.Avalonia.Helpers.Avatar3dShipped.PackFolder = () => Path.Combine(Root, "no-avatar3d-pack");
         // Her look bake renders in a hidden web view with the asset server: only Avatar3dLookBakerTests drive it, by hand.
         ConditioningControlPanel.Avalonia.Platform.Avatar3dLookBaker.Disabled = true;
+        ConditioningControlPanel.Services.SyncPush.Spread = static () => 0;   // retries and first heartbeats, pinned
         // The runner's Windows "Animation effects" flag (off on CI) must not cap every motion test to Reduced.
         ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
         // The CPU-path lighter tier is Linux-only (no row and no tier on Windows, as WPF); its tests drive

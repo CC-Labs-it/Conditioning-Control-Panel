@@ -70,6 +70,19 @@ public sealed class KeyboardReclaimTests
         Assert.False(LockCardWindow.IsAnyOpen());
     });
 
+    // Row B223: a panic ends the asking on its own, even while the card is still up.
+    [Fact]
+    public Task APanicEndsTheRetriesWhileTheCardStaysUp() => Run((asked, _) =>
+    {
+        LockCardWindow.ShowOnAllMonitors("obey", 2, strictMode: false, isTest: true);
+        PumpUntil(() => asked.Count >= 2);
+        ForegroundGrab.CancelPending();
+        int n = asked.Count;
+        Pump(80);
+        Assert.Equal(n, asked.Count);
+        Assert.True(LockCardWindow.IsAnyOpen());
+    });
+
     [Fact]
     public Task RetryStopsOnceTheCardHasTheKeyboardAndIsBounded() => Run((asked, grant) =>
     {

@@ -131,7 +131,7 @@ public class PostCodeDialog : Window
         Say(Loc.Get(pass.Reason switch
         {
             "unknown_code" or "bad_code" => "pass_redeem_unknown", "already_redeemed" => "pass_redeem_used",
-            "expired" => "conv_postcode_expired", _ => "conv_postcode_offline",
+            "expired" => "conv_postcode_expired", "signed_out" => "invites_err_signin", _ => "conv_postcode_offline",
         }));
     }
     private void Say(string text, bool good = false) { _status.Foreground = good ? Good : Warn; _status.Text = text; _status.IsVisible = true; }

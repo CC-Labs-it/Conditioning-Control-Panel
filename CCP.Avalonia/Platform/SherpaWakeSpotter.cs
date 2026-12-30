@@ -154,7 +154,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         }
                     }
                     catch { done.TrySetResult(false); }
-                });
+                }, () => done.TrySetResult(false));
                 lock (_gate) _listening = true;
                 try { ListeningChanged?.Invoke(this, true); } catch { }
                 return await done.Task.ConfigureAwait(false);

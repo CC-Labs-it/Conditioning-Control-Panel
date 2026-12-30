@@ -137,6 +137,16 @@ public partial class InstallerHandoffContractTests
         {
             var fragment = Read($"installer-avalonia-code-{i}.iss");
             Assert.NotEmpty(fragment);
+            if (i == 1)
+            {
+                // Row B73: the new app's libraries need Visual C++ 14.40; the old installer only looks for any runtime.
+                const string end = "end;";
+                static int EndOf(string text) => text.IndexOf("\n" + end, text.IndexOf("function VCRedistNeeded", StringComparison.Ordinal), StringComparison.Ordinal);
+                var own = fragment[..EndOf(fragment)];
+                Assert.Contains("(Major < 14) or ((Major = 14) and (Minor < 40))", own);
+                Assert.Contains("'Installed'", own);
+                fragment = fragment[EndOf(fragment)..];
+            }
             if (i is 2 or 3)
             {
                 const string safeTool = @"ExpandConstant('{sys}\taskkill.exe')";

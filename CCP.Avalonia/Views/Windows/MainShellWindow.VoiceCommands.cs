@@ -423,8 +423,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal Func<System.Collections.Generic.IEnumerable<string>, CancellationToken, Task<string?>>? WakeVoskOverride;
         internal Action<string?>? WakeHeardOverride;
 
+        /// <summary>Row B147: how long a wait that ended with no wake word and no stop rests before the microphone is
+        /// opened again (gone, refused or busy). It never gives up, since the spoken stop hangs on this loop.</summary>
+        internal static readonly int[] WakeRetryMs = { 1000, 3000, 8000, 20000 };
+        internal static TimeSpan WakeHealthyListen = TimeSpan.FromSeconds(20);
+        internal Func<int, CancellationToken, Task>? WakeRetryDelayOverride;
+
         internal async Task WakeLoopAsync(CancellationToken loopCt)
         {
+            int deaf = 0;
             try
             {
                 while (!loopCt.IsCancellationRequested)
@@ -451,7 +458,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                             if (!grammar.Contains(alias, StringComparer.OrdinalIgnoreCase)) grammar.Add(alias);
 
                     string? heard = null;
-                    bool kwsHit = false;
+                    bool kwsHit = false, stopped = false;
+                    var listened = System.Diagnostics.Stopwatch.StartNew();
                     using (var waitCts = CancellationTokenSource.CreateLinkedTokenSource(loopCt))
                     {
                         _wakeWaitCts = waitCts;
@@ -466,10 +474,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                             Log.Warning(ex, "Wake-word wait failed");
                             await Task.Delay(800, loopCt).ConfigureAwait(false);
                         }
-                        finally { _wakeWaitCts = null; }
+                        finally { stopped = waitCts.IsCancellationRequested; _wakeWaitCts = null; }
                     }
                     if (loopCt.IsCancellationRequested) break;
-                    if (!kwsHit && string.IsNullOrWhiteSpace(heard)) continue;
+                    if (!kwsHit && string.IsNullOrWhiteSpace(heard))
+                    {
+                        if (stopped) continue;   // our own pause (a prompt borrows the microphone)
+                        if (listened.Elapsed > WakeHealthyListen) deaf = 0;
+                        var rest = WakeRetryMs[Math.Min(deaf, WakeRetryMs.Length - 1)];
+                        if (deaf++ == 0) Log.Warning("Wake-word listening ended by itself (microphone gone or refused), trying again");
+                        await (WakeRetryDelayOverride?.Invoke(rest, loopCt) ?? Task.Delay(rest, loopCt)).ConfigureAwait(false);
+                        continue;
+                    }
+                    deaf = 0;
                     Log.Information("Wake word heard ({Chars} chars of transcript)", heard?.Length ?? 0);
                     PostWakeWordHeard(heard, loopCt);
                     await Task.Delay(400, loopCt).ConfigureAwait(false);   // let the prompt claim the mic

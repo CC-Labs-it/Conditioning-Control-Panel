@@ -275,6 +275,28 @@ public sealed partial class AccountSeedTests : IDisposable
         finally { s.UnifiedId = oldId; s.AuthToken = null; }
     }
 
+    /// <summary>Row B247: the paid days left stay with the account that paid; what this sign-in's own provider
+    /// confirmed is kept.</summary>
+    [Theory]
+    [InlineData("other", "discord", 0, false)]
+    [InlineData("payer", "discord", 0, true)]
+    [InlineData("other", "patreon", 2, true)]
+    [InlineData("other", "patreon", 0, false)]
+    public async Task Another_accounts_paid_days_do_not_follow_the_sign_in(string newId, string provider, int tier, bool keeps)
+    {
+        var start = ReadingClock();
+        await WithTierReadings("payer", 2, start, (s, _) =>
+        {
+            s.PatreonPremiumValidUntil = s.PatreonLabValidUntil = DateTime.UtcNow.AddDays(9);
+            CoreSecrets.StoreProvider?.Invoke("patreon_auth", JsonConvert.SerializeObject(new PatreonTokenData { AccessToken = "a", ExpiresAt = DateTime.UtcNow.AddDays(1) }));
+            typeof(ProviderSubscription).GetProperty(nameof(ProviderSubscription.CurrentTier))!.SetValue(AccountSeed.Patreon, (PatreonTier)tier);
+            ConditioningControlPanel.Avalonia.Views.Dialogs.LoginDialog.ClearIfOtherAccount(newId, provider);
+            Assert.Equal(keeps, s.PatreonPremiumValidUntil > DateTime.UtcNow);
+            Assert.Equal(keeps, s.PatreonLabValidUntil > DateTime.UtcNow);
+            return Task.CompletedTask;
+        });
+    }
+
     /// <summary>Row B240: the launch check met a wifi login page (or no network). The whole step runs again until our
     /// server answers, else nothing synced for the rest of the session; a real "not found" ends it.</summary>
     [Fact]

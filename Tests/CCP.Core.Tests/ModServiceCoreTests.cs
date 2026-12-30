@@ -39,6 +39,25 @@ public sealed class ModServiceCoreTests
         "hypnotube_links_bambi_sleep", "hypnotube_links_sissy_hypno",
     };
 
+    /// <summary>Row U5: a saved pool with the old long dash keeps the player's choice under the new spelling.</summary>
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(null, true, null)]
+    public void ARenamedPhraseKeepsThePlayersChoice(bool? saved, bool wasRemoved, bool? expected)
+    {
+        const string old = "SYSTEM OVERLOAD \u2014 SHUTDOWN", renamed = "SYSTEM OVERLOAD - SHUTDOWN";
+        var pool = new System.Collections.Generic.Dictionary<string, bool> { ["MINE"] = true };
+        if (saved is { } on) pool[old] = on;
+        var removed = new System.Collections.Generic.HashSet<string>();
+        if (wasRemoved) removed.Add(old);
+        for (var pass = 0; pass < 2; pass++) ModService.CarryRenamedDefaults(pool, removed);
+        Assert.False(pool.ContainsKey(old));
+        Assert.Equal(expected, pool.TryGetValue(renamed, out var now) ? now : (bool?)null);
+        Assert.Equal(wasRemoved, removed.Contains(renamed));
+        Assert.True(pool["MINE"]);
+    }
+
     private static string Fixture(string name, [CallerFilePath] string here = "") =>
         Path.Combine(Path.GetDirectoryName(here)!, "Fixtures", name);
 

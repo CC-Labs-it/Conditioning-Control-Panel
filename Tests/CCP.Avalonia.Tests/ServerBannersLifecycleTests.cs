@@ -28,7 +28,7 @@ public sealed class ServerBannersLifecycleTests
         public TaskCompletionSource<bool>? MarqueeRelease;
         public TaskCompletionSource<bool>? UpdateBannerRelease;
         public string MarqueeBody = "{\"message\":\"After close line\"}";
-        public string UpdateBannerBody = "{\"enabled\":true,\"version\":\"99.0.0\",\"url\":\"http://127.0.0.1/dl\"}";
+        public string UpdateBannerBody = "{\"enabled\":true,\"version\":\"99.0.0\",\"url\":\"https://cclabs.app/dl\"}";
 
         public int CountFor(string path)
         {
@@ -172,7 +172,7 @@ public sealed class ServerBannersLifecycleTests
 
         await shell.RefreshMarqueeFromServerAsync();
         await shell.CheckServerUpdateBannerAsync();
-        shell.ApplyServerUpdateBanner("99.0.0", "http://127.0.0.1/dl");
+        shell.ApplyServerUpdateBanner("99.0.0", "https://cclabs.app/dl");
         Dispatcher.UIThread.RunJobs();
 
         Assert.Equal(0, fake.CountFor("/config/marquee"));
@@ -199,7 +199,7 @@ public sealed class ServerBannersLifecycleTests
         await Until(() => CoreSettings.Current.MarqueeMessage == "After close line" && shell.ServerUpdateUrl != null);
 
         Assert.Equal("After close line", CoreSettings.Current.MarqueeMessage);
-        Assert.Equal("http://127.0.0.1/dl", shell.ServerUpdateUrl);
+        Assert.Equal("https://cclabs.app/dl", shell.ServerUpdateUrl);
         Assert.Equal("UrgentUpdate", pill.Tag);
     });
 }

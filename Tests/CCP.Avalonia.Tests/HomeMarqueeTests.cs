@@ -91,8 +91,8 @@ public sealed class HomeMarqueeTests
         Assert.Equal("UrgentUpdate", pill.Tag);
         Assert.Equal(string.Format(Loc.Get("btn_update_to_version"), "99.0.0"), pill.Content);
         Assert.Equal(string.Format(Loc.Get("tooltip_update_to_version_download"), "99.0.0"), ToolTip.GetTip(pill));
-        Assert.Equal("http://127.0.0.1/dl", w.ServerUpdateUrl);
-    }, banner: "{\"enabled\":true,\"version\":\"99.0.0\",\"url\":\"http://127.0.0.1/dl\"}");
+        Assert.Equal("https://cclabs.app/dl", w.ServerUpdateUrl);
+    }, banner: "{\"enabled\":true,\"version\":\"99.0.0\",\"url\":\"https://cclabs.app/dl\"}");
 
     [Fact]
     public Task UpdateBannerStaysHiddenForAnOlderBuild() => WithShell(async (w, _) =>
@@ -111,10 +111,35 @@ public sealed class HomeMarqueeTests
     {
         var opened = new List<string>();
         ExternalOpener.Shell = t => { opened.Add(t); return true; };
-        w.ApplyServerUpdateBanner("99.0.0", "http://127.0.0.1/dl");
+        w.ApplyServerUpdateBanner("99.0.0", "https://cclabs.app/dl");
+        Assert.Equal("https://cclabs.app/dl", w.ServerUpdateUrl);
+        w.ServerUpdateUrl = "http://127.0.0.1/dl";   // the test sandbox opens local addresses only
         Click(w.Named<Button>("BtnUpdateAvailable")!);
         for (var i = 0; i < 50 && opened.Count == 0; i++) { Dispatcher.UIThread.RunJobs(); await Task.Yield(); }
         Assert.Equal(new[] { "http://127.0.0.1/dl" }, opened);
+    });
+
+    /// <summary>Row B128: the pill hands the server's address to the system, so anything but a page of ours is dropped
+    /// and the built-in updater runs.</summary>
+    [Theory]
+    [InlineData("C:\\Windows\\System32\\calc.exe", false)]
+    [InlineData("\\\\host\\share\\setup.exe", false)]
+    [InlineData("file:///C:/x.exe", false)]
+    [InlineData("http://cclabs.app/dl", false)]
+    [InlineData("https://cclabs.app.example/dl", false)]
+    [InlineData("https://notcclabs.app/dl", false)]
+    [InlineData("https://cclabs.app@evil.example/", false)]
+    [InlineData("https://github.com/someone/else/releases", false)]
+    [InlineData("https://cclabs.app:8443/", false)]
+    [InlineData("https://cclabs.app/dl", true)]
+    [InlineData("https://www.cclabs.app/dl", true)]
+    [InlineData("https://github.com/CC-Labs-it/Conditioning-Control-Panel/releases/latest", true)]
+    public Task OnlyAPageOfOursIsOpenedByTheUpdatePill(string url, bool kept) => WithShell((w, _) =>
+    {
+        w.ApplyServerUpdateBanner("99.0.0", url);
+        Assert.Equal(kept ? url : null, w.ServerUpdateUrl);
+        Assert.Equal("UrgentUpdate", w.Named<Button>("BtnUpdateAvailable")!.Tag);
+        return Task.CompletedTask;
     });
 
     /// <summary>WPF RefreshMarqueeFromSettings (:740): a new server line is saved and the Home strip rebuilds on it.</summary>
@@ -664,7 +689,7 @@ public sealed class HomeMarqueeTests
     public Task UrgentUpdatePillIsRed() => WithShell((w, _) =>
     {
         var pill = w.Named<Button>("BtnUpdateAvailable")!;
-        w.ApplyServerUpdateBanner("99.0.0", "http://127.0.0.1/dl");
+        w.ApplyServerUpdateBanner("99.0.0", "https://cclabs.app/dl");
         Dispatcher.UIThread.RunJobs();
         var border = pill.GetVisualDescendants().OfType<Border>().First(b => b.Name == "border");
         Assert.Equal(Color.Parse("#DC143C"), ((ISolidColorBrush)border.Background!).Color);

@@ -81,6 +81,10 @@ namespace ConditioningControlPanel.Services.Speech
         /// <summary>Open the saved/selected mic and push PCM chunks to <paramref name="onPcm"/>
         /// (buffer, byte count) from any thread. Dispose the handle to stop.</summary>
         IDisposable Start(Action<byte[], int> onPcm);
+        /// <summary>The same, and <paramref name="onEnded"/> is called once when the capture ends by itself (the
+        /// microphone was unplugged, its driver stalled), never after a Dispose. Row B147: a wake word wait has no
+        /// timeout, so without this it waited for ever on a microphone that was gone.</summary>
+        IDisposable Start(Action<byte[], int> onPcm, Action onEnded) => Start(onPcm);
     }
 
     /// <summary>
@@ -582,7 +586,8 @@ namespace ConditioningControlPanel.Services.Speech
                     if (_activeCts.IsCancellationRequested) return await tcs.Task.ConfigureAwait(false);
 
                     IsListening = true;
-                    mic = _mic.Start(OnPcm);
+                    // A phrase has its own timeouts; only the endless wake wait needs to hear that the mic is gone.
+                    mic = isWakeWord ? _mic.Start(OnPcm, () => Finish(PhraseResult.NotAvailable)) : _mic.Start(OnPcm);
 
                     return await tcs.Task.ConfigureAwait(false);
                 }

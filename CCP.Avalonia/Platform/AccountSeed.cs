@@ -716,7 +716,7 @@ internal static class AccountSeed
         var relay = Views.Tabs.RemoteControlTabView.Relay;
         if (relay.IsValueCreated) await relay.Value.StopAsync();
         if (!StillSigningOut()) return;
-        if (!accountDeleted && Sync is { Loaded: true } sync) await sync.PushAsync("pre-logout", waitForGate: true);
+        if (!accountDeleted && Sync is { Loaded: true } sync) await sync.PushBeforeLogoutAsync();
         if (!StillSigningOut()) return;
         Sync?.StopHeartbeat();
         SecretStore.ClearFailed = false;

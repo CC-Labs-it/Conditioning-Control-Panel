@@ -131,6 +131,9 @@ namespace ConditioningControlPanel.Services
         public bool HasRelay => _baseUrl != null;
         public double PollInterval { get; private set; } = PollIntervalSeconds;
 
+        /// <summary>Row B142: another controller took over while one stayed connected. Only the notice and the HUD
+        /// follow it; <see cref="ControllerConnectedChanged"/> would restart overlays.</summary>
+        public event EventHandler? ControllerSwapped;
         public event EventHandler? ControllerConnectedChanged, ControllerIdleChanged, SessionStarted, SessionEnded;
         /// <summary>Raised for every command that ran (WPF CommandReceived); refused ones are not.</summary>
         public event EventHandler<string>? CommandReceived;
@@ -506,8 +509,16 @@ namespace ConditioningControlPanel.Services
             }
             if (!serverConnected) _autoDisconnected = false;
 
+            var swapped = connected && ControllerConnected && !string.IsNullOrWhiteSpace(name)
+                && !string.IsNullOrWhiteSpace(ControllerName) && !string.Equals(name, ControllerName, StringComparison.Ordinal);
             ControllerName = connected ? name : null;   // WPF RemoteControlService.cs:565
             var changed = connected != ControllerConnected;
+            if (swapped)
+            {
+                Log.Information("[RemoteControl] Another controller took over");
+                ControllerConnectedSinceUtc = Now();
+                ControllerSwapped?.Invoke(this, EventArgs.Empty);
+            }
             if (changed)
             {
                 _missingToyReported = false;

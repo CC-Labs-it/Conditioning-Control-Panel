@@ -57,6 +57,29 @@ public sealed class RemoteRelayTests
         finally { CoreEngine.StartBrainDrain = saved; }
     }
 
+    /// <summary>Row B142: another controller takes over between two polls. The wearer hears about it and the clock
+    /// starts again, without the connect event that restarts overlays.</summary>
+    [Fact]
+    public async Task AnotherControllerTakingOverIsAnnouncedWithoutAConnect()
+    {
+        var f = new FakeRelay();
+        using var r = Relay(f);
+        await r.StartAsync("full");
+        int swaps = 0, connects = 0;
+        r.ControllerSwapped += (_, _) => { Assert.Equal("Second", r.ControllerName); swaps++; };
+        r.ControllerConnectedChanged += (_, _) => connects++;
+        async Task Say(string name) { Poll(f, "{\"controller_connected\":true,\"controller_name\":\"" + name + "\"}"); await r.PollOnceAsync(); }
+        await Say("First");
+        await Say("First");
+        Assert.Equal((0, 1), (swaps, connects));
+        await Say("Second");
+        Assert.Equal((1, 1), (swaps, connects));
+        await Say("");
+        await Say("Second");
+        Assert.Equal(1, connects);
+        Assert.Equal(1, swaps);
+    }
+
     // WPF RemoteControlService.cs:1476/:1488 dispatch; :980 panic/session end stop and re-arm on the saved
     // switch; :1159 a leave only cancels pulses; :1020/:1179 every card closes; :964/:1154 over the wearer's own
     // run neither touches autonomy nor the cards; :921 the status lists a running autonomy.

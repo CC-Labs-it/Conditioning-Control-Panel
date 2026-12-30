@@ -32,6 +32,7 @@ internal static class RoadmapTestProfile
     {
         Environment.SetEnvironmentVariable("CCP_USERDATA_DIR", DirectoryPath);
         _ = ConditioningControlPanel.CorePaths.UserData;   // installs the SandboxNet guard before any test runs
+        SyncPush.Spread = static () => 0;   // the random spread of retries and first heartbeats, pinned
     }
 }
 

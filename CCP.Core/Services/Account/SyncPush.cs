@@ -157,13 +157,18 @@ namespace ConditioningControlPanel.Services
             catch (Newtonsoft.Json.JsonException) { return false; }
         }
 
+        /// <summary>0 to 1, drawn anew each time; tests pin it.</summary>
+        internal static Func<double> Spread = Random.Shared.NextDouble;
+        internal static TimeSpan FirstHeartbeatSpread = TimeSpan.FromSeconds(20);
+
         private void NoteFailureForBackoff(int? status, string? tokenUsed)
         {
             _hasSyncError = true;
             ConsecutiveSyncFailures++;
             SyncHealthChanged?.Invoke(this, ConsecutiveSyncFailures);
             _backoffFailures++;
-            var wait = SyncFailureBackoff.Delay(_backoffFailures);
+            // Row B243: a server outage put every app on the same clock, and they all came back in the same second.
+            var wait = SyncFailureBackoff.Delay(_backoffFailures) * (1 - 0.2 * Math.Clamp(Spread(), 0, 1));
             _blockedUntilUtc = UtcNow() + wait;
             (_backoffToken, _backoffOffset) = (tokenUsed, ServerClock.Offset);
             Log.Warning("Profile sync backing off {Seconds:F0}s after failure #{Count} (status {Status})",
@@ -479,6 +484,10 @@ namespace ConditioningControlPanel.Services
         /// <param name="waitForGate">Logout: wait (bounded) for an in-flight push instead of skipping.</param>
         public Task<bool> PushAsync(string reason, bool waitForGate = false) => PushCoreAsync(reason, waitForGate, false);
 
+        /// <summary>The last upload before a sign-out clears the local progress (row B243): the cooldown and the backoff
+        /// protect the server from repeats, and skipping here would drop what was earned since the last one.</summary>
+        public Task<bool> PushBeforeLogoutAsync() => PushCoreAsync("pre-logout", true, false, final: true);
+
         // WPF Login.cs:175-181: only the post-login fallback can try without a profile read.
         internal Task<bool> PushAfterFailedReadAsync() => PushCoreAsync("after login", false, true);
 
@@ -486,7 +495,7 @@ namespace ConditioningControlPanel.Services
         internal int? LastConfirmedPoints { get; private set; }
         internal Task<bool> PushOnExitAsync() => PushCoreAsync("shutdown", false, false, shutdown: true);
 
-        private async Task<bool> PushCoreAsync(string reason, bool waitForGate, bool allowUnread, bool shutdown = false)
+        private async Task<bool> PushCoreAsync(string reason, bool waitForGate, bool allowUnread, bool shutdown = false, bool final = false)
         {
             var s = CoreSettings.Current;
             var session = Volatile.Read(ref _sessionVersion);
@@ -504,8 +513,8 @@ namespace ConditioningControlPanel.Services
             {
                 if (session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
                     || !SignedIn(s) || (!Loaded && !allowUnread)) return false;
-                if (LastSyncTime is { } last && UtcNow() - last < Cooldown) { Log.Debug("Profile sync skipped - cooldown active"); return false; }
-                if (SyncFailureBackoff.ShouldSkip(UtcNow(), _blockedUntilUtc, _backoffToken, s.AuthToken, _backoffOffset, ServerClock.Offset))
+                if (!final && LastSyncTime is { } last && UtcNow() - last < Cooldown) { Log.Debug("Profile sync skipped - cooldown active"); return false; }
+                if (!final && SyncFailureBackoff.ShouldSkip(UtcNow(), _blockedUntilUtc, _backoffToken, s.AuthToken, _backoffOffset, ServerClock.Offset))
                 {
                     Log.Debug("Profile sync skipped - backing off after {Failures} failure(s)", _backoffFailures);
                     return false;
@@ -1131,12 +1140,12 @@ namespace ConditioningControlPanel.Services
         /// <summary>The response with the identity used for the request. Never log the token.</summary>
         public Action<string, string?, string>? HeartbeatIdentityBody;
 
-        /// <summary>WPF StartHeartbeat: one now, then every 120 s.</summary>
+        /// <summary>WPF StartHeartbeat: one within the first seconds (spread, row B243), then every 120 s.</summary>
         public void StartHeartbeat()
         {
             DescentReader?.OnSignedIn();
             if (_heartbeat != null) return;
-            _heartbeat = new Timer(_ => _ = HeartbeatAsync(), null, TimeSpan.Zero, HeartbeatInterval);
+            _heartbeat = new Timer(_ => _ = HeartbeatAsync(), null, FirstHeartbeatSpread * Math.Clamp(Spread(), 0, 1), HeartbeatInterval);
             Log.Information("Heartbeat started (every {Seconds}s)", HeartbeatInterval.TotalSeconds);
         }
 

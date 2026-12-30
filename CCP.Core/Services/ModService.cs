@@ -1208,6 +1208,20 @@ namespace ConditioningControlPanel.Services
             string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
         // Pool defaults
+        /// <summary>Built-in phrases whose spelling changed. A saved pool holds the old one, so the top-up added the new
+        /// one beside it, switched on even where the player had it off or removed (row U5).</summary>
+        private static readonly (string Old, string New)[] RenamedDefaults =
+            { ("SYSTEM OVERLOAD \u2014 SHUTDOWN", "SYSTEM OVERLOAD - SHUTDOWN") };
+
+        internal static void CarryRenamedDefaults(Dictionary<string, bool> pool, HashSet<string>? removed)
+        {
+            foreach (var (old, renamed) in RenamedDefaults)
+            {
+                if (pool.Remove(old, out var on)) pool[renamed] = pool.TryGetValue(renamed, out var now) ? on && now : on;
+                if (removed?.Remove(old) == true && !pool.ContainsKey(renamed)) removed.Add(renamed);
+            }
+        }
+
         public Dictionary<string, bool> GetDefaultSubliminalPool() =>
             GetValue(m => m.SubliminalPool, m => m.SubliminalPool!) ?? new Dictionary<string, bool>();
 
@@ -2839,6 +2853,7 @@ namespace ConditioningControlPanel.Services
             if (settings.SubliminalPoolByMod?.TryGetValue(modId, out var savedPool) == true)
             {
                 settings.SubliminalPool = new Dictionary<string, bool>(savedPool);
+                CarryRenamedDefaults(settings.SubliminalPool, settings.RemovedDefaultSubliminals);
 
                 // Top up with any NEW defaults the active mod has shipped since this pool was
                 // saved (e.g. an app update added default subliminals to the mod), enabled by

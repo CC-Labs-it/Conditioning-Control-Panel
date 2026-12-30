@@ -814,7 +814,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         {
             if (_closed) { Log.Warning("Sign-in finished after the login dialog closed; ignored"); return; }
             // WPF MainWindow.Login.cs:110-141: a PROVEN different account never inherits the last one's progression.
-            ClearIfOtherAccount(user.UnifiedId);
+            ClearIfOtherAccount(user.UnifiedId, provider);
             AccountSeed.ApplyLoginUserData(CoreSettings.Current, user, authToken, DateTime.UtcNow);
             // WPF V2AuthServiceHead: an invite week rides its own exact end date (main 6f5e76610).
             ConditioningControlPanel.Services.Invites.InviteRules.ApplyGrant(CoreSettings.Current, ConditioningControlPanel.Services.Invites.InviteRules.ParseUtc(user.InviteGrantUntilRaw), DateTime.UtcNow);
@@ -842,7 +842,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             Close(true);
         }
 
-        internal static void ClearIfOtherAccount(string? newId)
+        internal static void ClearIfOtherAccount(string? newId, string? provider = null)
         {
             // WPF MainWindow.Login.cs:91: an expired session nulls the stored id; the launch snapshot still names the old account.
             var previousId = CoreSettings.Current.UnifiedId ?? CoreAccount.UnifiedUserId ?? AccountSeed.LastKnownUnifiedId;
@@ -855,6 +855,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 ProfileEquipSync.LeaveAccount(previousId);
                 ProfileAdopt.RecordProgress(CoreSettings.Current, previousId, "another account");
                 ProgressionClear.Apply(CoreSettings.Current, clearMigration: true);
+                // Row B247: the paid days left belong to the account that paid. What this sign-in's own provider just
+                // confirmed was stamped before we knew the account, so it is given back.
+                CoreSettings.Current.PatreonPremiumValidUntil = CoreSettings.Current.PatreonLabValidUntil = null;
+                if ((provider == "patreon" ? AccountSeed.Patreon : provider == "substar" ? AccountSeed.SubscribeStar : null) is { IsAuthenticated: true } own)
+                    EntitlementTierRule.ExtendGrace(CoreSettings.Current,
+                        Math.Max((int)own.CurrentTier, own.IsWhitelisted ? provider == "substar" ? 2 : 1 : 0), DateTime.UtcNow);
                 App.Achievements?.Reset();
                 AccountSeed.Sync?.Reset();
                 LoginStreakHead.ClearProfile(); // the old account's cached cloud streak never reaches the new one

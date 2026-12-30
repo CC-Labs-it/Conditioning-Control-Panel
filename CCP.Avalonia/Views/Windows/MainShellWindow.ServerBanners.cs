@@ -17,7 +17,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     public partial class MainShellWindow
     {
         /// <summary>The server banner's download page, when it sent one (WPF _serverUpdateUrl).</summary>
-        internal string? ServerUpdateUrl { get; private set; }
+        internal string? ServerUpdateUrl { get; set; }
 
         private bool _serverBannersArmed;
         private IDisposable? _marqueeStartupTimer;
@@ -109,11 +109,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             });
         }
 
+        /// <summary>https, on cclabs.app (or below it) or on our own GitHub repository. A file, a share, a program or a
+        /// look-alike host is refused.</summary>
+        internal static bool IsOurUpdatePage(string? url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps
+                || u.UserInfo.Length != 0 || !u.IsDefaultPort) return false;
+            var host = u.IdnHost.ToLowerInvariant();
+            return host == "cclabs.app" || host.EndsWith(".cclabs.app", StringComparison.Ordinal)
+                || (host == "github.com" && u.AbsolutePath.StartsWith("/CC-Labs-it/Conditioning-Control-Panel/", StringComparison.OrdinalIgnoreCase));
+        }
+
         /// <summary>WPF Marquee.cs:816-826: Tag "UrgentUpdate", "Update to v{0}", and the download tooltip when the
         /// banner carries a URL (the pill then opens it), else the install one.</summary>
         internal void ApplyServerUpdateBanner(string version, string? url)
         {
             if (_windowClosed) return;
+            // Row B128: the pill hands this address to the system, so only a page of ours counts; any other runs the updater.
+            if (!string.IsNullOrEmpty(url) && !IsOurUpdatePage(url))
+            {
+                Log.Warning("Server update banner: the address is not one of ours, the updater runs instead");
+                url = null;
+            }
             ServerUpdateUrl = url;
             if (Named<Button>("BtnUpdateAvailable") is not { } b) return;
             b.Tag = "UrgentUpdate";
