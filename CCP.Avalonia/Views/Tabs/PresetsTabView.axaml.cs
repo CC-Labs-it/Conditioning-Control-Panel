@@ -119,7 +119,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Math.Max(ChipLine, column - presetChrome - sessionChrome - takeaway - floor);
 
         /// <summary>Whole lines of chips only, so the rail never ends in a slice of the next line.</summary>
-        internal static double WholeLines(double max) => Math.Max(1, Math.Floor(max / ChipLine)) * ChipLine;
+        internal static double WholeLines(double max, double line = ChipLine) => Math.Max(1, Math.Floor(max / line)) * line;
 
         /// <summary>
         /// 7.4.2 (ccp-bugs #1466, WPF d0cb3d2029): the chips wrapped onto every line they needed and
@@ -135,7 +135,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 PresetsZone.DesiredSize.Height - PresetChipsScroller.DesiredSize.Height,
                 SessionsZone.DesiredSize.Height - SessionRackScroller.DesiredSize.Height,
                 TakeawayZone.DesiredSize.Height, SessionRackScroller.IsVisible ? SessionListFloor : 0);
-            max = WholeLines(max);
+            // The real line: display scaling rounds it, 45.6 at 125 %.
+            max = WholeLines(max, BtnNewPreset.DesiredSize.Height > 1 ? BtnNewPreset.DesiredSize.Height : ChipLine);
             if (Math.Abs(PresetChipsScroller.MaxHeight - max) > 0.5) PresetChipsScroller.MaxHeight = max;
         }
 
