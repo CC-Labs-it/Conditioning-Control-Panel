@@ -169,7 +169,10 @@ public sealed class SandboxNetTests
             // Local/LAN haptics transports bypass system proxy env vars and refuse in the sandbox before DNS (tested below).
             .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}ButtplugTransport.cs:"))
             .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LovenseProviderV2.cs:"))
-            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LovenseToyEventsClient.cs:"));
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LovenseToyEventsClient.cs:"))
+            // CCP's own engine only ever connects to a loopback address (LocalEngineTransportTests, EngineSupervisor.Check).
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LocalEndpointSource.cs:"))
+            .Where(h => !h.Contains($"{Path.DirectorySeparatorChar}LocalAiHead.cs:"));
         Assert.Empty(hits);
     }
 

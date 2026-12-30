@@ -3,6 +3,7 @@ using Serilog;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Companion.Brain;
+using ConditioningControlPanel.Services.LocalLlm;
 using ConditioningControlPanel.Services.Moderation;
 
 namespace ConditioningControlPanel.Services.AIService
@@ -28,6 +29,7 @@ namespace ConditioningControlPanel.Services.AIService
         private AiService? _cloud;
         private LocalAiService? _local;
         private OpenAiCompatibleService? _openAi;
+        private OpenAiCompatibleService? _engine;
 
         private static AiProviderType Provider =>
             CoreSettings.Service?.Current?.CompanionPrompt?.AiProvider ?? AiProviderType.Cloud;
@@ -39,6 +41,10 @@ namespace ConditioningControlPanel.Services.AIService
                 switch (Provider)
                 {
                     case AiProviderType.Local:
+                        if (LocalEndpointSource.Shared is { } source)
+                        {
+                            lock (_lock) return _engine ??= new OpenAiCompatibleService(source);
+                        }
                         return _local ?? TryBuildLocal() ?? (IAiService)UnavailableAiService.Instance;
 
                     case AiProviderType.OpenAiCompatible:
@@ -260,6 +266,7 @@ namespace ConditioningControlPanel.Services.AIService
             _cloud?.Dispose();
             _local?.Dispose();
             _openAi?.Dispose();
+            _engine?.Dispose();
         }
 
         /// <summary>
@@ -270,6 +277,13 @@ namespace ConditioningControlPanel.Services.AIService
         /// </summary>
         public void ClearLocalHistory()
         {
+            if (LocalEndpointSource.Shared != null)
+            {
+                // CCP's engine keeps no history, but an older Ollama setup may have left its file.
+                LocalAiService.DeleteHistoryFile();
+                return;
+            }
+
             // Construct the local instance if needed only to reach the clear method —
             // alternative is to duplicate the file path here. Cheaper to instantiate.
             TryBuildLocal()?.ClearHistory();
@@ -282,7 +296,7 @@ namespace ConditioningControlPanel.Services.AIService
         /// </summary>
         public Task WarmUpLocalAsync()
         {
-            if (Provider != Models.AiProviderType.Local) return Task.CompletedTask;
+            if (Provider != Models.AiProviderType.Local || LocalEndpointSource.Shared != null) return Task.CompletedTask;
 
             return TryBuildLocal()?.WarmUpAsync() ?? Task.CompletedTask;
         }

@@ -14,6 +14,16 @@ if (args[0] is "marker" or "unknown")
     Console.ReadLine();
     return;
 }
+// An app that owns an engine server; the test kills this process and looks whether the server went with it.
+if (args[0] == "engine")
+{
+    var server = new LocalEngineProcessHost(args[1]).Start(new(args[2], args[3..], new System.Collections.Generic.Dictionary<string, string>(),
+        Path.GetTempPath(), new Uri("http://127.0.0.1/")));
+    while (server.OutputTail.Count == 0) await Task.Delay(20);
+    Console.WriteLine(server.OutputTail[0]);
+    Console.ReadLine();
+    return;
+}
 SingleInstance.ShowAckTimeoutMs = 500;
 SingleInstance.OlderExitWait = TimeSpan.FromSeconds(1);
 // Every copy of the probe is the same file, so a test writes the build number beside it.

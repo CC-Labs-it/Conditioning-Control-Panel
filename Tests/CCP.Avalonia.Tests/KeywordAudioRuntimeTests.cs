@@ -15,6 +15,7 @@ using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.LocalLlm;
 using DndGuard = ConditioningControlPanel.Services.UI.DndGuard;
 using Xunit;
 using IconKind = FluentIcons.Common.Symbol;
@@ -393,6 +394,42 @@ public sealed class KeywordAudioRuntimeTests
         }
     });
 
+
+    [Fact] // a local reply and a panic hold the screen read independently: neither end lifts the other
+    public Task LocalModelPauseAndPanicSuspensionDoNotLiftEachOther() => RunAsync(async (_, s, _) =>
+    {
+        var saved = (s.ScreenOcrEnabled, s.ScreenOcrIntervalMs);
+        var scans = 0;
+        IDisposable? reply = null;
+        KeywordTriggerHead.OcrSource = _ => { scans++; return Task.FromResult<IReadOnlyList<ScreenOcrService.Word>>([]); };
+        try
+        {
+            s.KeywordTriggersEnabled = true; s.ScreenOcrEnabled = true; s.ScreenOcrIntervalMs = 60000;
+            KeywordTriggerHead.Sync();
+            reply = LocalModelActivity.Shared.Begin();
+            await KeywordTriggerHead.TickOcrForTest(); Assert.Equal(0, scans);
+            var panic = KeywordTriggerHead.SuspendOcrForPanic();
+            reply.Dispose();   // the reply ends first: the panic still holds
+            KeywordTriggerHead.SyncOcr();
+            await KeywordTriggerHead.TickOcrForTest(); Assert.Equal(0, scans);
+            KeywordTriggerHead.RecoverOcrAfterPanic(panic);
+            await KeywordTriggerHead.TickOcrForTest(); Assert.Equal(1, scans);
+
+            panic = KeywordTriggerHead.SuspendOcrForPanic();
+            reply = LocalModelActivity.Shared.Begin();
+            KeywordTriggerHead.RecoverOcrAfterPanic(panic);   // the panic ends first: the reply still holds
+            await KeywordTriggerHead.TickOcrForTest(); Assert.Equal(1, scans);
+            reply.Dispose();
+            await KeywordTriggerHead.TickOcrForTest(); Assert.Equal(2, scans);
+        }
+        finally
+        {
+            reply?.Dispose();
+            KeywordTriggerHead.RecoverOcrAfterPanic(KeywordTriggerHead.SuspendOcrForPanic());
+            KeywordTriggerHead.OcrSource = null;
+            (s.ScreenOcrEnabled, s.ScreenOcrIntervalMs) = saved;
+        }
+    });
 
     [Fact] // owner call 2026-10-10 (handoff-1010/PARITY-CHECKPOINT-1010.md): panic switches keyword triggers off
     public Task PanicPassSwitchesKeywordTriggersOffUntilTheUserTurnsThemBackOn() => RunAsync(async (_, s, played) =>

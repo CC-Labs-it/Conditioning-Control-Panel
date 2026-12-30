@@ -7,6 +7,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../CCP.Avalonia/Platform/SingleInstance.cs" Link="SingleInstance.cs" />
+    <Compile Include="../../CCP.Avalonia/Platform/LocalEngineProcessHost.cs" Link="LocalEngineProcessHost.cs" />
+    <Compile Include="../../CCP.Avalonia/Platform/WindowsHelperJob.cs" Link="WindowsHelperJob.cs" />
+    <Compile Include="../../CCP.Core/Services/LocalLlm/EngineProcess.cs" Link="EngineProcess.cs" />
     <PackageReference Include="Serilog" Version="3.1.1" />
   </ItemGroup>
 </Project>

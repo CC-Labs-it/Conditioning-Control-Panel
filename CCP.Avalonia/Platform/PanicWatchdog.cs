@@ -153,6 +153,8 @@ internal static class PanicWatchdog
     private static void RunEmergencyTeardown()
     {
         Step("race engine download", RaceEngineDownload.Cancel);
+        Step("local ai", () => LocalAiHead.Manager.Panic());
+        BoundedStep("local ai stress", LocalStressLoad.StopCurrent);   // pauses the videos, a LibVLC call
         Step("Linux game shells", Views.Games.LinuxRaceHost.KillAll);
         Step("goon toys", ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close); // WPF MainWindow.xaml.cs:1170, before PanicStop
         // Row B77 (review PK1 a): the mixer's stop alone leaves a funscript (its own render timer) and the audio-sync drive

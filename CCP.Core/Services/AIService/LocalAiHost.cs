@@ -1,3 +1,4 @@
+// Ollama, only for WPF: delete with WPF, January 2027.
 using System;
 
 namespace ConditioningControlPanel.Services.AIService

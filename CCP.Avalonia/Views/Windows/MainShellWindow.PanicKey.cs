@@ -182,6 +182,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // The stop pass repeats both ("sparkle-flight", "lights-down"); each is safe to run twice.
             try { Games.SparkleFlightDirector.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: sparkle flight stop failed"); }
             try { Overlays.LightsDownOverlay.CloseAll(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: lights down close failed"); }
+            // The local AI stress test too: a lock card or the palette may have opened over it, and their rungs return early.
+            try { Platform.LocalAiHead.Manager.CancelStress(); Platform.LocalStressLoad.StopCurrent(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: local AI stress test stop failed"); }
             try { EmiDesk.EmiDeskService.Instance.PanicSilence(); } catch (Exception ex) { Serilog.Log.Warning(ex, "EMI panic silence failed"); } // WPF MainWindow.xaml.cs:1620
             // WPF MainWindow.xaml.cs:1620: Circe's Tab safety hold, armed up here because the lock-card, palette and
             // grace-pause rungs below return before the stop pass ("chaster-hold"). A game's pause above is no panic.
@@ -427,7 +429,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private static bool AnyEffectRunning =>
             PortalStartQueue.Count > 0 || CoreEngine.IsRunning || CoreFlash.IsRunning || CoreSubliminal.IsRunning || BouncingTextOverlay.IsRunning
-            || Views.Overlays.BlinkTrainerSession.IsRunning;
+            || Views.Overlays.BlinkTrainerSession.IsRunning || Platform.LocalStressLoad.IsUp;
 
         /// <summary>Every desktop-effect start goes through here. <paramref name="start"/> must re-check
         /// that the effect is still wanted: it can run up to 30 s later, after a panic or an untick.</summary>

@@ -70,6 +70,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (button.Name == "BtnIntakePassHelp") content = BuildIntakePassHelpContent();
             else if (button.Name == "BtnHelpRain") content = BuildRainHelpContent();
             else if (button.Name == "BtnHelpPrizeCounter") content = BuildPrizeCounterHelpContent();
+            else if (button.Name == "HelpBtnGetBackToMe") content = BuildGetBackToMeHelpContent();
             else if (button.Name is { } name && HelpButtonSections.TryGetValue(name, out var sectionId))
                 content = HelpContentService.GetContent(sectionId);
             else return;
@@ -81,6 +82,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 "BtnHelpPrizeCounter" => new IconEntry(IconKind.Sparkle, IconVariant.Filled),   // WPF draws a four-point star character; a Fluent glyph here
                 _ => (IconEntry?)null,
             });
+        }
+
+        /// <summary>The shared page, except the tip that names Ollama: only WPF still uses that.</summary>
+        internal static HelpContent BuildGetBackToMeHelpContent()
+        {
+            var shared = HelpContentService.GetContent("GetBackToMe");
+            return new()
+            {
+                SectionId = shared.SectionId,
+                Icon = shared.Icon,
+                Title = shared.Title,
+                WhatItDoes = shared.WhatItDoes,
+                Tips = shared.Tips.ConvertAll(tip => tip.Contains("Ollama") ? Loc.Get("help_get_back_to_me_cost") : tip),
+                HowItWorks = shared.HowItWorks,
+            };
         }
 
         // WPF MainWindow.Presets.cs:123-125 (BuildLocHelp "PrizeCounter", "help_counter"), the ten shared language files.

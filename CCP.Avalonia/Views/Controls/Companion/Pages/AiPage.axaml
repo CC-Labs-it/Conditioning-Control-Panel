@@ -36,6 +36,8 @@
             <!-- EngineRoomDrawer carries its own "Connection" header and note. -->
             <ContentControl x:Name="EngineHost" Focusable="False" Margin="0,-16,0,16"/>
 
+            <companion:LocalAiSection x:Name="LocalAi" Margin="0,0,0,16"/>
+
             <Border Theme="{StaticResource PageCard}">
                 <StackPanel>
                     <TextBlock Text="{loc:Str companion_v2_memory}" Theme="{StaticResource PageHeading}"/>

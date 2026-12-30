@@ -135,6 +135,12 @@ public sealed class TutorialTourTests : IDisposable
         var wpf = Texts(Path.Combine(RepoRoot(), "ConditioningControlPanel", "Services", "TutorialService.cs"));
         var here = Texts(Path.Combine(RepoRoot(), "CCP.Avalonia", "Tours", "TutorialService.cs"));
         Assert.True(wpf.Count > 200, $"only {wpf.Count} WPF texts found");
+        // One card differs by decision (docs/avalonia-decisions.html 2026-12-22): this head has no Ollama setup.
+        var ollama = Assert.Single(wpf, t => t.Contains("Ollama"));
+        var at = wpf.IndexOf(ollama);
+        Assert.Contains("Local AI section", here[at]);
+        Assert.DoesNotContain(here, t => t.Contains("Ollama"));
+        wpf[at] = here[at];
         Assert.Equal(wpf, here);
         // Spot checks on what the head had changed.
         var steps = TutorialHead.AllSteps().ToList();

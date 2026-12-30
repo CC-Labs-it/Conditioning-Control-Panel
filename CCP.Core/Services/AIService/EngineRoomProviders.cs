@@ -51,6 +51,7 @@ namespace ConditioningControlPanel.Views.Controls.Companion
         public static bool ClearsLiveActions(CompanionProviderMode mode) =>
             mode is CompanionProviderMode.Off or CompanionProviderMode.Cloud;
 
+        // Ollama, only for WPF: delete with WPF, January 2027: InvalidHostStatus and TestOllamaAsync.
         /// <summary>The status line for a missing or invalid Ollama host (WPF EngineRoomRuntimeVm.cs:116, MainWindow.Patreon.cs:1908).</summary>
         public static (string Text, bool Healthy) InvalidHostStatus => (Loc.Get("label_status_failed"), false);
 

@@ -571,7 +571,7 @@ Do NOT include any other text before or after the question format. Just the ques
             // "AI busy / daily limit" even though chat worked (BUG-XQRK4USW5X / #334).
             bool useLocal = CoreSettings.Service?.Current?.CompanionPrompt?.UseLocalAi == true;
             string? content = useLocal
-                ? await CallLocalAiAsync(messagesToSend)
+                ? await CallLocalAiAsync(messagesToSend, maxTokens)
                 : await CallCloudAiAsync(messagesToSend, maxTokens);
 
             if (string.IsNullOrEmpty(content))
@@ -580,6 +580,12 @@ Do NOT include any other text before or after the question format. Just the ques
                 // the specific cause themselves, so the meter can only report `error` here.
                 Meter(AIService.AiMeter.OutcomeError);
                 return null;
+            }
+
+            if (useLocal && LocalLlm.LocalEndpointSource.Shared != null && LocalAiService.IsModelRefusal(content))
+            {
+                Meter(AIService.AiMeter.OutcomeRefusedOutput, content.Length);
+                return OutputBlocked;
             }
 
             // OUTPUT MODERATION (Layer 1) — applies to BOTH providers. Discard
@@ -679,12 +685,21 @@ Do NOT include any other text before or after the question format. Just the ques
         }
 
         /// <summary>
+        /// CCP's own engine when the head has one, otherwise:
         /// Local Ollama transport — mirrors the companion's local provider so the quiz
         /// honours the same Companion → AI host/model settings. Returns raw assistant
         /// text or null on failure (LocalAiService logs the specific cause).
         /// </summary>
-        private async Task<string?> CallLocalAiAsync(List<ProxyChatMessage> messagesToSend)
+        private async Task<string?> CallLocalAiAsync(List<ProxyChatMessage> messagesToSend, int maxTokens)
         {
+            if (LocalLlm.LocalEndpointSource.Shared is { } engine)
+            {
+                using var turn = await engine.EnterAsync(wait: true, default);
+                return await engine.CompleteAsync(messagesToSend.Select(m =>
+                        new Models.AiEnrichment.MessageDto(m.Role ?? "user", m.Content ?? string.Empty)).ToList(),
+                    maxTokens, Temperature, rejectTruncated: false, default);
+            }
+
             var mapped = messagesToSend.Select(m => (role: m.Role ?? "user", content: m.Content ?? string.Empty));
             return await LocalAiService.GetRawChatCompletionAsync(mapped, Temperature);
         }

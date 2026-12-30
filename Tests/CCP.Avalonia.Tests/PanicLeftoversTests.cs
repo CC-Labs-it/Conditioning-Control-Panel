@@ -49,6 +49,7 @@ public sealed class PanicLeftoversTests
         var order = steps.ToArray();
         int sync = Array.IndexOf(order, "audio sync"), fun = Array.IndexOf(order, "funscript"), mixer = Array.IndexOf(order, "haptics");
         Assert.True(sync >= 0, "no audio-sync step");
+        Assert.Contains("local ai", order);
         Assert.True(fun >= 0, "no funscript step");
         Assert.True(sync < fun && fun < mixer, string.Join(", ", order));
     });
@@ -90,7 +91,7 @@ public sealed class PanicLeftoversTests
 
     /// <summary>Row C41: the real teardown arms the quiet-after-panic window, the engine hold and the panic count;
     /// a test that runs it puts all three back, so they never leak into the tests after it.</summary>
-    private static async Task RunRealTeardownAsync(Action? whileArmed = null, Action? before = null, Action? run = null)
+    internal static async Task RunRealTeardownAsync(Action? whileArmed = null, Action? before = null, Action? run = null)
     {
         var saved = global::ConditioningControlPanel.Services.Safety.PanicAftermath.SnapshotForTest();
         try

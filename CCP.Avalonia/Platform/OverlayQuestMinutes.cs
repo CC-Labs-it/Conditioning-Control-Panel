@@ -26,10 +26,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <param name="hidden">Runs when the overlay goes off screen (WPF :252 resets the continuous spiral).</param>
         public OverlayQuestMinutes(Action<double> track, Action? hidden = null) { _track = track; _hidden = hidden; }
 
-        /// <summary>One tracking tick.</summary>
+        /// <summary>One tracking tick. What the local AI stress test shows earns nothing.</summary>
         internal void Sample(bool showing)
         {
-            var minutes = _credit.Sample(showing, Clock?.Invoke() ?? _watch.Elapsed);
+            var minutes = _credit.Sample(showing && !LocalStressLoad.IsUp, Clock?.Invoke() ?? _watch.Elapsed);
             if (minutes > 0) _track(minutes);
         }
 

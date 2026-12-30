@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Models.AiEnrichment;
 using ConditioningControlPanel.Services.AIService.Enrichment;
+using ConditioningControlPanel.Services.LocalLlm;
 using ConditioningControlPanel.Services.Moderation;
 
 namespace ConditioningControlPanel.Services.AIService
@@ -56,6 +57,8 @@ namespace ConditioningControlPanel.Services.AIService
         private readonly KnowledgeService _knowledgeService;
         private readonly IPromptService _promptService;
 
+        private readonly LocalEndpointSource? _local;
+
         private int _dailyRequestCount;
         private DateTime _lastResetDate;
 
@@ -64,12 +67,16 @@ namespace ConditioningControlPanel.Services.AIService
         // hand-copied spine for the new path is exactly how that happens again.
         private readonly TransportModeration _moderation = CreateModeration();
 
+        // CCP's own engine runs on this PC, so offline mode does not stop it.
+        private bool BlockedOffline => _local == null && CoreSettings.Service?.Current?.OfflineMode == true;
+
         private static CompanionPromptSettings? Settings => CoreSettings.Service?.Current?.CompanionPrompt;
 
         public bool IsAvailable
         {
             get
             {
+                if (_local != null) return _local.Current != null;
                 if (CoreSettings.Service?.Current?.OfflineMode == true) return false;
 
                 var s = Settings;
@@ -91,6 +98,7 @@ namespace ConditioningControlPanel.Services.AIService
         {
             get
             {
+                if (_local != null) return -1;
                 var s = Settings;
                 if (s == null) return 0;
 
@@ -118,6 +126,13 @@ namespace ConditioningControlPanel.Services.AIService
                 // Row B68: the longest wait any endpoint gets; each request sets its own (OwnEndpointTimeout).
                 Timeout = OwnEndpointTimeout.Local
             };
+        }
+
+        /// <summary>CCP's own engine instead of the member's endpoint: no key, limit or sampler from the settings.</summary>
+        internal OpenAiCompatibleService(LocalEndpointSource local) : this()
+        {
+            _local = local;
+            _moderation = new("LocalEngine", "local", () => "local:" + (local.Current?.Model ?? "unknown"));
         }
 
         private static Uri GetConfiguredEndpointBaseUri()
@@ -430,7 +445,7 @@ namespace ConditioningControlPanel.Services.AIService
             AiCallOptions? options = null, Action<IReadOnlyList<AiCommandData>>? proposedCommands = null,
             int shedHead = -1)
         {
-            if (CoreSettings.Service?.Current?.OfflineMode == true)
+            if (BlockedOffline)
             {
                 Log.Debug("OpenAiCompatibleService: Offline mode enabled, skipping AI request");
                 return null;
@@ -442,17 +457,21 @@ namespace ConditioningControlPanel.Services.AIService
             var meterStopwatch = System.Diagnostics.Stopwatch.StartNew();
             var meterInputChars = messages.Sum(m => m.Content?.Length ?? 0);
             void Meter(string outcome, int outputChars = 0) =>
-                AiMeter.Record(AiMeter.ProviderOpenAiCompatible, purpose, meterInputChars, outputChars,
+                AiMeter.Record(_local == null ? AiMeter.ProviderOpenAiCompatible : AiMeter.ProviderLocal, purpose, meterInputChars, outputChars,
                     meterStopwatch.ElapsedMilliseconds, outcome);
 
             // INPUT MODERATION (Layer 1 — code-side, prompt cannot bypass). Runs BEFORE the
             // HTTP request so prohibited inputs never leave the client. Same semantics as the
             // cloud and local providers; shared with SendAsync through _moderation.
-            if (_moderation.CheckInput(newestUserInput, escalate: returnRefusalSentinel).HasValue)
+            if (_moderation.CheckInput(newestUserInput, escalate: options?.Interactive ?? returnRefusalSentinel).HasValue)
             {
                 Meter(AiMeter.OutcomeRefusedInput);
                 return returnRefusalSentinel ? ModerationRefusal.InputSentinel : null;
             }
+
+            if (_local != null)
+                return await SendLocalAsync(_local, messages, returnRefusalSentinel, options, proposedCommands,
+                    Meter, cancellationToken).ConfigureAwait(false);
 
             var apiKey = GetApiKey();
             if (string.IsNullOrEmpty(apiKey))
@@ -610,6 +629,53 @@ namespace ConditioningControlPanel.Services.AIService
             return null;
         }
 
+        /// <summary>One reply from CCP's own engine. Null means it failed, empty means no usable text.</summary>
+        private async Task<string?> SendLocalAsync(LocalEndpointSource local, List<MessageDto> messages,
+            bool returnRefusalSentinel, AiCallOptions? options, Action<IReadOnlyList<AiCommandData>>? proposedCommands,
+            Action<string, int> meter, CancellationToken cancellationToken)
+        {
+            using var turn = await local.EnterAsync(wait: options?.Interactive ?? returnRefusalSentinel, cancellationToken)
+                .ConfigureAwait(false);
+            if (turn == null) return null;
+
+            var preview = options?.CompanionV2 == true;
+            var localChat = preview && options!.Purpose == AiPurpose.Chat && !options.IsStructuredUtility;
+            var maxTokens = options == null ? AiCallOptions.OwnEndpointMaxTokens
+                : localChat ? Math.Max(AiCallOptions.OwnEndpointTokenLimit(options), LocalEndpointSource.LocalChatMaxTokens)
+                : preview ? AiCallOptions.OwnEndpointTokenLimit(options)
+                : Math.Clamp(options.MaxTokens, 1, AiCallOptions.OwnEndpointMaxTokens);
+            var content = await local.CompleteAsync(messages, maxTokens, options?.Temperature,
+                rejectTruncated: preview, cancellationToken, allowTrimToSentence: localChat).ConfigureAwait(false);
+            if (content == null || cancellationToken.IsCancellationRequested)
+            {
+                meter(AiMeter.OutcomeError, 0);
+                return null;
+            }
+
+            try
+            {
+                string? text;
+                bool blocked;
+                if (options?.IsStructuredUtility == true)
+                {
+                    text = CompanionProxyContract.CleanUtilityReply(content, "stop");
+                    blocked = !PassesOutputModeration(text, returnRefusalSentinel, out var refusal);
+                    if (blocked) text = refusal;
+                }
+                else
+                    text = ProcessResponse(content, returnRefusalSentinel, out blocked, preview, proposedCommands);
+                meter(blocked ? AiMeter.OutcomeRefusedOutput
+                    : string.IsNullOrWhiteSpace(text) ? AiMeter.OutcomeEmpty : AiMeter.OutcomeOk, content.Length);
+                return text ?? (options == null ? null : string.Empty);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Local engine: reply could not be handled");
+                meter(AiMeter.OutcomeError, 0);
+                return null;
+            }
+        }
+
         private List<MessageDto> BuildMessages(string systemPrompt, string userInput)
         {
             var messages = new List<MessageDto>
@@ -660,7 +726,8 @@ namespace ConditioningControlPanel.Services.AIService
             // Model OUTPUT that trips the filter is never the user's doing, so it does NOT escalate
             // the Content Policy Notice — TransportModeration.CheckOutput never touches the counter.
             // The hit is still recorded for the CCBill compliance log.
-            if (_moderation.CheckOutput(text) == null) return true;
+            // The local engine's own "I can't assist" counts as a block too, as with Ollama.
+            if (_moderation.CheckOutput(text) == null && !(_local != null && LocalAiService.IsModelRefusal(text))) return true;
 
             refusal = returnRefusalSentinel ? ModerationRefusal.OutputSentinel : null;
             return false;
@@ -739,7 +806,7 @@ namespace ConditioningControlPanel.Services.AIService
         {
             _ = isUserMessage; // queueing semantics are local-only
 
-            if (CoreSettings.Service?.Current?.OfflineMode == true)
+            if (BlockedOffline)
                 return new AiReplyResult(GetFallbackResponse(), IsAiGenerated: false, Refusal: null);
 
             var prompt = _bambiSprite.GetSystemPrompt();
@@ -783,7 +850,7 @@ namespace ConditioningControlPanel.Services.AIService
             options ??= AiCallOptions.Chat;
             var list = messages ?? (IReadOnlyList<ChatMessage>)Array.Empty<ChatMessage>();
 
-            if (CoreSettings.Service?.Current?.OfflineMode == true)
+            if (BlockedOffline)
                 return options.CompanionV2 ? AiReplyResult.Failed(cancellationToken.IsCancellationRequested
                     ? AiFailureKind.Cancelled : AiFailureKind.Unavailable, true)
                     : new AiReplyResult(GetFallbackResponse(), IsAiGenerated: false, Refusal: null);
@@ -801,7 +868,7 @@ namespace ConditioningControlPanel.Services.AIService
 
             IReadOnlyList<AiCommandData>? proposedCommands = null;
             var reply = await SendChatCoreAsync(dtos, newestUser,
-                returnRefusalSentinel: options.Interactive, purpose: options.MeterPurpose,
+                returnRefusalSentinel: options.Interactive || _local != null, purpose: options.MeterPurpose,
                 cancellationToken: cancellationToken, options: options,
                 proposedCommands: commands => proposedCommands = commands, shedHead: shedHead).ConfigureAwait(false);
 
@@ -814,7 +881,8 @@ namespace ConditioningControlPanel.Services.AIService
 
             if (string.IsNullOrWhiteSpace(reply))
                 return options.CompanionV2 ? AiReplyResult.Failed(cancellationToken.IsCancellationRequested
-                    ? AiFailureKind.Cancelled : AiFailureKind.Unavailable, true)
+                    ? AiFailureKind.Cancelled
+                    : _local != null && reply != null ? AiFailureKind.InvalidResponse : AiFailureKind.Unavailable, true)
                     : new AiReplyResult(GetFallbackResponse(), IsAiGenerated: false, Refusal: null);
 
             if (options.CompanionV2 && string.IsNullOrWhiteSpace(options.IsStructuredUtility

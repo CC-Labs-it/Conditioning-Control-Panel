@@ -23,6 +23,8 @@ internal sealed class ScreenOcrService : IDisposable
     private readonly object _gate = new();
     private Timer? _timer;
     private CancellationTokenSource? _run;
+    private CancellationTokenSource? _live; // ends with the run or at a pause; null while paused
+    private bool _paused;
     private int _scanning;
     internal int IntervalMs { get; private set; }
 
@@ -123,6 +125,7 @@ internal sealed class ScreenOcrService : IDisposable
             {
                 IntervalMs = interval;
                 _run = new CancellationTokenSource();
+                if (!_paused) _live = CancellationTokenSource.CreateLinkedTokenSource(_run.Token);
                 _timer = new Timer(_ => _ = TickAsync(), null, IntervalMs, IntervalMs);
             }
             // A running scanner is left alone (WPF Start no-ops while running); only a new interval re-times it.
@@ -130,11 +133,24 @@ internal sealed class ScreenOcrService : IDisposable
         }
     }
 
+    /// <summary>Holds scans without ending the run: the scan source drops its word cache when the run token changes,
+    /// and unchanged screens would all be read again. A scan already running finishes but is not delivered.</summary>
+    internal void SetPaused(bool paused)
+    {
+        lock (_gate)
+        {
+            if (_paused == paused) return;
+            _paused = paused;
+            if (paused) { _live?.Cancel(); _live?.Dispose(); _live = null; }
+            else if (_run != null) _live = CancellationTokenSource.CreateLinkedTokenSource(_run.Token);
+        }
+    }
+
     internal void Stop() { lock (_gate) StopLocked(); }
     private void StopLocked()
     {
         _timer?.Dispose(); _timer = null;
-        _run?.Cancel(); _run?.Dispose(); _run = null;
+        _run?.Cancel(); _live?.Dispose(); _live = null; _run?.Dispose(); _run = null;
     }
 
     // One discovery and at most three quick confirmations (WPF ScreenOcrService.cs:85-115).
@@ -146,19 +162,19 @@ internal sealed class ScreenOcrService : IDisposable
         if (Interlocked.Exchange(ref _scanning, 1) != 0) return;
         try
         {
-            CancellationToken token;
+            CancellationToken run, token;
             lock (_gate)
             {
-                if (_run == null || !_hasAccess()) return;
-                token = _run.Token;
+                if (_run == null || _live == null || !_hasAccess()) return;
+                run = _run.Token; token = _live.Token;
             }
             for (var quick = 0; quick <= 3; quick++)
             {
                 if (quick > 0) await _delay(200, token).ConfigureAwait(false);
                 if (token.IsCancellationRequested || !_hasAccess()) return;
-                var words = await _scan(token).ConfigureAwait(false);
+                var words = await _scan(run).ConfigureAwait(false);
                 _consecutiveFailures = 0;
-                // In-flight results never outlive a stop or an access lapse (WPF KeywordTriggerService.cs:719).
+                // In-flight results never outlive a stop, a pause or an access lapse (WPF KeywordTriggerService.cs:719).
                 if (token.IsCancellationRequested || !_hasAccess()) return;
                 if (!await _deliver(words, token).ConfigureAwait(false)) return;
             }

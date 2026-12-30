@@ -221,9 +221,9 @@ public sealed class CompanionRoomPreviewTests
             personality.ViewModel.ResetPersonalityCommand.Execute(null);
             var eng = (EngineRoomVm)engineView.DataContext!;
             eng.Provider = CompanionProviderMode.Off;
-            eng.OllamaModel = "changed";
+            eng.CustomModel = "changed";
             Assert.Equal(before, (s.AvatarMuted, s.AvatarEnabled, s.AiChatEnabled, s.AwarenessRetentionDays, s.SlutModeEnabled));
-            Assert.NotEqual("changed", s.CompanionPrompt?.AiModel);
+            Assert.NotEqual("changed", s.CompanionPrompt?.OpenAiCompatibleModel);
 
             // Navigator fan-out: the hero's AI pill opens the Engine Room on the page.
             heroVm.OpenEngineRoomCommand.Execute(null);

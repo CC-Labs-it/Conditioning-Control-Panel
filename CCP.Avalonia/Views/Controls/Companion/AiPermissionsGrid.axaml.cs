@@ -261,18 +261,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             catch (Exception ex) { Log.Warning(ex, "BtnClearChatMemory_Click failed"); }
         }
 
-        /// <summary>WPF BtnLabEffectsSetupLocal_Click (MainWindow.Patreon.cs:1628): Companion > AI (the
-        /// Engine Room's page under v2), reveal the drawer, then the same local-AI wizard its own
-        /// "set up local" button runs.</summary>
         private void BtnLabEffectsSetupLocal_Click(object? sender, RoutedEventArgs e)
         {
-            if (_isPreview) return;
-            var shell = TopLevel.GetTopLevel(this) as Windows.MainShellWindow;
-            shell?.ShowTab("companionai");
-            var room = shell?.RoomView() ?? this.FindAncestorOfType<CompanionRoomView>();
-            try { room?.RevealEngineRoom(); }
-            catch (Exception ex) { Log.Debug("BtnLabEffectsSetupLocal_Click: {E}", ex.Message); }
-            (room?.FindControl<EngineRoomDrawer>("EngineZone")?.DataContext as EngineRoomVm)?.SetupLocalCommand.Execute(null);
+            if (!_isPreview) (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.ShowLocalAi();
         }
 
         /// <summary>One handler for the ten effect boxes; the Tag names the permission, as on WPF.</summary>

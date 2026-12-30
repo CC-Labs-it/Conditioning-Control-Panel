@@ -58,12 +58,12 @@ public sealed class CompanionRoomClaimTests
             Assert.False(chat.IsAttached);
             Assert.Null(hero.Host);
 
-            CoreSettings.Current.CompanionPrompt.AiOllamaHost = "http://claim-test:11434";
+            CoreSettings.Current.CompanionPrompt.OpenAiCompatibleEndpoint = "http://claim-test:11434";
             win.Content = room;
             Dispatcher.UIThread.RunJobs();
             Assert.Same(room, hero.Host);
             Assert.True(chat.IsAttached);
-            Assert.Equal("http://claim-test:11434", engine.OllamaHost);
+            Assert.Equal("http://claim-test:11434", engine.CustomEndpoint);
         }
         finally
         {

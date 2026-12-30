@@ -583,6 +583,11 @@ public sealed class RealProfileMigrationTests
                 // same (HapticSettingsV2.EnsureRows; the Race row dates from 2026-10-31, after this fixture).
                 else if (key == "Haptics" && OnlyNewHapticRows(value, now))
                     expect("haptics-new-schema-rows");
+                // Expected: local AI added four properties to CompanionPromptSettings (LocalAiEnabled, LocalAiBuild,
+                // LocalAiContext, LocalAiReserveMib). An older profile gains only those keys with their exact defaults
+                // on first save; any changed existing key or non-default value still fails.
+                else if (key == "CompanionPrompt" && OnlyNewCompanionPromptDefaults(value, now))
+                    expect("companion-prompt-local-ai-defaults");
                 // Expected: the first effective-tier reading is recorded at launch, exactly as WPF 7.2.2
                 // does (MainWindow.Patreon.cs TierOnNoticePass records the first reading and saves).
                 else if (key == "last_known_effective_tier" && value.Type == JTokenType.Null && now.Type == JTokenType.Integer)
@@ -850,6 +855,39 @@ public sealed class RealProfileMigrationTests
                 && (int)now == Math.Max((int)original, current),
             _ => false,
         };
+    }
+
+    private static readonly string[] LocalAiPromptKeys =
+        ["LocalAiEnabled", "LocalAiBuild", "LocalAiContext", "LocalAiReserveMib"];
+
+    /// <summary>True when the saved CompanionPrompt block differs from the original only by the four
+    /// local AI properties added after WPF 7.2, each holding its exact default value.</summary>
+    internal static bool OnlyNewCompanionPromptDefaults(JToken original, JToken saved)
+    {
+        if (original is not JObject was || saved.DeepClone() is not JObject now) return false;
+        var defaults = JObject.FromObject(new CompanionPromptSettings());
+        foreach (var name in LocalAiPromptKeys)
+            if (was[name] is null && now[name] is { } added && JToken.DeepEquals(added, defaults[name]))
+                now.Remove(name);
+        return JToken.DeepEquals(was, now);
+    }
+
+    [Fact]
+    public void CompanionPromptMigrationAllowsOnlyDefaultLocalAiAdditions()
+    {
+        var before = new JObject { ["AiProvider"] = 0, ["AiModel"] = "qwen3.5:latest" };
+        var defaults = JObject.FromObject(new CompanionPromptSettings());
+        var added = (JObject)before.DeepClone();
+        foreach (var k in LocalAiPromptKeys) added[k] = defaults[k]!.DeepClone();
+        Assert.True(OnlyNewCompanionPromptDefaults(before, added));
+
+        var nonDefault = (JObject)added.DeepClone();
+        nonDefault["LocalAiContext"] = 32768;
+        Assert.False(OnlyNewCompanionPromptDefaults(before, nonDefault));
+
+        var mutatedExisting = (JObject)added.DeepClone();
+        mutatedExisting["AiProvider"] = 1;
+        Assert.False(OnlyNewCompanionPromptDefaults(before, mutatedExisting));
     }
 
     /// <summary>True when the saved haptics block differs from the original only by v2 layer or event

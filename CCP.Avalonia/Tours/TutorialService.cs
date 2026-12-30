@@ -1719,9 +1719,8 @@ namespace ConditioningControlPanel.Avalonia.Tours
                     Description = "Three modes:\n\n" +
                                   "• Off — no AI, just her phrase library.\n" +
                                   "• Cloud — easiest. Talks to our proxy. Free for signed-in users.\n" +
-                                  "• Local — runs Ollama on your own machine. Fully private, but you install Ollama once.\n\n" +
-                                  "Pick Local and the model name + host fields appear below, along with a Setup wizard " +
-                                  "that walks you through Ollama install.",
+                                  "• Local: runs on your own graphics card. Fully private, after one download.\n\n" +
+                                  "Local is set up in the Local AI section, right below the connection settings.",
                     RequiresTab = "companion",
                     TargetElementName = "EngineZone",
                     PrepareTargetWindowAction = CompanionTutorialPrep.ExpandEngineRoom,

@@ -122,6 +122,14 @@
          typeof(AwarenessAngleCards).Assembly, so it lives in the same assembly as that class.
          Each head still ships the on-disk override copy as Content. -->
     <EmbeddedResource Include="..\Assets\sounds\companion_audio\awareness_angles.json" Link="Resources\sounds\companion_audio\awareness_angles.json" />
+    <!-- Local AI model list, read by LocalModelCatalog in this assembly. -->
+    <EmbeddedResource Include="Services\LocalLlm\local-ai-models.json" LogicalName="local-ai-models.json" />
+    <!-- Pinned llama.cpp packages, read by LlamaCppEngine in this assembly. -->
+    <EmbeddedResource Include="Services\LocalLlm\llamacpp-packages.json" LogicalName="llamacpp-packages.json" />
+    <!-- Pinned Python, wheels and tabbyAPI with their licences, read by ExLlamaV3Engine in this assembly. -->
+    <EmbeddedResource Include="Services\LocalLlm\exllamav3-packages.json" LogicalName="exllamav3-packages.json" />
+    <!-- Pinned Basalt, Python and wheels with their licences, read by BasaltEngine in this assembly. -->
+    <EmbeddedResource Include="Services\LocalLlm\basalt-packages.json" LogicalName="basalt-packages.json" />
   </ItemGroup>
 
 </Project>

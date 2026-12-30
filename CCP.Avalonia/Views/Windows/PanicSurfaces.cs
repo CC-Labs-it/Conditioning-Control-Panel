@@ -79,6 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("arrow-cards", sh => sh?.CloseArrowCardsForPanic()),   // stricter than WPF: they never hold the keyboard, so Escape does not reach them
             new("online-licence", MainShellWindow.CloseOnlineLicenceCardForPanic),   // stricter, as upgrade-intro: closes unseen, owed next launch
             new("home-profile-notice", _ => { Platform.StartupLadder.CancelModal("home-profile-notice"); Platform.AppUpdater.HomeProfileDialog?.Close(); }),   // stricter than WPF; a queued one stays owed
+            new("ollama-notice", _ => { Platform.StartupLadder.CancelModal("ollama-notice"); Platform.OllamaNotice.Dialog?.Close(); }),   // a queued one stays owed
             new("first-show", _ => WelcomeShow.FirstShowService.Stop()),   // WPF MainWindow.xaml.cs:1553, before CancelPendingAi
             new("super-preview", _ => global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPreview.End(panic: true)),   // WPF MainWindow.xaml.cs:1635: the weekly try is cut
             // WPF KillAllAudio App.xaml.cs:1847 stops Flash; stamp dismissal is stricter.
@@ -91,6 +92,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("companion-conversation", sh => sh?.NamedIfCreated<Tabs.CompanionTabView>("CompanionTab")
                 ?.FindControl<Controls.Companion.V2.ConversationPage>("Conversation")?.StopForPanic()),
             new("ai-followups", _ => MainShellWindow.CancelPendingAi(), After: ["voice-capture", "first-show"]),
+            new("local-ai", _ => Platform.LocalAiHead.Manager.Panic()),   // the engine and any download; stays off until the user acts
+            // The line above cancels the test, so that no next step follows this one's stop.
+            new("local-ai-stress", _ => Platform.LocalStressLoad.StopCurrent(), After: ["local-ai"]),
             // WPF MainWindow.xaml.cs:1732: standalone Lab minigames first; the engine stop never reaches them.
             new("blink-trainer", _ => Overlays.BlinkTrainerSession.Stop()),
             new("gaze-minigame", _ => Lab.GazeMinigame.GazeMinigameWindow.CloseAllForPanic(), Lab.GazeMinigame.GazeMinigameWindow.IsAnyRunning),   // ends before the camera stop below

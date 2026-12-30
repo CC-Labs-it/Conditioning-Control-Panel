@@ -1,3 +1,4 @@
+// Ollama, only for WPF: delete with WPF, January 2027 (IsModelRefusal, DeleteHistoryFile and PersistentMemoryRecalled are shared: move them first).
 using System;
 using Serilog;
 using System.Collections.Generic;
@@ -268,9 +269,14 @@ namespace ConditioningControlPanel.Services.AIService
         public void ClearHistory()
         {
             _messages.Clear();
+            DeleteHistoryFile();
+            Log.Information("LocalAiService: chat history cleared");
+        }
+
+        internal static void DeleteHistoryFile()
+        {
             try { if (File.Exists(HistoryFilePath)) File.Delete(HistoryFilePath); }
             catch (Exception ex) { Log.Warning(ex, "LocalAiService: failed to delete chat history file"); }
-            Log.Information("LocalAiService: chat history cleared");
         }
 
         /// <summary>

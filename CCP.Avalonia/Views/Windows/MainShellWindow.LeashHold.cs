@@ -41,7 +41,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>A portal hold is being timed on the leash clock: the portal stays bound until it ends.</summary>
         internal static bool PortalHoldLive => _portalHoldLive;
 
-        private static bool LeashHoldLeashed
+        internal static bool LeashHoldLeashed
         {
             get { try { return LeashHead.Service?.Snapshot.Me != null; } catch { return false; } }
         }

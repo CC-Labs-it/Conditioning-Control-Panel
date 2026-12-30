@@ -30,7 +30,7 @@ Everything on the free floor works offline with a local assets folder. A free ac
 Twelve core tools, no account required: flash images (GIF-aware, multi-monitor), mandatory fullscreen videos with attention checks, subliminal text and audio whispers, spiral overlay, pink filter, brain drain blur, bouncing text, bubble pop, phrase lock, mind wipe, the feed, and an embedded browser with per-page enhancement.
 
 ### Companion
-An animated avatar that lives next to the panel or floats free on the desktop. Speech bubbles, idle chatter, spoken bark lines, trigger phrases, and a mod system that swaps her name, voice, art and personality. Six built-in personalities ship with the app; creators publish their own as `.ccpmod` packs (see [MODDING.md](MODDING.md)).
+An animated avatar that lives next to the panel or floats free on the desktop. Speech bubbles, idle chatter, spoken bark lines, trigger phrases, and a mod system that swaps her name, voice, art and personality. Six built-in personalities ship with the app; creators publish their own as `.ccpmod` packs (see [MODDING.md](MODDING.md)). In the new app for Linux and Windows she can also run on your own graphics card (see [LOCAL-AI.md](LOCAL-AI.md)).
 
 ### Progression
 XP and levels with feature unlocks, a skill tree, daily and weekly quests, 69 achievements, punch cards, a shared wallet across desktop, web and mobile, and a leaderboard. Since September 2026 progress is permanent: there are no seasonal wipes.

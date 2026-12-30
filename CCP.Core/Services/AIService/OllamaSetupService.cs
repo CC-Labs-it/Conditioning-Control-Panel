@@ -1,3 +1,4 @@
+// Ollama, only for WPF: delete with WPF, January 2027 (LocalAiSection still needs FormatBytes and FormatRate).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;

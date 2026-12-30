@@ -1479,6 +1479,7 @@ namespace ConditioningControlPanel.Avalonia
                 Platform.BrowserVideoSurface.Seed();
                 Settings = new SettingsService();
                 CoreSettings.ServiceProvider = () => Settings;
+                Platform.LocalAiHead.Start(Settings);
                 // Winter core gate (s22-winter-core): seed ambient gate + motion-gate signal.
                 SeedWinter();
                 InitializeChaos();
@@ -1957,15 +1958,10 @@ namespace ConditioningControlPanel.Avalonia
                 SeedCompanionTubeSeams();
                 CompanionEffects.Seed();
                 // WPF App.xaml.cs:554 / 2786 / 2816: legacy adapters route through the brain, a brain wipe also
-                // clears the legacy local transcript, and a Local user gets the model warmed up in the background.
+                // clears the legacy local transcript.
                 ConditioningControlPanel.Services.AIService.AiServiceStrategy.BrainProvider = () => Brain;
-                // WPF App.xaml.cs:573 (#1079): warm-up may bring up `ollama serve` (PATH lookup off Windows).
-                ConditioningControlPanel.Services.AIService.LocalAiService.EnsureServerRunning =
-                    host => ConditioningControlPanel.Services.AIService.OllamaSetupService.EnsureServerRunningAsync(host);
                 ConditioningControlPanel.Services.Companion.Brain.CompanionBrain.ClearLegacyLocalHistoryHook =
                     () => (Ai as ConditioningControlPanel.Services.AIService.AiServiceStrategy)?.ClearLocalHistory();
-                if (Ai is ConditioningControlPanel.Services.AIService.AiServiceStrategy strategy)
-                    _ = Task.Run(async () => { try { await strategy.WarmUpLocalAsync(); } catch (Exception ex) { Serilog.Log.Debug("WarmUpLocal: {E}", ex.Message); } });
 
                 // Guided tours (WPF App.Tutorial): the head's TutorialService behind the CoreTutorial
                 // seam every page already calls; PanicSurfaces "tour" ends a tour at once.
@@ -2135,6 +2131,7 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:3780-3781 starts the pending-outcome report + background update check during service
                 // init (then its own 500 ms), not after the first frame; this is the first point with a shell to own it.
                 _ = Platform.AppUpdater.StartupAsync(shell);
+                Platform.OllamaNotice.Start(shell);
                 Platform.AfterFirstFrame.Schedule(shell, StartRichPresence);
                 Platform.AfterFirstFrame.Schedule(shell, shell.BuildStudioWhenResting);
                 // Windows: the 7.4.7 T&C save, read once in the background 20 s after the first frame (TcLegacySaveReader).
@@ -2635,7 +2632,8 @@ namespace ConditioningControlPanel.Avalonia
             try { Serilog.Log.Information("Exit: {Step}", step); } catch { }
         }
 
-        /// <summary>Covers the bounded waits below (about 10 s worst case) with margin.</summary>
+        /// <summary>Less than the bounded waits below together: about 42 s on Linux and 40 s on Windows if every one runs
+        /// out. An exit that slow is killed too: the first saves are done by then, the later saves and cleanup may not be.</summary>
         internal const int ExitBackstopMs = 15000;
 
         /// <summary>ccp-bugs #1704 (WPF App.xaml.cs:6740-6751 ends OnExit with TerminateProcess): a teardown step
@@ -2673,6 +2671,9 @@ namespace ConditioningControlPanel.Avalonia
             // server-side watchdog, so a toy not countermanded here keeps running after the app is gone.
             Services.Haptics.Core.MockProviderV2.Toast = null;
             StopHapticsForExit();
+            // Before the slow steps: a stress test that a kill cuts off counts as a crash at the next start.
+            try { Platform.LocalAiHead.Manager.Panic(); Platform.LocalStressLoad.StopCurrent(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the local AI stop failed"); }
             Views.Windows.MainShellWindow.FinishPackMoveOnExit();
             try { Views.Overlays.HapticMockToast.Close(); } catch (Exception ex) { Serilog.Log.Debug(ex, "Mock haptics feedback close failed"); }
 
@@ -2772,12 +2773,11 @@ namespace ConditioningControlPanel.Avalonia
             try { (Platform.FriendsHead.Service as IDisposable)?.Dispose(); } catch { /* WPF App.OnExit: the friends poll stops */ }
             ReleaseAwarenessObserver();
             ReleasePrivacyLedger();
-            ExitStep("companion, AI and Ollama");
+            ExitStep("companion and AI");
             try { Brain?.Dispose(); } catch { /* WPF App.OnExit:6121; flushes the turn log */ }
-            try { Ai?.Dispose(); } catch { /* WPF App.OnExit:6250 (#629): unloads the local Ollama model */ }
-            // WPF App.OnExit:6336: only the `ollama serve` this app spawned; a user's own server is untouched.
-            try { ConditioningControlPanel.Services.AIService.OllamaSetupService.StopSpawnedServer(); }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Failed to stop spawned Ollama server"); }
+            try { Ai?.Dispose(); } catch { /* WPF App.OnExit:6250 */ }
+            try { Platform.LocalAiHead.StopOnExit(); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Exit: the local AI engine stop failed"); }
             ExitStep("haptics, overlays, games and webcam");
             // WPF App.OnExit:6013/6173: zero the toys first (a Lovense level has no timeout), then dispose.
             try { CoreHaptics.Service?.Dispose(); } catch { }

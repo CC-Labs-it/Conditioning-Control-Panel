@@ -2345,5 +2345,12 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Stricter: a stored id with nothing behind it reads signed out here (the sign-in button shows), and signed in on WPF.</li>
 <li>Tests: <code>AccountSeedTests.RestoreSession_NeedsSomethingToProveIt_AndA404SignsOut</code>.</li>
 </ul>
+<h2 id="2026-12-22-no-ollama-setup-on-this-head">2026-12-22: No Ollama setup on this head (local-ai/10-reset; replaces 2026-10-09)</h2>
+<ul>
+<li>Local AI runs on the app's own engine, set up in Companion, AI, Local AI. The Ollama wizard, its connection fields, its warm-up and its server start and stop are gone from <code>CCP.Avalonia</code>. Every button that led there opens the section (<code>MainShellWindow.ShowLocalAi</code>).</li>
+<li>A user whose provider was Local at the first launch of this version sees one note (<code>Platform/OllamaNotice.cs</code>). Ollama's own files and the saved Ollama settings are left alone.</li>
+<li>Core keeps the Ollama code WPF uses, marked to go with WPF in January 2027.</li>
+<li>Tests: <code>OllamaNoticeTests</code>.</li>
+</ul>
 </body>
 </html>
