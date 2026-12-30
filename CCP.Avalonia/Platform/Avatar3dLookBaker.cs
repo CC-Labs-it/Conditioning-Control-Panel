@@ -168,6 +168,8 @@ internal static class Avatar3dLookBaker
         Dispatcher.UIThread.Post(Kick, DispatcherPriority.Background);
     }
 
+    private static (string? Look, string? Why) _waiting;
+
     /// <summary>Whether a bake may run now.</summary>
     internal static bool MayRun(out string why)
     {
@@ -187,7 +189,18 @@ internal static class Avatar3dLookBaker
             var stored = SavedLook();
             var hash = Avatar3dLookHash.Of(stored);
             if (_run != null && _run.Hash != hash) Stop("she wears another look");
-            if (!MayRun(out var why)) { if (_run != null) Stop(why); return; }
+            if (!MayRun(out var why))
+            {
+                if (_run != null) Stop(why);
+                else if (hash != null && _waiting != (hash, why) && CompletePack(hash) == null)
+                {
+                    // ccp-bugs #1948, #2053: a look that waits left no trace at all in a report.
+                    _waiting = (hash, why);
+                    Log.Information("Avatar3d bake: look {Look} waits ({Why})", hash, why);
+                }
+                return;
+            }
+            _waiting = default;
             if (_run != null || hash == null || Resting(hash) || !_work.IsCompleted) return;
             if (CompletePack(hash) != null) return;
             var record = Avatar3dLookRecord.Read(stored);
@@ -197,6 +210,8 @@ internal static class Avatar3dLookBaker
         catch (Exception ex) { Log.Warning("Avatar3d bake: {E}", ex.Message); }
     }
 
+    private static string? _pageless;
+
     private static void Begin(string hash, JObject record)
     {
         var cache = Cache;
@@ -205,7 +220,14 @@ internal static class Avatar3dLookBaker
         cache.Touch(hash);   // a half-baked look is kept by when it was last picked (preview bug 34)
         _run = run;
         var page = PageFactory(PageUrl(), json => Dispatcher.UIThread.Post(() => OnPage(run, json)));
-        if (page == null) { _run = null; return; }
+        if (page == null)
+        {
+            _run = null;
+            if (_pageless != hash) Log.Warning("Avatar3d bake: no window can host the page, look {Look} is tried again every 30 s", hash);
+            _pageless = hash;
+            return;
+        }
+        _pageless = null;
         run.Page = page;
         Watchdog(run, PrepareTimeout, "the page did not dress her");
         Log.Information("Avatar3d bake: baking look {Look} ({Clips} clips already in)", hash, run.Writer.Paths.Count);

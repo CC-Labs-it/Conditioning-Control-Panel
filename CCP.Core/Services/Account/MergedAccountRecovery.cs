@@ -263,6 +263,8 @@ namespace ConditioningControlPanel.Services
             // Before anybody hears the new id, so whoever opens its tutorial progress finds it whole.
             try { DiscoveryBook.Merge(source.Id, canonical); }
             catch (Exception ex) { Log.Debug("[MergedAccount] carrying the tutorial over failed: {Error}", ex.Message); }
+            try { Arcademy.ArcademyWalletSyncService.AccountMerged(source.Id, canonical); }
+            catch (Exception ex) { Log.Debug("[MergedAccount] carrying parked arcade payouts over failed: {Error}", ex.Message); }
             // Both setters can synchronously notify observers. A new login in a callback wins.
             CoreAccount.UnifiedUserId = canonical;
             if (CoreAccount.UnifiedUserId != canonical || !source.SameSettings) return;

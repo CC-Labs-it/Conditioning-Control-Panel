@@ -79,6 +79,10 @@ internal static class DareHead
         Continue();
     }
 
+    /// <summary>ccp-bugs #2032: opening a slip or pressing a button on a dare is a user start too. The panic key is
+    /// Escape by default, so one press used to leave every later dare at "try again in a moment" for the whole run.</summary>
+    internal static void UserPressed() { if (_held) Resume(); }
+
     private static void Cancel()
     {
         try { Service?.CancelPending(); Preview?.CancelPending(); }

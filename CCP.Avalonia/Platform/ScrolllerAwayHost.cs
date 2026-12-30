@@ -213,6 +213,37 @@ internal static class ScrolllerAwayHost
         private const string PropsIface = "org.freedesktop.DBus.Properties";
 
         private static DBusConnection? _bus;
+        // Row B98: logind waits for whoever holds a "delay" lock, so the toys get their stop before the PC sleeps.
+        private static SafeHandle? _delay;
+
+        /// <summary>One PrepareForSleep / PrepareForShutdown: stop the toys while the lock still holds the PC, then let go.
+        /// Runs on the bus thread, never the window thread, which may be busy.</summary>
+        internal static void Going(bool going, bool sleep, Action stop, Action release, Action take)
+        {
+            if (!going) { take(); if (sleep) SetSleeping(false); return; }
+            try { stop(); } catch { }
+            release();
+            if (sleep) SetSleeping(true);
+        }
+
+        private static void OnGoing(DBusConnection bus, bool going, bool sleep) => Going(going, sleep,
+            () => StopForSuspend(() => Views.Windows.PanicSurfaces.StopToys(), () => CoreHaptics.Service?.FlushForSuspend()),
+            () => { try { Interlocked.Exchange(ref _delay, null)?.Dispose(); } catch { } },
+            () => _ = TakeDelayAsync(bus));
+
+        private static async Task TakeDelayAsync(DBusConnection bus)
+        {
+            try
+            {
+                if (_delay != null) return;
+                var held = await bus.CallMethodAsync(Call(bus, ManagerPath, ManagerIface, "Inhibit", "ssss", (ref MessageWriter w) =>
+                    { w.WriteString("sleep:shutdown"); w.WriteString("Conditioning Control Panel"); w.WriteString("Stops connected toys first"); w.WriteString("delay"); }),
+                    (Message m, object? _) => (SafeHandle?)m.GetBodyReader().ReadHandle<Microsoft.Win32.SafeHandles.SafeFileHandle>(), null);
+                if (_bus != bus) { held?.Dispose(); return; }
+                Interlocked.Exchange(ref _delay, held)?.Dispose();
+            }
+            catch (Exception ex) { Log.Information("ScrolllerAway: no sleep delay lock ({E})", ex.Message); }
+        }
 
         internal static async Task StartAsync()
         {
@@ -223,8 +254,14 @@ internal static class ScrolllerAwayHost
                 await bus.AddMatchAsync(
                     new MatchRule { Type = MessageType.Signal, Interface = ManagerIface, Member = "PrepareForSleep", Path = ManagerPath },
                     (Message m, object? _) => m.GetBodyReader().ReadBool(),
-                    (Exception? ex, bool sleeping, object? _, object? _) => { if (ex == null) SetSleeping(sleeping); },
+                    (Exception? ex, bool sleeping, object? _, object? _) => { if (ex == null) OnGoing(bus, sleeping, true); },
                     null, null, false, ObserverFlags.None);
+                await bus.AddMatchAsync(
+                    new MatchRule { Type = MessageType.Signal, Interface = ManagerIface, Member = "PrepareForShutdown", Path = ManagerPath },
+                    (Message m, object? _) => m.GetBodyReader().ReadBool(),
+                    (Exception? ex, bool going, object? _, object? _) => { if (ex == null) OnGoing(bus, going, false); },
+                    null, null, false, ObserverFlags.None);
+                await TakeDelayAsync(bus);
 
                 var session = await SessionPathAsync(bus);
                 if (session == null) { Log.Information("ScrolllerAway: no logind session for this process; sleep only"); return; }
@@ -268,6 +305,7 @@ internal static class ScrolllerAwayHost
         {
             var bus = _bus;
             _bus = null;
+            try { Interlocked.Exchange(ref _delay, null)?.Dispose(); } catch { }
             try { bus?.Dispose(); } catch { }
         }
 

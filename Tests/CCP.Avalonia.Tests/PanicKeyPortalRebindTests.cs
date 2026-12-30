@@ -49,6 +49,40 @@ public sealed class PanicKeyPortalRebindTests
         finally { X11PanicKey.ResolveKeycode("Escape", _ => 9); X11PanicKey.Unhearable = old; }
     }
 
+    // Row B99: the desktop closed the shortcut session by itself and nothing noticed, so the key was dead.
+    [Fact]
+    public void TheDesktopClosesTheSession_TheKeyIsBoundAgain_ASecondTimeItIsToldOnly() => Run((shell, setClock) =>
+    {
+        CoreSettings.Current.PanicKey = "Escape";
+        var binds = 0;
+        PortalPanicShortcut.BindForTests = (d, up) =>
+        {
+            PortalPanicShortcut.SetSessionForTests("/test/closed-" + ++binds, up);
+            return Task.FromResult<string?>("Escape");
+        };
+        MainShellWindow.ResetPortalLostForTests();
+        CoreFlash.Start();
+        MainShellWindow.StartEffect(() => { });
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, binds);
+
+        PortalPanicShortcut.SessionClosed("/test/closed-0");   // a late signal of an older session
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(PortalPanicShortcut.IsBound);
+        Assert.Equal(1, binds);
+
+        PortalPanicShortcut.SessionClosed("/test/closed-1");
+        Assert.False(PortalPanicShortcut.IsBound);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, binds);
+        Assert.True(PortalPanicShortcut.IsBound);
+
+        PortalPanicShortcut.SessionClosed("/test/closed-2");   // at once again: no endless asking
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, binds);
+        MainShellWindow.ResetPortalLostForTests();
+    });
+
     [Fact]
     public void PortalPresent_ARebindRebindsAfterTheCapture_OnePressStillCountsOnce_AHeldKeyIsOnePress() => Run((shell, setClock) =>
     {

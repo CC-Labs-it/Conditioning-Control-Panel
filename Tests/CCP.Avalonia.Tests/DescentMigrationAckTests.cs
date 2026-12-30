@@ -70,7 +70,7 @@ public sealed partial class AccountSeedTests
     {
         var s = CoreSettings.Current;
         var (wireA, syncA, _) = SignIn("a", L40Profile("a"));
-        wireA.SyncReply = """{"descent_migration":{"required":true,"total_xp_earned":16343,"restore_basis_xp":70343}}""";
+        wireA.SyncReply = """{"success":true,"descent_migration":{"required":true,"total_xp_earned":16343,"restore_basis_xp":70343}}""";
         Assert.True(await AccountSeed.LoadProfileAsync());
         Assert.Equal("restore", s.PendingDescentMigrationChoice);
         Assert.False(await syncA.PushAsync("still in cooldown"));
@@ -146,12 +146,12 @@ public sealed partial class AccountSeedTests
     {
         var s = CoreSettings.Current;
         var (wire, sync, _) = SignIn("u1", L40Profile("u1"));
-        wire.SyncReply = """{"descent_migration":{"required":true,"total_xp_earned":16343,"restore_basis_xp":70343,"devotion_days":180}}""";
+        wire.SyncReply = """{"success":true,"descent_migration":{"required":true,"total_xp_earned":16343,"restore_basis_xp":70343,"devotion_days":180}}""";
         Assert.True(await AccountSeed.LoadProfileAsync());
         Assert.Equal("restore", s.PendingDescentMigrationChoice);
         Assert.Equal(70343, ProfileAdopt.TotalXp(s), 5);
         s.PlayerXP += 110;
-        wire.SyncReply = """{"user":{"level":150,"xp":999999,"curve_epoch":0}}""";
+        wire.SyncReply = """{"success":true,"user":{"level":150,"xp":999999,"curve_epoch":0}}""";
         wire.Profile = """{"user":{"unified_id":"u1","level":150,"xp":999999,"curve_epoch":0}}""";
         sync.UtcNow = () => T0.AddMinutes(1);
         Assert.True(await AccountSeed.LoadProfileAsync()); // simulates reload with a persisted pending choice
@@ -161,7 +161,7 @@ public sealed partial class AccountSeedTests
         Assert.Equal(70453, (int)submit["xp"]!);
         Assert.Equal(70453, ProfileAdopt.TotalXp(s), 5);
         sync.UtcNow = () => T0.AddMinutes(2);
-        wire.SyncReply = """{"descent_migration":{"completed":true,"choice":"restore"}}""";
+        wire.SyncReply = """{"success":true,"descent_migration":{"completed":true,"choice":"restore"}}""";
         Assert.True(await sync.PushAsync("ack"));
         Assert.True(s.DescentMigrationCompleted);
         Assert.Null(s.PendingDescentMigrationChoice);

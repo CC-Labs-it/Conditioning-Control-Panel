@@ -40,6 +40,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             {
                 Interval = interval ?? TimeSpan.FromSeconds(1.0 / 30),
                 PauseWhenInactive = pauseWhenInactive,
+                PauseForGame = true,
             };
             _clock.Tick += (_, _) => { if (Parked) _clock.Stop(); else Step(); };
         }

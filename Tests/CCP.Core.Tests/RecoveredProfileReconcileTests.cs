@@ -150,7 +150,7 @@ public class RecoveredProfileReconcileTests
             Posts++; MarkerAtPost = File.Exists(marker);
             var saved = JObject.Parse(File.ReadAllText(path));
             LevelAtPost = saved.Value<int>("PlayerLevel"); SkillsAtPost = saved["UnlockedSkills"]?.ToString();
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"success\":true}") });
         }
     }
 }

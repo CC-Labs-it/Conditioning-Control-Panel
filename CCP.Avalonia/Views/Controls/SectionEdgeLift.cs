@@ -58,7 +58,7 @@ public sealed class SectionEdgeLift : Grid
         }
         // 30 fps shares TopLevelFrameSource's 33 ms beat with the shell's other loops (deviation from WPF 24 fps;
         // motion is elapsed-time based, so the 12 s lap speed is unchanged: docs/avalonia-decisions.html).
-        _clock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / 30) };
+        _clock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / 30), PauseForGame = true };
         _clock.Tick += (_, _) =>
         {
             double now = _watch.Elapsed.TotalSeconds;

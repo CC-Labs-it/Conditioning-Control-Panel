@@ -65,6 +65,6 @@ public class SyncProgressionRepaintTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent("{\"user\":{\"level\":2,\"xp\":1000,\"current_season\":\"2025-01\"}}") });
+            { Content = new StringContent("{\"success\":true,\"user\":{\"level\":2,\"xp\":1000,\"current_season\":\"2025-01\"}}") });
     }
 }

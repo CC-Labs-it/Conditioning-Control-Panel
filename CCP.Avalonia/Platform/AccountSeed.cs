@@ -188,13 +188,35 @@ internal static class AccountSeed
         // A pending merge: a provider mints the token (WPF App.xaml.cs:4690,4757); when none can, restore-session does (WPF :4805).
         var unproven = CoreSettings.Current.MergedSignInPending && !await MergedAccountRecoveryHead.ReauthenticateAsync();
         if (!SameSession() || settings.UnifiedId != id) return;
-        v2 ??= NewV2();
+        await RestoreAndLoadAsync(v2 ?? NewV2(), id, settings, sync, SameSession, unproven, retry: true);
+    }
+
+    /// <summary>The restore answered nothing useful (no network yet, a wifi page, a busy server). Row B240: the whole
+    /// step runs again, not only the profile read, else the session would sync nothing until the next launch.</summary>
+    private static async Task RetryRestoreAsync(V2AuthService v2, string id, AppSettings settings, SyncPush sync, Func<bool> sameSession, bool unproven)
+    {
+        var token = settings.AuthToken;
+        for (var delay = 1; ; delay = Math.Min(delay * 2, 60))
+        {
+            await Task.Delay(TimeSpan.FromSeconds(delay * (0.8 + Random.Shared.NextDouble() * 0.4)));
+            if (!sameSession() || sync.Loaded || settings.UnifiedId != id || settings.AuthToken != token) return;
+            if (await RestoreAndLoadAsync(v2, id, settings, sync, sameSession, unproven, retry: false) == V2AuthService.RestoreOutcome.Kept) continue;
+            if (sync.Loaded && sameSession()) sync.Nudge("after session recovery");
+            return;
+        }
+    }
+
+    private static async Task<V2AuthService.RestoreOutcome> RestoreAndLoadAsync(V2AuthService v2, string id, AppSettings settings,
+        SyncPush? sync, Func<bool> SameSession, bool unproven, bool retry)
+    {
+        var outcome = V2AuthService.RestoreOutcome.Validated;
         // If a provider already authenticated, it validated the session (and owns the load in WPF).
         if (unproven || (Patreon?.IsAuthenticated != true && Discord?.IsAuthenticated != true))
         {
             Log.Information("Validating restored session");
-            var outcome = await v2.ValidateRestoredSessionAsync(id, SameSession);
-            if (!SameSession()) return;
+            outcome = await v2.ValidateRestoredSessionAsync(id, SameSession);
+            // Anything but Kept from here on: the session is another one now, so nobody may try this one again.
+            if (!SameSession()) return V2AuthService.RestoreOutcome.Cleared;
             if (outcome == V2AuthService.RestoreOutcome.Cleared && settings.UnifiedId == null)
             {
                 ProfileEquipSync.ExpireAccount(id);
@@ -207,8 +229,10 @@ internal static class AccountSeed
                 ProfileEquipSync.ExpireAccount(id);
                 CoreSettings.Save(suppressCloudBackup: true);
             }
-            if (outcome != V2AuthService.RestoreOutcome.Validated) return;
-            if (settings.UnifiedId != id) return;
+            if (outcome == V2AuthService.RestoreOutcome.Kept && retry && sync is { Loaded: false } && settings.UnifiedId == id)
+                _ = RetryRestoreAsync(v2, id, settings, sync, SameSession, unproven);
+            if (outcome != V2AuthService.RestoreOutcome.Validated) return outcome;
+            if (settings.UnifiedId != id) return outcome;
             if (unproven && !string.IsNullOrEmpty(CoreSettings.Current.AuthToken)) { CoreSettings.Current.MergedSignInPending = false; CoreSettings.Save(); }
         }
         // Unlike a new sign-in, a restored session had no second chance to start the heartbeat
@@ -216,9 +240,10 @@ internal static class AccountSeed
         var token = settings.AuthToken;
         var transient = false;
         if (await LoadProfileAsync(v2, () => transient = true) || !transient || sync == null || sync.Loaded
-            || !SameSession() || settings.UnifiedId != id || string.IsNullOrEmpty(token) || settings.AuthToken != token) return;
+            || !SameSession() || settings.UnifiedId != id || string.IsNullOrEmpty(token) || settings.AuthToken != token) return outcome;
         Log.Information("[Entitlement] Restored profile read interrupted, scheduling recovery");
         _ = RetryProfileReadAsync(sync, id, sync.SessionVersion, v2);
+        return outcome;
     }
 
     /// <summary>

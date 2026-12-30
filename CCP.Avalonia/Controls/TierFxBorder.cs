@@ -450,7 +450,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             // the beat's frames, so the window composed twice as often as either asked (lag-fixes-b).
             if (_timer == null)
             {
-                _timer = new ConditioningControlPanel.Avalonia.Controls.Fx.FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / AmbientFrameRate) };
+                _timer = new ConditioningControlPanel.Avalonia.Controls.Fx.FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / AmbientFrameRate), PauseForGame = true };
                 _timer.Tick += OnTick;
             }
             _timer.Start();

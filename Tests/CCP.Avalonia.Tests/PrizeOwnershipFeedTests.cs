@@ -35,7 +35,7 @@ public sealed partial class AccountSeedTests
             Dispatcher.UIThread.RunJobs();
             Assert.True(PrizeGrants.IsGranted(PrizeGrants.BubbleRain));
             sync.UtcNow = () => T0.AddMinutes(1);
-            wire.SyncReply = "{\"prizes\":{\"revision\":5,\"grants\":[]},\"user\":{\"xp\":{}}}";
+            wire.SyncReply = "{\"success\":true,\"prizes\":{\"revision\":5,\"grants\":[]},\"user\":{\"xp\":{}}}";
             Assert.True(await sync.PushAsync("revoke"));
             Dispatcher.UIThread.RunJobs();
             Assert.All(PrizeGrants.All, grant => Assert.False(PrizeGrants.IsGranted(grant)));

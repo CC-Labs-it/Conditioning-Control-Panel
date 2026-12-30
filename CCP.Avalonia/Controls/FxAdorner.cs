@@ -65,7 +65,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             // (CardSheenAdorner.cs:43, PerimeterCometAdorner.cs:49).
             if (_timer == null)
             {
-                _timer = new Fx.FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / _fps) };
+                _timer = new Fx.FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / _fps), PauseForGame = true };
                 _timer.Tick += (_, _) => Tick();
             }
             _timer.Start();

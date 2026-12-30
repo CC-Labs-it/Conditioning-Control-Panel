@@ -32,7 +32,7 @@ public class MergedAccountRecoveryReloadTests
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("{}") };
             var body = path == "/v2/auth/patreon"
                 ? "{\"success\":true,\"auth_token\":\"new-token\",\"user\":{\"unified_id\":\"u_canon123\",\"level\":1,\"xp\":0}}"
-                : "{\"user\":{\"unified_id\":\"u_canon123\",\"level\":1,\"xp\":0}}";
+                : "{\"success\":true,\"user\":{\"unified_id\":\"u_canon123\",\"level\":1,\"xp\":0}}";
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
         }
     }

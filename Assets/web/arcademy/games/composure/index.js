@@ -108,6 +108,8 @@ const GAME_KEY = 'composure';
 /** A url an <img> cannot show. Mirrors engine/util.js VIDEO_URL_RE - games
  *  never import the engine, so the two-line rule is repeated here. */
 const VIDEO_URL_RE = /\.(mp4|webm|m4v)(\?|#|$)/i;
+/** The pool's floor (provider PLACEHOLDER_FILES), served when a kind has no real media. */
+const PLACEHOLDER_URL_RE = /\/ae-ph-\d+\.svg(\?|#|$)/i;
 
 /** Keyboard -> the direction the TILE travels (a swipe reads the same way). */
 const KEY_DIRS = Object.freeze({
@@ -1765,10 +1767,14 @@ export default {
      * ==================================================================== */
     function pickSubject() {
       if (!pool || typeof pool.next !== 'function') return null;
-      for (const kind of ['target', 'loop', 'loop', 'loop', 'still', 'still']) {
+      /* THE PLAYER'S GIFS FIRST (ccp-bugs #2008): a 'target' is always a still, and asked
+       * first it always answered, so a moving picture never reached the board. With no
+       * loops the pool hands out its placeholder, which must not beat a real still. */
+      for (const kind of ['loop', 'loop', 'loop', 'loop', 'loop', 'loop', 'target', 'still', 'still']) {
         let got = null;
         try { got = pool.next(kind); } catch (e) { got = null; }
         const url = got && got.url ? String(got.url) : '';
+        if (kind === 'loop' && PLACEHOLDER_URL_RE.test(url)) continue;
         if (url && !VIDEO_URL_RE.test(url)) return url;
       }
       say('asset pool served only video loops - numbered faces this class (N viewports would be N decoders)');

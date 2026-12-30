@@ -279,6 +279,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             _timer = new ConditioningControlPanel.Avalonia.Controls.Fx.FrameClock(this)
             {
                 Interval = TimeSpan.FromMilliseconds(1000.0 / 30),
+                PauseForGame = true,
             };
             _timer.Tick += (_, _) => Tick();
 

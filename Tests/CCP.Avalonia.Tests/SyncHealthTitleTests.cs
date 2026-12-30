@@ -19,7 +19,7 @@ public class SyncHealthTitleTests
     {
         public bool Succeed;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(Succeed ? HttpStatusCode.OK : HttpStatusCode.InternalServerError) { Content = new StringContent("{}") });
+            Task.FromResult(new HttpResponseMessage(Succeed ? HttpStatusCode.OK : HttpStatusCode.InternalServerError) { Content = new StringContent("{\"success\":true}") });
     }
 
     [Fact]

@@ -213,10 +213,17 @@ public sealed class V2AuthServiceWireTests : IDisposable
     // --- restore-session: the check half of WPF App.ValidateRestoredSessionAsync (App.xaml.cs:4191-4307) ---
 
     [Theory]
-    [InlineData(HttpStatusCode.NotFound, "{}", V2AuthService.RestoreOutcome.Cleared, null, Tok)]
+    [InlineData(HttpStatusCode.NotFound, "{\"success\":false,\"error\":\"user_not_found\"}", V2AuthService.RestoreOutcome.Cleared, null, Tok)]
+    // Row B238: a proxy, a wifi login page or another route answers 404 and 401 too; only our own names count.
+    [InlineData(HttpStatusCode.NotFound, "<html>404</html>", V2AuthService.RestoreOutcome.Kept, "u_abc123", Tok)]
+    [InlineData(HttpStatusCode.NotFound, "{\"error\":\"Not found\"}", V2AuthService.RestoreOutcome.Kept, "u_abc123", Tok)]
+    [InlineData(HttpStatusCode.NotFound, "", V2AuthService.RestoreOutcome.Kept, "u_abc123", Tok)]
+    [InlineData(HttpStatusCode.Unauthorized, "<html>legacy_user_reauth_required</html>", V2AuthService.RestoreOutcome.Kept, "u_abc123", Tok)]
+    [InlineData(HttpStatusCode.Unauthorized, "{\"error\":{\"code\":\"401\"}}", V2AuthService.RestoreOutcome.Kept, "u_abc123", Tok)]
+    [InlineData(HttpStatusCode.Unauthorized, "{\"error\":\"auth_token_required\"}", V2AuthService.RestoreOutcome.TokenCleared, "u_abc123", null)]
     [InlineData(HttpStatusCode.OK, "{\"auth_token\":\"NEW\"}", V2AuthService.RestoreOutcome.Validated, "u_abc123", "NEW")]
     [InlineData(HttpStatusCode.OK, "not json", V2AuthService.RestoreOutcome.Validated, "u_abc123", Tok)]
-    [InlineData(HttpStatusCode.Unauthorized, "{\"error\":\"bad\"}", V2AuthService.RestoreOutcome.TokenCleared, "u_abc123", null)]
+    [InlineData(HttpStatusCode.Unauthorized, "{\"error\":\"invalid_auth_token\"}", V2AuthService.RestoreOutcome.TokenCleared, "u_abc123", null)]
     [InlineData(HttpStatusCode.Unauthorized, "{\"error\":\"legacy_user_reauth_required\"}", V2AuthService.RestoreOutcome.Cleared, null, null)]
     [InlineData(HttpStatusCode.InternalServerError, "{}", V2AuthService.RestoreOutcome.Kept, "u_abc123", Tok)]
     public async Task RestoreSession_OutcomesMatchWpf(HttpStatusCode status, string body, V2AuthService.RestoreOutcome outcome, string? id, string? token)

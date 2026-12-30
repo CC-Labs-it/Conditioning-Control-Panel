@@ -580,6 +580,14 @@ namespace ConditioningControlPanel.Avalonia
             // Shut down through the lifetime instead, so settings flush exactly as on tray Exit.
             using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(
                 System.Runtime.InteropServices.PosixSignal.SIGTERM, OnSigterm);
+            // Ctrl+C, Ctrl+\ and a closed terminal end a Linux launch too, and by default they skip the whole exit (row B97).
+            var linux = OperatingSystem.IsLinux();
+            using var interrupt = linux ? System.Runtime.InteropServices.PosixSignalRegistration.Create(
+                System.Runtime.InteropServices.PosixSignal.SIGINT, OnSigterm) : null;
+            using var quit = linux ? System.Runtime.InteropServices.PosixSignalRegistration.Create(
+                System.Runtime.InteropServices.PosixSignal.SIGQUIT, OnSigterm) : null;
+            using var hangup = linux && !HangupIgnored() ? System.Runtime.InteropServices.PosixSignalRegistration.Create(
+                System.Runtime.InteropServices.PosixSignal.SIGHUP, OnSigterm) : null;
             // A cold WSLg / on-demand Xwayland first reports a 640x480 placeholder screen; Avalonia would keep it all run.
             Platform.X11ScreenSettle.WaitForRealMonitors();
             App.SplashOnStartup = true;
@@ -956,6 +964,19 @@ namespace ConditioningControlPanel.Avalonia
             return 0;
         }
 
+        /// <summary>Started under nohup or setsid tools that ignore SIGHUP: a closed terminal must keep not ending the app.</summary>
+        internal static bool HangupIgnored(string status = "/proc/self/status")
+        {
+            try
+            {
+                foreach (var line in System.IO.File.ReadLines(status))
+                    if (line.StartsWith("SigIgn:", StringComparison.Ordinal))
+                        return (Convert.ToUInt64(line[7..].Trim(), 16) & 1) != 0;   // bit 0 is signal 1, SIGHUP
+            }
+            catch { }
+            return false;
+        }
+
         private static int _sigterms;
         internal static void ResetSigterm() => _sigterms = 0;
 
@@ -963,8 +984,11 @@ namespace ConditioningControlPanel.Avalonia
         /// stuck) is left to the runtime's default termination, so "terminate" works without kill -9.</summary>
         internal static void OnSigterm(System.Runtime.InteropServices.PosixSignalContext ctx)
         {
+            // Row B97: the toys stop here, off the window thread, so a frozen window cannot leave one running.
+            var toys = Platform.ToyLastStop.Begin(Platform.ToyLastStop.Stop);
             if (System.Threading.Interlocked.Increment(ref _sigterms) > 1)
             {
+                toys.Finish();
                 // Preview bug 6: the default termination skips the exit that hands other apps their volume
                 // back, so put it back first (bounded; this runs on the runtime's signal thread).
                 try { Platform.LibVlcAudio.Instance?.RestoreDucksForBackstop(1500); } catch { }

@@ -70,7 +70,7 @@ public sealed class SyncReplyAccountFieldsTests
         CoreAccount.IsLoggedInProvider = () => true;
         CoreDispatch.PostProvider = action => action();
         var sync = new SyncPush(() => Array.Empty<string>(), () => false, new Reply("""
-            {"oopsie_used_season":"2026-11","oopsie_credits":2,"bonus_weekly_rerolls":1,
+            {"success":true,"oopsie_used_season":"2026-11","oopsie_credits":2,"bonus_weekly_rerolls":1,
              "user":{"display_name":"Renamed","current_season":"2026-12","highest_level_ever":7}}
             """));
         try

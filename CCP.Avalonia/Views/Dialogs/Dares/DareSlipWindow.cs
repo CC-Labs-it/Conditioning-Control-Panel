@@ -64,6 +64,7 @@ public sealed class DareSlipWindow : Window
         var svc = App.Dares;
         if (svc == null) return;
         try { if (!svc.Snapshot.Available) return; } catch { return; }
+        Platform.DareHead.UserPressed();
         CloseForPanic();
         var w = new DareSlipWindow(svc, who, friends, tiers);
         _open = w;

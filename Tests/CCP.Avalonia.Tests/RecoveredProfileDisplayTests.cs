@@ -128,7 +128,7 @@ public class RecoveredProfileDisplayTests
             {
                 Content = new StringContent(request.Method == HttpMethod.Get
                     ? "{\"user\":{\"unified_id\":\"display-test\",\"level\":1,\"xp\":50,\"current_season\":\"2026-01\"}}"
-                    : "{}")
+                    : "{\"success\":true}")
             });
     }
 }

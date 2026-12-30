@@ -98,7 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             Children.Add(_row);
             Background = Brushes.Transparent; // hit-testable for the hover rattle, paints nothing
             PointerEntered += (_, _) => Rattle();
-            _clock = new FrameClock(this);
+            _clock = new FrameClock(this) { PauseForGame = true };
             _clock.Tick += (_, _) => Tick();
             AttachedToVisualTree += (_, _) => { _visibilityWatch?.Dispose(); _visibilityWatch = EffectiveVisibility.Watch(this, Arm); Arm(); };
             DetachedFromVisualTree += (_, _) => { _visibilityWatch?.Dispose(); _visibilityWatch = null; _clock.Stop(); };

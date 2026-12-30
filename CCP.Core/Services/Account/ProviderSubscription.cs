@@ -206,7 +206,9 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>Validate subscription status with the proxy. Never throws: any failure keeps
         /// the current (cached or None) tier.</summary>
-        public async Task<PatreonTier> ValidateSubscriptionAsync(bool forceRefresh = false)
+        public Task<PatreonTier> ValidateSubscriptionAsync(bool forceRefresh = false) => ValidateSubscriptionAsync(forceRefresh, false);
+
+        private async Task<PatreonTier> ValidateSubscriptionAsync(bool forceRefresh, bool afterRefresh)
         {
             if (IsVerifying && !forceRefresh) return CurrentTier;
 
@@ -237,9 +239,9 @@ namespace ConditioningControlPanel.Services
                     if (!refreshed)
                     {
                         // Patreon keeps the cached tier (#585: usually transient; cache + grace time-box it).
-                        // SubscribeStar drops to None, as it did.
-                        if (!_patreon) return Drop();
-                        Log.Warning("Patreon token refresh failed (expired access token) - keeping cached tier {Tier}", CurrentTier);
+                        // SubscribeStar keeps it too unless the refusal is proven (row B239).
+                        if (!_patreon && _refreshRefused) return Drop();
+                        Log.Warning("{Provider} token refresh failed (expired access token) - keeping cached tier {Tier}", _label, CurrentTier);
                         return CurrentTier;
                     }
                     tokens = RetrieveTokens();
@@ -268,8 +270,15 @@ namespace ConditioningControlPanel.Services
 
                 if (response.StatusCode == HttpStatusCode.Unauthorized)
                 {
-                    if (await RefreshTokensAsync(tokens.RefreshToken, tokens.ExpiresAt))
-                        return await ValidateSubscriptionAsync(forceRefresh: true);
+                    // One refresh per check: a 401 that is not about the token would otherwise rotate it for ever.
+                    if (!afterRefresh && await RefreshTokensAsync(tokens.RefreshToken, tokens.ExpiresAt))
+                        return await ValidateSubscriptionAsync(forceRefresh: true, afterRefresh: true);
+                    if (afterRefresh || !_refreshRefused)
+                    {
+                        // Row B239: a server error, a timeout or a stranger's 401 says nothing about the sign-in.
+                        Log.Warning("{Provider} validation refused and the refresh gave no verdict - keeping the sign-in and tier {Tier}", _label, CurrentTier);
+                        return CurrentTier;
+                    }
                     ClearTokens();
                     return Drop();
                 }
@@ -389,12 +398,17 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <param name="expiresAtUtc">Tells a revoked grant from a proxy outage (<see cref="PatreonGrantHealth"/>).</param>
+        /// <summary>The last refresh PROVED the grant dead (its own words, or an expiry stale for days).</summary>
+        private bool _refreshRefused;
+
         private async Task<bool> RefreshTokensAsync(string refreshToken, DateTime? expiresAtUtc)
         {
             // Patreon: a grant already refused this session is not asked about again (release/6.11.5,
             // WPF PatreonService.RefreshTokensAsync); the Reconnect row is already lit.
+            _refreshRefused = false;
             if (_patreon && DeadRefreshTokens.IsDead(refreshToken))
             {
+                _refreshRefused = true;
                 Log.Debug("{Provider} token refresh skipped - this grant was refused earlier this session", _label);
                 return NoteRefresh(PatreonRefreshOutcome.Refused, refreshToken);
             }
@@ -406,7 +420,11 @@ namespace ConditioningControlPanel.Services
                     string? body = null;
                     try { body = await response.Content.ReadAsStringAsync(); } catch { /* verdict from status alone */ }
                     Log.Warning("{Provider} token refresh failed with status {Status}", _label, response.StatusCode);
-                    return NoteRefresh(PatreonGrantHealth.Classify(response.StatusCode, null, threw: false, expiresAtUtc, DateTime.UtcNow, body), refreshToken);
+                    var verdict = PatreonGrantHealth.Classify(response.StatusCode, null, threw: false, expiresAtUtc, DateTime.UtcNow, body);
+                    // A bare 4xx may light the Reconnect row, but only proof may delete the sign-in.
+                    _refreshRefused = verdict == PatreonRefreshOutcome.Refused
+                        && ((int)response.StatusCode >= 500 || PatreonGrantHealth.BodySaysGrantDead(body));
+                    return NoteRefresh(verdict, refreshToken);
                 }
 
                 var tokenResponse = await response.Content.ReadFromJsonAsync<PatreonTokenResponse>();
@@ -414,6 +432,7 @@ namespace ConditioningControlPanel.Services
                 {
                     Log.Warning("{Provider} token refresh error: {Error}", _label, tokenResponse?.ErrorDescription);
                     // A missing body is no verdict; an OAuth error field is a refusal wearing a 200.
+                    _refreshRefused = !string.IsNullOrEmpty(tokenResponse?.Error);
                     return NoteRefresh(tokenResponse == null
                         ? PatreonRefreshOutcome.Unavailable
                         : PatreonGrantHealth.Classify(response.StatusCode, tokenResponse.Error, threw: false, expiresAtUtc, DateTime.UtcNow),

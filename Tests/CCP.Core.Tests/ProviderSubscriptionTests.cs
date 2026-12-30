@@ -147,7 +147,8 @@ public sealed class ProviderSubscriptionTests : IDisposable
     }
 
     /// <summary>WPF #585 + PatreonGrantHealth: a failed refresh keeps the cached tier and tokens; only a refusal
-    /// (4xx, or 5xx on a 3+ day stale expiry) marks the grant dead. SubscribeStar drops to None, no flag.</summary>
+    /// (4xx, or 5xx on a 3+ day stale expiry) marks the grant dead. SubscribeStar gets no flag, and drops to None only
+    /// on proof (row B239): a stale expiry its service keeps refusing, never a bad evening.</summary>
     [Theory]
     [InlineData("patreon", 400, 1, true)]
     [InlineData("patreon", 500, 4, true)]
@@ -155,7 +156,9 @@ public sealed class ProviderSubscriptionTests : IDisposable
     [InlineData("patreon", 429, 30, false)]
     [InlineData("patreon", 0, 30, false)]   // 0 = the request throws
     [InlineData("substar", 400, 1, false)]
-    public async Task RefreshFailure_GrantLooksDead_ExactlyAsWpf(string prefix, int status, int expiredDaysAgo, bool dead)
+    [InlineData("substar", 500, 1, false)]
+    [InlineData("substar", 500, 4, false, false)]
+    public async Task RefreshFailure_GrantLooksDead_ExactlyAsWpf(string prefix, int status, int expiredDaysAgo, bool dead, bool keeps = true)
     {
         // A still-valid cache from an earlier validate (Level1), as WPF's LoadCachedState would find it.
         _secrets[prefix + "_cache"] = JsonConvert.SerializeObject(new PatreonCachedState
@@ -167,7 +170,7 @@ public sealed class ProviderSubscriptionTests : IDisposable
         Assert.Equal(PatreonTier.Level1, p.CurrentTier);
         var tier = await p.ValidateSubscriptionAsync(forceRefresh: true);
         Assert.Equal(dead, p.GrantLooksDead);
-        Assert.Equal(prefix == "patreon" ? PatreonTier.Level1 : PatreonTier.None, tier);
+        Assert.Equal(keeps ? PatreonTier.Level1 : PatreonTier.None, tier);
         Assert.NotNull(_secrets[prefix + "_auth"]);   // #585: tokens survive a failed refresh
         Assert.DoesNotContain(_proxy.Seen, s => s.Contains("/validate"));
     }
@@ -177,11 +180,45 @@ public sealed class ProviderSubscriptionTests : IDisposable
     {
         Tokens("patreon", "access-1", DateTime.UtcNow.AddDays(10));
         _proxy.Routes["/patreon/validate"] = (HttpStatusCode.Unauthorized, "{}");
-        _proxy.Routes["/patreon/refresh"] = (HttpStatusCode.BadRequest, "{}");
+        _proxy.Routes["/patreon/refresh"] = (HttpStatusCode.Unauthorized, "{\"error\":\"Grant refused\",\"reason\":\"grant_dead\"}");
         using var p = Make("patreon");
         Assert.Equal(PatreonTier.None, await p.ValidateSubscriptionAsync(forceRefresh: true));
         Assert.False(p.IsAuthenticated);
         Assert.True(p.GrantLooksDead);
+    }
+
+    /// <summary>Row B239: a 401 on the check with a refresh that proves nothing keeps the sign-in and what was paid for.</summary>
+    [Theory]
+    [InlineData("patreon", 500, "{\"reason\":\"server_error\"}")]
+    [InlineData("patreon", 503, "{\"reason\":\"provider_busy\"}")]
+    [InlineData("patreon", 401, "<html>sign in to the wifi</html>")]
+    [InlineData("patreon", 404, "")]
+    [InlineData("substar", 500, "{\"error\":\"Internal server error\"}")]
+    [InlineData("substar", 401, "<html></html>")]
+    public async Task Unauthorized_ThenARefreshWithoutAVerdict_KeepsTheSignInAndTheTier(string prefix, int status, string body)
+    {
+        _secrets[prefix + "_cache"] = JsonConvert.SerializeObject(new PatreonCachedState
+        { Tier = PatreonTier.Level1, IsActive = true, CacheExpiresAt = DateTime.UtcNow.AddHours(1) });
+        Tokens(prefix, "access-1", DateTime.UtcNow.AddDays(10));
+        _proxy.Routes[$"/{prefix}/validate"] = (HttpStatusCode.Unauthorized, "{}");
+        _proxy.Routes[$"/{prefix}/refresh"] = ((HttpStatusCode)status, body);
+        using var p = Make(prefix);
+        Assert.Equal(PatreonTier.Level1, await p.ValidateSubscriptionAsync(forceRefresh: true));
+        Assert.True(p.IsAuthenticated);
+        Assert.NotNull(_secrets[prefix + "_auth"]);
+    }
+
+    /// <summary>A check that says 401 whatever the token used to refresh for ever.</summary>
+    [Fact]
+    public async Task Unauthorized_AfterAGoodRefresh_RefreshesOnce()
+    {
+        Tokens("patreon", "access-1", DateTime.UtcNow.AddDays(10));
+        _proxy.Routes["/patreon/validate"] = (HttpStatusCode.Unauthorized, "{}");
+        _proxy.Routes["/patreon/refresh"] = (HttpStatusCode.OK, Refreshed);
+        using var p = Make("patreon");
+        await p.ValidateSubscriptionAsync(forceRefresh: true);
+        Assert.Single(_proxy.Seen, x => x.Contains("/patreon/refresh"));
+        Assert.True(p.IsAuthenticated);
     }
 
     [Fact]

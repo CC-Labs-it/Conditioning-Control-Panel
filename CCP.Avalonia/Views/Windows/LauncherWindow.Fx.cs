@@ -138,7 +138,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             // WPF storyboards render with the window. A Render-priority dispatcher timer
             // can refill the queue faster than software painting drains it, starving input.
-            _fxClock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1d / 30) };
+            _fxClock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1d / 30), PauseForGame = true };
             HookSheens();
             AmbientFxCanvas.Env.MotionGateChanged += OnMotionGateChanged;
             Closed += (_, _) => AmbientFxCanvas.Env.MotionGateChanged -= OnMotionGateChanged;

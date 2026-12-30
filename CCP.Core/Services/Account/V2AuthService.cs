@@ -499,8 +499,10 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>
         /// The check half of WPF App.ValidateRestoredSessionAsync (App.xaml.cs:4191): POST
-        /// /v2/auth/restore-session. 404 clears the unified id; 2xx stores a re-issued token; 401 clears the
-        /// token (and the id for a legacy re-auth); anything else, or a network error, keeps the cache.
+        /// /v2/auth/restore-session. Our own 404 clears the unified id; 2xx stores a re-issued token; our own 401
+        /// clears the token (and the id for a legacy re-auth); anything else, or a network error, keeps the cache.
+        /// "Our own" is the server's exact error name in a JSON body: a proxy, a wifi login page or a failed deploy
+        /// answers 404 and 401 too, and those used to sign the member out (row B238).
         /// Stops before the cloud profile load (unit 6). The caller clears the session's id on Cleared.
         /// </summary>
         public Task<RestoreOutcome> ValidateRestoredSessionAsync(string unifiedId)
@@ -527,7 +529,10 @@ namespace ConditioningControlPanel.Services
                 // Split-accounts contract D: the head's recovery owns a merge tombstone.
                 if (!Current() || await TryHandleMergedAsync(response) || !Current()) return RestoreOutcome.Kept;
 
-                if (response.StatusCode == HttpStatusCode.NotFound)
+                var refusal = response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized
+                    ? ErrorName(await response.Content.ReadAsStringAsync()) : null;
+                if (!Current()) return RestoreOutcome.Kept;
+                if (response.StatusCode == HttpStatusCode.NotFound && refusal == "user_not_found")
                 {
                     Log.Warning("Restored session invalid (user not found on server). Clearing UnifiedUserId.");
                     if (settings != null) { settings.UnifiedId = null; CoreSettings.Save(); }
@@ -551,10 +556,10 @@ namespace ConditioningControlPanel.Services
                     Log.Information("Restored session validated successfully.");
                     return RestoreOutcome.Validated;
                 }
-                if (response.StatusCode == HttpStatusCode.Unauthorized)
+                if (response.StatusCode == HttpStatusCode.Unauthorized
+                    && refusal is "legacy_user_reauth_required" or "auth_token_required" or "invalid_auth_token")
                 {
-                    var legacy = (await response.Content.ReadAsStringAsync()).Contains("legacy_user_reauth_required");
-                    if (!Current()) return RestoreOutcome.Kept;
+                    var legacy = refusal == "legacy_user_reauth_required";
                     Log.Warning(legacy ? "Restored session rejected (legacy user, no token ever issued). Clearing all auth state."
                                        : "Restored session rejected (invalid token). Clearing auth token.");
                     if (settings != null)
@@ -569,6 +574,13 @@ namespace ConditioningControlPanel.Services
             }
             catch (Exception ex) { Log.Warning(ex, "Session validation failed (network error) - keeping cached state."); }
             return RestoreOutcome.Kept;
+        }
+
+        /// <summary>The <c>error</c> name of one of our own JSON refusals, or null for any other body.</summary>
+        private static string? ErrorName(string? body)
+        {
+            try { return JObject.Parse(body ?? "")["error"] is JValue { Type: JTokenType.String } name ? (string?)name : null; }
+            catch (JsonException) { return null; }
         }
 
         /// <summary>

@@ -206,6 +206,7 @@ public sealed class DareDebtCard : Window
         if (_busy || _closed) return DareActResult.TryLater;
         _busy = true;
         DareActResult r;
+        Platform.DareHead.UserPressed();
         try { r = await _svc.ActAsync(_bet.Id, op); }
         catch { r = DareActResult.TryLater; }
         _busy = false;

@@ -31,7 +31,7 @@ public class SkillPurchaseTests : IDisposable
         public int SyncCalls; public HttpStatusCode SyncStatus = HttpStatusCode.OK;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/sync")) { SyncCalls++; return Json(SyncStatus, "{}")(); }
+            if (request.RequestUri!.AbsolutePath.EndsWith("/sync")) { SyncCalls++; return Json(SyncStatus, "{'success':true}")(); }
             Bodies.Add(await request.Content!.ReadAsStringAsync(ct));
             Tokens.Add(request.Headers.TryGetValues("X-Auth-Token", out var v) ? v.First() : null);
             Assert.EndsWith("/v2/user/purchase-skill", request.RequestUri!.AbsolutePath);

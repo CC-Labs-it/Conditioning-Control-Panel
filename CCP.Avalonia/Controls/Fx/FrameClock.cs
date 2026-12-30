@@ -76,6 +76,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         /// Defaults to false so finite/stateful clocks finish cleanly while unfocused on a second monitor.</summary>
         internal bool PauseWhenInactive { get; set; }
 
+        /// <summary>When true, this clock rests while an external game shell is open. Only for endless decoration:
+        /// a fold, a hover box or a shop slide that waits here never arrives (ccp-bugs #2010, #2011).</summary>
+        internal bool PauseForGame { get; set; }
+
         public void Start()
         {
             if (IsEnabled) return;
@@ -109,7 +113,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                 if (src.Gated(this)) return;
                 if (!src.BeatDue(this, now)) return;
             }
-            else if (!_gate.Due(now)) return;
+            else if ((PauseForGame && TopLevelFrameSource.ExternalGamePaused) || !_gate.Due(now)) return;
             Tick?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -138,7 +142,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         /// <summary>Monotonic clock for calm-idle detection (tests may inject a stepped TimeProvider).</summary>
         internal static TimeProvider CadenceTime = TimeProvider.System;
 
-        /// <summary>True while any external 3D game shell (Electron or --webkit-race, any game) is open: ambient shell clocks stay paused.</summary>
+        /// <summary>True while any external 3D game shell (Electron or --webkit-race, any game) is open: the endless ambient clocks (<see cref="FrameClock.PauseForGame"/>) stay paused.</summary>
         private static volatile bool _externalGamePaused;
         private static readonly object ExternalGameLock = new();
         private static int _externalGameSessions;
@@ -178,11 +182,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                     if (src._closed) continue;
                     if (paused)
                     {
+                        if (src.AnyRuns()) continue;
                         src.Unpark();
                         if (src._top.TryGetTarget(out var top) && top.PlatformImpl != null)
                             src.Sleep(top);
                     }
-                    else if (src._subs.Count > 0 && (!src._windowInactive || src.HasActiveSubscriberWhileInactive()))
+                    else if (src._subs.Count > 0 && !src.Held)
                     {
                         src.Wake(true);
                     }
@@ -239,9 +244,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             _subs.Add(onFrame);
             _snapshot = _subs.ToArray();
             AddActiveSource(this);
-            if (_externalGamePaused || (_windowInactive && onFrame.Target is FrameClock { PauseWhenInactive: true }))
+            if (onFrame.Target is FrameClock joining && Rests(joining))
             {
-                if (!HasActiveSubscriberWhileInactive()) { Unpark(); Sleep(top); }
+                if (!AnyRuns()) { Unpark(); Sleep(top); }
                 return;
             }
             Request();
@@ -252,7 +257,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             if (!_subs.Remove(onFrame)) return;
             _snapshot = _subs.ToArray();
             if (_subs.Count == 0) { GoIdle(); return; }
-            if (_windowInactive && !HasActiveSubscriberWhileInactive())
+            if (Held)
             {
                 Unpark();
                 if (_top.TryGetTarget(out var top) && top.PlatformImpl != null) Sleep(top);
@@ -431,16 +436,22 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             && CalmIdleAfter >= TimeSpan.Zero
             && CadenceTime.GetElapsedTime(_lastActivityStamp) >= CalmIdleAfter;
 
-        private bool HasActiveSubscriberWhileInactive()
+        /// <summary>This clock rests now: ambient while a game shell is open, or paused in an unfocused window.</summary>
+        private bool Rests(FrameClock c) => (_externalGamePaused && c.PauseForGame) || (_windowInactive && c.PauseWhenInactive);
+
+        /// <summary>Some listener still draws, whatever rests.</summary>
+        private bool AnyRuns()
         {
-            if (_externalGamePaused) return false;
             foreach (var s in _snapshot)
             {
                 if (s.Target is not FrameClock c) return true;
-                if (c.IsEnabled && !c.PauseWhenInactive && !Gated(c)) return true;
+                if (c.IsEnabled && !Gated(c)) return true;
             }
             return false;
         }
+
+        /// <summary>A game or a lost focus put every listener of this window to rest.</summary>
+        private bool Held => (_externalGamePaused || _windowInactive) && !AnyRuns();
 
         private void OnWindowActivated(object? sender, EventArgs e)
         {
@@ -484,7 +495,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             {
                 _windowInactive = true;
                 _inCalmIdle = false;
-                if (!HasActiveSubscriberWhileInactive())
+                if (!AnyRuns())
                 {
                     Unpark();
                     if (_subs.Count > 0) Sleep(top);
@@ -557,7 +568,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         private void Request()
         {
             if (_closed || _subs.Count == 0) { Unpark(); return; }
-            if (_externalGamePaused || (_windowInactive && !HasActiveSubscriberWhileInactive()))
+            if (Held)
             {
                 Unpark();
                 if (_top.TryGetTarget(out var inactiveTop) && inactiveTop.PlatformImpl != null) Sleep(inactiveTop);
@@ -585,8 +596,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         /// hidden (itself or any ancestor: a hidden tab or page), or the window minimised. Such a clock skips its
         /// ticks and asks for no frames, the way <c>BeatLoop.Parked</c> does for the ambient loops.</summary>
         internal bool Gated(FrameClock clock) =>
-            _externalGamePaused
-            || (_windowInactive && clock.PauseWhenInactive)
+            Rests(clock)
             || (clock.Owner is { } o && _top.TryGetTarget(out var top)
                 && (TopLevel.GetTopLevel(o) != top || !o.IsEffectivelyVisible
                     || top is Window { WindowState: WindowState.Minimized }));
@@ -605,13 +615,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         private void OnWake(object? sender, EventArgs e)
         {
-            if (!_externalGamePaused && (!_windowInactive || HasActiveSubscriberWhileInactive())) Wake(true);
+            if (!Held) Wake(true);
         }
 
         private void OnTopChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (!_externalGamePaused && (!_windowInactive || HasActiveSubscriberWhileInactive())
-                && (e.Property == Window.WindowStateProperty || e.Property == Visual.IsVisibleProperty))
+            if (!Held && (e.Property == Window.WindowStateProperty || e.Property == Visual.IsVisibleProperty))
                 Wake(true);
         }
 
@@ -914,7 +923,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         private void OnFrame(TimeSpan now)
         {
             if (_closed) { _requested = false; Unpark(); return; }
-            if (_externalGamePaused || (_windowInactive && !HasActiveSubscriberWhileInactive()))
+            if (Held)
             {
                 _requested = false;
                 Unpark();
@@ -932,7 +941,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             foreach (var s in _snapshot)
             {
                 if (_closed) break;
-                if (_windowInactive && s.Target is FrameClock { PauseWhenInactive: true }) continue;
+                if (s.Target is FrameClock c && Rests(c)) continue;
                 try { s(now); }
                 catch (Exception ex) { Serilog.Log.Debug("FrameClock subscriber: {E}", ex.Message); }
             }
@@ -970,7 +979,6 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         {
             due = TimeSpan.MaxValue;
             earliestBeat = null;
-            if (_externalGamePaused) return TimeSpan.MaxValue;
             bool calm = IsCalmIdle;
             _inCalmIdle = calm;
             foreach (var s in _snapshot)
@@ -1056,7 +1064,6 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                 _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
                 _timer.Tick += (_, _) =>
                 {
-                    if (TopLevelFrameSource.ExternalGamePaused) return;
                     var now = _sw.Elapsed;
                     foreach (var s in _subs.ToArray())
                     {

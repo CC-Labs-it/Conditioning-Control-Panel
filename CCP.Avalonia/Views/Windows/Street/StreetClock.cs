@@ -40,7 +40,7 @@ internal sealed class StreetClock : IDisposable
 
     internal StreetClock(Visual owner)
     {
-        _idle = new FrameClock(owner) { Interval = TimeSpan.FromSeconds(1d / 30), PauseWhenInactive = true };
+        _idle = new FrameClock(owner) { Interval = TimeSpan.FromSeconds(1d / 30), PauseWhenInactive = true, PauseForGame = true };
         _hot = new FrameClock(owner) { Interval = TimeSpan.FromSeconds(1d / 60) };
         _idle.Tick += (_, _) => { if (!_hot.IsEnabled) Step(); };
         _hot.Tick += (_, _) => Step();

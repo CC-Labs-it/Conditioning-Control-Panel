@@ -33,6 +33,23 @@ public sealed class ArcademyMetaStoreTests : System.IDisposable
             ["inv"] = new JObject { [ArcademyEconomy.SkuLateSlip] = new JObject { ["n"] = n } },
         });
 
+    /// <summary>Row B249: an account merge hands its own parked nights over and nobody else's.</summary>
+    [Fact]
+    public void AMergeHandsOverOnlyThatAccountsParkedNights()
+    {
+        var path = TempPath();
+        var store = Store(path);
+        foreach (var (id, owner) in new[] { ("m1", "old"), ("m2", "other"), ("m3", (string?)null) })
+        {
+            var frame = new JObject { ["mintId"] = id };
+            if (owner != null) frame["_owner"] = owner;
+            store.QueueMint(frame);
+        }
+        store.ReassignMints("_owner", "old", "kept");
+        store.FlushSave();
+        Assert.Equal(new[] { "kept", "other", null }, System.Linq.Enumerable.Select(Store(path).PendingMints(), f => (string?)f["_owner"]));
+    }
+
     // ccp-bugs #2040: the companion setting tells players the counter sells this glass.
     [Fact]
     public void MidnightGlassIsOnTheShelfAndTheRestOfTheNextWaveIsNot()

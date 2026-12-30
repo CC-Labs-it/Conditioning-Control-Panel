@@ -204,4 +204,40 @@ public sealed class DarePanicTests
         }
         finally { DareHead.Service = null; DareHead.Resume(); }
     }
+
+    // ccp-bugs #2032: the panic key is Escape, so one press left every later dare at "try again in a moment".
+    [Fact]
+    public async Task After_a_panic_the_players_own_press_on_a_dare_reaches_the_wire_again()
+    {
+        Assert.Null(DareHead.Service);
+        var api = new Api();
+        api.Start.SetResult(new JObject { ["ok"] = true, ["status"] = "serving" });
+        var host = new Host();
+        using var service = new DaresService(api, host, new DareMeter(), new DareLockdownKeeper(host, new DareLockdownKeeper.MemoryStore()));
+        DareHead.Service = service;
+        var slip = new DareSlip(DareType.Cant, new DareWhat(DareKind.Session, "easy"),
+            DareDeadline.ThreeHours, new DareStake(DareStakeKind.Sp, 50), new DareStake(DareStakeKind.Sp, 50), false);
+        try
+        {
+            await service.RefreshAsync();
+            PanicSurfaces.All.Single(x => x.Id == "dares").Stop(null);
+            Assert.Equal(DareCreateStatus.TryLater, (await service.CreateAsync("f", slip)).Status);
+            DareHead.UserPressed();   // what opening the slip and every button on a dare do first
+            Assert.NotEqual(DareCreateStatus.TryLater, (await service.CreateAsync("f", slip)).Status);
+            Assert.Equal(DareActResult.Done, await service.ActAsync("b1", DareOp.StartLockdown));
+        }
+        finally { DareHead.Service = null; DareHead.Resume(); }
+    }
+
+    [Fact]
+    public void Every_dare_press_lifts_the_hold_first()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "CCP.Avalonia", "Platform"))) dir = dir.Parent;
+        foreach (var name in new[] { "DareSlipWindow.cs", "FriendsDrawer.Dares.cs", "DareOfferCard.cs", "DareDebtCard.cs" })
+        {
+            var file = Directory.EnumerateFiles(Path.Combine(dir!.FullName, "CCP.Avalonia", "Views"), name, SearchOption.AllDirectories).Single();
+            Assert.Contains("DareHead.UserPressed();", File.ReadAllText(file));
+        }
+    }
 }

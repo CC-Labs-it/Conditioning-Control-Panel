@@ -446,7 +446,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if ((now - _opened).TotalMilliseconds >= 6000) { CloseRefine(true); return; }
             int alive = 0;
             foreach (var target in _refineTargets!) if (Alive(target)) alive++;
-            if (alive < 2) { CloseRefine(false); return; }
+            if (alive < 2) { CloseRefine(true); return; }   // ccp-bugs #1944: it rests, else a crowd reopens it at once
             if (_faceLost || _lastGazePoint is not { } p)
             {
                 if (_lost == DateTimeOffset.MinValue) _lost = now;
@@ -470,7 +470,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             panel.Progress(hit, elapsed / 550);
             if (elapsed < 550) return;
             var selected = _refineTargets![hit];
-            CloseRefine(false);
+            CloseRefine(true);
             if (Alive(selected))
             {
                 if (selected is AmbientBubble b) Pop(b);

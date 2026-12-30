@@ -107,8 +107,8 @@ public class SyncProgressionReplyTests
         CoreSettings.ServiceProvider = () => settings;
         CoreAccount.IsLoggedInProvider = () => true;
         CoreDispatch.PostProvider = action => action();
-        var json = reset ? "{\"level_reset\":true,\"user\":{\"level\":1,\"xp\":0,\"current_season\":\"2025-01\"}}"
-            : "{\"user\":{\"level\":20,\"xp\":200000,\"current_season\":\"2025-01\"}}";
+        var json = reset ? "{\"success\":true,\"level_reset\":true,\"user\":{\"level\":1,\"xp\":0,\"current_season\":\"2025-01\"}}"
+            : "{\"success\":true,\"user\":{\"level\":20,\"xp\":200000,\"current_season\":\"2025-01\"}}";
         var sync = new SyncPush(() => Array.Empty<string>(), () => false, new Reply(json));
         sync.UtcNow = () => new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var seen = 0;
@@ -146,7 +146,7 @@ public class SyncProgressionReplyTests
         CoreAccount.IsLoggedInProvider = () => true;
         CoreDispatch.PostProvider = action => action();
         var sync = new SyncPush(() => Array.Empty<string>(), () => false,
-            new Reply("{\"lifetime_points_spent\":100,\"user\":{\"stats\":{\"lifetime_points_spent\":100}}}")) { StatsEngine = () => engine };
+            new Reply("{\"success\":true,\"lifetime_points_spent\":100,\"user\":{\"stats\":{\"lifetime_points_spent\":100}}}")) { StatsEngine = () => engine };
         sync.MarkLoaded(null);
         try
         {
@@ -176,7 +176,7 @@ public class SyncProgressionReplyTests
         s.SkillPoints = 2; s.PendingDescentMigrationChoice = null;
         CoreSettings.ServiceProvider = () => settings;
         CoreAccount.IsLoggedInProvider = () => true;
-        var sync = new SyncPush(() => Array.Empty<string>(), () => false, new Reply("""{"skill_points":21}"""));
+        var sync = new SyncPush(() => Array.Empty<string>(), () => false, new Reply("""{"success":true,"skill_points":21}"""));
         var apply = new TaskCompletionSource<Func<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         sync.ApplyOnUi = action => { apply.TrySetResult(action); return completion.Task; };
@@ -209,6 +209,6 @@ public class SyncProgressionReplyTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent(json ?? "{\"user\":{\"level\":2,\"xp\":1000,\"current_season\":\"2025-01\"}}") });
+            { Content = new StringContent(json ?? "{\"success\":true,\"user\":{\"level\":2,\"xp\":1000,\"current_season\":\"2025-01\"}}") });
     }
 }

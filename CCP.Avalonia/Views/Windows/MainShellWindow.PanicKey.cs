@@ -633,6 +633,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _portalWrongKey = false;
             _portalEarlyPress = 0;
             _portalChecked = false;
+            PortalPanicShortcut.Lost = PortalLost;
             string? trigger;
             try
             {
@@ -686,6 +687,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 StartPortalWatch();
             });
         }
+
+        private static DateTime _portalLostAt;
+        internal static void ResetPortalLostForTests() => _portalLostAt = default;
+
+        /// <summary>Row B99: the desktop closed the shortcut session by itself, so nothing grabs the panic key any more
+        /// while an effect is up. Bind it again; a desktop that closes it twice within a minute is told, not asked for ever.</summary>
+        internal static void PortalLost() => Dispatcher.UIThread.Post(() =>
+        {
+            Current?.PanicRoutes.Forget();
+            var now = DateTime.UtcNow;
+            if (now - _portalLostAt < TimeSpan.FromMinutes(1))
+            {
+                _portalFailed = true;
+                App.Notifications.Show(Loc.Get("panic_portal_unavailable"), Helpers.NotificationType.Warning, TimeSpan.FromSeconds(10));
+                return;
+            }
+            _portalLostAt = now;
+            SyncPanicEnabled(false);
+        });
 
         // 2 s poll for the last effect/hold ending rather than a hook in every stop path.
         private static void StartPortalWatch()

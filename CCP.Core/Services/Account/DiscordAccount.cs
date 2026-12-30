@@ -119,7 +119,9 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>Validate the user, refreshing if needed. Never throws: a failure leaves what was there.</summary>
-        public async Task ValidateAndRefreshUserAsync(bool forceRefresh = false)
+        public Task ValidateAndRefreshUserAsync(bool forceRefresh = false) => ValidateAndRefreshUserAsync(forceRefresh, false);
+
+        private async Task ValidateAndRefreshUserAsync(bool forceRefresh, bool afterRefresh)
         {
             if (IsVerifying && !forceRefresh) return;
             var settings = _settings();
@@ -151,7 +153,14 @@ namespace ConditioningControlPanel.Services
 
                 if (response.StatusCode == HttpStatusCode.Unauthorized)
                 {
-                    if (await RefreshTokensAsync(tokens.RefreshToken)) { await ValidateAndRefreshUserAsync(forceRefresh: true); return; }
+                    // One refresh per check: a 401 that is not about the token would otherwise rotate it for ever.
+                    if (!afterRefresh && await RefreshTokensAsync(tokens.RefreshToken)) { await ValidateAndRefreshUserAsync(true, true); return; }
+                    if (afterRefresh || !_refreshRefused)
+                    {
+                        // Row B239: a server error, a timeout or a stranger's 401 says nothing about the sign-in.
+                        Log.Warning("Discord validation refused and the refresh gave no verdict - keeping the sign-in");
+                        return;
+                    }
                     ClearTokens();
                     ClearUserInfo();
                     return;
@@ -217,12 +226,17 @@ namespace ConditioningControlPanel.Services
             finally { IsVerifying = false; }
         }
 
+        /// <summary>The last refresh PROVED the grant dead (its own words), so the sign-in may be deleted.</summary>
+        private bool _refreshRefused;
+
         private async Task<bool> RefreshTokensAsync(string refreshToken)
         {
+            _refreshRefused = false;
             // A grant Discord already refused this session is not asked about again (release/6.11.5,
             // WPF DiscordService.RefreshTokensAsync): the proxy answers the same invalid_grant every time.
             if (DeadRefreshTokens.IsDead(refreshToken))
             {
+                _refreshRefused = true;
                 Log.Debug("Discord token refresh skipped - this grant was refused earlier this session");
                 return false;
             }
@@ -234,8 +248,9 @@ namespace ConditioningControlPanel.Services
                     string? body = null;
                     try { body = await response.Content.ReadAsStringAsync(); } catch { /* status alone */ }
                     var code = (int)response.StatusCode;
-                    if ((code >= 400 && code < 500 && code != 408 && code != 429) || PatreonGrantHealth.BodySaysGrantDead(body))
+                    if (PatreonGrantHealth.BodySaysGrantDead(body))
                     {
+                        _refreshRefused = true;
                         DeadRefreshTokens.MarkDead(refreshToken);
                         Log.Warning("Discord token refresh refused ({Status}): the grant is dead, sign in with Discord again to repair it", response.StatusCode);
                         return false;
@@ -249,7 +264,7 @@ namespace ConditioningControlPanel.Services
                 {
                     Log.Warning("Discord token refresh error: {Error}", t?.ErrorDescription);
                     // An OAuth error field is the refusal wearing a 200.
-                    if (!string.IsNullOrEmpty(t?.Error)) DeadRefreshTokens.MarkDead(refreshToken);
+                    if (!string.IsNullOrEmpty(t?.Error)) { _refreshRefused = true; DeadRefreshTokens.MarkDead(refreshToken); }
                     return false;
                 }
 

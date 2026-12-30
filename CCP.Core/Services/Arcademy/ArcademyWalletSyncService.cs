@@ -199,6 +199,8 @@ internal static class ArcademyWalletSyncService
     /// </summary>
     public static void Bank(JObject frame, Action<MintOutcome> settled)
     {
+        // Whose night this is, so a parked frame is never paid to whoever signs in next (row B249).
+        if (Identity(out var owner, out _)) frame[OwnerField] = owner;
         int generation = Volatile.Read(ref _generation);
         Run(async () =>
         {
@@ -399,6 +401,7 @@ internal static class ArcademyWalletSyncService
         try
         {
             var body = (JObject)frame.DeepClone();
+            body.Remove(OwnerField);   // ours alone, never sent
             body["unified_id"] = unifiedId;
 
             using var request = new HttpRequestMessage(HttpMethod.Post, $"{ProxyBaseUrl}{ClassEndedPath}")
@@ -594,6 +597,8 @@ internal static class ArcademyWalletSyncService
             // malformed to step over here.
             if (token is not JObject frame) continue;
             var mintId = (string?)frame["mintId"] ?? "";
+            // Another account's night waits for that account. A frame from before the tag goes out as it always did.
+            if ((string?)frame[OwnerField] is { Length: > 0 } owner && (!Identity(out var current, out _) || owner != current)) continue;
 
             frame["queued"] = true;
             var outcome = await PostMintAsync(frame, generation).ConfigureAwait(false);
@@ -757,6 +762,21 @@ internal static class ArcademyWalletSyncService
     /// silently so: a player who has never logged in is not a problem to report, they are simply
     /// someone whose wallet lives on their own machine.
     /// </summary>
+    /// <summary>The account a frame was earned on. Local only.</summary>
+    internal const string OwnerField = "_owner";
+
+    /// <summary>Two accounts became one: nights parked on the old id belong to the kept one.</summary>
+    public static void AccountMerged(string from, string to)
+    {
+        ArcademyMetaStore? store;
+        lock (Gate) store = _store;
+        if (store != null) { store.ReassignMints(OwnerField, from, to); return; }
+        // The Arcademy is closed: the parked nights are only in its file.
+        store = new ArcademyMetaStore(_ => { });
+        store.ReassignMints(OwnerField, from, to);
+        store.FlushSave();
+    }
+
     private static bool Identity(out string unifiedId, out string token)
     {
         unifiedId = string.Empty;

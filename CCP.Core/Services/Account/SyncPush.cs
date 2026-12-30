@@ -151,6 +151,12 @@ namespace ConditioningControlPanel.Services
             ex is OperationCanceledException or ObjectDisposedException
             || ex.InnerException is OperationCanceledException or ObjectDisposedException;
 
+        private static bool SaysSuccess(string json)
+        {
+            try { return JObject.Parse(json)["success"] is JValue { Type: JTokenType.Boolean } ok && (bool)ok; }
+            catch (Newtonsoft.Json.JsonException) { return false; }
+        }
+
         private void NoteFailureForBackoff(int? status, string? tokenUsed)
         {
             _hasSyncError = true;
@@ -632,6 +638,15 @@ namespace ConditioningControlPanel.Services
                     Log.Warning("V2 Profile sync failed: {Status} (error body {Bytes} bytes)", (int)response.StatusCode, json.Length);
                     NoteFailureForBackoff((int)response.StatusCode, tokenUsed);
                     if ((int)response.StatusCode is >= 400 and < 500) QueueStreakResolve(s, id, session);
+                    return false;
+                }
+                // Row B242: a wifi login page or a proxy answers 200 too. Only our own reply counts as a landed sync,
+                // else the time, the backoff and a pending look reset were all booked for a push nobody received.
+                if (!SaysSuccess(json))
+                {
+                    Log.Warning("V2 Profile sync answered {Status} without our reply ({Bytes} bytes)", (int)response.StatusCode, json.Length);
+                    NoteFailureForBackoff(null, tokenUsed);
+                    QueueStreakResolve(s, id, session);   // the same as no network at all
                     return false;
                 }
                 // The exit caller waits on the dispatcher. It only needs delivery, never a late profile mutation.

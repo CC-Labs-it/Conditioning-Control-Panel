@@ -28,7 +28,7 @@ public sealed class OfflineModeShellTests
     private sealed class Ok : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"success\":true}") });
     }
 
     /// <summary>Factory reset's relaunch really starts the exe off Windows, even from a path with a

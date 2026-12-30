@@ -16,9 +16,52 @@ public class SyncPushHealthTests
     private sealed class Wire : HttpMessageHandler
     {
         public bool Succeed;
+        public string Reply = "{\"success\":true}";
         public HttpStatusCode FailureStatus = HttpStatusCode.InternalServerError;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(Succeed ? HttpStatusCode.OK : FailureStatus) { Content = new StringContent("{}") });
+            Task.FromResult(new HttpResponseMessage(Succeed ? HttpStatusCode.OK : FailureStatus) { Content = new StringContent(Succeed ? Reply : "{}") });
+    }
+
+    /// <summary>Row B242: a wifi login page answers 200. Nothing landed, so nothing is booked as synced.</summary>
+    [Theory]
+    [InlineData("<html>sign in</html>")]
+    [InlineData("")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("{\"success\":false}")]
+    [InlineData("{\"success\":\"yes\"}")]
+    public async Task ATwoHundredThatIsNotOurReplyIsAFailure(string reply)
+    {
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldLogin = CoreAccount.IsLoggedInProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        CoreAccount.IsLoggedInProvider = () => true;
+        var wire = new Wire { Succeed = true, Reply = reply };
+        var sync = new SyncPush(() => Array.Empty<string>(), () => false, wire);
+        var now = DateTime.UtcNow;
+        sync.UtcNow = () => now;
+        try
+        {
+            settings.Current.UnifiedId = "portal-test";
+            settings.Current.AuthToken = "fake";
+            settings.Current.OfflineMode = false;
+            settings.Current.LastConfirmedServerXp = 0;
+            sync.MarkLoaded(null);
+            Assert.False(await sync.PushAsync("portal"));
+            Assert.Equal(1, sync.ConsecutiveSyncFailures);
+            Assert.False(await sync.PushAsync("backoff skip"));
+            now += TimeSpan.FromMinutes(20);
+            wire.Reply = "{\"success\":true}";
+            Assert.True(await sync.PushAsync("the wifi is through"));
+            Assert.Equal(0, sync.ConsecutiveSyncFailures);
+        }
+        finally
+        {
+            sync.Reset();
+            CoreSettings.ServiceProvider = oldSettings;
+            CoreAccount.IsLoggedInProvider = oldLogin;
+        }
     }
 
     [Fact]

@@ -158,12 +158,29 @@ public sealed class DiscordAccountTests : IDisposable
         Tokens(DateTime.UtcNow.AddDays(5));
         _secrets["discord_cache"] = "{}";
         _proxy.Routes["/discord/validate"] = (HttpStatusCode.Unauthorized, "{}");
-        _proxy.Routes["/discord/refresh"] = (HttpStatusCode.Unauthorized, "{}");
+        _proxy.Routes["/discord/refresh"] = (HttpStatusCode.Unauthorized, "{\"reason\":\"grant_dead\"}");
         using var d = Make();
         await d.ValidateAndRefreshUserAsync(forceRefresh: true);
         Assert.Null(_secrets["discord_auth"]);
         Assert.Null(_secrets["discord_cache"]);
         Assert.False(d.IsAuthenticated);
+        AssertNothingGranted(d);
+    }
+
+    /// <summary>Row B239.</summary>
+    [Theory]
+    [InlineData(500, "{\"reason\":\"server_error\"}")]
+    [InlineData(401, "<html>wifi</html>")]
+    [InlineData(502, "")]
+    public async Task Unauthorized_ThenARefreshWithoutAVerdict_KeepsTheSignIn(int status, string body)
+    {
+        Tokens(DateTime.UtcNow.AddDays(5));
+        _proxy.Routes["/discord/validate"] = (HttpStatusCode.Unauthorized, "{}");
+        _proxy.Routes["/discord/refresh"] = ((HttpStatusCode)status, body);
+        using var d = Make();
+        await d.ValidateAndRefreshUserAsync(forceRefresh: true);
+        Assert.NotNull(_secrets["discord_auth"]);
+        Assert.True(d.IsAuthenticated);
         AssertNothingGranted(d);
     }
 

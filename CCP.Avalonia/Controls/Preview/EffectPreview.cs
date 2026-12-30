@@ -129,7 +129,7 @@ namespace ConditioningControlPanel.Controls.Preview
             ClipToBounds = true;
             Focusable = false;
             RasterScale = 0.5;
-            _clock = new FrameClock(this) { Interval = TimeSpan.FromMilliseconds(33) };
+            _clock = new FrameClock(this) { Interval = TimeSpan.FromMilliseconds(33), PauseForGame = true };
             _clock.Tick += (_, _) => OnFrame();
             _hook = new PreviewSettingsHook(OnSettingChanged);
             try { AutomationProperties.SetName(this, LocalizationManager.Instance["section_preview"]); } catch { }

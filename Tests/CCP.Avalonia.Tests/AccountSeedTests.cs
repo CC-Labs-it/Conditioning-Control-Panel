@@ -268,11 +268,53 @@ public sealed partial class AccountSeedTests : IDisposable
             AccountSeed.RestoreSession();
             Assert.Equal("u-1", CoreAccount.UnifiedUserId);
 
-            await AccountSeed.ValidateRestoredSessionAsync(new V2AuthService(() => s, new Answer(HttpStatusCode.NotFound)));
+            await AccountSeed.ValidateRestoredSessionAsync(new V2AuthService(() => s, new Answer(HttpStatusCode.NotFound, "{\"success\":false,\"error\":\"user_not_found\"}")));
             Assert.Null(CoreAccount.UnifiedUserId);  // server does not know the id: signed out
             Assert.Null(s.UnifiedId);
         }
         finally { s.UnifiedId = oldId; s.AuthToken = null; }
+    }
+
+    /// <summary>Row B240: the launch check met a wifi login page (or no network). The whole step runs again until our
+    /// server answers, else nothing synced for the rest of the session; a real "not found" ends it.</summary>
+    [Fact]
+    public async Task A_launch_check_that_got_no_answer_runs_again_and_then_loads_the_profile()
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.UnifiedId, s.AuthToken, s.OfflineMode, CoreAccount.UnifiedUserId, AccountSeed.Sync);
+        var wire = new LateNetwork();
+        try
+        {
+            Assert.True(AccountSeed.Seed(Make, p => new DiscordAccount(() => p, () => new AppSettings())));
+            s.UnifiedId = "u-late"; s.AuthToken = "tok"; s.OfflineMode = false;
+            CoreAccount.UnifiedUserId = "u-late";
+            var sync = AccountSeed.Sync = new SyncPush(() => Array.Empty<string>(), () => false, wire);
+            await AccountSeed.ValidateRestoredSessionAsync(new V2AuthService(() => s, wire));
+            Assert.Equal("u-late", s.UnifiedId);
+            Assert.Equal("tok", s.AuthToken);
+            Assert.False(sync.Loaded);
+            for (var i = 0; i < 80 && !sync.Loaded; i++) await Task.Delay(100);
+            Assert.True(sync.Loaded, "the profile never loaded after the network came back");
+            Assert.True(wire.Restores >= 2);
+        }
+        finally
+        {
+            AccountSeed.Sync?.Reset();
+            (s.UnifiedId, s.AuthToken, s.OfflineMode, CoreAccount.UnifiedUserId, AccountSeed.Sync) = saved;
+        }
+    }
+
+    private sealed class LateNetwork : HttpMessageHandler
+    {
+        public int Restores;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            var path = r.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/restore-session", StringComparison.Ordinal) && Interlocked.Increment(ref Restores) == 1)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("<html>sign in to the wifi</html>") });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent("{\"success\":true,\"user\":{\"unified_id\":\"u-late\",\"level\":1,\"xp\":0}}") });
+        }
     }
 
     /// <summary>The #4073 tier readings as this head applies them (AccountSeed.ApplyTierReading): one path for the

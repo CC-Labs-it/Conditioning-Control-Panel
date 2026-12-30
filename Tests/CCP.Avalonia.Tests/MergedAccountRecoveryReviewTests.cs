@@ -65,7 +65,7 @@ public class MergedAccountRecoveryReviewTests
             var body = profile ? "{\"user\":{\"unified_id\":\"u_canon123\",\"level\":1,\"xp\":0}}"
                 : "{\"success\":true,\"auth_token\":\"canonical-token\",\"user\":{\"unified_id\":\"u_canon123\",\"level\":1,\"xp\":0,\"invite_grant_until\":\"" + GrantUntil.ToString("O") + "\"}}";
             var status = path == "/v2/auth/restore-session" ? Restore : ok ? HttpStatusCode.OK : HttpStatusCode.Unauthorized;
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(status == HttpStatusCode.OK ? body : "{}") });
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(status == HttpStatusCode.OK ? body : profile || status != HttpStatusCode.NotFound ? "{}" : "{\"error\":\"user_not_found\"}") });
         }
     }
 

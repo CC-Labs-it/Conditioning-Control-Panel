@@ -342,6 +342,7 @@ public sealed partial class FriendsDrawer
         if (DaresSvc() is not { } svc) return DareActResult.Off;
         var panicBefore = PanicAftermath.PanicCount;
         DareActResult r;
+        Platform.DareHead.UserPressed();
         try { r = await svc.ActAsync(betId, op); }
         catch { r = DareActResult.TryLater; }
         if (PanicAftermath.PanicCount != panicBefore) return r;

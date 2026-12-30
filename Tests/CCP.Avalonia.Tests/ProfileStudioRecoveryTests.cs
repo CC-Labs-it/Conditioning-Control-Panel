@@ -94,7 +94,7 @@ public sealed partial class AccountSeedTests
             CoreAccount.UnifiedUserId = null;
             AccountSeed.RestoreSession();
         }
-        else await AccountSeed.ValidateRestoredSessionAsync(new V2AuthService(() => s, new Answer((HttpStatusCode)status)));
+        else await AccountSeed.ValidateRestoredSessionAsync(new V2AuthService(() => s, new Answer((HttpStatusCode)status, status == 404 ? """{"error":"user_not_found"}""" : """{"error":"invalid_auth_token"}""")));
         Assert.Null(ProfileEquipSync.StudioAccount);
         Assert.Null(s.ProfileEquipAccount);
         Assert.True(s.ProfileCosmetics.IsEmpty);

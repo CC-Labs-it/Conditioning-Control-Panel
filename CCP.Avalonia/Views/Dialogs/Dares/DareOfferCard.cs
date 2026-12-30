@@ -143,6 +143,7 @@ public sealed class DareOfferCard : Window, IPassiveStartupSurface
         }
         _busy = true;
         DareActResult r;
+        Platform.DareHead.UserPressed();
         try { r = await _svc.ActAsync(_betId, op); }
         catch { r = DareActResult.TryLater; }
         _busy = false;

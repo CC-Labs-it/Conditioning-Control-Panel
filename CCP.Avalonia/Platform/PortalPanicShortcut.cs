@@ -45,7 +45,7 @@ internal static class PortalPanicShortcut
     internal static string BoundId => _boundId;
 
     private static string? _session;
-    private static IDisposable? _activated, _deactivated;
+    private static IDisposable? _activated, _deactivated, _closed;
     private static Action? _onReleased;
     private static volatile bool _held, _reportsRelease;
     private static DateTime _lastDown;
@@ -116,6 +116,12 @@ internal static class PortalPanicShortcut
                 },
                 null, null, false, ObserverFlags.None);
 
+            _closed = await bus.AddMatchAsync(
+                new MatchRule { Type = MessageType.Signal, Interface = "org.freedesktop.portal.Session", Member = "Closed", Path = session },
+                (Message _, object? _) => session,
+                (Exception? ex, string closed, object? _, object? _) => { if (ex == null) SessionClosed(closed); },
+                null, null, false, ObserverFlags.None);
+
             (code, results) = await RequestAsync(bus, "BindShortcuts", "oa(sa{sv})sa{sv}", (ref MessageWriter w, string token) =>
             {
                 w.WriteObjectPath(session);
@@ -132,6 +138,7 @@ internal static class PortalPanicShortcut
                 w.WriteDictionary(new Dictionary<string, VariantValue> { ["handle_token"] = token });
             });
             if (code != 0) { await UnbindAsync(); return Fail($"BindShortcuts answered {code} (refused or cancelled)"); }
+            if (_session != session) return Fail("the desktop closed the session");
             var trigger = TriggerOf(results, id);
             Log.Information("Panic key: bound '{Key}' as '{Id}' through the GlobalShortcuts portal, trigger '{Trigger}'", key, id, trigger);
             return trigger;
@@ -172,6 +179,19 @@ internal static class PortalPanicShortcut
         }
         return true;
     }
+
+    /// <summary>Row B99: the desktop ended the session on its own (its shortcut service restarted), so the key is
+    /// grabbed no more. Forget it, so the next effect binds it again. A late signal of an older session does nothing.</summary>
+    internal static void SessionClosed(string session)
+    {
+        if (string.IsNullOrEmpty(session) || session != _session) return;
+        Log.Warning("Panic key: the desktop closed the shortcut session; it is bound again at the next need");
+        _ = UnbindAsync(closedByDesktop: true);
+        Lost?.Invoke();
+    }
+
+    /// <summary>Raised on a D-Bus thread after <see cref="SessionClosed"/>.</summary>
+    internal static Action? Lost;
 
     private static void Release()
     {
@@ -346,7 +366,7 @@ internal static class PortalPanicShortcut
         || (char.IsAsciiLetter(c[0]) && Enum.TryParse<global::Avalonia.Input.Key>(c, true, out _));
 
     /// <summary>Closes the portal session, which releases the compositor grab.</summary>
-    internal static async Task UnbindAsync()
+    internal static async Task UnbindAsync(bool closedByDesktop = false)
     {
         var session = _session;
         _session = null;
@@ -355,6 +375,8 @@ internal static class PortalPanicShortcut
         _activated = null;
         _deactivated?.Dispose();
         _deactivated = null;
+        _closed?.Dispose();
+        _closed = null;
         Release();
         _onReleased = null;
         var bus = _bus;
@@ -362,7 +384,7 @@ internal static class PortalPanicShortcut
         if (bus == null) return;
         try
         {
-            if (session != null)
+            if (session != null && !closedByDesktop)
                 await bus.CallMethodAsync(CallHeader(bus, session, "org.freedesktop.portal.Session", "Close", null));
         }
         catch (Exception ex) { Log.Warning(ex, "Panic key: closing the portal session failed"); }

@@ -56,6 +56,33 @@ public sealed class ExitBackstopTests
         finally { Program.ResetSigterm(); }
     }
 
+    // Row B97: the toys stop on the signal's own thread, so a frozen window cannot leave one running.
+    [Fact]
+    public void ASignal_StopsTheToysWithoutTheWindowThread()
+    {
+        var old = ToyLastStop.Stop;
+        using var stopped = new ManualResetEventSlim();
+        ToyLastStop.Stop = stopped.Set;
+        try
+        {
+            Program.OnSigterm(new PosixSignalContext(PosixSignal.SIGINT));   // nothing pumps the dispatcher here
+            Assert.True(stopped.Wait(TimeSpan.FromSeconds(5)));
+        }
+        finally { ToyLastStop.Stop = old; Program.ResetSigterm(); }
+    }
+
+    [Theory]
+    [InlineData("Name:\tx\nSigIgn:\t0000000000000001\n", true)]
+    [InlineData("SigIgn:\t0000000000001000\n", false)]
+    [InlineData("", false)]
+    public void ANohupLaunchKeepsIgnoringAClosedTerminal(string status, bool ignored)
+    {
+        var file = Path.GetTempFileName();
+        try { File.WriteAllText(file, status); Assert.Equal(ignored, Program.HangupIgnored(file)); }
+        finally { File.Delete(file); }
+        Assert.False(Program.HangupIgnored(file));
+    }
+
     // Preview bug 6: a second SIGTERM (the first one's exit is stuck) ends the process by the runtime's default,
     // which skips every restore of the exit; other apps then stayed ducked until the audio server was reset.
     [Fact]

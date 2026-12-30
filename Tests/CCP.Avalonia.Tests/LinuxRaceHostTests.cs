@@ -217,7 +217,7 @@ public sealed class LinuxRaceHostTests
             int requests = 0;
             Action<TimeSpan>? pendingCb = null;
             src.RequestFrameOverride = (_, cb) => { requests++; pendingCb = cb; };
-            var clock = new FrameClock(panel) { Interval = TimeSpan.FromMilliseconds(33) };
+            var clock = new FrameClock(panel) { Interval = TimeSpan.FromMilliseconds(33), PauseForGame = true };
             int ticks = 0;
             clock.Tick += (_, _) => ticks++;
             clock.Start();
@@ -241,6 +241,22 @@ public sealed class LinuxRaceHostTests
             Assert.False(src.IsAsleep);
             pendingCb!(TimeSpan.FromMilliseconds(250));
             Assert.True(ticks > beforePaused);
+
+            // ccp-bugs #2010, #2011: a fold, a shop slide or a hover box still arrives while a game is open.
+            TopLevelFrameSource.ExternalGamePaused = true;
+            Assert.True(src.IsAsleep);
+            var fold = new FrameClock(panel) { Interval = TimeSpan.FromMilliseconds(16) };
+            int folds = 0, resting = ticks;
+            fold.Tick += (_, _) => folds++;
+            fold.Start();
+            Assert.False(src.Gated(fold));
+            Assert.True(src.Gated(clock));
+            for (var ms = 300; ms < 500; ms += 20) pendingCb!(TimeSpan.FromMilliseconds(ms));
+            Assert.True(folds >= 5, $"{folds} steps");
+            Assert.Equal(resting, ticks);   // the ambience beside it stays paused
+            fold.Stop();
+            Assert.True(src.IsAsleep, "the window did not go back to rest");
+            TopLevelFrameSource.ExternalGamePaused = false;
 
             clock.Stop();
         }

@@ -92,13 +92,13 @@ public sealed class SyncWalletSentTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (++calls == 1)
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(sendStats ? "{\"skill_points\":100,\"unlocked_skills\":[],\"user\":{\"stats\":{\"total_bubbles_popped\":42}}}" : "{\"skill_points\":100,\"unlocked_skills\":[]}") };
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(sendStats ? "{\"success\":true,\"skill_points\":100,\"unlocked_skills\":[],\"user\":{\"stats\":{\"total_bubbles_popped\":42}}}" : "{\"success\":true,\"skill_points\":100,\"unlocked_skills\":[]}") };
             var body = JObject.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
             Sent = body.Value<int>("skill_points");
             SentBubbles = body["stats"]?["total_bubbles_popped"]?.Value<int>();
             Received.TrySetResult(true);
             await Release.Task;
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reset ? "{\"skill_points\":60,\"level_reset\":true}" : "{\"skill_points\":60}") };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reset ? "{\"success\":true,\"skill_points\":60,\"level_reset\":true}" : "{\"success\":true,\"skill_points\":60}") };
         }
     }
 }

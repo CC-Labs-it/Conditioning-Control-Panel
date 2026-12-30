@@ -145,7 +145,7 @@ public sealed class PrivacySyncTests
             Bodies.Add(JObject.Parse(await request.Content!.ReadAsStringAsync(ct)));
             Received.TrySetResult(true);
             if (Hold != null) await Hold.Task;
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"success\":true}") };
         }
     }
 }

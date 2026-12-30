@@ -24,6 +24,22 @@ public sealed class ScrolllerAwayHostTests : IDisposable
         Assert.Equal("sf", order);
     }
 
+    // Row B98: the toys stop while the lock still holds the PC awake; the lock goes even when the stop throws.
+    [Fact]
+    public void OnLinuxTheToysStopBeforeTheSleepLockIsLetGo()
+    {
+        var order = "";
+        ScrolllerAwayHost.Logind.Going(true, true, () => { order += "s"; throw new InvalidOperationException(); }, () => order += "r", () => order += "t");
+        Assert.Equal("sr", order);
+        Assert.True(ScrolllerPolicy.Away);
+        ScrolllerAwayHost.Logind.Going(false, true, () => order += "s", () => order += "r", () => order += "t");
+        Assert.Equal("srt", order);
+        Assert.False(ScrolllerPolicy.Away);
+        ScrolllerAwayHost.Logind.Going(true, false, () => order += "s", () => order += "r", () => order += "t");
+        Assert.Equal("srtsr", order);
+        Assert.False(ScrolllerPolicy.Away);   // a shutdown is not a sleep
+    }
+
     private static void Display(int state)
     {
         // POWERBROADCAST_SETTING { GUID PowerSetting; DWORD DataLength; DWORD Data; }

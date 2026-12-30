@@ -741,6 +741,23 @@ internal sealed class ArcademyMetaStore
         }
     }
 
+    /// <summary>Hand every parked frame of one account to another (an account merge).</summary>
+    public void ReassignMints(string field, string from, string to)
+    {
+        lock (_lock)
+        {
+            if (_state[PendingMintsKey] is not JArray parked) return;
+            var changed = false;
+            foreach (var row in parked)
+            {
+                if (row is not JObject f || (string?)f[field] != from) continue;
+                f[field] = to;
+                changed = true;
+            }
+            if (changed) Touch();
+        }
+    }
+
     /// <summary>Drop one parked frame once the server has answered for it, one way or the other.
     /// Anything malformed sharing the ride is swept out with it.</summary>
     public void DropMint(string mintId)

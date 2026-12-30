@@ -55,7 +55,7 @@ public sealed class DescentStageDripTests
             sync.UtcNow = () => now;
             sync.MarkLoaded(null);
 
-            handler.Body = "{\"user\":{}}";
+            handler.Body = "{\"success\":true,\"user\":{}}";
             Assert.True(await sync.PushAsync("first"));
             Assert.Equal(new[] { 2 }, stages);
             Assert.Equal(new[] { 3 }, s.DescentPendingStageCeremonies);
