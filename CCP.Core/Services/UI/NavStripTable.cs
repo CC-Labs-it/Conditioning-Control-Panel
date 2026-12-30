@@ -75,8 +75,8 @@ namespace ConditioningControlPanel.Services.UI
 
         /// <summary>
         /// The pill a tab key lights. A pill key lights itself; the permanent alias "lab" lights
-        /// Eyes, where ShowTab lands it (declutter wave 2); pages that live inside a Play zone light
-        /// that zone (Graded Intake and Lockdown sit in Sessions, Blink Trainer in Eyes); Haptics and
+        /// Eyes, where ShowTab lands it (declutter wave 2); pages that live on the Play
+        /// wall light Eyes too (Graded Intake, Lockdown, Blink Trainer; Sessions has no pill); Haptics and
         /// Scheduler &amp; Ramp are rows of the Effects Rack and light it; Folders is a place on Assets. Null when
         /// no pill owns the page (Spiral Room).
         /// </summary>
@@ -86,9 +86,10 @@ namespace ConditioningControlPanel.Services.UI
             var key = tab.ToLowerInvariant();
             switch (key)
             {
-                case "lab": return "playeyes";
+                case "lab":
+                case "playsessions":
                 case "gradedintake":
-                case "lockdown": return "playsessions";
+                case "lockdown":
                 case "blinktrainer": return "playeyes";
                 case "haptics":
                 case "ramp": return "studio";
@@ -172,7 +173,8 @@ namespace ConditioningControlPanel.Services.UI
         public static string? LastTabFor(string? json, string section)
         {
             var def = NavSections.DefaultTab(section);
-            if (ParseLastTabs(json).TryGetValue(section, out var tab)
+            // A place on the Play wall without a pill of its own is not where the section reopens.
+            if (ParseLastTabs(json).TryGetValue(section, out var tab) && tab.ToLowerInvariant() != "playsessions"
                 && string.Equals(NavSections.SectionForTab(tab), section, StringComparison.OrdinalIgnoreCase)
                 && !NavSections.Redirects.ContainsKey(tab))
                 // Remembered while Folders was a pill: the Library opens on Assets without the glow.

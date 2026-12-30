@@ -223,9 +223,9 @@ public sealed class SectionTabStripShellTests
                 strip.PillFor("presets")!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
                 Assert.Equal("studio", w.CurrentTab);
 
-                // Zone pages light their zone; the section word returns to the last tab.
+                // Pages of the Play wall light Eyes; the section word returns to the last tab.
                 w.ShowTab("lockdown");
-                Assert.Equal("playsessions", strip.ActivePillKey);
+                Assert.Equal("playeyes", strip.ActivePillKey);
                 w.ShowTab("presets");
                 s.NavLastTabBySection = "{\"studio\":\"haptics\"}";
                 var crumb = strip.GetLogicalDescendants().OfType<Button>().First(b => b.Name is null);

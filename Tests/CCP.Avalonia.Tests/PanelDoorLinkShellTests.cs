@@ -232,7 +232,7 @@ public sealed class PanelDoorLinkShellTests
 
         Assert.Equal("playeyes", shell.CurrentTab);
         var strip = shell.PageStrip!;
-        Assert.Equal(new[] { "playeyes", "playsessions", "deeper", "play" }, strip.PillKeys);
+        Assert.Equal(new[] { "playeyes", "deeper", "play" }, strip.PillKeys);
         Assert.Equal("playeyes", strip.ActivePillKey);
     });
 

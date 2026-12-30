@@ -161,19 +161,21 @@ public sealed class NavSectionRailTests
         finally { CoreSettings.Current.MotionLevel = motion; }
     });
 
-    /// <summary>The owner's 7.5.4 screenshot: Sessions lit, the page still at its top. The scroll happens with the click,
-    /// also on the first visit and when the lit pill is pressed again; nothing waits for an idle moment.</summary>
+    /// <summary>No Sessions pill (owner, 2026-12-31). Its key still opens the Play wall at that zone for search and links,
+    /// and Play itself reopens on Eyes.</summary>
     [Fact]
-    public void TheSessionsPillScrollsWithTheClick() => Run(w =>
+    public void SessionsHasNoPillAndItsKeyStillFindsTheZone() => Run(w =>
     {
         w.ShowTab("playsessions");
         var play = w.Named<ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView>("PlayTab")!;
         var scroll = play.FindControl<ScrollViewer>("WallScroll")!;
         Dispatcher.UIThread.RunJobs();
         Assert.True(scroll.Offset.Y > 0, "the first visit stayed at the top");
-        play.ScrollToTop();
-        Click(w.PageStrip!.PillFor("playsessions")!);
-        Assert.True(scroll.Offset.Y > 0, "the lit pill did nothing");
+        Assert.Null(w.PageStrip!.PillFor("playsessions"));
+        Assert.Equal("playeyes", w.PageStrip!.ActivePillKey);
+        w.ShowTab("settings");
+        w.OpenNavSection(NavSections.Play);
+        Assert.Equal("playeyes", w.CurrentTab);
     });
 
     private static void PlayZonePills(MainShellWindow w)
@@ -184,7 +186,7 @@ public sealed class NavSectionRailTests
         var scroll = play.FindControl<ScrollViewer>("WallScroll")!;
         Assert.Equal(0, scroll.Offset.Y);
 
-        foreach (var (pill, zone) in new[] { ("playeyes", "eyes"), ("playsessions", "sessions") })
+        foreach (var (pill, zone) in new[] { ("playeyes", "eyes") })
         {
             Click(w.PageStrip!.PillFor(pill)!);
             Dispatcher.UIThread.RunJobs();

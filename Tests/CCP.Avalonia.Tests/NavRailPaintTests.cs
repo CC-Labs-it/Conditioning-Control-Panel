@@ -165,11 +165,11 @@ public sealed class NavRailPaintTests
         w.ShowTab("playsessions");
         Dispatcher.UIThread.RunJobs();
         var play = Row(w, NavSections.Play).Button;
-        var sessions = w.PageStrip!.PillFor("playsessions")!;
+        var sessions = w.PageStrip!.PillFor("playeyes")!;   // no Sessions pill: the Play wall is lit through Eyes
         // The zone landing rings its header after the scroll (WPF PlayTabView :73, ed48b817c).
         var zone = w.GetVisualDescendants().OfType<ConditioningControlPanel.Avalonia.Views.Tabs.PlayTabView>().Single().ZoneHeader("sessions")!;
         Assert.Equal(1, Glows(zone));
-        w.GlowNavKey("playsessions");
+        w.GlowNavKey("playeyes");
         Assert.Equal(1, Glows(play));
         Assert.Equal(1, Glows(sessions));
         Assert.All(Rings(play), r => Assert.True(r.OnFrameBeat));   // the shell's shared frame beat, not a private timer (P82)

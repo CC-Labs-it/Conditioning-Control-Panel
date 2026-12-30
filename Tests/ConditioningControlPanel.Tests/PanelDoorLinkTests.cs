@@ -166,7 +166,7 @@ public class PanelDoorLinkTests
     {
         var play = NavSections.Find(NavSections.Play)!;
         Assert.Equal("playeyes", play.DefaultTab);
-        Assert.Equal(new[] { "playeyes", "playsessions", "deeper", "play" },
+        Assert.Equal(new[] { "playeyes", "deeper", "play" },
             play.Tabs.Where(t => !t.Hidden).Select(t => t.Key).ToArray());
     }
 
