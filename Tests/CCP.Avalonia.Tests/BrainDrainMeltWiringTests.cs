@@ -113,7 +113,7 @@ public sealed class BrainDrainMeltWiringTests
         public int Stops;
         public void StopCapture() => Stops++;
         public FrameStart Startup(PixelRect monitor) => monitor.X == 0 ? Left : FrameStart.Granted;
-        public void RetryCapture(bool chooseScreens) => Retries.Add(chooseScreens);
+        public void RetryCapture(bool chooseScreens) { Usable = true; Retries.Add(chooseScreens); }
         public BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale) =>
             monitor.X == 1920 ? new BrainDrainCapturePump.Frame(32, 18, new byte[32 * 18 * 4]) : null;
     }
@@ -207,14 +207,41 @@ public sealed class BrainDrainMeltWiringTests
                 source.Usable = false;
                 BrainDrainOverlay.LastNoticeUtc = DateTime.MinValue;
                 BrainDrainOverlay.CheckFirstFrames();
-                settings.BrainDrainMeltEnabled = false;
-                settings.BrainDrainMeltEnabled = true;
-                SuperAccess.Set(SuperEffect.Undertow, false);
-                SuperAccess.Set(SuperEffect.Undertow, true);
+                BrainDrainOverlay.Reconcile();
                 Assert.Single(source.Retries);
                 Assert.Equal(DateTime.MinValue, BrainDrainOverlay.LastNoticeUtc);
                 Assert.Empty(BrainDrainOverlay.Canvases);
                 Assert.Equal(targets, BrainDrainOverlay.Active.Count);
+
+                // Explicit OFF->ON toggle retries a cancelled share while passive Reconcile stays silent.
+                if (melt)
+                {
+                    settings.BrainDrainMeltEnabled = false;
+                    settings.BrainDrainMeltEnabled = true;
+                }
+                else
+                {
+                    SuperAccess.Set(SuperEffect.Undertow, false);
+                    SuperAccess.Set(SuperEffect.Undertow, true);
+                }
+                BrainDrainOverlay.Reconcile();
+                Assert.Equal(2, source.Retries.Count);
+                Assert.False(source.Retries[^1]);
+                Assert.True(source.Usable);
+                Assert.Equal(targets, BrainDrainOverlay.Canvases.Count());
+
+                // Toggling another switch while the portal is healthy does not tear it down.
+                if (melt)
+                {
+                    SuperAccess.Set(SuperEffect.Undertow, false);
+                    SuperAccess.Set(SuperEffect.Undertow, true);
+                }
+                else
+                {
+                    settings.BrainDrainMeltEnabled = false;
+                    settings.BrainDrainMeltEnabled = true;
+                }
+                Assert.Equal(2, source.Retries.Count);
             }
         }
         finally

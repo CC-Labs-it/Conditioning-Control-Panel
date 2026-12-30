@@ -390,6 +390,161 @@ public sealed class DesktopFramesTests
     }
 
     [Fact]
+    public void Portal_retry_capture_resets_refused_state_while_passive_available_stays_false()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-portal-retry-");
+        var savedTokenPath = PortalFrameSource.TokenPath;
+        using var portal = new PortalFrameSource();
+        try
+        {
+            PortalFrameSource.TokenPath = () => Path.Combine(dir.FullName, "screencast-restore-token");
+            WithLinux(portal, seeThrough: true, _ =>
+            {
+                DesktopFrames.GetEnv = n => n == "XDG_SESSION_TYPE" ? "wayland" : null;
+                Assert.True(DesktopFrames.Available);
+
+                portal.Fail(1, "Start");
+                Assert.False(portal.Usable);
+                Assert.False(portal.Pending);
+                Assert.False(DesktopFrames.Available);
+
+                DesktopFrames.RetryMissingPortal();
+                Assert.False(DesktopFrames.Available);
+
+                portal.RetryCapture(chooseScreens: false);
+                Assert.True(portal.Usable);
+                Assert.True(DesktopFrames.Available);
+            });
+        }
+        finally
+        {
+            PortalFrameSource.TokenPath = savedTokenPath;
+            try { dir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Restore_token_is_cleared_on_non_cancel_failure_and_preserved_on_cancel()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-portal-token-");
+        var tokenFile = Path.Combine(dir.FullName, "screencast-restore-token");
+        var savedTokenPath = PortalFrameSource.TokenPath;
+        using var portal = new PortalFrameSource();
+        try
+        {
+            File.WriteAllText(tokenFile, "grant-direct");
+            var grant = new PortalFrameSource.RestoreGrant(() => tokenFile);
+            Assert.Equal("grant-direct", grant.Read(false));
+            grant.Clear();
+            Assert.Null(grant.Read(false));
+            Assert.False(File.Exists(tokenFile));
+
+            PortalFrameSource.TokenPath = () => tokenFile;
+            File.WriteAllText(tokenFile, "grant-valid");
+            portal.Fail(1, "Start");
+            Assert.False(portal.Usable);
+            Assert.True(File.Exists(tokenFile));
+            Assert.Equal("grant-valid", File.ReadAllText(tokenFile));
+
+            portal.RetryCapture(false);
+            Assert.True(portal.Usable);
+            portal.Fail(2, "Start");
+            Assert.True(portal.Usable);
+            Assert.False(File.Exists(tokenFile));
+        }
+        finally
+        {
+            PortalFrameSource.TokenPath = savedTokenPath;
+            try { dir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    private static byte[] MakeFormatPod(uint? format, (int W, int H)? size)
+    {
+        var b = new List<byte>();
+        void U32(uint v) => b.AddRange(BitConverter.GetBytes(v));
+        void Pad() { while (b.Count % 8 != 0) b.Add(0); }
+        U32(0); U32(15);      // placeholder body size, SPA_TYPE_Object
+        U32(0x40003); U32(4); // SPA_TYPE_OBJECT_Format, SPA_PARAM_Format
+        if (format is { } fmt)
+        {
+            U32(0x20001); U32(0); U32(4); U32(3); // KeyVideoFormat, SPA_TYPE_Id
+            U32(fmt); Pad();
+        }
+        if (size is { } sz)
+        {
+            U32(0x20003); U32(0); U32(8); U32(10); // KeyVideoSize, SPA_TYPE_Rectangle
+            U32((uint)sz.W); U32((uint)sz.H); Pad();
+        }
+        var bytes = b.ToArray();
+        BitConverter.GetBytes(bytes.Length - 8).CopyTo(bytes, 0);
+        return bytes;
+    }
+
+    [Fact]
+    public void Unsupported_10bit_format_and_unmapped_dmabuf_fail_fast_while_idle_stream_waits()
+    {
+        var emptyPod = MakeFormatPod(format: null, size: null);
+        var tenBitPod = MakeFormatPod(format: 37u /* xRGB2101010 */, size: (1920, 1080));
+        Assert.False(SpaPods.ReadVideoFormatRaw(emptyPod, out _, out _, out _));
+        Assert.Null(SpaPods.ReadVideoFormat(emptyPod));
+        Assert.True(SpaPods.ReadVideoFormatRaw(tenBitPod, out int w, out int h, out uint fmt));
+        Assert.Equal((1920, 1080, 37u), (w, h, fmt));
+        Assert.Null(SpaPods.ReadVideoFormat(tenBitPod));
+
+        var tenBitStream = PipeWireStream.CreateForTest();
+        int shmCalls = 0;
+        tenBitStream.HandleFormatPod(emptyPod, () => shmCalls++);
+        Assert.False(tenBitStream.Failed);
+        Assert.False(tenBitStream.FormatReady);
+        Assert.Equal(0, shmCalls);
+        tenBitStream.HandleFormatPod(tenBitPod, () => shmCalls++);
+        Assert.True(tenBitStream.Failed);
+        Assert.False(tenBitStream.FormatReady);
+        Assert.Equal(0, shmCalls);
+
+        var dmabufStream = PipeWireStream.CreateForTest();
+        dmabufStream.HandleFormatPod(SpaPods.EnumFormat(), () => shmCalls++);
+        Assert.True(dmabufStream.FormatReady);
+        Assert.False(dmabufStream.Failed);
+        Assert.Equal(1, shmCalls);
+
+        dmabufStream.HandleUnmappedBuffer(() => shmCalls++);
+        Assert.Equal(2, shmCalls); // Re-requested SHM buffers once on first unmapped frame.
+        Assert.False(dmabufStream.Failed);
+        dmabufStream.HandleUnmappedBuffer(() => shmCalls++);
+        Assert.Equal(2, shmCalls); // Never spams update_params.
+        Assert.False(dmabufStream.Failed);
+        dmabufStream.HandleUnmappedBuffer(() => shmCalls++);
+        Assert.True(dmabufStream.Failed);
+
+        var monitor = new PixelRect(0, 0, 1920, 1080);
+        using var portal = new PortalFrameSource();
+
+        // Idle desktop: negotiated format with 0 frames past the 6 s window stays Waiting without false failure.
+        var idleStream = PipeWireStream.CreateForTest();
+        idleStream.HandleFormatPod(SpaPods.EnumFormat(), () => { });
+        portal.SetSessionForTest(Environment.TickCount64 - 10_000, (monitor, idleStream));
+        Assert.True(portal.Pending);
+        Assert.Equal(FrameStart.Waiting, portal.Startup(monitor));
+
+        // Once the first frame arrives, Pending clears and Startup reports Granted.
+        idleStream.RecordFrameForTest();
+        Assert.False(portal.Pending);
+        Assert.Equal(FrameStart.Granted, portal.Startup(monitor));
+
+        // An unnegotiated stream past 6 s or a failed 10-bit/DMABUF stream fails promptly.
+        var unnegotiated = PipeWireStream.CreateForTest();
+        portal.SetSessionForTest(Environment.TickCount64 - 10_000, (monitor, unnegotiated));
+        Assert.False(portal.Pending);
+        Assert.Equal(FrameStart.Failed, portal.Startup(monitor));
+
+        portal.SetSessionForTest(Environment.TickCount64, (monitor, dmabufStream));
+        Assert.False(portal.Pending);
+        Assert.Equal(FrameStart.Failed, portal.Startup(monitor));
+    }
+
+    [Fact]
     public void An_open_share_dialog_is_pending_and_a_cancelled_one_falls_back()
     {
         var source = new PendingSource();

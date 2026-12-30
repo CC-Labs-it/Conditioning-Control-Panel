@@ -113,8 +113,16 @@ internal sealed class PipeWireStream
     private int _frontW, _frontH;
     private long _frontSeq;
     private long _lastCopy;
+    private int _unmappedFrames;
+    private bool _shmRetried;
+    internal const int UnmappedFrameFailureThreshold = 3;
     internal volatile bool Failed;
     internal long Frames;
+    internal bool FormatReady { get { lock (_gate) return _width > 0 && _height > 0; } }
+
+    private PipeWireStream() { _onParam = OnParam; _onProcess = OnProcess; _onState = OnState; }
+    internal static PipeWireStream CreateForTest() => new();
+    internal void RecordFrameForTest() { _unmappedFrames = 0; Interlocked.Increment(ref Frames); }
 
     private PipeWireStream(Connection owner, uint node)
     {
@@ -157,6 +165,41 @@ internal sealed class PipeWireStream
         if (state < 0) { Failed = true; Serilog.Log.Information("Desktop frames: the ScreenCast stream failed ({Why})", Marshal.PtrToStringUTF8(error) ?? "?"); }
     }
 
+    private void RequestShmBuffers()
+    {
+        if (_stream != IntPtr.Zero) pw_stream_update_params(_stream, new[] { Pin(SpaPods.ShmBuffers()) }, 1);
+    }
+
+    internal void HandleFormatPod(byte[] bytes, Action? updateShm = null)
+    {
+        if (SpaPods.ReadVideoFormat(bytes) is { } f)
+        {
+            lock (_gate) { _width = f.Width; _height = f.Height; _rgb = f.Rgb; }
+            (updateShm ?? RequestShmBuffers)();
+            return;
+        }
+        // Fail fast only on a concrete negotiated format (e.g. 10-bit xRGB2101010), never empty renegotiation pods.
+        if (SpaPods.ReadVideoFormatRaw(bytes, out _, out _, out _))
+        {
+            Failed = true;
+            Serilog.Log.Information("Desktop frames: the ScreenCast stream negotiated an unsupported pixel format");
+        }
+    }
+
+    internal void HandleUnmappedBuffer(Action? requestShm = null)
+    {
+        if (!_shmRetried)
+        {
+            _shmRetried = true;
+            (requestShm ?? RequestShmBuffers)();
+        }
+        if (++_unmappedFrames >= UnmappedFrameFailureThreshold)
+        {
+            Failed = true;
+            Serilog.Log.Information("Desktop frames: the ScreenCast stream produced unmapped buffers");
+        }
+    }
+
     private void OnParam(IntPtr data, uint id, IntPtr pod)
     {
         if (id != 4 /* SPA_PARAM_Format */ || pod == IntPtr.Zero) return;
@@ -164,9 +207,7 @@ internal sealed class PipeWireStream
         if (size <= 0 || size > 65536) return;
         var bytes = new byte[8 + size];
         Marshal.Copy(pod, bytes, 0, bytes.Length);
-        if (SpaPods.ReadVideoFormat(bytes) is not { } f) return;
-        lock (_gate) { _width = f.Width; _height = f.Height; _rgb = f.Rgb; }
-        pw_stream_update_params(_stream, new[] { Pin(SpaPods.ShmBuffers()) }, 1);
+        HandleFormatPod(bytes);
     }
 
     private void OnProcess(IntPtr data)
@@ -183,7 +224,9 @@ internal sealed class PipeWireStream
             var d = Marshal.ReadIntPtr(spa, 16);
             var mem = Marshal.ReadIntPtr(d, 24);
             var chunk = Marshal.ReadIntPtr(d, 32);
-            if (mem == IntPtr.Zero || chunk == IntPtr.Zero) return;   // an unmapped dmabuf: nothing to read
+            if (mem == IntPtr.Zero) { HandleUnmappedBuffer(); return; }
+            if (chunk == IntPtr.Zero) return;
+            _unmappedFrames = 0;
             int offset = Marshal.ReadInt32(chunk, 0), chunkSize = Marshal.ReadInt32(chunk, 4), stride = Marshal.ReadInt32(chunk, 8), flags = Marshal.ReadInt32(chunk, 12);
             int maxSize = Marshal.ReadInt32(d, 20);
             if ((flags & 1) != 0 || offset < 0 || chunkSize <= 0) return;  // SPA_CHUNK_FLAG_CORRUPTED or empty chunk
@@ -295,26 +338,33 @@ internal static class SpaPods
     internal static byte[] ShmBuffers() => Object(ObjectParamBuffers, ParamBuffers,
         (KeyBuffersDataType, Choice(4 /* Flags */, TypeInt, 4, (1u << 1) | (1u << 2))));
 
-    /// <summary>Size and channel order of a negotiated Format pod; null for anything this reader cannot copy.</summary>
-    internal static (int Width, int Height, bool Rgb)? ReadVideoFormat(byte[] pod)
+    internal static bool ReadVideoFormatRaw(byte[] pod, out int width, out int height, out uint format)
     {
-        if (pod.Length < 16 || BitConverter.ToUInt32(pod, 4) != TypeObject) return null;
+        width = 0; height = 0; format = 0;
+        if (pod.Length < 16 || BitConverter.ToUInt32(pod, 4) != TypeObject) return false;
         int end = Math.Min(pod.Length, 8 + (int)BitConverter.ToUInt32(pod, 0));
-        int p = 16, w = 0, h = 0;
-        uint format = 0;
+        int p = 16;
         while (p + 16 <= end)
         {
             uint key = BitConverter.ToUInt32(pod, p);
             int size = (int)BitConverter.ToUInt32(pod, p + 8);
+            if (size < 0) break;
             uint type = BitConverter.ToUInt32(pod, p + 12);
+            int propEnd = Math.Min(end, p + 16 + size);
             int body = p + 16;
             // A fixed value, or the first (default) value of a choice.
-            if (type == TypeChoice && size >= 16) { type = BitConverter.ToUInt32(pod, body + 12); body += 16; }
-            if (key == KeyVideoFormat && type == TypeId) format = BitConverter.ToUInt32(pod, body);
-            if (key == KeyVideoSize && type == TypeRectangle) { w = (int)BitConverter.ToUInt32(pod, body); h = (int)BitConverter.ToUInt32(pod, body + 4); }
+            if (type == TypeChoice && body + 16 <= propEnd) { type = BitConverter.ToUInt32(pod, body + 12); body += 16; }
+            if (key == KeyVideoFormat && type == TypeId && body + 4 <= propEnd) format = BitConverter.ToUInt32(pod, body);
+            if (key == KeyVideoSize && type == TypeRectangle && body + 8 <= propEnd) { width = (int)BitConverter.ToUInt32(pod, body); height = (int)BitConverter.ToUInt32(pod, body + 4); }
             p += 16 + ((size + 7) & ~7);
         }
-        if (w <= 0 || h <= 0) return null;
+        return width > 0 && height > 0 && format != 0;
+    }
+
+    /// <summary>Size and channel order of a negotiated Format pod; null for anything this reader cannot copy.</summary>
+    internal static (int Width, int Height, bool Rgb)? ReadVideoFormat(byte[] pod)
+    {
+        if (!ReadVideoFormatRaw(pod, out int w, out int h, out uint format)) return null;
         return format switch
         {
             VideoBGRx or VideoBGRA => (w, h, false),

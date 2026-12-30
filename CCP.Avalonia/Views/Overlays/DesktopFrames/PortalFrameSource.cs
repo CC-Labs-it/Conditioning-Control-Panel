@@ -39,8 +39,9 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
             if (_refused) return false;
             lock (_gate)
                 return _session == null ? _starting is { IsCompleted: false } || _closing is { IsCompleted: false }
-                    : Environment.TickCount64 - _session.OpenedAt < 6000
-                        && _session.Streams.All(s => !s.Stream.Failed && s.Stream.Frames == 0);
+                    : _session.Streams.All(s => !s.Stream.Failed && Interlocked.Read(ref s.Stream.Frames) == 0)
+                        && (Environment.TickCount64 - _session.OpenedAt < 6000
+                            || _session.Streams.Any(s => s.Stream.FormatReady));
         }
     }
     public string Name => "portal";
@@ -83,7 +84,26 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
             // A raw PipeWire frame can arrive just before the tick. Give the worker its full startup
             // grace to publish the first processed frame, even when another monitor is already showing.
             if (Environment.TickCount64 - session.OpenedAt < 6000) return FrameStart.Waiting;
-            return Interlocked.Read(ref stream.Frames) > 0 ? FrameStart.Granted : FrameStart.Failed;
+            if (Interlocked.Read(ref stream.Frames) > 0) return FrameStart.Granted;
+            // Wayland ScreenCast is damage-driven: an idle desktop with a negotiated format keeps waiting.
+            return stream.FormatReady ? FrameStart.Waiting : FrameStart.Failed;
+        }
+    }
+
+    internal void SetSessionForTest(long openedAt, params (PixelRect Monitor, PipeWireStream Stream)[] streams)
+    {
+        lock (_gate)
+        {
+            var monitors = streams.Select(x => x.Monitor).OrderBy(m => m.X).ThenBy(m => m.Y).ToArray();
+            _monitors = monitors;
+            var s = new Session { Monitors = monitors, OpenedAt = openedAt };
+            for (int i = 0; i < streams.Length; i++)
+            {
+                var m = streams[i].Monitor;
+                s.Streams.Add(((m.X, m.Y, m.Width, m.Height), streams[i].Stream));
+                s.Mapping[m] = i;
+            }
+            _session = s;
         }
     }
 
@@ -91,9 +111,10 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
     {
         lock (_gate)
         {
-            if (_refused || _starting is { IsCompleted: false }) return;
-            _chooseScreens = chooseScreens;
+            _refused = false;
             _startFailed = false;
+            _chooseScreens |= chooseScreens;
+            if (_starting is { IsCompleted: false }) return;
             // A toggle can come well before the idle timeout. Finish closing the old grant before
             // letting the first new pump start a single session for all the requested monitors.
             if (_session is not { } old) return;
@@ -178,7 +199,7 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
         }, null);
     }
 
-    private PortalFrameSource() => _idle = new Timer(_ => IdleCheck(), null, 1000, 1000);
+    internal PortalFrameSource() => _idle = new Timer(_ => IdleCheck(), null, 1000, 1000);
 
     public BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale)
     {
@@ -262,6 +283,7 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
     {
         var cancellation = startup.Token;
         var s = new Session { Monitors = monitors };
+        bool restoreAttempted = false;
         try
         {
             cancellation.ThrowIfCancellationRequested();
@@ -275,6 +297,7 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
             s.Handle = handle;
 
             var restore = _restore.Read(chooseScreens);
+            restoreAttempted = restore != null;
             (code, _) = await Request(s.Bus, cancellation, "SelectSources", "oa{sv}", (ref MessageWriter w, string token) =>
             {
                 w.WriteObjectPath(handle);
@@ -299,7 +322,7 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
             });
             if (code != 0) { Fail(code, "Start"); await CloseSession(s); return; }
             var streams = Streams(results);
-            if (streams.Count == 0) { Log.Information("Desktop frames: the ScreenCast portal shared no monitor"); _startFailed = true; await CloseSession(s); return; }
+            if (streams.Count == 0) { Log.Information("Desktop frames: the ScreenCast portal shared no monitor"); _startFailed = true; _restore.Clear(); await CloseSession(s); return; }
 
             lock (_gate) _restore.Accept(Str(results, "restore_token"), cancellation);
             using var fd = await OpenRemote(s.Bus, handle);
@@ -333,6 +356,7 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
         {
             Log.Information("Desktop frames: the ScreenCast portal failed ({Why})", ex.GetBaseException().Message);
             _startFailed = true;
+            if (restoreAttempted) _restore.Clear();
             await CloseSession(s);
         }
         finally
@@ -342,14 +366,19 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
         }
     }
 
-    private void Fail(uint code, string step)
+    internal void Fail(uint code, string step)
     {
         if (code == 1)
         {
             _refused = true;
             Log.Warning("Desktop frames: the screen share was cancelled at {Step}; Brain Drain falls back until restart", step);
         }
-        else { Log.Information("Desktop frames: ScreenCast {Step} answered {Code}", step, code); _startFailed = true; }
+        else
+        {
+            Log.Information("Desktop frames: ScreenCast {Step} answered {Code}", step, code);
+            _startFailed = true;
+            _restore.Clear();
+        }
     }
 
     private void IdleCheck()
@@ -479,6 +508,14 @@ internal sealed class PortalFrameSource : IDesktopFrameSource, IDisposable
                 else File.WriteAllText(path(), _current);
             }
             catch (Exception ex) { Log.Debug(ex, "Desktop frames: could not update the saved share"); }
+        }
+
+        internal void Clear()
+        {
+            _accepted = true;
+            _current = null;
+            try { File.Delete(path()); }
+            catch (Exception ex) { Log.Debug(ex, "Desktop frames: could not clear the saved share"); }
         }
     }
 }
