@@ -7,12 +7,14 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Services.Haptics.Core;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -24,6 +26,7 @@ namespace CCP.Avalonia.Tests;
 /// <summary>Click to pop and stay until popped on this head (WPF FlashService OnFlashClicked,
 /// BuildExit and FlashStayRule): a press pops a clickable flash with its FlashExit leave, the
 /// stay rule sets the 10-minute lifetime and the 40 cap, and Stop closes a flash mid-leave.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class FlashPopTests
 {
     private static void EnsureApp()
@@ -369,5 +372,110 @@ public sealed class FlashPopTests
         Assert.True(FlashOverlay.StayScreenFull(s));
         s.FlashStayUntilPopped = false;
         Assert.False(FlashOverlay.StayScreenFull(s));
+    });
+
+    private static Screen MakeScreen(double scaling, PixelRect bounds, bool primary)
+    {
+        var screen = (Screen)Activator.CreateInstance(typeof(PlatformScreen),
+            new object[] { new PlatformHandle(new IntPtr(Math.Abs(bounds.X) + 1), "headless-test") })!;
+        typeof(Screen).GetProperty(nameof(Screen.Scaling))!.SetValue(screen, scaling);
+        typeof(Screen).GetProperty(nameof(Screen.Bounds))!.SetValue(screen, bounds);
+        typeof(Screen).GetProperty(nameof(Screen.WorkingArea))!.SetValue(screen, bounds);
+        typeof(Screen).GetProperty(nameof(Screen.IsPrimary))!.SetValue(screen, primary);
+        return screen;
+    }
+
+    [Fact]
+    public Task ClassicUnstagedFlashClickWithUnifiedHostOffOrNullLeaveScreenKeepsPictureAligned() => OnUi((s, _) =>
+    {
+        var saved = (s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashClickable, s.FlashDraggable, s.FlashExitStyle, s.MotionLevel, s.FlashShatterEnabled);
+        var prevPresent = FlashOverlay.Present;
+        var prevGranted = PrizeOwnership.IsGranted;
+        var prevQuery = ScreenList.QueryOverride;
+        try
+        {
+            s.FlashExitStyle = FlashExitStyle.Spiral;
+            s.MotionLevel = MotionLevel.Full;
+            s.FlashClickable = true;
+            s.FlashShatterEnabled = false;
+
+            // 1. UnifiedOverlayHost = false (classic unstaged flash via FlashOverlay.Show).
+            s.UnifiedOverlayHost = false;
+            s.FlashSolidMode = false;
+            FlashOverlay.Present = (win, rect, _) =>
+            {
+                win.Position = rect.Position;
+                win.Width = rect.Width;
+                win.Height = rect.Height;
+                return true;
+            };
+            var screen = new Window().Screens.All[0];
+            Assert.True(FlashOverlay.Show(
+                new global::Avalonia.Media.Imaging.Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png")),
+                new PixelRect(300, 220, 400, 300), "classic.png", screen, 1.0, TimeSpan.Zero,
+                TimeSpan.FromSeconds(5), clickable: true, ambient: false, hydraGeneration: 0));
+            var classic = (FlashOverlayWindow)FlashOverlay.Active.Single().Window;
+            classic.UpdateLayout();
+            Assert.False(classic.Staged);
+            var classicPic = classic.GetVisualDescendants().OfType<Image>().Single();
+            var classicBefore = classicPic.TranslatePoint(new Point(0, 0), classic)!.Value + new Point(classic.Position.X, classic.Position.Y);
+            var (cw, ch) = (classic.Bounds.Width, classic.Bounds.Height);
+            classic.MouseDown(new Point(200, 150), MouseButton.Left);
+            classic.MouseUp(new Point(200, 150), MouseButton.Left);
+            classic.UpdateLayout();
+            var classicAfter = classicPic.TranslatePoint(new Point(0, 0), classic)!.Value + new Point(classic.Position.X, classic.Position.Y);
+            Assert.False(classic.Staged);
+            Assert.True(classic.Width > cw && classic.Height > ch);
+            Assert.Equal(classicBefore, classicAfter);
+            FlashOverlay.CloseAll(final: false);
+
+            // 2. UnifiedOverlayHost = true, straddling two monitors so LeaveScreen() == null.
+            var left = MakeScreen(1.0, new PixelRect(0, 0, 1920, 1080), primary: true);
+            var right = MakeScreen(1.0, new PixelRect(1920, 0, 1920, 1080), primary: false);
+            ScreenList.QueryOverride = _ => new[] { left, right };
+            s.UnifiedOverlayHost = true;
+            s.FlashDraggable = true;
+            PrizeOwnership.IsGranted = _ => true;
+            var straddle = new FlashOverlayWindow { Position = new PixelPoint(1800, 300), Width = 400, Height = 300, SpawnScreen = left };
+            straddle.MakeClickable(() => FlashOverlay.Pop(straddle));
+            FlashOverlay.DesktopDrags.Add(straddle);
+            straddle.Closed += (_, _) => FlashOverlay.DesktopDrags.Remove(straddle);
+            FlashOverlay.Active.Add((straddle, new PixelRect(1800, 300, 400, 300)));
+            straddle.Closed += (_, _) => FlashOverlay.Active.RemoveAll(e => e.Window == straddle);
+            straddle.Show();
+            straddle.UpdateLayout();
+            var straddlePic = straddle.GetVisualDescendants().OfType<Image>().Single();
+            var straddleBefore = straddlePic.TranslatePoint(new Point(0, 0), straddle)!.Value + new Point(straddle.Position.X, straddle.Position.Y);
+            var (sw, sh) = (straddle.Bounds.Width, straddle.Bounds.Height);
+            straddle.MouseDown(new Point(200, 150), MouseButton.Left);
+            straddle.MouseUp(new Point(200, 150), MouseButton.Left);
+            straddle.UpdateLayout();
+            var straddleAfter = straddlePic.TranslatePoint(new Point(0, 0), straddle)!.Value + new Point(straddle.Position.X, straddle.Position.Y);
+            Assert.False(straddle.Staged);
+            Assert.True(straddle.Width > sw && straddle.Height > sh);
+            Assert.Equal(straddleBefore, straddleAfter);
+
+            // 3. Zero-size and _closed guards do not shift Position.
+            var zero = new FlashOverlayWindow { Position = new PixelPoint(120, 80), Width = 0, Height = 0 };
+            zero.GrowForExit();
+            Assert.Equal(new PixelPoint(120, 80), zero.Position);
+
+            var closed = Shown(clickable: true);
+            closed.Position = new PixelPoint(220, 140);
+            closed.Close();
+            var closedPos = closed.Position;
+            var closedSize = (closed.Width, closed.Height);
+            closed.GrowForExit();
+            Assert.Equal(closedPos, closed.Position);
+            Assert.Equal(closedSize, (closed.Width, closed.Height));
+        }
+        finally
+        {
+            FlashOverlay.DesktopDrags.Clear();
+            FlashOverlay.Present = prevPresent;
+            PrizeOwnership.IsGranted = prevGranted;
+            ScreenList.QueryOverride = prevQuery;
+            (s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashClickable, s.FlashDraggable, s.FlashExitStyle, s.MotionLevel, s.FlashShatterEnabled) = saved;
+        }
     });
 }

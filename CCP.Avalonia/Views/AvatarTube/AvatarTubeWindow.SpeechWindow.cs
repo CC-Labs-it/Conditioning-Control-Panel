@@ -149,7 +149,31 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void ApplyBubbleStacking()
         {
             if (_bubbleWindow is not { } w) return;
-            X11Overlay.SetOwner(w, this);
+            if (X11Overlay.BackendOf(TryGetPlatformHandle()) == OverlayBackend.X11)
+            {
+                if (!_isAttached)
+                {
+                    X11Overlay.SetOwner(w, null);
+                    if (X11Overlay.SetOverrideRedirectMode(w, true))
+                    {
+                        _appliedBubbleShape = null;
+                        RequestBubbleShape();
+                    }
+                }
+                else
+                {
+                    if (X11Overlay.SetOverrideRedirectMode(w, false, transientOwner: this))
+                    {
+                        _appliedBubbleShape = null;
+                        RequestBubbleShape();
+                    }
+                    X11Overlay.SetOwner(w, this);
+                }
+            }
+            else
+            {
+                X11Overlay.SetOwner(w, this);
+            }
             w.Topmost = !_isAttached;
         }
 
@@ -172,8 +196,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             {
                 if (_bubbleWindow is not { IsVisible: true } bubble || !IsVisible) return;
                 if (RestackBubbleForTests is { } test) { test(bubble, this); return; }
-                if (X11Overlay.BackendOf(TryGetPlatformHandle()) != OverlayBackend.Win32) return;
-                X11Overlay.RestackAbove(bubble, this);
+                var backend = X11Overlay.BackendOf(TryGetPlatformHandle());
+                if (backend == OverlayBackend.Win32)
+                    X11Overlay.RestackAbove(bubble, this);
+                else if (!_isAttached && backend == OverlayBackend.X11)
+                    X11Overlay.Raise(bubble);
             }
             catch (Exception ex) { Log.Debug(ex, "AvatarTube: bubble restack failed"); }
         }

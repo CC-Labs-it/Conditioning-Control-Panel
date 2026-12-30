@@ -59,6 +59,9 @@ internal static class X11Overlay
     private const long SourcePager = 2;      // netwm_def.h RequestSource::FromTool
     private const int XEventSize = 192;      // sizeof(XEvent), from the compiler
     private const int XSetWindowAttributesSize = 112;  // sizeof(XSetWindowAttributes), from the compiler
+    private const int XWindowAttributesSize = 136;     // sizeof(XWindowAttributes), from the compiler
+    private const int OffMapState = 92;                // offsetof(XWindowAttributes, map_state) on LP64
+    private const int OffOverrideRedirect = 120;       // offsetof(XWindowAttributes, override_redirect) on LP64
     private const nuint CWOverrideRedirect = 1 << 9;   // X11/X.h
 
     private const string LibX11 = "libX11.so.6";
@@ -88,6 +91,7 @@ internal static class X11Overlay
     [DllImport(LibX11)] private static extern int XFree(IntPtr data);
     [DllImport(LibX11)] private static extern int XMapWindow(IntPtr display, IntPtr window);
     [DllImport(LibX11)] private static extern int XUnmapWindow(IntPtr display, IntPtr window);
+    [DllImport(LibX11)] private static extern int XGetWindowAttributes(IntPtr display, IntPtr window, IntPtr attributes);
     [DllImport(LibX11)] private static extern int XMoveResizeWindow(IntPtr display, IntPtr window, int x, int y, uint width, uint height);
     [DllImport(LibX11)] private static extern int XGetWindowProperty(IntPtr display, IntPtr window, IntPtr property,
         long offset, long length, bool delete, IntPtr reqType, out IntPtr actualType, out int actualFormat,
@@ -498,6 +502,97 @@ internal static class X11Overlay
                 return !_xErrored; // e.g. BadWindow: the server refused the request
             }
             finally { Marshal.FreeHGlobal(attrs); }
+        }
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TopLevel, IntPtr[]> SavedWindowTypes = new();
+
+    /// <summary>Toggles X11 override-redirect on a window across attach/detach transitions (unmapping
+    /// while mapped so the WM stops or starts managing it), preserving pre-existing window type atoms
+    /// and restoring WM_CLASS / WM_TRANSIENT_FOR cleanly.</summary>
+    internal static bool SetOverrideRedirectMode(TopLevel window, bool overrideRedirect, TopLevel? transientOwner = null)
+    {
+        if (IntPtr.Size != 8 || !TryGetXid(window, out var xid)) return false;
+        var ownerXid = IntPtr.Zero;
+        if (!overrideRedirect && transientOwner != null && !TryGetXid(transientOwner, out ownerXid)) return false;
+
+        lock (Gate)
+        {
+            if (!EnsureDisplay()) return false;
+            var attrsBuf = Marshal.AllocHGlobal(XWindowAttributesSize);
+            var setAttrs = Marshal.AllocHGlobal(XSetWindowAttributesSize);
+            try
+            {
+                bool wasMapped = window is Window { IsVisible: true };
+                bool currentOverride = false;
+                bool haveAttrs = XGetWindowAttributes(_display, xid, attrsBuf) != 0;
+                if (haveAttrs)
+                {
+                    wasMapped = Marshal.ReadInt32(attrsBuf, OffMapState) != 0;
+                    currentOverride = Marshal.ReadInt32(attrsBuf, OffOverrideRedirect) != 0;
+                }
+
+                for (var i = 0; i < XSetWindowAttributesSize; i += IntPtr.Size) Marshal.WriteIntPtr(setAttrs, i, IntPtr.Zero);
+                Marshal.WriteInt32(setAttrs, 88, overrideRedirect ? 1 : 0);
+
+                var typeAtom = XInternAtom(_display, "_NET_WM_WINDOW_TYPE", false);
+                var kdeAtom = XInternAtom(_display, "_KDE_NET_WM_WINDOW_TYPE_OVERRIDE", false);
+                var wmType = overrideRedirect ? OverlayWindowType(WindowManagerName) : null;
+                var overlayTypeAtom = wmType != null ? XInternAtom(_display, wmType, false) : IntPtr.Zero;
+
+                _xErrored = false;
+                bool needRemap = wasMapped && (!haveAttrs || currentOverride != overrideRedirect);
+                if (needRemap)
+                {
+                    XUnmapWindow(_display, xid);
+                    XSync(_display, false);
+                }
+
+                if (overrideRedirect)
+                {
+                    var existing = ReadLongs(xid, typeAtom, (IntPtr)4 /* XA_ATOM */);
+                    if (!SavedWindowTypes.TryGetValue(window, out _))
+                        SavedWindowTypes.Add(window, existing);
+                    if (overlayTypeAtom != IntPtr.Zero)
+                    {
+                        var updated = WithAtom(existing, overlayTypeAtom);
+                        if (updated != null)
+                            XChangeProperty(_display, xid, typeAtom, (IntPtr)4, 32, 0, updated, updated.Length);
+                    }
+                    var cls = System.Text.Encoding.ASCII.GetBytes(OverlayWmClass + "\0" + OverlayWmClass + "\0");
+                    XChangeProperty(_display, xid, (IntPtr)67 /* XA_WM_CLASS */, (IntPtr)31 /* XA_STRING */, 8, 0, cls, cls.Length);
+                    XDeleteProperty(_display, xid, (IntPtr)68 /* XA_WM_TRANSIENT_FOR */);
+                    XChangeWindowAttributes(_display, xid, CWOverrideRedirect, setAttrs);
+                }
+                else
+                {
+                    if (!haveAttrs || currentOverride)
+                        XChangeWindowAttributes(_display, xid, CWOverrideRedirect, setAttrs);
+                    if (SavedWindowTypes.TryGetValue(window, out var saved))
+                    {
+                        var current = ReadLongs(xid, typeAtom, (IntPtr)4 /* XA_ATOM */);
+                        if (Array.IndexOf(current, kdeAtom) >= 0)
+                            saved = WithAtom(saved, kdeAtom) ?? saved;
+                        if (saved.Length > 0)
+                            XChangeProperty(_display, xid, typeAtom, (IntPtr)4, 32, 0, saved, saved.Length);
+                        else
+                            XDeleteProperty(_display, xid, typeAtom);
+                        XDeleteProperty(_display, xid, (IntPtr)67 /* XA_WM_CLASS */);
+                        SavedWindowTypes.Remove(window);
+                    }
+                    if (ownerXid != IntPtr.Zero) XSetTransientForHint(_display, xid, ownerXid);
+                    else XDeleteProperty(_display, xid, (IntPtr)68 /* XA_WM_TRANSIENT_FOR */);
+                }
+
+                if (needRemap) XMapWindow(_display, xid);
+                XSync(_display, false);
+                return !_xErrored;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(attrsBuf);
+                Marshal.FreeHGlobal(setAttrs);
+            }
         }
     }
 

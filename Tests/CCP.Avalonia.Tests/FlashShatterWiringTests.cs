@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using ConditioningControlPanel.Services.Flash;
 using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
@@ -19,6 +20,7 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public sealed class FlashShatterWiringTests
 {
     private sealed class Clock : TimeProvider
@@ -176,5 +178,86 @@ public sealed class FlashShatterWiringTests
             Assert.Equal(!shown, card.FindControl<Control>("RowGetFlashesV2")!.IsVisible);
         }
         finally { host.Close(); }
+    });
+
+    private static Screen MakeScreen(double scaling, PixelRect bounds, bool primary)
+    {
+        var screen = (Screen)Activator.CreateInstance(typeof(PlatformScreen),
+            new object[] { new PlatformHandle(new IntPtr(Math.Abs(bounds.X) + 1), "headless-test") })!;
+        typeof(Screen).GetProperty(nameof(Screen.Scaling))!.SetValue(screen, scaling);
+        typeof(Screen).GetProperty(nameof(Screen.Bounds))!.SetValue(screen, bounds);
+        typeof(Screen).GetProperty(nameof(Screen.WorkingArea))!.SetValue(screen, bounds);
+        typeof(Screen).GetProperty(nameof(Screen.IsPrimary))!.SetValue(screen, primary);
+        return screen;
+    }
+
+    [Fact]
+    public Task ClassicUnstagedShatterWithUnifiedHostOffAndNullLeaveScreen() => OnUi((s, _) =>
+    {
+        var saved = (s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashDraggable);
+        var prevQuery = ScreenList.QueryOverride;
+        try
+        {
+            // 1. UnifiedOverlayHost = false: classic unstaged shatter covers the monitor bounds.
+            s.UnifiedOverlayHost = false;
+            s.FlashSolidMode = false;
+            var classic = Shown();
+            var screenBounds = (classic.Screens.ScreenFromWindow(classic) ?? classic.Screens.Primary)!.Bounds;
+            classic.MouseDown(new Point(200, 150), MouseButton.Left);
+            Assert.False(classic.Staged);
+            Assert.NotNull(classic.Shatter);
+            Assert.Equal(screenBounds.Position, classic.Position);
+            Assert.Equal(screenBounds.Width / classic.DesktopScaling, classic.Width);
+            Assert.Equal(screenBounds.Height / classic.DesktopScaling, classic.Height);
+            Assert.Equal(4, classic.GetVisualDescendants().OfType<Control>().Count(i => i.Name == "FlashShard"));
+            FlashOverlay.CloseAll(final: false);
+
+            // 2. UnifiedOverlayHost = true, straddling draggable flash where LeaveScreen() == null.
+            var left = MakeScreen(1.0, new PixelRect(0, 0, 1920, 1080), primary: true);
+            var right = MakeScreen(1.0, new PixelRect(1920, 0, 1920, 1080), primary: false);
+            ScreenList.QueryOverride = _ => new[] { left, right };
+            s.UnifiedOverlayHost = true;
+            s.FlashDraggable = true;
+            var straddle = new FlashOverlayWindow { Position = new PixelPoint(1800, 300), Width = 400, Height = 300, SpawnScreen = left };
+            straddle.MakeClickable(() => FlashOverlay.Pop(straddle));
+            FlashOverlay.DesktopDrags.Add(straddle);
+            straddle.Closed += (_, _) => FlashOverlay.DesktopDrags.Remove(straddle);
+            FlashOverlay.Active.Add((straddle, new PixelRect(1800, 300, 400, 300)));
+            straddle.Closed += (_, _) => FlashOverlay.Active.RemoveAll(e => e.Window == straddle);
+            straddle.Show();
+            straddle.UpdateLayout();
+
+            straddle.MouseDown(new Point(200, 150), MouseButton.Left);
+            straddle.MouseUp(new Point(200, 150), MouseButton.Left);
+            Assert.False(straddle.Staged);
+            Assert.NotNull(straddle.Shatter);
+            Assert.Equal(right.Bounds.Position, straddle.Position);
+            Assert.Equal(right.Bounds.Width, straddle.Width);
+            Assert.Equal(right.Bounds.Height, straddle.Height);
+            Assert.Equal(4, straddle.GetVisualDescendants().OfType<Control>().Count(i => i.Name == "FlashShard"));
+
+            // 3. Closed and zero-size guards return false without corrupting Position.
+            var closed = Shown();
+            closed.Closed += (_, _) => FlashOverlay.Active.RemoveAll(e => e.Window == closed);
+            closed.Position = new PixelPoint(123, 234);
+            closed.Close();
+            var closedPos = closed.Position;
+            var closedSize = (closed.Width, closed.Height);
+            Assert.False(closed.TryBeginShatter(MotionLevel.Full, new Random(1)));
+            Assert.Equal(closedPos, closed.Position);
+            Assert.Equal(closedSize, (closed.Width, closed.Height));
+            Assert.Null(closed.Shatter);
+
+            var zero = new FlashOverlayWindow { Position = new PixelPoint(321, 123), Width = 0, Height = 0 };
+            Assert.False(zero.TryBeginShatter(MotionLevel.Full, new Random(1)));
+            Assert.Equal(new PixelPoint(321, 123), zero.Position);
+            Assert.Null(zero.Shatter);
+        }
+        finally
+        {
+            FlashOverlay.DesktopDrags.Clear();
+            ScreenList.QueryOverride = prevQuery;
+            (s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashDraggable) = saved;
+        }
     });
 }

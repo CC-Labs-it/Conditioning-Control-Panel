@@ -5,9 +5,15 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Controls.Leash;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Services;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -111,6 +117,44 @@ public sealed class LockCardKeptOnTopTests
             (X11Overlay.KeptOnTop, X11Overlay.RaiseRequestedForTests, SharedOverlayHost.Configure,
                 SharedOverlayHost.LiveVideos, SharedOverlayHost.HeldRound, SharedOverlayHost.StagePlaced) = prev;
             card.Close();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task RaiseAboveVideosLiftsCardAboveVideoWhileKeepingEmergencyExitOnTop() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var prevRaise = LockCardWindow.RaiseCardWindowForTests;
+        var prevQuery = ScreenList.QueryOverride;
+        var raised = new List<Window>();
+        using var lockdown = new LockdownService();
+        LockCardWindow.RaiseCardWindowForTests = raised.Add;
+        try
+        {
+            LockCardWindow.ShowOnAllMonitors("obey", 1, strictMode: false, isTest: true);
+            var primary = LockCardWindow.Primary!;
+            LeashHoldRing.ShowHeld(TimeSpan.FromSeconds(2));
+            var ring = LeashHoldRing.Current!;
+            lockdown.Activate(TimeSpan.FromMinutes(10));
+            EmergencyExitWindow.Open(null, lockdown);
+            var exit = EmergencyExitWindow.Current!;
+            exit.Topmost = true;
+            Dispatcher.UIThread.RunJobs();
+
+            raised.Clear();
+            primary.RaiseAboveVideos();
+
+            Assert.Equal(new Window[] { primary, ring, exit }, raised);
+        }
+        finally
+        {
+            EmergencyExitWindow.Current?.Close();
+            lockdown.Deactivate();
+            LeashHoldRing.Dismiss();
+            LockCardWindow.ForceCloseAll();
+            LockCardWindow.RaiseCardWindowForTests = prevRaise;
+            ScreenList.QueryOverride = prevQuery;
         }
         return Task.CompletedTask;
     });
