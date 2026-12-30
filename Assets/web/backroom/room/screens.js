@@ -25,7 +25,8 @@ import { labelTexture } from './fixtures.js';
 import { animatedSource } from './gif.js';
 import { refusedMedia } from './media-limits.js';
 import { quality } from '../shared/quality.js';
-import { createScreenAnimationBudget, wallMediaPlan } from './screen-animation-budget.js';
+import { createScreenAnimationBudget, wallMediaPlan, wallMaxEdge } from './screen-animation-budget.js';
+import { terminateGifWorkers } from './image-frames.js';
 import { screenTransition } from './screen-transition.js';
 import { createScreenDeal } from './screen-deal.js';
 import { sourceCredit, isScrolllerGif } from '../shared/source-credit.js';
@@ -247,13 +248,14 @@ export async function createScreens(o) {
   for (const m of o.meshes) { m.material = material(house[0].texture, captions[0], atlas?.texture || null, sharedTime, sharedStill, sharedTilePx); m.material.uniforms.screen.value=m.userData.screenAspect||SCREEN_ASPECT;m.material.uniforms.cover.value=m.userData.screenCover?1:0; }
   const frustum = new T.Frustum(), viewProj = new T.Matrix4();
   const due = new Set();
-  let dealing = false, refreshAt = Infinity, sourceVersion = 0;
+  let dealing = false, mediaBusyUntil = 0, refreshAt = Infinity, sourceVersion = 0;
   // #1371 landed the budget factory, its import and its note, but never built one and left the
   // call site naming the helper it replaced - so room/screens.js threw ReferenceError every frame
   // and scene.js stopped drawing after it. The factory owns the clock+cursor this used to hold.
   const screenBudget = createScreenAnimationBudget();
   const sourceChanged = () => { sourceVersion++; refreshAt = -Infinity; };
   window.addEventListener('br-media-changed', sourceChanged);
+  window.addEventListener('pagehide', terminateGifWorkers);
   const controller = new AbortController();
   const free = src => src.dispose ? src.dispose() : src.texture.dispose();
 
@@ -330,7 +332,7 @@ export async function createScreens(o) {
   /** Ask the feed; swap in the player's pictures when at least one loads. Never throws. */
   async function deal(now) {
     if (disposed || dealing) return 0;
-    dealing = true; const version = sourceVersion;
+    dealing = true; mediaBusyUntil = performance.now() + 750; const version = sourceVersion;
     try {
     let frame = null;
     try { frame = await o.media(); } catch (e) { frame = null; }
@@ -343,6 +345,7 @@ export async function createScreens(o) {
       if (settled && settled.ready > 0) {
         const previous = custom && !atlasActive ? gallery : [];
         atlasActive = true; custom = true; epoch = now(); atlasFaceCount = atlas.readyCount; faces.reset(atlasFaceCount);
+        mediaBusyUntil = performance.now() + 750;
         try {
           const online = urls.some((u) => gifs.some((g) => g && g.url === u && isScrolllerGif(g)));
           if (online) sourceCredit.hold(CREDIT_KEY); else sourceCredit.drop(CREDIT_KEY);
@@ -351,10 +354,11 @@ export async function createScreens(o) {
         return settled.ready;
       }
     }
+    const maxEdge = wallMaxEdge({ mobile: !!o.mobile, performance: quality.performance });
     const results=new Array(urls.length);let next=0;
     await Promise.all([0,1].map(async()=>{while(next<urls.length&&!disposed){const index=next++,u=urls[index];results[index]=await (async()=>{
       let playing;
-      try { playing = await animatedSource(u, { signal: controller.signal }); }
+      try { playing = await animatedSource(u, { signal: controller.signal, maxEdge }); }
       catch(error) { if (refusedMedia(error)) return null; playing = null; }
       if (playing) return playing;
       if (controller.signal.aborted || VIDEO_URL_RE.test(u)) return null;
@@ -366,6 +370,7 @@ export async function createScreens(o) {
     if (!loaded.length) { if (urls.length && o.log) o.log('wall pictures: none readable, house art stays'); return 0; }
     const previous = custom && !atlasActive ? gallery : [];
     atlasActive = false; gallery = loaded; custom = true; epoch = now(); faces.reset(loaded.length);
+    mediaBusyUntil = performance.now() + 750;
     try {
       const online = urls.some((u, k) => results[k] && gifs.some((g) => g && g.url === u && isScrolllerGif(g)));
       if (online) sourceCredit.hold(CREDIT_KEY); else sourceCredit.drop(CREDIT_KEY);
@@ -377,11 +382,15 @@ export async function createScreens(o) {
 
   return {
     update, deal,
+    get mediaBusy() { return !disposed && (dealing || performance.now() < mediaBusyUntil); },
     dispose() {
-      disposed = true; controller.abort(); window.removeEventListener('br-media-changed', sourceChanged);
+      disposed = true; dealing = false; mediaBusyUntil = 0;
+      controller.abort(); window.removeEventListener('br-media-changed', sourceChanged);
+      window.removeEventListener('pagehide', terminateGifWorkers);
       sourceCredit.drop(CREDIT_KEY);
       if (atlas) atlas.dispose();
       for (const src of new Set([...house, ...gallery])) src.dispose ? src.dispose() : src.texture.dispose();
+      terminateGifWorkers();
       captions.forEach(t => t.dispose());
       // One transition ShaderMaterial per screen, made here, so it is freed here too.
       for (const mesh of o.meshes) if (mesh.material) mesh.material.dispose();

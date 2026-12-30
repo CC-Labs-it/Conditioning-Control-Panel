@@ -25,7 +25,8 @@ import { MEDIA_LIMITS, MediaLimitError, refusedMedia, boundedImageBytes, imageDi
  * 30 Hz render tick pushed a "12 fps" source to 8-9 uneven fps. The cap is the room's: the slot and the
  * hypno deck pass their own maxFps. */
 export const MAX_FPS = 30;
-export const MAX_EDGE = 384;
+export const MAX_EDGE = 512;
+export const PERF_MAX_EDGE = 384;
 const EXT = { gif: 'image/gif', webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
 // Firefox can hang on backward ImageDecoder seeks; Chromium/WebView2/Electron rewind in place cleanly.
 const REOPEN_ON_REWIND = typeof navigator === 'undefined' || !/(Chrome|Chromium|Edg)\//i.test(navigator.userAgent || '');
@@ -65,7 +66,7 @@ export async function decodedSource(url, { maxEdge = MAX_EDGE, maxFps = MAX_FPS,
     checkDimensions(...dimensions); validated = true;
     controller.signal.throwIfAborted();
     native = !preferCanvas && canAnimate() && await whileLoading(ImageDecoder.isTypeSupported(type), controller.signal);
-    decoder = native ? new ImageDecoder({ data, type }) : await compatibilityDecoder(data, type);
+    decoder = native ? new ImageDecoder({ data, type }) : await compatibilityDecoder(data, type, { maxEdge, signal: controller.signal });
     controller.signal.throwIfAborted();
     if (!decoder) return await boundedStill(data, type, maxEdge, controller.signal);
     await whileLoading(decoder.tracks.ready, controller.signal);
@@ -75,17 +76,18 @@ export async function decodedSource(url, { maxEdge = MAX_EDGE, maxFps = MAX_FPS,
     let count = track ? track.frameCount : 1;
     if (count > MEDIA_LIMITS.frames) throw new MediaLimitError('Animation frame count exceeds media budget');
     const first = (await whileLoading(decoder.decode({ frameIndex: 0 }).then(result => {
-      if (controller.signal.aborted) { result.image.close(); throw new DOMException('Media load cancelled','AbortError'); }
+      if (controller.signal.aborted) { result.image?.close?.(); throw new DOMException('Media load cancelled','AbortError'); }
       return result;
     }), controller.signal)).image;
-    try { controller.signal.throwIfAborted(); checkDimensions(first.displayWidth, first.displayHeight); }
-    catch(error) { first.close(); throw error; }
-    const scale = Math.min(1, maxEdge / Math.max(first.displayWidth, first.displayHeight));
+    const fw = first.displayWidth ?? first.width, fh = first.displayHeight ?? first.height;
+    try { controller.signal.throwIfAborted(); checkDimensions(fw, fh); }
+    catch(error) { first.close?.(); throw error; }
+    const scale = Math.min(1, maxEdge / Math.max(fw, fh));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(first.displayWidth * scale));
-    canvas.height = Math.max(1, Math.round(first.displayHeight * scale));
+    canvas.width = Math.max(1, Math.round(fw * scale));
+    canvas.height = Math.max(1, Math.round(fh * scale));
     const g = canvas.getContext('2d');
-    try { g.drawImage(first, 0, 0, canvas.width, canvas.height); } finally { first.close(); }
+    try { g.drawImage(first, 0, 0, canvas.width, canvas.height); } finally { first.close?.(); }
 
     if (count < 2) { try { decoder.close(); } catch (e) { /* noop */ } }   // a still needs no decoder kept open
     const minGap = 1000 / Math.max(1, maxFps);
@@ -95,12 +97,13 @@ export async function decodedSource(url, { maxEdge = MAX_EDGE, maxFps = MAX_FPS,
       // Reopen on rewind only on engines that need it (Firefox); Chromium/WebView2/Electron rewind in place.
       if (native && REOPEN_ON_REWIND && i < index) { decoder.close(); decoder = new ImageDecoder({ data, type }); }
       return decoder.decode({ frameIndex: i }).then((r) => {
-        if (closed) { r.image.close(); return; }
-        const delay = r.image.duration ? r.image.duration / 1000 : 100;   // microseconds to ms
+        if (closed) { r.image?.close?.(); return; }
+        const dur = r.image.duration ?? r.duration;
+        const delay = dur ? dur / 1000 : 100;   // microseconds to ms
         try {
           g.clearRect(0, 0, canvas.width, canvas.height);
           g.drawImage(r.image, 0, 0, canvas.width, canvas.height);
-        } finally { r.image.close(); }
+        } finally { r.image?.close?.(); }
         index = i; frames++;
         // Keep the file's own cadence: the next frame is due one delay after this one was DUE, not after
         // its decode landed, so latency and tick quantisation stop compounding. More than one delay late

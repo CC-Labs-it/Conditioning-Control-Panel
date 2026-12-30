@@ -6,6 +6,10 @@ export function wallMediaPlan(webgl2, ua = globalThis.navigator?.userAgent || ''
   return { atlas, pictures: atlas ? 16 : 8 };
 }
 
+export function wallMaxEdge({ mobile = false, performance = false } = {}) {
+  return !mobile && !performance ? 512 : 384;
+}
+
 // Keep every wall picture visible, sharing a bounded animation clock fairly.
 // Full: up to eight starts per rendered frame, i.e. every individually decoded picture can
 // advance on the frame it is due, and each source's own clock (gif-decode.js MAX_FPS) is the real cap.

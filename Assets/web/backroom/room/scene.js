@@ -140,7 +140,7 @@ export async function createScene(o) {
    * whole canvas, which is every frame but the ones with the Room Service panel up. */
   let pass = null;
   customization = await createCustomization({scene,loader,room,onPreview:view=>{catalogueView=view;},base:o.base,mount:o.mount,lex:o.lex,canvas,camera,isActive:()=>!pendingVisit&&!transition&&!seated&&!held&&!halted&&!suspended&&!customization?.opened});
-  const screens = await createScreens({ meshes: [...room.screens,...customization.screens], ads: o.ads, media: o.media, renderer, log: say });
+  const screens = await createScreens({ meshes: [...room.screens,...customization.screens], ads: o.ads, media: o.media, renderer, mobile: budget.mobile, log: say });
   // Subtle cartridge refraction otherwise renders the entire room a second time.
   scene.traverse(node => { for (const m of [].concat(node.material || [])) {
     if (m.transmission > 0) { m.transmission = 0; m.needsUpdate = true; }
@@ -486,8 +486,9 @@ export async function createScene(o) {
     if (raw < gap - 1) return;
     last = raw < gap ? now : now - (raw % gap);
     if (document.hidden) return;
-    quality.sample(now - lastTick, gap, !seated && !transition);
-    if (budget.sample(now - lastTick, gap, quality.mode)) resize();
+    const mediaBusy = !!screens.mediaBusy;
+    if (!mediaBusy) quality.sample(now - lastTick, gap, !seated && !transition);
+    if (budget.sample(now - lastTick, gap, quality.mode, { mediaBusy })) resize();
     const dt = Math.min(0.1, Math.max(0, (now - lastTick) / 1000));
     const frameElapsed = now - lastTick;
     lastTick = now;
