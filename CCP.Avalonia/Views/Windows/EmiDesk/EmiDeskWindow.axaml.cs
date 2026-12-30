@@ -262,6 +262,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private bool _resizing;
         private PixelPoint _resizeStartScreen;
         private double _resizeStartWidth;
+        private (double LeftPx, double TopPx)? _intendedBodyPx;
+        internal Action<PixelPoint>? PlacementReassertedForTests { get; set; }
 
         /// <summary>True while a chain is on screen.</summary>
         private readonly EmiChainPlayer _player = new(Dispatcher.UIThread.CheckAccess, a => Dispatcher.UIThread.Post(a), (hold, tick) =>
@@ -366,7 +368,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             ScalingChanged += OnScalingSettled;
             Closed += OnClosedCleanup;
             Closed += (_, _) => { _windowsInputPoll?.Stop(); _windowsInputPoll = null; };
-            Opened += (_, _) => { ApplyInputRegion(); SyncWindowsInputPoll(); StartTopmostWatch(OperatingSystem.IsWindows() && TryGetPlatformHandle()?.HandleDescriptor == "HWND" && TryGetPlatformHandle()?.Handle != IntPtr.Zero); };
+            Opened += (_, _) =>
+            {
+                ApplyInputRegion();
+                SyncWindowsInputPoll();
+                StartTopmostWatch(OperatingSystem.IsWindows() && TryGetPlatformHandle()?.HandleDescriptor == "HWND" && TryGetPlatformHandle()?.Handle != IntPtr.Zero);
+                ReassertPlacementAfterShow();
+                ReassertLinuxTopmost();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (IsVisible && !_closingForGood && !PresentationActive)
+                    {
+                        ReassertPlacementAfterShow();
+                        ReassertLinuxTopmost();
+                    }
+                }, DispatcherPriority.Loaded);
+            };
             // WPF Bubble.cs:666/757 opens the bubble layer to clicks only while the ask chips show.
             _bubbleCanvas.PropertyChanged += (_, e) => { if (e.Property == IsHitTestVisibleProperty) ApplyInputRegion(); };
 
@@ -409,6 +426,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             try
             {
                 ApplyInputRegion();
+                if (!_dragging && !_resizing && !PresentationActive && _intendedBodyPx is { } body)
+                    SetBodyPhysical(body.LeftPx, body.TopPx);
                 ClampIntoWorkArea();
                 SavePlacement();
             }
@@ -578,19 +597,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             }
         }
 
-        /// <summary>Her silhouette in PHYSICAL screen pixels. Chunk B2 anchors the ring off this.</summary>
-        public Rect BodyScreenRect
+        /// <summary>Her silhouette in PHYSICAL screen pixels at <paramref name="scale"/>.</summary>
+        private Rect BodyScreenRectAt(double scale)
         {
-            get
-            {
-                double s = DipScale;
-                double bw = _bodyWidth, bh = bw * BodyAspect;
-                // Position is ALREADY physical pixels here, unlike WPF's Left/Top - only the pad
-                // needs scaling into that space.
-                var p = Position;
-                return new Rect(p.X + OverlayPadX * s, p.Y + OverlayPad * s, bw * s, bh * s);
-            }
+            double s = scale > 0 ? scale : 1.0;
+            double bw = _bodyWidth, bh = bw * BodyAspect;
+            // Position is ALREADY physical pixels here, unlike WPF's Left/Top - only the pad
+            // needs scaling into that space.
+            var p = Position;
+            return new Rect(p.X + OverlayPadX * s, p.Y + OverlayPad * s, bw * s, bh * s);
         }
+
+        /// <summary>Her silhouette in PHYSICAL screen pixels. Chunk B2 anchors the ring off this.</summary>
+        public Rect BodyScreenRect => BodyScreenRectAt(DipScale);
 
         /// <summary>The point a fan of ring cards should orbit, in PHYSICAL screen pixels.</summary>
         public Point RingAnchorScreenPoint
@@ -664,15 +683,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 double wantW = CoreSettings.Current.EmiDeskWidth;
                 if (Math.Abs(wantW - _bodyWidth) > 0.5) ApplyBodyWidth(wantW);
 
-                bool monitorThere = false;
+                Screen? savedScreen = null;
                 if (!string.IsNullOrWhiteSpace(st.Monitor) && Screens is { } screens)
                     foreach (var sc in screens.All)
-                        if (string.Equals(MonitorKey(sc), st.Monitor, StringComparison.OrdinalIgnoreCase)) { monitorThere = true; break; }
+                        if (string.Equals(MonitorKey(sc), st.Monitor, StringComparison.OrdinalIgnoreCase)) { savedScreen = sc; break; }
 
-                if (monitorThere && !double.IsNaN(st.WinLeftPx) && !double.IsNaN(st.WinTopPx))
+                if (savedScreen != null && !double.IsNaN(st.WinLeftPx) && !double.IsNaN(st.WinTopPx))
                 {
-                    SetBodyPhysical(st.WinLeftPx, st.WinTopPx);
-                    ClampIntoWorkArea();
+                    double? scaleOverride = (PlatformImpl == null || !IsVisible) && savedScreen.Scaling > 0
+                        ? savedScreen.Scaling
+                        : null;
+                    SetBodyPhysical(st.WinLeftPx, st.WinTopPx, scaleOverride);
+                    ClampIntoWorkArea(scaleOverride);
                     return;
                 }
                 ParkBottomRightOfMain();
@@ -689,10 +711,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private static string MonitorKey(Screen sc) =>
             string.IsNullOrWhiteSpace(sc.DisplayName) ? sc.Bounds.ToString() : sc.DisplayName;
 
-        private void SetBodyPhysical(double bodyLeftPx, double bodyTopPx)
+        private void SetBodyPhysical(double bodyLeftPx, double bodyTopPx, double? scaleOverride = null)
         {
-            double s = DipScale;
+            double s = scaleOverride is > 0 ? scaleOverride.Value : DipScale;
             if (s <= 0) s = 1.0;
+            _intendedBodyPx = (bodyLeftPx, bodyTopPx);
             // Position is physical pixels on both sides of this, so only the pad converts.
             Position = new PixelPoint((int)Math.Round(bodyLeftPx - OverlayPadX * s),
                                       (int)Math.Round(bodyTopPx - OverlayPad * s));
@@ -746,17 +769,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     catch (Exception ex) { Log.Debug(ex, "[EmiDesk] main-window screen probe failed"); }
                 }
 
-                var work = (on ?? screens.ScreenFromWindow(this) ?? screens.Primary)?.WorkingArea;
+                var targetScreen = on ?? screens.ScreenFromWindow(this) ?? screens.Primary;
+                var work = targetScreen?.WorkingArea;
                 if (work is null) return;
                 var wa = work.Value;
 
-                double s = DipScale;
+                double? scaleOverride = (PlatformImpl == null || !IsVisible) && targetScreen is { Scaling: > 0 }
+                    ? targetScreen.Scaling
+                    : null;
+                double s = scaleOverride ?? DipScale;
                 if (s <= 0) s = 1.0;
                 double bw = _bodyWidth * s;
                 double bh = _bodyWidth * BodyAspect * s;
                 double margin = 24 * s;
 
-                SetBodyPhysical(wa.Right - bw - margin, wa.Bottom - bh - margin);
+                SetBodyPhysical(wa.Right - bw - margin, wa.Bottom - bh - margin, scaleOverride);
             }
             catch (Exception ex)
             {
@@ -765,14 +792,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         }
 
         /// <summary>Pull her fully back onto the nearest monitor's work area.</summary>
-        public void ClampIntoWorkArea()
+        public void ClampIntoWorkArea(double? scaleOverride = null)
         {
             try
             {
-                var body = BodyScreenRect;
+                double s = scaleOverride is > 0 ? scaleOverride.Value : DipScale;
+                if (s <= 0) s = 1.0;
+                var body = BodyScreenRectAt(s);
                 var work = WorkAreaAt(body);
                 if (work is null) return;
                 var wa = work.Value;
+                if (wa.Width <= 0 || wa.Height <= 0) return;
 
                 double x = body.X, y = body.Y;
                 if (body.Width < wa.Width) x = Math.Max(wa.X, Math.Min(wa.Right - body.Width, x));
@@ -780,11 +810,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 if (body.Height < wa.Height) y = Math.Max(wa.Y, Math.Min(wa.Bottom - body.Height, y));
                 else y = wa.Y;
 
-                SetBodyPhysical(x, y);
+                SetBodyPhysical(x, y, s);
             }
             catch (Exception ex)
             {
                 Log.Debug(ex, "[EmiDesk] ClampIntoWorkArea failed");
+            }
+        }
+
+        internal void ReassertPlacementAfterShow()
+        {
+            if (_closingForGood || !IsVisible || PresentationActive || _dragging || _resizing) return;
+            try
+            {
+                if (_intendedBodyPx is { } target)
+                {
+                    SetBodyPhysical(target.LeftPx, target.TopPx);
+                    ClampIntoWorkArea();
+                }
+                double s = SafeScale();
+                double w = double.IsFinite(Width) && Width > 0 ? Width : _bodyWidth + OverlayPadX * 2;
+                double h = double.IsFinite(Height) && Height > 0 ? Height : _bodyWidth * BodyAspect + OverlayPad * 2;
+                var rect = new PixelRect(Position, PixelSize.FromSize(new Size(w, h), s));
+                if (Platform.X11Overlay.BackendOf(TryGetPlatformHandle()) == Platform.OverlayBackend.X11)
+                {
+                    if (!Platform.X11Overlay.TryGetRootOrigin(this, out var actual) || actual != Position)
+                        Platform.X11Overlay.MoveResize(this, rect);
+                }
+                PlacementReassertedForTests?.Invoke(Position);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "[EmiDesk] ReassertPlacementAfterShow failed");
             }
         }
 
@@ -796,6 +853,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             try
             {
                 var body = BodyScreenRect;
+                _intendedBodyPx = (body.X, body.Y);
                 var st = EmiState.Current;
                 st.WinLeftPx = body.X;
                 st.WinTopPx = body.Y;
@@ -2291,6 +2349,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 SetCrt(0.02, 0.02);
                 Show();
                 Opacity = 1;
+                ReassertPlacementAfterShow();
+                ReassertLinuxTopmost();
 
                 Burst(spark: false);
 

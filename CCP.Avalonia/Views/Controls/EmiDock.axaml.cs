@@ -108,7 +108,50 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             e.Handled = true;
             StopKnock();
-            Windows.EmiDesk.EmiDeskService.Instance.Toggle();
+            var svc = Windows.EmiDesk.EmiDeskService.Instance;
+            if (!svc.IsOut && svc.Window?.IsVisible != true && !CoreSettings.Current.EmiDeskEnabled)
+            {
+                NotifyDisabled();
+                return;
+            }
+            svc.Toggle();
+        }
+
+        private void NotifyDisabled()
+        {
+            try
+            {
+                App.Notifications?.Show(
+                    ConditioningControlPanel.Localization.Loc.Get("emi_desk_disabled_toast"),
+                    Helpers.NotificationType.Info,
+                    TimeSpan.FromSeconds(5),
+                    ConditioningControlPanel.Localization.Loc.Get("emi_desk_disabled_action"),
+                    OpenEmiDeskSettings);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "[EmiDesk] disabled toast failed");
+            }
+        }
+
+        private void OpenEmiDeskSettings()
+        {
+            try
+            {
+                var shell = TopLevel.GetTopLevel(this) as Windows.MainShellWindow ?? Windows.MainShellWindow.Current;
+                if (shell == null) return;
+                if (!shell.IsVisible) shell.ShowFromTray();
+                else if (shell.WindowState == WindowState.Minimized)
+                {
+                    shell.WindowState = WindowState.Normal;
+                    shell.Activate();
+                }
+                shell.OpenAppSettingsSection("emidesk");
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "[EmiDesk] open EMI Desk settings failed");
+            }
         }
 
         // ============================================================================================

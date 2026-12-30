@@ -1,4 +1,7 @@
 using System;
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 using Xunit;
@@ -31,5 +34,34 @@ public class EmiDeskTopmostTests
         Assert.True(desk.TopmostWatchRunning);
         desk.Close();
         Assert.False(desk.TopmostWatchRunning);
+    });
+
+    [Fact]
+    public void ShowAndSummonReassertLinuxTopmost() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        int raises = 0;
+        var prevRaise = EmiDeskWindow.LinuxRaiseForTests;
+        EmiDeskWindow.LinuxRaiseForTests = _ => raises++;
+        var desk = new EmiDeskWindow();
+        try
+        {
+            desk.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(raises >= 1);
+            int afterShow = raises;
+
+            desk.RunSummon();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(raises > afterShow);
+        }
+        finally
+        {
+            EmiDeskWindow.LinuxRaiseForTests = prevRaise;
+            desk.ShutDown();
+        }
     });
 }

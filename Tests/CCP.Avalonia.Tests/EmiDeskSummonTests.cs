@@ -1,19 +1,30 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.AvatarTube;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.EmiDesk;
 using Xunit;
+using AvApp = global::ConditioningControlPanel.Avalonia.App;
 
 namespace CCP.Avalonia.Tests;
 
@@ -33,6 +44,10 @@ public sealed class EmiDeskSummonTests
         var oldSettings = CoreSettings.ServiceProvider;
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
+        var prevNotifications = AvApp.Notifications;
+        var toastHost = new StackPanel();
+        AvApp.Notifications = new NotificationService { RemoveLater = (a, _) => a() };
+        AvApp.Notifications.AttachHost(toastHost);
         var svc = EmiDeskService.Instance;
         try
         {
@@ -80,6 +95,7 @@ public sealed class EmiDeskSummonTests
         finally
         {
             svc.Window?.ShutDown();
+            AvApp.Notifications = prevNotifications;
             service.SaveImmediate(); CoreSettings.ServiceProvider = oldSettings;
         }
     });
@@ -451,6 +467,303 @@ public sealed class EmiDeskSummonTests
         main.Close();
         Dispatcher.UIThread.RunJobs();
         Assert.True(closed);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task DisabledChipClickShowsToastAndActionNavigatesToEmiDeskSettings() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var root = Directory.CreateTempSubdirectory("ccp-emi-disabled-").FullName;
+        var oldSettings = CoreSettings.ServiceProvider;
+        var service = new SettingsService(Path.Combine(root, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+        var prevNotifications = AvApp.Notifications;
+        var toastHost = new StackPanel();
+        AvApp.Notifications = new NotificationService { RemoveLater = (a, _) => a() };
+        AvApp.Notifications.AttachHost(toastHost);
+        var svc = EmiDeskService.Instance;
+        MainShellWindow? shell = null;
+        try
+        {
+            CoreSettings.Current.Welcomed = true;
+            CoreSettings.Current.HasAcceptedAgeVerification = true;
+            CoreSettings.Current.EmiDeskEnabled = false;
+            shell = new MainShellWindow();
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var dock = shell.Named<EmiDock>("EmiDockChip")!;
+            var chip = dock.FindControl<Button>("BtnChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(svc.IsOut);
+            Assert.Null(svc.Window);
+            Assert.Contains(AvApp.Notifications.History.Snapshot(),
+                item => item.Text == Loc.Get("emi_desk_disabled_toast"));
+
+            var actionBtn = global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(toastHost)
+                .OfType<Button>()
+                .Single(b => b.Name == "ToastAction");
+            Assert.Equal(Loc.Get("emi_desk_disabled_action"), ((TextBlock)actionBtn.Content!).Text);
+
+            shell.WindowState = WindowState.Minimized;
+            actionBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(shell.IsVisible);
+            Assert.Equal(WindowState.Normal, shell.WindowState);
+            var settingsTab = shell.Named<AppSettingsTabView>("AppSettingsTab")!;
+            Assert.True(settingsTab.IsVisible);
+            Assert.Equal("emidesk", settingsTab.CheckedSectionKey);
+        }
+        finally
+        {
+            shell?.Close();
+            svc.Window?.ShutDown();
+            Dispatcher.UIThread.RunJobs();
+            AvApp.Notifications = prevNotifications;
+            service.TrySaveImmediate(suppressCloudBackup: true);
+            CoreSettings.ServiceProvider = oldSettings;
+            Directory.Delete(root, true);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task SummonRecoversFromStaleIsOutAndFailedShow() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        using var scope = new EmiTestScope();
+        var root = Directory.CreateTempSubdirectory("ccp-emi-stale-").FullName;
+        var oldSettings = CoreSettings.ServiceProvider;
+        var service = new SettingsService(Path.Combine(root, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+        var svc = EmiDeskService.Instance;
+        var oldAsk = svc.AskMute;
+        var oldTakeover = svc.TakeoverTalking;
+        var events = new List<bool>();
+        EventHandler<bool> onOut = (_, v) => events.Add(v);
+        svc.OutChanged += onOut;
+        try
+        {
+            CoreSettings.Current.EmiDeskEnabled = true;
+            CoreSettings.Current.EmiDeskMuteAvatar = false;
+            CoreSettings.Current.EmiDeskMuteDontAsk = false;
+            svc.ResetMutePrompt();
+            svc.AskMute = () => Task.FromResult(EmiMuteChoice.Keep);
+
+            // Force stale IsOut=true while no window is visible and no mute prompt is awaiting.
+            typeof(EmiDeskService).GetProperty(nameof(EmiDeskService.IsOut))!.SetValue(svc, true);
+            svc.Toggle();
+            await Pump(100);
+            Assert.True(svc.IsOut);
+            Assert.True(svc.Window!.IsVisible);
+            Assert.Contains(true, events);
+
+            svc.Dismiss();
+            await Pump(3000);
+            Assert.False(svc.IsOut);
+            events.Clear();
+
+            // Simulate a show failure mid-Summon: closing the window while AskMute awaits causes Show() to throw.
+            CoreSettings.Current.EmiDeskMuteAvatar = true;
+            svc.TakeoverTalking = () => true;
+            svc.AskMute = () =>
+            {
+                svc.Window?.Close();
+                return Task.FromResult(EmiMuteChoice.Keep);
+            };
+            await svc.Summon();
+            Assert.False(svc.IsOut);
+            Assert.Contains(false, events);
+
+            // Subsequent summon recovers cleanly.
+            svc.ResetMutePrompt();
+            CoreSettings.Current.EmiDeskMuteAvatar = false;
+            svc.TakeoverTalking = () => false;
+            svc.AskMute = () => Task.FromResult(EmiMuteChoice.Keep);
+            await svc.Summon();
+            await Pump(100);
+            Assert.True(svc.IsOut);
+            Assert.True(svc.Window!.IsVisible);
+        }
+        finally
+        {
+            svc.OutChanged -= onOut;
+            svc.AskMute = oldAsk;
+            svc.TakeoverTalking = oldTakeover;
+            svc.ResetMutePrompt();
+            svc.Window?.ShutDown();
+            Dispatcher.UIThread.RunJobs();
+            service.TrySaveImmediate(suppressCloudBackup: true);
+            CoreSettings.ServiceProvider = oldSettings;
+            Directory.Delete(root, true);
+        }
+    });
+
+    [Fact]
+    public Task SummonWithMinimizedOrHiddenOwnerDoesNotHangMutePrompt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        using var scope = new EmiTestScope();
+        var root = Directory.CreateTempSubdirectory("ccp-emi-owner-").FullName;
+        var oldSettings = CoreSettings.ServiceProvider;
+        var service = new SettingsService(Path.Combine(root, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+
+        var app = Application.Current!;
+        var oldLifetime = app.ApplicationLifetime;
+        var lifetimeField = typeof(Application).GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Single(f => typeof(IApplicationLifetime).IsAssignableFrom(f.FieldType));
+        using var desktop = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var main = new Window { Width = 300, Height = 200 };
+        var svc = EmiDeskService.Instance;
+        var oldAsk = svc.AskMute;
+        var oldTakeover = svc.TakeoverTalking;
+        try
+        {
+            lifetimeField.SetValue(app, desktop);
+            desktop.MainWindow = main;
+            main.Show();
+            if (!desktop.Windows.Contains(main))
+            {
+                var list = typeof(ClassicDesktopStyleApplicationLifetime).GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Select(f => f.GetValue(desktop)).OfType<IList<Window>>().First();
+                list.Add(main);
+            }
+
+            CoreSettings.Current.EmiDeskEnabled = true;
+            CoreSettings.Current.EmiDeskMuteAvatar = true;
+            CoreSettings.Current.EmiDeskMuteDontAsk = false;
+            svc.ResetMutePrompt();
+            svc.AskMute = EmiMutePromptWindow.Ask;
+            svc.TakeoverTalking = () => true;
+
+            main.WindowState = WindowState.Minimized;
+            await svc.Summon().WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.True(svc.IsOut);
+            Assert.True(svc.Window!.IsVisible);
+            Assert.False(svc.AvatarMuted);
+
+            svc.Dismiss();
+            await Pump(3000);
+            svc.ResetMutePrompt();
+
+            main.WindowState = WindowState.Normal;
+            main.Hide();
+            await svc.Summon().WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.True(svc.IsOut);
+            Assert.True(svc.Window!.IsVisible);
+            Assert.False(svc.AvatarMuted);
+        }
+        finally
+        {
+            svc.AskMute = oldAsk;
+            svc.TakeoverTalking = oldTakeover;
+            svc.ResetMutePrompt();
+            svc.Window?.ShutDown();
+            main.Close();
+            lifetimeField.SetValue(app, oldLifetime);
+            Dispatcher.UIThread.RunJobs();
+            service.TrySaveImmediate(suppressCloudBackup: true);
+            CoreSettings.ServiceProvider = oldSettings;
+            Directory.Delete(root, true);
+        }
+    });
+
+    [Fact]
+    public Task TransparentPaddingAllowsBodyNearWorkAreaEdgesWithoutClampingBodyInward() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        using var scope = new EmiTestScope();
+        var root = Directory.CreateTempSubdirectory("ccp-emi-pad-").FullName;
+        var oldSettings = CoreSettings.ServiceProvider;
+        var service = new SettingsService(Path.Combine(root, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+        EmiDeskWindow? desk = null;
+        try
+        {
+            CoreSettings.Current.EmiDeskWidth = EmiDeskWindow.DefaultBodyWidth;
+            desk = new EmiDeskWindow();
+
+            var impl = Activator.CreateInstance(typeof(AvaloniaHeadlessPlatformOptions).Assembly.GetType("HeadlessScreensStub")!, true)!;
+            var screens = (Screens)Activator.CreateInstance(typeof(Screens), BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                null, new[] { impl }, null)!;
+            var work = new PixelRect(0, 0, 3840, 2080);
+            foreach (var (name, value) in new (string, object)[]
+            {
+                ("Bounds", new PixelRect(0, 0, 3840, 2160)),
+                ("WorkingArea", work),
+                ("Scaling", 2.0),
+                ("IsPrimary", true),
+                ("DisplayName", "TEST-2X"),
+            })
+                typeof(Screen).GetProperty(name)!.SetValue(screens.Primary!, value);
+            typeof(TopLevel).GetField("_screens", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(desk, screens);
+
+            var st = EmiState.Current;
+            st.Monitor = "TEST-2X";
+            st.WinLeftPx = 0;
+            st.WinTopPx = 0;
+
+            // Pre-show RestorePlacement uses target screen's 2.0x scaling, placing transparent padding at negative coordinates.
+            desk.RestorePlacement();
+            Assert.Equal(-(int)Math.Round(EmiDeskWindow.OverlayPadX * 2.0), desk.Position.X);
+            Assert.Equal(-(int)Math.Round(EmiDeskWindow.OverlayPad * 2.0), desk.Position.Y);
+
+            PixelPoint? reasserted = null;
+            desk.PlacementReassertedForTests = p => reasserted = p;
+            desk.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(reasserted);
+
+            var scaleChanged = (Action<double>)typeof(ITopLevelImpl)
+                .GetProperty("ScalingChanged", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(desk.PlatformImpl)!;
+            scaleChanged(2.0);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(0.0, desk.BodyScreenRect.X, 1);
+            Assert.Equal(0.0, desk.BodyScreenRect.Y, 1);
+            Assert.True(desk.Position.X < 0);
+            Assert.True(desk.Position.Y < 0);
+
+            // Near bottom-right edge: BodyScreenRect stays inside work area while transparent pad extends past work.Right/Bottom.
+            double bwPx = desk.BodyWidth * 2.0;
+            double bhPx = desk.BodyWidth * EmiDeskWindow.BodyAspect * 2.0;
+            st.WinLeftPx = work.Right - bwPx;
+            st.WinTopPx = work.Bottom - bhPx;
+            desk.RestorePlacement();
+            desk.ClampIntoWorkArea(2.0);
+            desk.ReassertPlacementAfterShow();
+
+            Assert.InRange(desk.BodyScreenRect.Right, work.Right - 1.5, work.Right + 0.5);
+            Assert.InRange(desk.BodyScreenRect.Bottom, work.Bottom - 1.5, work.Bottom + 0.5);
+            Assert.True(desk.Position.X + desk.Width * 2.0 > work.Right);
+            Assert.True(desk.Position.Y + desk.Height * 2.0 > work.Bottom);
+        }
+        finally
+        {
+            desk?.ShutDown();
+            Dispatcher.UIThread.RunJobs();
+            service.TrySaveImmediate(suppressCloudBackup: true);
+            CoreSettings.ServiceProvider = oldSettings;
+            Directory.Delete(root, true);
+        }
         return Task.CompletedTask;
     });
 }

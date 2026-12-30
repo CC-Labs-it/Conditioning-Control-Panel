@@ -10996,5 +10996,7 @@
   "setting_lockcard_solve_by_voice": "Risolvi con la voce",
   "title_home_profile_signed_out": "Disconnesso dai siti di Home",
   "msg_home_profile_signed_out": "Home ora ha un proprio profilo del browser, quindi la sessione sui siti che usi lì è stata chiusa. Accedi di nuovo a quei siti da Home. Account CCP, impostazioni e progressi restano invariati.",
-  "awareness_ocr_portal_refused": "L'autorizzazione di cattura dello schermo su Wayland è stata annullata. L'OCR dello schermo resta disattivato finché non riavvii CCP."
+  "awareness_ocr_portal_refused": "L'autorizzazione di cattura dello schermo su Wayland è stata annullata. L'OCR dello schermo resta disattivato finché non riavvii CCP.",
+  "emi_desk_disabled_toast": "EMI Desk è disattivato nelle Impostazioni.",
+  "emi_desk_disabled_action": "Apri Impostazioni"
 }
