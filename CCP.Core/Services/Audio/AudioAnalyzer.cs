@@ -70,6 +70,26 @@ namespace ConditioningControlPanel.Services.Audio
         /// </summary>
         public int OutputSampleRate => SAMPLE_RATE / HOP_SIZE;
 
+        /// <summary>The same rate without the rounding (86.13, not 86): what a time is looked up with.</summary>
+        public const double ExactOutputRate = SAMPLE_RATE / (double)HOP_SIZE;
+
+        /// <summary>Two hits closer together than this are one beat (a kick and the hat on top of it).</summary>
+        internal const double BeatGapSeconds = 0.15;
+
+        /// <summary>The beats of a chunk (bass hits, claps and snaps), in seconds from its start. A stroking
+        /// toy turns on them (ccp-bugs #1971).</summary>
+        public static float[] Beats(Features features)
+        {
+            var beats = new List<float>();
+            for (int i = 0; i < features.Count; i++)
+            {
+                if (!features.BassOnset[i] && !features.Transient[i]) continue;
+                var at = (float)(i / ExactOutputRate);
+                if (beats.Count == 0 || at - beats[^1] >= BeatGapSeconds) beats.Add(at);
+            }
+            return beats.ToArray();
+        }
+
         public AudioAnalyzer()
         {
             // Pre-compute Hanning window

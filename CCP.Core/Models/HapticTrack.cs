@@ -16,6 +16,13 @@ namespace ConditioningControlPanel.Models
         public int SamplesPerSecond { get; }
 
         /// <summary>
+        /// The rate the samples were really made at. 44100 / 512 is 86.13, and reading such a chunk at the
+        /// whole number 86 fell behind the video by almost half a second towards the end of every five-minute
+        /// chunk (ccp-bugs #1971).
+        /// </summary>
+        public double ExactSamplesPerSecond { get; }
+
+        /// <summary>
         /// Total duration of loaded data
         /// </summary>
         public TimeSpan Duration { get; private set; }
@@ -27,6 +34,9 @@ namespace ConditioningControlPanel.Models
         /// </summary>
         // Playback reads this while a worker adds a chunk or reshapes one.
         private readonly ConcurrentDictionary<int, float[]> _chunks = new();
+
+        /// <summary>Beats per chunk, in seconds from the start of that chunk, ascending.</summary>
+        private readonly ConcurrentDictionary<int, float[]> _beats = new();
 
         /// <summary>
         /// Duration of each chunk in seconds
@@ -53,9 +63,11 @@ namespace ConditioningControlPanel.Models
         /// </summary>
         /// <param name="samplesPerSecond">Intensity values per second</param>
         /// <param name="chunkDurationSeconds">Duration of each chunk in seconds</param>
-        public HapticTrack(int samplesPerSecond, int chunkDurationSeconds = 300)
+        /// <param name="exactSamplesPerSecond">The true rate when it is not a whole number; 0 = the whole number</param>
+        public HapticTrack(int samplesPerSecond, int chunkDurationSeconds = 300, double exactSamplesPerSecond = 0)
         {
             SamplesPerSecond = samplesPerSecond;
+            ExactSamplesPerSecond = exactSamplesPerSecond > 0 ? exactSamplesPerSecond : samplesPerSecond;
             ChunkDurationSeconds = chunkDurationSeconds;
             Duration = TimeSpan.Zero;
         }
@@ -121,7 +133,7 @@ namespace ConditioningControlPanel.Models
             var timeInChunk = time - chunkStartTime;
 
             // Convert to sample index with interpolation
-            var exactSampleIndex = timeInChunk.TotalSeconds * SamplesPerSecond;
+            var exactSampleIndex = timeInChunk.TotalSeconds * ExactSamplesPerSecond;
             var sampleIndex = (int)exactSampleIndex;
             var fraction = (float)(exactSampleIndex - sampleIndex);
 
@@ -139,6 +151,32 @@ namespace ConditioningControlPanel.Models
             var current = chunk[sampleIndex];
             var next = chunk[Math.Min(sampleIndex + 1, chunk.Length - 1)];
             return current + (next - current) * fraction;
+        }
+
+        /// <summary>The beats of a chunk, in seconds from its start, ascending.</summary>
+        public void SetBeats(int chunkIndex, float[] secondsInChunk) => _beats[chunkIndex] = secondsInChunk;
+
+        /// <summary>The beats after <paramref name="from"/> and up to <paramref name="span"/> later, as
+        /// milliseconds after <paramref name="from"/>, ascending. Empty where nothing is loaded.</summary>
+        public System.Collections.Generic.List<double> BeatsAfter(TimeSpan from, TimeSpan span)
+        {
+            var found = new System.Collections.Generic.List<double>();
+            if (from < TimeSpan.Zero || span <= TimeSpan.Zero || _beats.IsEmpty) return found;
+            var start = from.TotalSeconds;
+            var end = start + span.TotalSeconds;
+            for (var c = GetChunkIndexForTime(from); c <= (int)(end / ChunkDurationSeconds); c++)
+            {
+                if (!_beats.TryGetValue(c, out var beats)) continue;
+                var chunkStart = (double)c * ChunkDurationSeconds;
+                var i = Array.BinarySearch(beats, (float)(start - chunkStart));
+                for (i = i < 0 ? ~i : i; i < beats.Length; i++)
+                {
+                    var at = chunkStart + beats[i];
+                    if (at > end) break;
+                    if (at > start) found.Add((at - start) * 1000);
+                }
+            }
+            return found;
         }
 
         /// <summary>
@@ -189,6 +227,7 @@ namespace ConditioningControlPanel.Models
         public void Clear()
         {
             _chunks.Clear();
+            _beats.Clear();
             Duration = TimeSpan.Zero;
             HighestChunkIndex = -1;
         }

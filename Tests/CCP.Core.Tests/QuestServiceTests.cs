@@ -92,6 +92,36 @@ public sealed class QuestServiceTests : IDisposable
         Assert.False(quests.RerollDailyQuest(1));
     }
 
+    // ccp-bugs #2054: "15 keyword triggers" was paid away for "30 keyword triggers".
+    [Fact]
+    public void Reroll_NeverHandsBackTheSameKind_WhileAnotherKindIsLeft()
+    {
+        for (var i = 0; i < 60; i++)
+        {
+            using var quests = new QuestService(null, _dir);
+            quests.Progress.DailyQuests = new List<ActiveQuest> { new("pop_parade_d"), new("flash_rush_d"), new("spiral_sink_d") };
+            quests.Progress.WeeklyQuest = new ActiveQuest("flash_monsoon_w");
+            quests.Progress.DailyRerollsUsed = quests.Progress.WeeklyRerollsUsed = 0;
+            Assert.True(quests.RerollDailyQuest(0));
+            var daily = QuestDefinition.DailyQuests.Single(q => q.Id == quests.Progress.DailyQuests[0].DefinitionId);
+            Assert.DoesNotContain(daily.Category, new[] { QuestCategory.Bubbles, QuestCategory.Flash, QuestCategory.Spiral });
+            Assert.True(quests.RerollWeeklyQuest());
+            Assert.NotEqual(QuestCategory.Flash, QuestDefinition.WeeklyQuests.Single(q => q.Id == quests.Progress.WeeklyQuest!.DefinitionId).Category);
+        }
+    }
+
+    [Fact]
+    public void Reroll_FallsBackToTheSameKind_RatherThanRefuse()
+    {
+        var pool = QuestDefinition.DailyQuests.Where(q => q.Category == QuestCategory.KeywordTrigger).ToList();
+        Assert.True(pool.Count >= 2);
+        Assert.Equal(pool, QuestService.PreferOtherKinds(pool, QuestCategory.KeywordTrigger, Array.Empty<QuestCategory?>()));
+        var mixed = pool.Concat(QuestDefinition.DailyQuests.Where(q => q.Category == QuestCategory.Flash)).ToList();
+        // Flash sits on another seat: still better than the kind just paid to be rid of.
+        Assert.All(QuestService.PreferOtherKinds(mixed, QuestCategory.KeywordTrigger, new QuestCategory?[] { QuestCategory.Flash }),
+            q => Assert.Equal(QuestCategory.Flash, q.Category));
+    }
+
     [Fact]
     public void Progress_ThenCompletion_PaysScaledXpAndPersists()
     {

@@ -80,6 +80,96 @@ public sealed class HapticStrokeTests
         Assert.False(HapticMixer.IsStrokeOnly(Array.Empty<HapticActuator>()));
     }
 
+    // ------------------------------------------------------------------ around the middle, on the beat
+
+    /// <summary>A toy that obeys position with duration: a new move starts from wherever the last one got to.</summary>
+    private sealed class SimulatedToy
+    {
+        private double _from, _to; private long _at; private int _ms = 1;
+        public double At(long now) => _from + (_to - _from) * Math.Clamp((now - _at) / (double)_ms, 0, 1);
+        public void Move(double to, int ms, long now) { _from = At(now); _to = to; _at = now; _ms = Math.Max(1, ms); }
+    }
+
+    private static List<(long Ms, double At)> Play(StrokeDrive drive, int seconds, Func<double, double> level, double travel,
+        Func<double, IReadOnlyList<double>>? beats = null, int jitterMs = 0, int gapMs = 100)
+    {
+        var toy = new SimulatedToy(); var pacer = new MovePacer(); var trace = new List<(long, double)>();
+        var random = new Random(5); long next = 0;
+        for (long now = 0; now < seconds * 1000; now += 5)
+        {
+            if (now >= next)
+            {
+                next = now + 100 + (jitterMs > 0 ? random.Next(jitterMs) : 0);
+                if (drive.Step(level(now / 1000.0), 100, travel, beats?.Invoke(now)) is { } to)
+                {
+                    var steps = (int)(to * 100);
+                    toy.Move(steps / 100.0, pacer.DurationFor(steps, 100, drive.Speed, gapMs, now), now);
+                }
+            }
+            trace.Add((now, toy.At(now)));
+        }
+        return trace;
+    }
+
+    private static (double Low, double High) Range(IEnumerable<(long Ms, double At)> trace, int fromS, int toS)
+    {
+        var part = trace.Where(t => t.Ms >= fromS * 1000 && t.Ms < toS * 1000).Select(t => t.At).ToList();
+        return (part.Min(), part.Max());
+    }
+
+    // ccp-bugs #1971, the Handy 2: a video that built up pushed the stroke to the far end instead of lengthening it.
+    [Theory]
+    [InlineData(0, 100)]
+    [InlineData(40, 100)]
+    [InlineData(20, 140)]   // a toy that takes no move shorter than this
+    public void A_video_that_builds_up_makes_longer_strokes_around_the_same_middle(int jitterMs, int gapMs)
+    {
+        var random = new Random(3);
+        var trace = Play(new StrokeDrive(), 60, t => Math.Clamp(0.15 + 0.8 * t / 60 + (random.NextDouble() - 0.5) * 0.2, 0.08, 1),
+            1.0, null, jitterMs, gapMs);
+        var early = Range(trace, 5, 15); var late = Range(trace, 48, 60);
+        Assert.InRange((early.Low + early.High) / 2, 0.42, 0.58);
+        Assert.InRange((late.Low + late.High) / 2, 0.42, 0.58);
+        Assert.True(late.High - late.Low > (early.High - early.Low) * 1.6, $"{early} -> {late}");
+        Assert.True(late.Low < early.Low && late.High > early.High);
+    }
+
+    [Theory]
+    [InlineData(500)]
+    [InlineData(640)]
+    [InlineData(830)]
+    public void A_stroke_turns_on_the_beat(int everyMs)
+    {
+        IReadOnlyList<double> Beats(double now) => Enumerable.Range(0, 200).Select(i => i * (double)everyMs - now).Where(b => b > 0 && b < 3000).ToList();
+        var trace = Play(new StrokeDrive(), 40, _ => 0.6, 1.0, Beats);
+        var off = new List<double>();
+        for (var i = 400; i < trace.Count - 1; i++)
+        {
+            if (Math.Sign(trace[i].At - trace[i - 1].At) * Math.Sign(trace[i + 1].At - trace[i].At) >= 0) continue;
+            off.Add(Math.Abs((trace[i].Ms + everyMs / 2.0) % everyMs - everyMs / 2.0));
+        }
+        Assert.True(off.Count >= 10, $"only {off.Count} turns");
+        Assert.True(off.Average() < 90, $"turns are {off.Average():0} ms off the beat");
+    }
+
+    [Theory]
+    [InlineData(0.2)]
+    [InlineData(0.7)]
+    public void The_ceiling_bounds_the_travel_the_length_and_the_speed_at_once(double ceiling)
+    {
+        var drive = new StrokeDrive();
+        for (var i = 0; i < 60; i++) drive.Step(1.0, 100, 1.0, null);
+        for (var i = 0; i < 40; i++)   // lowered while it strokes: back inside, never quicker than the new ceiling allows
+        {
+            var before = drive.Position;
+            var p = drive.Step(1.0, 100, ceiling, new[] { 40.0, 90, 200 })!.Value;
+            Assert.InRange(Math.Abs(p - before), 0, StrokeDrive.SpeedFor(ceiling) * 0.1 + 1e-9);
+            if (i > 35) Assert.InRange(p, -1e-9, ceiling + 1e-9);
+        }
+        Assert.Null(drive.Step(0, 100, ceiling, null));
+        Assert.Equal(0, drive.Speed);
+    }
+
     // ------------------------------------------------------------------ through the mixer
 
     [Fact]

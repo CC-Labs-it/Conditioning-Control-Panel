@@ -887,6 +887,24 @@ namespace ConditioningControlPanel.Services
             }
         }
 
+        /// <summary>True while a connected toy gets its level as strokes (ccp-bugs #1971).</summary>
+        public bool HasStrokingToy
+        {
+            get
+            {
+                foreach (var d in _deviceManager.Devices)
+                    if (d.IsConnected && d.Enabled && HapticMixer.IsStrokeOnly(d.Actuators)) return true;
+                return false;
+            }
+        }
+
+        /// <summary>The coming beats of the synced video, in milliseconds from now, ascending. Only toys
+        /// that stroke use them, and only to time their turns: they never drive a toy by themselves.</summary>
+        public void SetSyncBeats(IReadOnlyList<double> msFromNow)
+        {
+            if (Settings.AudioSync.Enabled) _mixer.SetStrokeBeats(msFromNow);
+        }
+
         /// <summary>
         /// Audio sync with per-toy timing: <paramref name="intensity"/> for every toy, and
         /// <paramref name="byToy"/> (DeviceKey to level) for toys read at their own time. Same

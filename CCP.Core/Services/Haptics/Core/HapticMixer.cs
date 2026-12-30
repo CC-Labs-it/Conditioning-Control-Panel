@@ -202,6 +202,8 @@ namespace ConditioningControlPanel.Services.Haptics.Core
         private long _outputEpoch;
         /// <summary>ccp-bugs #1971: a video script is placing the position toys until this tick.</summary>
         private long _strokesYieldedUntil;
+        /// <summary>ccp-bugs #1971: when the synced video's coming beats fall, on the tick clock, ascending.</summary>
+        private long[] _strokeBeats = Array.Empty<long>();
 
         private long _panicMutedUntil;
         private long _testGateUntil;
@@ -675,7 +677,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                                                Math.Min(companion * MasterIntensity * trim, companionCap));
                     if (QuantizeLevel(value2, 20, ceiling) == 0 && QuantizeLevel(companionLevel, 20, companionCap) == 0)
                         strokeLevel = 0;
-                    var position = NextStrokePosition(state, device, strokeLevel, now);
+                    var position = NextStrokePosition(state, device, strokeLevel, ceiling, now);
                     if (position == null)
                     {
                         if (!state.StrokeActive) continue;
@@ -761,7 +763,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
 
         /// <summary>Loop thread: this tick's position for a position-only toy, or null while it holds.
         /// It holds at a level of zero, and while something else is placing it.</summary>
-        private double? NextStrokePosition(DeviceState state, HapticDevice device, double level, long now)
+        private double? NextStrokePosition(DeviceState state, HapticDevice device, double level, double ceiling, long now)
         {
             var drive = state.Stroke ??= new StrokeDrive();
             lock (_gate)
@@ -787,7 +789,8 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                     yielding |= fresh;
                 }
                 if (yielding) { drive.Rest(); return null; }
-                if (_positionTests.TryGetValue(device.DeviceKey, out var test))
+                var testing = _positionTests.TryGetValue(device.DeviceKey, out var test);
+                if (testing && test != null)
                 {
                     // The single-device preview replaces all other layers for this toy
                     // alone. Do not lift the selected level to a vibration motor's floor.
@@ -797,8 +800,29 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 }
                 if (now < _panicMutedUntil || _draining || !IsGateOpen) level = 0;
                 var axis = device.Actuators.First(a => a.Type == ActuatorType.Position);
-                return drive.Step(level * axis.Steps >= 1 ? level : 0, DefaultTickMs);
+                if (level * axis.Steps < 1) level = 0;
+                // The toy's own preview keeps to the bottom of the travel, up to the picked strength.
+                if (testing) return drive.Step(level, DefaultTickMs);
+                // Everything else strokes around the middle of the travel the ceilings allow.
+                var beats = _strokeBeats;
+                var coming = new List<double>();
+                foreach (var at in beats)
+                {
+                    var inMs = at - device.LeadMs - now;   // a toy's own timing: positive = earlier
+                    if (inMs > 0) coming.Add(inMs);
+                }
+                return drive.Step(level, DefaultTickMs, ceiling, coming);
             }
+        }
+
+        /// <summary>ccp-bugs #1971: the synced video's coming beats, in milliseconds from now, ascending. A
+        /// stroking toy times its turns by them; past ones run out by themselves. Safe from any thread.</summary>
+        public void SetStrokeBeats(IReadOnlyList<double> msFromNow)
+        {
+            var now = Environment.TickCount64;
+            var at = new long[msFromNow.Count];
+            for (var i = 0; i < at.Length; i++) at[i] = now + (long)Math.Round(msFromNow[i]);
+            lock (_gate) _strokeBeats = at;
         }
 
         /// <summary>ccp-bugs #1971: a video script is placing the position toys itself, so the mixer

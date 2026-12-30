@@ -166,7 +166,25 @@ namespace ConditioningControlPanel.Services
             }
 
             SendAt(track, _chunkManager.LowBandTrack, _chunkManager.HighBandTrack, lookAheadTime);
+            SendBeats(track, currentTime);
         }
+
+        /// <summary>How far ahead the stroking toys are told about beats.</summary>
+        internal static readonly TimeSpan BeatHorizon = TimeSpan.FromSeconds(3);
+
+        /// <summary>
+        /// ccp-bugs #1971: a toy that strokes turns on the beat, so it needs the coming beats and not only the
+        /// level. Read at the full look-ahead every time: the forced resync above reads one level late on
+        /// purpose, which would pull every beat with it.
+        /// </summary>
+        internal void SendBeats(HapticTrack track, TimeSpan currentTime)
+        {
+            if (!_hapticService.HasStrokingToy) return;
+            var from = currentTime + TimeSpan.FromMilliseconds(LatencyMs);
+            _hapticService.SetSyncBeats(track.BeatsAfter(from < TimeSpan.Zero ? TimeSpan.Zero : from, BeatHorizon));
+        }
+
+        private double LatencyMs => 300 + _hapticService.ProviderLatencyMs + _settings.ManualLatencyOffsetMs;
 
         /// <summary>
         /// Read the track at the look-ahead and hand the level to the toys. Preview bug 42: a toy
@@ -224,8 +242,7 @@ namespace ConditioningControlPanel.Services
             }
             else
             {
-                var latencyMs = 300 + _hapticService.ProviderLatencyMs + _settings.ManualLatencyOffsetMs;
-                lookAheadTime = currentTime + TimeSpan.FromMilliseconds(latencyMs);
+                lookAheadTime = currentTime + TimeSpan.FromMilliseconds(LatencyMs);
             }
 
             return lookAheadTime;

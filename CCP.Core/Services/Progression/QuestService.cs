@@ -616,7 +616,9 @@ public class QuestService : IDisposable
     /// pool is genuinely empty - the caller must treat that as "leave the slot alone", never as a
     /// reason to retry in a loop.
     /// </summary>
-    private ActiveQuest? RollDailyQuest(ICollection<string>? excludeIds)
+    /// <param name="rerolledId">The quest a reroll gets rid of: its kind, and the kinds of the other seats,
+    /// come back only when nothing else is left (see <see cref="PreferOtherKinds"/>).</param>
+    private ActiveQuest? RollDailyQuest(ICollection<string>? excludeIds, string? rerolledId = null)
     {
         // Rolling before the entitlement answer lands means rolling from the free-only pool.
         // Flag the board (and arm the refresh tick) so it is re-rolled if the answer is premium.
@@ -657,6 +659,9 @@ public class QuestService : IDisposable
         }
 
         if (availableQuests.Count == 0) return null;
+        if (rerolledId != null)
+            availableQuests = PreferOtherKinds(availableQuests, KindOf(questPool, rerolledId),
+                Progress.DailyQuests.Where(q => q != null).Select(q => KindOf(questPool, q!.DefinitionId)));
 
         var selectedQuest = availableQuests[_random.Next(availableQuests.Count)];
         Log.Information("Rolled daily quest: {QuestId} (from {Source})",
@@ -681,7 +686,25 @@ public class QuestService : IDisposable
         Progress.DailyQuest = mirror;
     }
 
-    private void GenerateNewWeeklyQuest(string? excludeId = null)
+    private static QuestCategory? KindOf(IEnumerable<QuestDefinition> pool, string? id)
+        => pool.FirstOrDefault(q => q.Id == id)?.Category;
+
+    /// <summary>
+    /// What a reroll picks from (ccp-bugs #2054): it used to rule out the quests on the board but not their
+    /// kind, so "15 keyword triggers" could be paid away for "30 keyword triggers". First the kinds that are
+    /// not on the board at all, then anything but the kind being rerolled, then whatever there is: a reroll
+    /// is never refused over this.
+    /// </summary>
+    internal static List<QuestDefinition> PreferOtherKinds(List<QuestDefinition> available,
+        QuestCategory? rerolled, IEnumerable<QuestCategory?> onBoard)
+    {
+        var board = onBoard.Append(rerolled).Where(k => k != null).ToHashSet();
+        var fresh = available.Where(q => !board.Contains(q.Category)).ToList();
+        if (fresh.Count == 0) fresh = available.Where(q => q.Category != rerolled).ToList();
+        return fresh.Count > 0 ? fresh : available;
+    }
+
+    private void GenerateNewWeeklyQuest(string? excludeId = null, bool otherKind = false)
     {
         // Same deferred-tier bookkeeping as the daily generator — see the note there.
         WeeklyRolledUnresolved = !IsEntitlementResolved();
@@ -712,6 +735,8 @@ public class QuestService : IDisposable
         }
 
         if (availableQuests.Count == 0) return;
+        if (otherKind)
+            availableQuests = PreferOtherKinds(availableQuests, KindOf(questPool, excludeId), Array.Empty<QuestCategory?>());
 
         var selectedQuest = availableQuests[_random.Next(availableQuests.Count)];
 
@@ -1288,7 +1313,7 @@ public class QuestService : IDisposable
         // Costs nothing in reachability: RollDailyQuest's last-resort pass drops the exclusion
         // set entirely, so it returns null only when the pool is empty with NO exclusions at
         // all - one more excluded id cannot turn a successful reroll into a refused one.
-        var replacement = RollDailyQuest(DailyBoardIds());
+        var replacement = RollDailyQuest(DailyBoardIds(), rerolledId: quest.DefinitionId);
         if (replacement == null)
         {
             Log.Warning("Daily reroll found no replacement quest - the pool is empty, keeping '{QuestId}' and NOT spending the reroll",
@@ -1327,7 +1352,7 @@ public class QuestService : IDisposable
         }
 
         var oldId = Progress.WeeklyQuest?.DefinitionId;
-        GenerateNewWeeklyQuest(excludeId: oldId);
+        GenerateNewWeeklyQuest(excludeId: oldId, otherKind: true);
         Progress.WeeklyRerollsUsed++;
         _isDirty = true;
         Save();

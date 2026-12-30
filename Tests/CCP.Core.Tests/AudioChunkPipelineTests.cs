@@ -297,9 +297,31 @@ public sealed class AudioChunkPipelineTests : IDisposable
         static bool Same(HapticTrack track, float[] expected)
         {
             for (int i = 0; i < expected.Length - 1; i++)
-                if (Math.Abs(track.GetIntensityAt(TimeSpan.FromSeconds((i + 1e-4) / track.SamplesPerSecond)) - expected[i]) > 0.01) return false;
+                if (Math.Abs(track.GetIntensityAt(TimeSpan.FromSeconds((i + 1e-4) / track.ExactSamplesPerSecond)) - expected[i]) > 0.01) return false;
             return true;
         }
+    }
+
+    // ccp-bugs #1971: read at 86 a second instead of 86.13, a five-minute chunk ran almost half a second late by its end.
+    [Fact]
+    public async Task AHitLateInALongChunkIsReadAtItsOwnTime_AndIsABeat()
+    {
+        const double hit = 290.0;
+        var samples = new float[44100 * 300];
+        for (int i = 0; i < samples.Length; i++) samples[i] = (float)(0.02 * Math.Sin(i * 0.01));
+        for (int i = 0; i < 6000; i++) samples[(int)(hit * 44100) + i] = (float)(0.9 * Math.Sin(i * 0.015) * Math.Exp(-i / 2500.0));
+        using var chunks = new ChunkManager(new AudioSyncSettings { ChunkDurationSeconds = 300, Smoothing = 0 }, (_, _, _, _) => samples);
+        chunks.Initialize(_baseUrl + "/v.mp4", TimeSpan.FromSeconds(300));
+        await chunks.StartFirstChunkAsync(TestContext.Current.CancellationToken);
+
+        double loudest = 0; float best = -1;
+        for (var t = 285.0; t < 295; t += 0.01)
+            if (chunks.Track.GetIntensityAt(TimeSpan.FromSeconds(t)) is var level && level > best) (best, loudest) = (level, t);
+        Assert.InRange(loudest, hit - 0.08, hit + 0.08);
+
+        var beats = chunks.Track.BeatsAfter(TimeSpan.FromSeconds(hit - 1), TimeSpan.FromSeconds(2));
+        Assert.Contains(beats, ms => ms is > 920 and < 1080);
+        Assert.Empty(chunks.Track.BeatsAfter(TimeSpan.FromSeconds(400), TimeSpan.FromSeconds(3)));
     }
 
     // ccp-bugs #2052: a mostly silent video has a quiet threshold of 0, and nothing at all was lifted to the minimum.
@@ -315,7 +337,7 @@ public sealed class AudioChunkPipelineTests : IDisposable
 
         var level = new AudioAnalyzer().Analyze(samples, settings, true, out var low, out var high);
 
-        int At(double seconds) => (int)(seconds * new AudioAnalyzer().OutputSampleRate);
+        int At(double seconds) => (int)(seconds * AudioAnalyzer.ExactOutputRate);
         Assert.True(level[At(2)] >= 0.2);
         for (int i = At(5); i < level.Length; i++)
             Assert.True(level[i] < 0.01 && low[i] < 0.01 && high[i] < 0.01, $"frame {i}: {level[i]}, {low[i]}, {high[i]}");

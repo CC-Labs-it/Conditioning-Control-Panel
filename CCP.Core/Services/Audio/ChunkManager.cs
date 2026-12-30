@@ -158,9 +158,9 @@ namespace ConditioningControlPanel.Services.Audio
             _extractAudioRange = extractAudioRange;
             _downloader = new VideoDownloader();
             _analyzer = new AudioAnalyzer();
-            _track = new HapticTrack(_analyzer.OutputSampleRate, settings.ChunkDurationSeconds);
-            _lowTrack = new HapticTrack(_analyzer.OutputSampleRate, settings.ChunkDurationSeconds);
-            _highTrack = new HapticTrack(_analyzer.OutputSampleRate, settings.ChunkDurationSeconds);
+            _track = new HapticTrack(_analyzer.OutputSampleRate, settings.ChunkDurationSeconds, AudioAnalyzer.ExactOutputRate);
+            _lowTrack = new HapticTrack(_analyzer.OutputSampleRate, settings.ChunkDurationSeconds, AudioAnalyzer.ExactOutputRate);
+            _highTrack = new HapticTrack(_analyzer.OutputSampleRate, settings.ChunkDurationSeconds, AudioAnalyzer.ExactOutputRate);
 
             _downloader.ProgressChanged += OnDownloadProgress;
             _reshapeTimer = new Timer(_ => Reshape());
@@ -212,6 +212,7 @@ namespace ConditioningControlPanel.Services.Audio
         {
             chunk.IntensityData = intensities;
             _track.SetChunk(chunk.Index, intensities);
+            if (chunk.Features != null) _track.SetBeats(chunk.Index, AudioAnalyzer.Beats(chunk.Features));
             if (!bands || low.Length == 0 || high.Length == 0) return;
             chunk.LowBandData = low;
             chunk.HighBandData = high;

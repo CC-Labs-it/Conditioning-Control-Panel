@@ -1015,7 +1015,7 @@
                                             <RadioButton x:Name="RbCornerTR" Grid.Column="1"
                                                          Foreground="{DynamicResource TextLightBrush}"
                                                          GroupName="CornerPos" Margin="0,2" FontSize="10.5">
-                                                <fx:IconLabel Key="btn_top_right"/>
+                                                <fx:IconLabel Key="btn_top_right" Kind="ArrowUpRight"/>
                                             </RadioButton>
                                             <RadioButton x:Name="RbCornerBL" Grid.Row="1"
                                                          Foreground="{DynamicResource TextLightBrush}"
