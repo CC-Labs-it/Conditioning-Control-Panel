@@ -24,7 +24,7 @@ public sealed partial class GameWindowTests
             window.Web.OnEnvironmentRequested(args);
             Assert.Contains("--autoplay-policy=no-user-gesture-required", args.AdditionalBrowserArguments);
             Assert.Contains("--force-prefers-", args.AdditionalBrowserArguments);
-            Assert.Equal(Path.Combine(CorePaths.UserData, "browser_data_avalonia_dtrh_" + (CoreSettings.Current.MotionLevel == ConditioningControlPanel.Models.MotionLevel.Off ? "reduce" : "motion")), args.UserDataFolder);
+            Assert.Equal(GameWindow.DtrhBrowserFolder(CorePaths.UserData), args.UserDataFolder);
         }
         finally { window.Close(); }
     });

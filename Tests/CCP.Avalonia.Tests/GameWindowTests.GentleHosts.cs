@@ -26,10 +26,61 @@ public sealed partial class GameWindowTests
             Assert.Equal(motion, (string?)init["motion"]);
             Assert.Equal(reduced, (bool)init["reduced"]!);
             Assert.Equal(motion, (string?)JObject.FromObject(dtrh.DtrhInitMessage())["motionLevel"]);
-            // No new browser argument and no new profile folder: the Descent folder still follows Off only.
-            Assert.EndsWith(level == MotionLevel.Off ? "browser_data_avalonia_dtrh_reduce" : "browser_data_avalonia_dtrh_motion",
-                dtrh.Web.WindowsUserDataFolder);
+            // One folder at every Motion level, or the options look reset after a change.
+            Assert.Equal(GameWindow.DtrhBrowserFolder(CorePaths.UserData), dtrh.Web.WindowsUserDataFolder);
         }
         finally { breakout.Close(); dtrh.Close(); }
     });
+
+    [Fact]
+    public void AFolderWhoseBrowserIsStillClosing_KeepsItsMotionSwitch() => RunBoard(() =>
+    {
+        var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-hold-" + System.Guid.NewGuid().ToString("N"));
+        string Arguments(MotionLevel level)
+        {
+            CoreSettings.Current.MotionLevel = level;
+            var args = (global::Avalonia.Platform.WindowsWebView2EnvironmentRequestedEventArgs)System.Runtime.CompilerServices.RuntimeHelpers
+                .GetUninitializedObject(typeof(global::Avalonia.Platform.WindowsWebView2EnvironmentRequestedEventArgs));
+            args.UserDataFolder = folder;
+            GameWindow.ConfigureHostedPageMotion(args);
+            return args.AdditionalBrowserArguments!;
+        }
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "EBWebView"));
+            var normal = Arguments(MotionLevel.Full);
+            Assert.Contains("--force-prefers-no-reduced-motion", normal);
+            if (System.OperatingSystem.IsWindows())
+                using (new System.IO.FileStream(System.IO.Path.Combine(folder, "EBWebView", "lockfile"), System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.Read))
+                    Assert.Equal(normal, Arguments(MotionLevel.Off));
+            Assert.Contains("--force-prefers-reduced-motion", Arguments(MotionLevel.Off));   // closed, its lock file left behind
+        }
+        finally { try { System.IO.Directory.Delete(folder, true); } catch { } }
+    });
+
+    [Fact]
+    public void Descent_KeepsTheFolderItUsedLast()
+    {
+        var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-dtrh-" + System.Guid.NewGuid().ToString("N"));
+        string Folder(string end) => System.IO.Path.Combine(root, "browser_data_avalonia_dtrh_" + end);
+        void Used(string end, int daysAgo)
+        {
+            var saves = System.IO.Path.Combine(Folder(end), "EBWebView", "Default", "Local Storage", "leveldb");
+            System.IO.Directory.CreateDirectory(saves);
+            var file = System.IO.Path.Combine(saves, "000003.log");
+            System.IO.File.WriteAllText(file, "x");
+            System.IO.File.SetLastWriteTimeUtc(file, System.DateTime.UtcNow.AddDays(-daysAgo));
+        }
+        try
+        {
+            Assert.Equal(Folder("motion"), GameWindow.DtrhBrowserFolder(root));
+            Used("reduce", 5);
+            Assert.Equal(Folder("reduce"), GameWindow.DtrhBrowserFolder(root));
+            Used("motion", 9);
+            Assert.Equal(Folder("reduce"), GameWindow.DtrhBrowserFolder(root));
+            Used("motion", 1);
+            Assert.Equal(Folder("motion"), GameWindow.DtrhBrowserFolder(root));
+        }
+        finally { try { System.IO.Directory.Delete(root, true); } catch { } }
+    }
 }

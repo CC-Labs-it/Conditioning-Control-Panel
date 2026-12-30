@@ -346,6 +346,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             args.EnableDevTools = false;   // WPF ChaosWebViewHost.cs:1527, every engine
             if (args is not global::Avalonia.Platform.WindowsWebView2EnvironmentRequestedEventArgs windows) return;
             var level = CoreSettings.Current.MotionLevel;
+            // A folder whose last browser is still closing takes only the switch that one started with, or the page never
+            // loads; the page hears the member's Motion setting from its own first message either way.
+            if (windows.UserDataFolder is { Length: > 0 } own && own != WebViewProfile.Folder)
+            {
+                if (LastFolderMotion.TryGetValue(own, out var running) && BrowserHolds(own)) level = running;
+                LastFolderMotion[own] = level;
+            }
             windows.AdditionalBrowserArguments = HostedPageMotion.Merge(ChromiumCompositionArguments + " " + windows.AdditionalBrowserArguments, level);
             // WebView2 refuses a user-data folder reopened with other arguments (Platform/WebViewProfile), so
             // the motion switch never rides the shared profile; one folder per switch (WPF ChaosWebViewHost.cs:1475-1484).
@@ -354,6 +361,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var folder = System.IO.Path.Combine(CorePaths.UserData, level == ConditioningControlPanel.Models.MotionLevel.Off ? "browser_data_avalonia_hosted_reduce" : "browser_data_avalonia_hosted_motion");
                 try { System.IO.Directory.CreateDirectory(folder); } catch (Exception ex) { Diag.Swallowed(ex); }
                 windows.UserDataFolder = folder;
+            }
+        }
+
+        private static readonly Dictionary<string, ConditioningControlPanel.Models.MotionLevel> LastFolderMotion = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Whether a browser still has this profile folder open: Chromium keeps its lock file open, readable but not
+        /// writable for others, until it is gone.</summary>
+        internal static bool BrowserHolds(string folder)
+        {
+            var path = System.IO.Path.Combine(folder, "EBWebView", "lockfile");
+            if (!System.IO.File.Exists(path)) return false;
+            try { using var _ = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete); return false; }
+            catch (System.IO.FileNotFoundException) { return false; }
+            catch (Exception ex) { Diag.Swallowed(ex); return true; }
+        }
+
+        /// <summary>Descent keeps its options and saved looks in the browser folder it used last, whatever the Motion setting:
+        /// a folder per setting made them look reset after a change. Earlier versions left up to two; the last used one stays.
+        /// </summary>
+        internal static string DtrhBrowserFolder(string userData)
+        {
+            var motion = System.IO.Path.Combine(userData, "browser_data_avalonia_dtrh_motion");
+            var reduce = System.IO.Path.Combine(userData, "browser_data_avalonia_dtrh_reduce");
+            return LastUsed(reduce) > LastUsed(motion) ? reduce : motion;
+
+            static DateTime LastUsed(string folder)
+            {
+                var last = DateTime.MinValue;
+                try
+                {
+                    var saves = System.IO.Path.Combine(folder, "EBWebView", "Default", "Local Storage", "leveldb");
+                    if (!System.IO.Directory.Exists(saves)) return last;
+                    foreach (var file in new System.IO.DirectoryInfo(saves).EnumerateFiles())
+                        if (file.LastWriteTimeUtc > last) last = file.LastWriteTimeUtc;
+                }
+                catch (Exception ex) { Diag.Swallowed(ex); }
+                return last;
             }
         }
 
@@ -380,8 +424,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 // WPF DtrhHostService.cs:199,213-214: the drone and drift voice start without a click.
                 Web.WindowsBrowserArguments = "--autoplay-policy=no-user-gesture-required";
-                var motion = CoreSettings.Current.MotionLevel == ConditioningControlPanel.Models.MotionLevel.Off ? "reduce" : "motion";
-                Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, "browser_data_avalonia_dtrh_" + motion);
+                Web.WindowsUserDataFolder = DtrhBrowserFolder(CorePaths.UserData);
                 Web.BrowserProcessFailed += () => RecoverDtrh("process-failed");
             }
             if (HostedBrowserOptions(spec.Id) is { } hosted)
