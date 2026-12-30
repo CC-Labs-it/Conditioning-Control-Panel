@@ -76,12 +76,13 @@ internal static partial class FlashOverlay
     {
         if (!ambient) return false;
         var director = EnsureRemix();
-        var path = director.TakeForFlash();
+        bool Retired() => _closed || generation != Volatile.Read(ref _generation) || owner?.IsCancellationRequested == true;
+        var path = await Task.Run(() => director.TakeForFlash());
         if (path == null) return false;
+        if (Retired()) { director.Consumed(path); return true; }
         var (frames, delay) = await Task.Run(() => DecodeRemix(path, s));
         if (frames.Count == 0) { director.LoadFailed(path); return false; }
         director.Consumed(path);   // frames are in memory now; the file is spent
-        bool Retired() => _closed || generation != Volatile.Read(ref _generation) || owner?.IsCancellationRequested == true;
         // WPF FlashService.cs:1094-1096: announce, the 1 s lead, then the burst's one voice line.
         if (!Announce(generation)) { frames.ForEach(f => f.Dispose()); return true; }
         var timing = new BurstLifetime(s, ambient, durationMs);

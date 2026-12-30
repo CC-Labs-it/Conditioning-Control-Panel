@@ -97,14 +97,22 @@ public static class JackpotRemixRoll
         => eligible && !cached && !inFlight && quiet && !memoryPressure;
 
     /// <summary>
-    /// The flash pool's gifs (extension only; stills and videos never go to the page), shuffled
-    /// by <paramref name="seed"/>, over-cap files dropped, cycled to eight. Empty means no remix.
+    /// The flash pool's loops (extension only unless <paramref name="isAnimatedWebp"/> admits animated
+    /// WebPs; stills and videos never go to the page), shuffled by <paramref name="seed"/>, over-cap
+    /// files dropped, cycled to eight. Empty means no remix.
     /// </summary>
     public static IReadOnlyList<string> SelectSources(IEnumerable<string> pool, int seed, Func<string, long> sizeOf)
+        => SelectSources(pool, seed, sizeOf, null);
+
+    public static IReadOnlyList<string> SelectSources(IEnumerable<string> pool, int seed, Func<string, long> sizeOf,
+        Func<string, bool>? isAnimatedWebp)
     {
         var gifs = (pool ?? Enumerable.Empty<string>())
             .Where(p => !string.IsNullOrWhiteSpace(p)
-                        && string.Equals(Path.GetExtension(p), ".gif", StringComparison.OrdinalIgnoreCase))
+                        && (string.Equals(Path.GetExtension(p), ".gif", StringComparison.OrdinalIgnoreCase)
+                            || (isAnimatedWebp != null
+                                && string.Equals(Path.GetExtension(p), ".webp", StringComparison.OrdinalIgnoreCase)
+                                && isAnimatedWebp(p))))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         var rng = new Random(seed);
@@ -267,7 +275,7 @@ internal sealed class JackpotRemixDirector : IDisposable
         string? built = null;
         try
         {
-            var sources = JackpotRemixRoll.SelectSources(pool, seed, SizeOf);
+            var sources = JackpotRemixRoll.SelectSources(pool, seed, SizeOf, Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile);
             if (sources.Count > 0)
             {
                 built = await _build(sources, seed, CancellationToken.None).ConfigureAwait(false);

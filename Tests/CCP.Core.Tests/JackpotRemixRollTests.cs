@@ -174,6 +174,17 @@ public class JackpotRemixRollTests
     }
 
     [Fact]
+    public void SelectSources_AdmitsAnimatedWebpAndExcludesStaticWebp()
+    {
+        var pool = new[] { "a.gif", "anim.webp", "still.webp", "pic.png" };
+        var got = JackpotRemixRoll.SelectSources(pool, 7, _ => 1024,
+            p => p.Contains("anim", StringComparison.OrdinalIgnoreCase));
+        var distinct = got.Distinct().OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
+        Assert.Equal(new[] { "a.gif", "anim.webp" }, distinct);
+        Assert.Equal(8, got.Count);
+    }
+
+    [Fact]
     public void Centred_geometry_is_about_two_thirds_of_the_short_side_and_centred()
     {
         var (x, y, w, h) = JackpotRemixRoll.CentredGeometry(0, 0, 1920, 1080, 480, 270);

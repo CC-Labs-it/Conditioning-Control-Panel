@@ -433,5 +433,46 @@ public class JackpotRemixFlowTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public Task TryShowRemixRunsPoolScanOffUiThreadAndRetiresCleanly() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-remix-offui-").FullName;
+        var fixture = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "Assets/web/dtrh/assets/bubbles/effects/spirals/sp6.gif"));
+        var cached = Path.Combine(dir, "remix-fixture.gif");
+        File.Copy(fixture, cached);
+        var host = new Window();
+        var s = CoreSettings.Current;
+        var oldDirector = FlashOverlay._remix;
+        try
+        {
+            int uiThread = Environment.CurrentManagedThreadId;
+            int poolThread = -1;
+            var screen = host.Screens.All[0];
+            FlashOverlay._remix = new JackpotRemixDirector(
+                () => { poolThread = Environment.CurrentManagedThreadId; return new[] { cached }; },
+                () => false, () => false, () => true, dir, () => true, () => MotionLevel.Full, () => false,
+                (_, _, _) => Task.FromResult<string?>(null), () => ulong.MaxValue, odds: 1);
+
+            // Generation mismatch (cancelled/retired before landing) discards the popped remix without showing.
+            var staleGeneration = FlashOverlay.BeginBurst();
+            FlashOverlay.FinishBurst(staleGeneration);
+            var nextGeneration = FlashOverlay.BeginBurst();
+            Assert.True(await FlashOverlay.TryShowRemix(s, new[] { screen }, null, true, staleGeneration));
+            FlashOverlay.FinishBurst(nextGeneration);
+
+            Assert.NotEqual(-1, poolThread);
+            Assert.NotEqual(uiThread, poolThread);
+            Assert.Empty(FlashOverlay.Active);
+            Assert.False(File.Exists(cached));
+        }
+        finally
+        {
+            FlashOverlay.CloseAll(false);
+            FlashOverlay._remix = oldDirector;
+            host.Close();
+            Directory.Delete(dir, true);
+        }
+    });
+
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 }
