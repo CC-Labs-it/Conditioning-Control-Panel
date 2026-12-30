@@ -88,7 +88,7 @@ public sealed class SettingsPublicationTests
     {
         protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request,
             CancellationToken cancellationToken) => Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
-            { Content = new System.Net.Http.StringContent("""{"descent_migration":{"required":true,"total_xp_earned":16343,"restore_basis_xp":70343}}""") });
+            { Content = new System.Net.Http.StringContent("""{"success":true,"descent_migration":{"required":true,"total_xp_earned":16343,"restore_basis_xp":70343}}""") });
     }
 
     [Fact]

@@ -18,12 +18,17 @@ public sealed class BubbleCountNativeTeardownTests
     [Fact]
     public async Task Settled_stop_runs_off_caller_before_freeing_the_sink()
     {
-        var caller = Environment.CurrentManagedThreadId; var stopped = false; var disposed = false; var freed = false; Assert.True(await BubbleCountWindow.StopNative(() =>
+        // The stop holds until the call is back with the caller. Thread ids cannot tell: the pool may hand the stop the
+        // caller's own thread once the caller awaits.
+        using var returned = new ManualResetEventSlim();
+        var stopped = false; var disposed = false; var freed = false; var stopping = BubbleCountWindow.StopNative(() =>
         {
-            Assert.NotEqual(caller, Environment.CurrentManagedThreadId);
+            Assert.True(returned.Wait(TimeSpan.FromSeconds(5)));
             stopped = true;
         }, () => { Assert.True(stopped); disposed = true; },
-            () => { Assert.True(disposed); freed = true; }, new object(), 2000));
+            () => { Assert.True(disposed); freed = true; }, new object(), 10000);
+        returned.Set();
+        Assert.True(await stopping);
         Assert.True(freed);
     }
 
