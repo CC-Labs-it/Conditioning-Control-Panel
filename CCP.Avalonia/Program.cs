@@ -16,7 +16,11 @@ namespace ConditioningControlPanel.Avalonia
         // .NET on Unix keeps its own copy of the environment: Environment.SetEnvironmentVariable is invisible to getenv in
         // WebKitGTK (same process) and to the WebKitWebProcess it spawns, so libc setenv too (overwrite 0 keeps a user value).
         [System.Runtime.InteropServices.DllImport("libc")] private static extern int setenv(string name, string value, int overwrite);
+        [System.Runtime.InteropServices.DllImport("libc")] private static extern int unsetenv(string name);
         [System.Runtime.InteropServices.DllImport("libc")] private static extern IntPtr getenv(string name);
+        [System.Runtime.InteropServices.DllImport("libc")] private static extern IntPtr setlocale(int category, string? locale);
+        private const int LinuxLcNumeric = 1;
+        private const int LinuxLcAll = 6;
 
         private static void ApplyWebKitEnv(bool highRateWebKit = false)
         {
@@ -185,6 +189,24 @@ namespace ConditioningControlPanel.Avalonia
             if (System.IO.File.Exists(conf)) setenv("FONTCONFIG_FILE", conf, 0);
         }
 
+        // GTK's gtk_init() calls setlocale(LC_ALL, ""), switching glibc LC_NUMERIC to comma-decimal locales (e.g. nl_NL, de_DE).
+        // SkiaSharp's SKPath.ParseSvgPathData uses C strtof, which rejects '.' decimals and returns null (crashing NeonTile/StreetStrip).
+        internal static void PinCNumericLocale()
+        {
+            if (!OperatingSystem.IsLinux()) return;
+            var lcAllPtr = getenv("LC_ALL");
+            var lcAll = lcAllPtr == IntPtr.Zero ? null : System.Runtime.InteropServices.Marshal.PtrToStringUTF8(lcAllPtr);
+            if (!string.IsNullOrEmpty(lcAll))
+            {
+                setenv("LANG", lcAll, 0);
+                foreach (var cat in new[] { "LC_CTYPE", "LC_TIME", "LC_COLLATE", "LC_MONETARY", "LC_MESSAGES" })
+                    setenv(cat, lcAll, 1);
+                unsetenv("LC_ALL");
+            }
+            setenv("LC_NUMERIC", "C", 1);
+            setlocale(LinuxLcNumeric, "C");
+        }
+
         /// <summary>The probe switches that build part or all of the app, or write its logs, on the profile folder.
         /// Not listed, so left exactly as before: <c>--webkit-race</c> (the app's own child for every 3D game on Linux,
         /// started with no sandbox), <c>--webkit-env-check</c>, <c>--tray-check</c> and <c>--webview-check</c>.</summary>
@@ -255,6 +277,7 @@ namespace ConditioningControlPanel.Avalonia
                 ApplyWebKitEnv(highRateWebKit: webkitRace);   // before any thread or WebKitGTK init (LinuxWebKitEnv)
                 DisableAtkBridge();   // before GTK init on the GLib thread
                 HideType1Fonts();   // before Skia or GTK first reads fontconfig
+                PinCNumericLocale();   // before GTK init calls setlocale(LC_ALL, ""), or comma locales break Skia SVG parsing
                 // --webkit-env-check prints native getenv values (disable and force-shm on one line, then PULSE_PROP and
                 // NO_AT_BRIDGE), then .NET's view of NO_AT_BRIDGE, then the PULSE_PROP .NET child processes get (WebKitEnvStartupTests).
                 if (Array.IndexOf(args, "--webkit-env-check") >= 0)
@@ -281,6 +304,14 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.UsePlaybin3));
                     Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisplayRefreshThrottleFps));
                     Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.DisplayRefreshThrottleFps, out var throttleChild) ? "=" + throttleChild : "unset");
+                    Console.WriteLine(Native("LC_NUMERIC"));
+                    Console.WriteLine(Native("LC_ALL"));
+                    Console.WriteLine(Format(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue("LC_NUMERIC", out var lcNumChild) ? lcNumChild : null));
+                    Console.WriteLine(Native("LC_CTYPE"));
+                    // Simulate gtk_init()'s setlocale(LC_ALL, "") and verify Skia SVG decimal parsing still succeeds.
+                    setlocale(LinuxLcAll, "");
+                    using var svgProbe = SkiaSharp.SKPath.ParseSvgPathData("M42.5 42a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0Z");
+                    Console.WriteLine(svgProbe is not null ? "svg=ok" : "svg=null");
                     return 0;
                 }
             }

@@ -10,7 +10,7 @@ namespace CCP.Avalonia.Tests;
 // Runs the real Program.Main in a child process so the native setenv never touches this test host.
 public class WebKitEnvStartupTests
 {
-    private static string[] Run(string nvidiaProbe, string? userName, string? userValue, string? userPulseProp = null, string? userAtBridge = null, string? userGstRank = null, string? userGstGlSink = null, string? userInvisibleVideo = null, string? userPlaybin3 = null, string? userLibglSoftware = null, string? userThrottleFps = null, string? refreshHz = null, bool webkitRace = false)
+    private static string[] Run(string nvidiaProbe, string? userName, string? userValue, string? userPulseProp = null, string? userAtBridge = null, string? userGstRank = null, string? userGstGlSink = null, string? userInvisibleVideo = null, string? userPlaybin3 = null, string? userLibglSoftware = null, string? userThrottleFps = null, string? refreshHz = null, bool webkitRace = false, string? userLcNumeric = null, string? userLcAll = null, string? userLcCtype = null)
     {
         var dir = AppContext.BaseDirectory;
         var info = new ProcessStartInfo(Path.GetFullPath(Path.Combine(
@@ -47,6 +47,12 @@ public class WebKitEnvStartupTests
         info.Environment.Remove("CCP_DISPLAY_REFRESH_HZ");
         if (refreshHz != null) info.Environment["CCP_DISPLAY_REFRESH_HZ"] = refreshHz;
         info.Environment["CCP_DRM_DIR"] = "/nonexistent";
+        info.Environment.Remove("LC_NUMERIC");
+        if (userLcNumeric != null) info.Environment["LC_NUMERIC"] = userLcNumeric;
+        info.Environment.Remove("LC_ALL");
+        if (userLcAll != null) info.Environment["LC_ALL"] = userLcAll;
+        info.Environment.Remove("LC_CTYPE");
+        if (userLcCtype != null) info.Environment["LC_CTYPE"] = userLcCtype;
         using var proc = Process.Start(info)!;
         var stderr = proc.StandardError.ReadToEndAsync();
         var stdout = proc.StandardOutput.ReadToEnd();
@@ -257,5 +263,23 @@ public class WebKitEnvStartupTests
             Assert.Equal("unset", raceLines[13]);
         }
         finally { File.Delete(probe); }
+    }
+
+    // GTK's gtk_init() calls setlocale(LC_ALL, ""), switching glibc LC_NUMERIC to comma-decimal locales (e.g. nl_NL.UTF-8)
+    // and causing SkiaSharp's SKPath.ParseSvgPathData to return null on '.' decimals (crashing NeonTile/StreetStrip).
+    [Theory]
+    [InlineData("nl_NL.UTF-8", null, "=nl_NL.UTF-8", "unset")]
+    [InlineData("de_DE.UTF-8", null, "=de_DE.UTF-8", "unset")]
+    [InlineData(null, "nl_NL.UTF-8", "unset", "=nl_NL.UTF-8")]
+    public void StartupPinsNativeLcNumericToCBeforeGtkInitWithoutChangingChildEnv(
+        string? userLcNumeric, string? userLcAll, string expectedChildLcNumeric, string expectedNativeLcCtype)
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("GTK/glibc locale and SkiaSharp Linux natives are Linux only.");
+        var lines = Run("/nonexistent", null, null, userLcNumeric: userLcNumeric, userLcAll: userLcAll);
+        Assert.Equal("=C", lines[14]);
+        Assert.Equal("unset", lines[15]);
+        Assert.Equal(expectedChildLcNumeric, lines[16]);
+        Assert.Equal(expectedNativeLcCtype, lines[17]);
+        Assert.Equal("svg=ok", lines[18]);
     }
 }
