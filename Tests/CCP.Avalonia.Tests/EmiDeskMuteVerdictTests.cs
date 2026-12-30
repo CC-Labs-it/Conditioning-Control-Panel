@@ -131,4 +131,32 @@ public class EmiDeskMuteVerdictTests
         Assert.False(desk.AvatarMuted);
         Assert.Empty(moments);
     });
+
+    [Fact]
+    public Task AskWithMinimizedExplicitOwnerFallsBackAwayFromMinimizedOwner() => WithDesk(async _ =>
+    {
+        var minimizedOwner = new Window();
+        var opened = new List<EmiMutePromptWindow>();
+        using var hook = Window.WindowOpenedEvent.AddClassHandler<EmiMutePromptWindow>((w, _) => opened.Add(w));
+        minimizedOwner.Show();
+        minimizedOwner.WindowState = WindowState.Minimized;
+        try
+        {
+            var answer = EmiMutePromptWindow.Ask(minimizedOwner);
+            Dispatcher.UIThread.RunJobs();
+            var prompt = Assert.Single(opened);
+            Assert.True(prompt.IsVisible);
+            Assert.NotSame(minimizedOwner, prompt.Owner);
+            Assert.Empty(minimizedOwner.OwnedWindows.OfType<EmiMutePromptWindow>());
+            Assert.True(prompt.ShowInTaskbar);
+            Assert.Equal(WindowStartupLocation.CenterScreen, prompt.WindowStartupLocation);
+            prompt.Close();
+            Assert.Equal(EmiMuteChoice.Keep, await answer);
+        }
+        finally
+        {
+            foreach (var p in opened) p.Close();
+            minimizedOwner.Close();
+        }
+    });
 }

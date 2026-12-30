@@ -43,6 +43,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private long _summonGen;
         private bool _muteAccepted;
         private bool _mutePromptShownThisSession;
+        private bool _awaitingMutePrompt;
         private string? _pendingMuteMoment;
         internal Func<bool> TakeoverTalking = () => MainShellWindow.Current?.Autonomy.IsEnabled == true;
         internal Func<bool> RemoteTalking = () => Views.Tabs.RemoteControlTabView.Relay.IsValueCreated && Views.Tabs.RemoteControlTabView.Relay.Value.ControllerConnected;
@@ -61,16 +62,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
         private bool WindowOnScreen => _window?.IsVisible == true;
 
+        private bool IsStaleOut => IsOut && !WindowOnScreen && !_awaitingMutePrompt
+            && _window?.PresentationActive != true && _window?.Transiting != true;
+
         /// <summary>Summon her if she is away, send her away if she is out. A widget ON SCREEN wins over the flag.</summary>
         public void Toggle(string? why = null)
         {
-            if (IsOut || WindowOnScreen) Dismiss();
-            else _ = Summon(why);
+            if (WindowOnScreen || (IsOut && (_awaitingMutePrompt || _window?.PresentationActive == true || _window?.Transiting == true)))
+            {
+                Dismiss();
+                return;
+            }
+            if (IsStaleOut)
+            {
+                IsOut = false;
+                RaiseOutChanged();
+            }
+            _ = Summon(why);
         }
 
         /// <summary>Bring her out. No-op when she is out or the feature is off.</summary>
         public async Task Summon(string? why = null)
         {
+            long gen = 0;
             try
             {
                 if (_shuttingDown) return;
@@ -85,13 +99,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     Dispatcher.UIThread.Post(() => { if (System.Threading.Volatile.Read(ref _summonGen) == queuedGen) _ = Summon(why); });
                     return;
                 }
+                if (IsStaleOut)
+                {
+                    Log.Warning("[EmiDesk] clearing stale IsOut=true while widget is not visible");
+                    IsOut = false;
+                }
                 if (IsOut) return;
 
                 var win = EnsureWindow();
                 if (win == null) return;
 
                 IsOut = true;
-                long gen = System.Threading.Interlocked.Increment(ref _summonGen);
+                gen = System.Threading.Interlocked.Increment(ref _summonGen);
                 Log.Information("[EmiDesk] Summon requested");
 
                 // THE MODAL RE-ENTRY TRAP (WPF :295): the chip and the x still work while the
@@ -155,6 +174,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             catch (Exception ex)
             {
                 Log.Warning(ex, "[EmiDesk] Summon failed");
+                if (gen != 0 && System.Threading.Volatile.Read(ref _summonGen) == gen && !WindowOnScreen)
+                {
+                    IsOut = false;
+                    CancelGreeting();
+                    StopNudges();
+                    _window?.StopDeskEquipment();
+                    RaiseOutChanged();
+                }
             }
         }
 
@@ -276,7 +303,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 _mutePromptShownThisSession = true;
                 long gen = System.Threading.Volatile.Read(ref _summonGen);
                 Log.Information("[EmiDesk] Awaiting a mute choice before showing EMI");
-                var choice = await AskMute();
+                EmiMuteChoice choice;
+                _awaitingMutePrompt = true;
+                try { choice = await AskMute(); }
+                finally { _awaitingMutePrompt = false; }
                 if (gen != System.Threading.Volatile.Read(ref _summonGen) || !IsOut) return;
                 _muteAccepted = choice != EmiMuteChoice.Keep;
                 if (choice == EmiMuteChoice.DontAsk)
@@ -434,8 +464,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             if (_shuttingDown) return;
             _shuttingDown = true;
             ++_summonGen;
+            EmiMutePromptWindow.Cancel();
             UnwireAppEvents();
             CancelGreeting();
+            StopNudges();
             _window?.StopDeskEquipment();
             EmiDeskWindow.StopClosedDeskEquipment();
             StopAvatarVoiceHold();

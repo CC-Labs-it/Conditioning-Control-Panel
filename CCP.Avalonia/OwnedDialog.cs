@@ -23,15 +23,22 @@ namespace ConditioningControlPanel.Avalonia
         private static readonly FieldInfo? DialogResult =
             typeof(Window).GetField("_dialogResult", BindingFlags.Instance | BindingFlags.NonPublic);
 
+        internal static bool IsUsableOwner(Window? candidate, Window? dialog) =>
+            candidate is { IsVisible: true }
+            && candidate.WindowState != WindowState.Minimized
+            && !ReferenceEquals(candidate, dialog);
+
         public static Task<T> ShowDialogSafe<T>(this Window dialog, Window? owner)
         {
-            if (owner is not { IsVisible: true })
+            if (!IsUsableOwner(owner, dialog))
                 owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?
-                    .Windows.FirstOrDefault(w => w.IsVisible && w.ShowInTaskbar && w != dialog);
+                    .Windows.FirstOrDefault(w => w.ShowInTaskbar && IsUsableOwner(w, dialog));
             if (owner != null) return dialog.ShowDialog<T>(owner);
-            // Nothing on screen to sit over (the panel in the tray): its own taskbar entry keeps it reachable,
-            // even for a dialog that hides from the taskbar when owned.
+            // Nothing on screen to sit over (the panel in the tray or minimized): its own taskbar entry keeps it
+            // reachable, even for a dialog that hides from the taskbar when owned.
             dialog.ShowInTaskbar = true;
+            if (dialog.WindowStartupLocation == WindowStartupLocation.CenterOwner)
+                dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             var done = new TaskCompletionSource<T>();
             dialog.Closed += (_, _) =>
                 done.TrySetResult(DialogResult?.GetValue(dialog) is T r ? r : default!);

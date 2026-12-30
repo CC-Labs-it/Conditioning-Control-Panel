@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -105,24 +106,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         /// </summary>
         public static Task<EmiMuteChoice> Ask()
         {
-            Window? main = null;
+            IClassicDesktopStyleApplicationLifetime? lifetime = null;
             try
             {
-                main = (Application.Current?.ApplicationLifetime
-                    as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+                lifetime = Application.Current?.ApplicationLifetime
+                    as IClassicDesktopStyleApplicationLifetime;
             }
             catch (System.Exception ex)
             {
                 Log.Debug(ex, "[EmiDesk] mute prompt owner lookup failed");
             }
 
-            if (main is null || !main.IsVisible)
+            Window? owner = OwnedDialog.IsUsableOwner(lifetime?.MainWindow, null)
+                ? lifetime!.MainWindow
+                : lifetime?.Windows.FirstOrDefault(w => w.ShowInTaskbar && OwnedDialog.IsUsableOwner(w, null));
+
+            if (owner == null)
             {
-                Log.Debug("[EmiDesk] no visible window to own the mute prompt; keeping the avatar");
+                Log.Debug("[EmiDesk] no visible non-minimized window to own the mute prompt; keeping the avatar");
                 return Task.FromResult(EmiMuteChoice.Keep);
             }
 
-            return Ask(main);
+            return Ask(owner);
         }
     }
 }
