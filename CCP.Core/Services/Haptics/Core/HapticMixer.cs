@@ -804,15 +804,17 @@ namespace ConditioningControlPanel.Services.Haptics.Core
                 // The toy's own preview keeps to the bottom of the travel, up to the picked strength.
                 if (testing) return drive.Step(level, DefaultTickMs);
                 // Everything else strokes around the middle of the travel the ceilings allow.
-                var beats = _strokeBeats;
-                var coming = new List<double>();
-                foreach (var at in beats)
-                {
-                    var inMs = at - device.LeadMs - now;   // a toy's own timing: positive = earlier
-                    if (inMs > 0) coming.Add(inMs);
-                }
-                return drive.Step(level, DefaultTickMs, ceiling, coming);
+                return drive.Step(level, DefaultTickMs, ceiling, StrokeBeatsFor(device.LeadMs, now));
             }
+        }
+
+        /// <summary>The beats still to come for a toy with this timing of its own (positive = earlier), in ms from now.</summary>
+        internal List<double> StrokeBeatsFor(int leadMs, long now)
+        {
+            var coming = new List<double>();
+            foreach (var at in _strokeBeats)
+                if (at - leadMs - now is > 0 and var inMs) coming.Add(inMs);
+            return coming;
         }
 
         /// <summary>ccp-bugs #1971: the synced video's coming beats, in milliseconds from now, ascending. A

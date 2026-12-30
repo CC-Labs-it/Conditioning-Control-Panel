@@ -152,6 +152,18 @@ public sealed class HapticStrokeTests
         Assert.True(off.Average() < 90, $"turns are {off.Average():0} ms off the beat");
     }
 
+    [Fact]
+    public void Turned_down_the_stroke_slows_at_once()
+    {
+        var drive = new StrokeDrive();
+        for (var i = 0; i < 60; i++) drive.Step(1.0, 100, 1.0, null);
+        for (var i = 0; i < 10; i++)
+        {
+            var before = drive.Position;
+            Assert.InRange(Math.Abs(drive.Step(0.2, 100, 1.0, null)!.Value - before), 0, StrokeDrive.SpeedFor(0.2) * 0.1 + 1e-9);
+        }
+    }
+
     [Theory]
     [InlineData(0.2)]
     [InlineData(0.7)]

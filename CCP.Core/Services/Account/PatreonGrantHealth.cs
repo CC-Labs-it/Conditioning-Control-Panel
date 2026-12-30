@@ -175,6 +175,7 @@ namespace ConditioningControlPanel.Services
     public static class DeadRefreshTokens
     {
         private static readonly System.Collections.Generic.HashSet<string> _dead = new(StringComparer.Ordinal);
+        private static readonly System.Collections.Generic.HashSet<string> _proven = new(StringComparer.Ordinal);
         private static readonly object _gate = new();
 
         public static bool IsDead(string? refreshToken)
@@ -184,16 +185,25 @@ namespace ConditioningControlPanel.Services
             lock (_gate) return _dead.Contains(key);
         }
 
-        public static void MarkDead(string? refreshToken)
+        /// <summary>The refusal was the provider's own words, not a bare status that a wifi login page can send too.
+        /// Only this may delete a sign-in (row B239).</summary>
+        public static bool IsProven(string? refreshToken)
+        {
+            if (string.IsNullOrEmpty(refreshToken)) return false;
+            var key = Fingerprint(refreshToken);
+            lock (_gate) return _proven.Contains(key);
+        }
+
+        public static void MarkDead(string? refreshToken, bool proven = false)
         {
             if (string.IsNullOrEmpty(refreshToken)) return;
             var key = Fingerprint(refreshToken);
-            lock (_gate) _dead.Add(key);
+            lock (_gate) { _dead.Add(key); if (proven) _proven.Add(key); }
         }
 
         internal static void ResetForTests()
         {
-            lock (_gate) _dead.Clear();
+            lock (_gate) { _dead.Clear(); _proven.Clear(); }
         }
 
         private static string Fingerprint(string token)

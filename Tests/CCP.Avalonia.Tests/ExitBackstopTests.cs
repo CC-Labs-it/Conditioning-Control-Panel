@@ -56,6 +56,24 @@ public sealed class ExitBackstopTests
         finally { Program.ResetSigterm(); }
     }
 
+    // Closing a terminal hangs up twice, the shell and then the kernel: the second must not cut the exit short.
+    [Fact]
+    public void AClosedTerminalsSecondHangup_LetsTheExitFinish()
+    {
+        try
+        {
+            var first = new PosixSignalContext(PosixSignal.SIGHUP);
+            Program.OnSigterm(first);
+            var echo = new PosixSignalContext(PosixSignal.SIGHUP);
+            Program.OnSigterm(echo);
+            Assert.True(first.Cancel && echo.Cancel);
+            var kill = new PosixSignalContext(PosixSignal.SIGTERM);
+            Program.OnSigterm(kill);
+            Assert.False(kill.Cancel, "terminate must still end a stuck exit");
+        }
+        finally { Program.ResetSigterm(); }
+    }
+
     // Row B97: the toys stop on the signal's own thread, so a frozen window cannot leave one running.
     [Fact]
     public void ASignal_StopsTheToysWithoutTheWindowThread()

@@ -180,8 +180,16 @@ namespace ConditioningControlPanel.Services
         internal void SendBeats(HapticTrack track, TimeSpan currentTime)
         {
             if (!_hapticService.HasStrokingToy) return;
-            var from = currentTime + TimeSpan.FromMilliseconds(LatencyMs);
-            _hapticService.SetSyncBeats(track.BeatsAfter(from < TimeSpan.Zero ? TimeSpan.Zero : from, BeatHorizon));
+            // A toy with its own Timing turns on beats before or beyond the shared window, so the window covers those too.
+            int latest = 0, earliest = 0;
+            foreach (var (_, leadMs) in _hapticService.SyncLeads) (latest, earliest) = (Math.Min(latest, leadMs), Math.Max(earliest, leadMs));
+            var shared = currentTime + TimeSpan.FromMilliseconds(LatencyMs);
+            var from = shared + TimeSpan.FromMilliseconds(latest);
+            if (from < TimeSpan.Zero) from = TimeSpan.Zero;
+            var beats = track.BeatsAfter(from, shared + BeatHorizon + TimeSpan.FromMilliseconds(earliest) - from);
+            var shift = (from - shared).TotalMilliseconds;   // each beat counts from the shared look-ahead, before it is negative
+            if (shift != 0) for (var i = 0; i < beats.Count; i++) beats[i] += shift;
+            _hapticService.SetSyncBeats(beats);
         }
 
         private double LatencyMs => 300 + _hapticService.ProviderLatencyMs + _settings.ManualLatencyOffsetMs;

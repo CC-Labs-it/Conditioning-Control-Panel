@@ -121,6 +121,28 @@ public sealed class ToyTimingTests
         }
     }
 
+    // ccp-bugs #1971: a stroking toy with its own Timing had its beats cut off at the shared window.
+    [Theory]
+    [InlineData(-1000)]
+    [InlineData(0)]
+    [InlineData(1000)]
+    public async Task AToysOwnTimingKeepsItsBeats(int leadMs)
+    {
+        var (settings, haptics, provider) = await ConnectAsync();
+        using (haptics)
+        {
+            provider.Stroker = true;
+            haptics.DeviceManager.SetLeadMs("rec:Stroker", leadMs);
+            using var sync = new BrowserAudioSyncService(haptics, settings.AudioSync, (_, _, _, _) => Array.Empty<float>());
+            var track = Loud();
+            track.SetBeats(0, Enumerable.Range(1, 119).Select(i => i * 0.5f).ToArray());
+            sync.SendBeats(track, TimeSpan.FromSeconds(10));
+            var coming = haptics.Mixer.StrokeBeatsFor(leadMs, Environment.TickCount64);
+            Assert.InRange(coming.Count, 6, 10);   // at least three seconds of beats, the first within half a second
+            Assert.InRange(coming[0], 0, 500);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -263,13 +285,15 @@ public sealed class ToyTimingTests
         public string DisplayName => "Recorder";
         public bool IsConnected => _connected;
         public int StopAlls;
+        public bool Stroker;
 
         public IReadOnlyList<HapticDevice> Devices => !_connected ? Array.Empty<HapticDevice>() : new[]
         {
             Toy("Domi", new HapticActuator { Type = ActuatorType.Vibrate, Index = 0, Steps = 20 }),
             Toy("Edge", new HapticActuator { Type = ActuatorType.Vibrate, Index = 0, Steps = 20 },
                         new HapticActuator { Type = ActuatorType.Vibrate, Index = 1, Steps = 20 }),
-        };
+        }.Concat(Stroker ? new[] { Toy("Stroker", new HapticActuator { Type = ActuatorType.Position, Steps = 100, TimedMoves = true }) }
+            : Array.Empty<HapticDevice>()).ToArray();
 
         private HapticDevice Toy(string id, params HapticActuator[] actuators) => new()
         {

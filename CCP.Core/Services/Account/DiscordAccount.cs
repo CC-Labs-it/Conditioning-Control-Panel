@@ -135,7 +135,13 @@ namespace ConditioningControlPanel.Services
                 if (tokens == null) { ClearUserInfo(); return; }
                 if (tokens.IsExpired)
                 {
-                    if (!await RefreshTokensAsync(tokens.RefreshToken) || (tokens = RetrieveTokens()) == null) { ClearUserInfo(); return; }
+                    if (!await RefreshTokensAsync(tokens.RefreshToken))
+                    {
+                        // An outage says nothing about the sign-in: the name and picture stay (row B239).
+                        if (_refreshRefused) ClearUserInfo();
+                        return;
+                    }
+                    if ((tokens = RetrieveTokens()) == null) { ClearUserInfo(); return; }
                 }
 
                 IsVerifying = true;

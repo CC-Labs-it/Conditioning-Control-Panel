@@ -269,6 +269,59 @@ public sealed class LinuxRaceHostTests
         return Task.CompletedTask;
     });
 
+    /// <summary>ccp-bugs #2010, #2011: an entrance started while a game is open arrives; a loop that never ends rests.</summary>
+    [Fact]
+    public Task ABeatLoopArrivesDuringAGameAndRestsWhenItIsEndless() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+
+        TopLevelFrameSource.ResetSharedBeatsForTests();
+        var time = new SteppedTime();
+        var realTime = BeatLoop.Time;
+        BeatLoop.Time = time;
+        var panel = new StackPanel();
+        var win = new Window { Width = 200, Height = 200, Content = panel };
+        win.Show();
+        Dispatcher.UIThread.RunJobs();
+        BeatLoop? loop = null;
+        try
+        {
+            var src = TopLevelFrameSource.For(win);
+            Action<TimeSpan>? pendingCb = null;
+            src.RequestFrameOverride = (_, cb) => pendingCb = cb;
+            TopLevelFrameSource.ExternalGamePaused = true;
+            var seen = 0.0;
+            loop = new BeatLoop(panel, t => seen = t);
+            loop.Start();
+            Assert.False(src.IsAsleep, "the entrance never started");
+            time.Advance(TimeSpan.FromSeconds(1));
+            pendingCb!(TimeSpan.FromMilliseconds(100));
+            Assert.Equal(1, seen, 3);
+
+            time.Advance(BeatLoop.ActTime);
+            pendingCb!(TimeSpan.FromMilliseconds(200));
+            Assert.True(src.IsAsleep, "an endless loop kept the window drawing under the game");
+            Assert.True(loop.IsRunning);
+
+            TopLevelFrameSource.ExternalGamePaused = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(src.IsAsleep);
+            time.Advance(TimeSpan.FromSeconds(1));
+            pendingCb!(TimeSpan.FromMilliseconds(400));
+            Assert.Equal(14, seen, 3);
+        }
+        finally
+        {
+            loop?.Stop();
+            win.Close();
+            BeatLoop.Time = realTime;
+            TopLevelFrameSource.ResetSharedBeatsForTests();
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task EnterExitExternalGame_RefcountsConcurrentSessions() => AvaloniaTestDispatcher.RunAsync(() =>
     {

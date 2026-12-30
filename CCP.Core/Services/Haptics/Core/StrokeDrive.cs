@@ -85,7 +85,7 @@ namespace ConditioningControlPanel.Services.Haptics.Core
             var end = _direction > 0 ? high : low;
             var distance = Math.Abs(end - Position);
 
-            var top = SpeedFor(_length);
+            var top = SpeedFor(Math.Min(_length, level));   // turned down, it slows at once and shortens after
             var pace = top;
             var quickest = distance / top * 1000;
             foreach (var beat in beatsInMs ?? Array.Empty<double>())

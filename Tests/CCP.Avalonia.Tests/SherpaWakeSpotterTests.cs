@@ -180,7 +180,7 @@ public sealed class SherpaWakeCaptureTests
             mic.Refuse = true;
             mic.Ended!();
             await Until(() => mic.Starts == 4 && mic.Feed != null && kws.IsListening);
-            Assert.Equal(new[] { 1000, 3000, 8000 }, rests);
+            Assert.Equal(new[] { 1000, 3000, 5000 }, rests);
             mic.Feed!(new byte[] { 1, 0 }, 2);
             await Until(() => hit);
             await loop;

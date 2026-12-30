@@ -978,7 +978,8 @@ namespace ConditioningControlPanel.Avalonia
         }
 
         private static int _sigterms;
-        internal static void ResetSigterm() => _sigterms = 0;
+        private static long _firstSignalAt;
+        internal static void ResetSigterm() => (_sigterms, _firstSignalAt) = (0, 0);
 
         /// <summary>ccp-bugs #1704: the first SIGTERM shuts down through the lifetime; a second one (that exit is
         /// stuck) is left to the runtime's default termination, so "terminate" works without kill -9.</summary>
@@ -986,8 +987,16 @@ namespace ConditioningControlPanel.Avalonia
         {
             // Row B97: the toys stop here, off the window thread, so a frozen window cannot leave one running.
             var toys = Platform.ToyLastStop.Begin(Platform.ToyLastStop.Stop);
+            System.Threading.Interlocked.CompareExchange(ref _firstSignalAt, Environment.TickCount64, 0);
             if (System.Threading.Interlocked.Increment(ref _sigterms) > 1)
             {
+                // A closing terminal hangs up twice, the shell and then the kernel: the second is not a stuck exit.
+                if (ctx.Signal == System.Runtime.InteropServices.PosixSignal.SIGHUP
+                    && Environment.TickCount64 - System.Threading.Interlocked.Read(ref _firstSignalAt) < 2000)
+                {
+                    ctx.Cancel = true;
+                    return;
+                }
                 toys.Finish();
                 // Preview bug 6: the default termination skips the exit that hands other apps their volume
                 // back, so put it back first (bounded; this runs on the runtime's signal thread).

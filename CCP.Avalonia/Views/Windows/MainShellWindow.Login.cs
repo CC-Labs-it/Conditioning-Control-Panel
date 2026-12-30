@@ -135,7 +135,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal async Task LogoutAsync()
         {
-            await AccountSeed.Logout();
+            // The last upload can take the server's half a minute; the pointer says so.
+            var cursor = Cursor;
+            Cursor = new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Wait);
+            try { await AccountSeed.Logout(); }
+            finally { Cursor = cursor; }
             UpdateQuickLoginUI(accountChanged: true);
             ClearProfileViewer();
             if (SecretStore.ClearFailed)

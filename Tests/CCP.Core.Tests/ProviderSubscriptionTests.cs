@@ -206,6 +206,10 @@ public sealed class ProviderSubscriptionTests : IDisposable
         Assert.Equal(PatreonTier.Level1, await p.ValidateSubscriptionAsync(forceRefresh: true));
         Assert.True(p.IsAuthenticated);
         Assert.NotNull(_secrets[prefix + "_auth"]);
+        // The second check of the same run knows no more than the first.
+        Assert.Equal(PatreonTier.Level1, await p.ValidateSubscriptionAsync(forceRefresh: true));
+        Assert.True(p.IsAuthenticated);
+        Assert.NotNull(_secrets[prefix + "_auth"]);
     }
 
     /// <summary>A check that says 401 whatever the token used to refresh for ever.</summary>

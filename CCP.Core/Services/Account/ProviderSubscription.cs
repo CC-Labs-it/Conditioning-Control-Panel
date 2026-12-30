@@ -408,7 +408,7 @@ namespace ConditioningControlPanel.Services
             _refreshRefused = false;
             if (_patreon && DeadRefreshTokens.IsDead(refreshToken))
             {
-                _refreshRefused = true;
+                _refreshRefused = DeadRefreshTokens.IsProven(refreshToken);
                 Log.Debug("{Provider} token refresh skipped - this grant was refused earlier this session", _label);
                 return NoteRefresh(PatreonRefreshOutcome.Refused, refreshToken);
             }
@@ -458,7 +458,7 @@ namespace ConditioningControlPanel.Services
             else if (_patreon && PatreonGrantHealth.MarksGrantDead(outcome))
             {
                 GrantLooksDead = true;
-                DeadRefreshTokens.MarkDead(refreshToken);
+                DeadRefreshTokens.MarkDead(refreshToken, proven: _refreshRefused);
             }
             return outcome == PatreonRefreshOutcome.Refreshed;
         }

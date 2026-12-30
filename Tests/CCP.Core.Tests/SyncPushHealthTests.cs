@@ -18,8 +18,9 @@ public class SyncPushHealthTests
         public bool Succeed;
         public string Reply = "{\"success\":true}";
         public HttpStatusCode FailureStatus = HttpStatusCode.InternalServerError;
+        public string Refusal = "{}";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(Succeed ? HttpStatusCode.OK : FailureStatus) { Content = new StringContent(Succeed ? Reply : "{}") });
+            Task.FromResult(new HttpResponseMessage(Succeed ? HttpStatusCode.OK : FailureStatus) { Content = new StringContent(Succeed ? Reply : Refusal) });
     }
 
     /// <summary>Row B242: a wifi login page answers 200. Nothing landed, so nothing is booked as synced.</summary>
@@ -55,6 +56,44 @@ public class SyncPushHealthTests
             wire.Reply = "{\"success\":true}";
             Assert.True(await sync.PushAsync("the wifi is through"));
             Assert.Equal(0, sync.ConsecutiveSyncFailures);
+        }
+        finally
+        {
+            sync.Reset();
+            CoreSettings.ServiceProvider = oldSettings;
+            CoreAccount.IsLoggedInProvider = oldLogin;
+        }
+    }
+
+    /// <summary>Row B243: the server refuses a second sync within 30 s, so a sign-out right after one waits it out,
+    /// but only for somebody who earned something since.</summary>
+    [Theory]
+    [InlineData(50, 0, true)]
+    [InlineData(50, 1000, false)]
+    public async Task TheUploadBeforeASignOutWaitsOutTheServersCooldown(double xp, double confirmed, bool waits)
+    {
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldLogin = CoreAccount.IsLoggedInProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        CoreAccount.IsLoggedInProvider = () => true;
+        var wire = new Wire { FailureStatus = (HttpStatusCode)429, Refusal = "{\"error\":\"Sync cooldown active\",\"retry_after\":12}" };
+        var sync = new SyncPush(() => Array.Empty<string>(), () => false, wire);
+        var delays = new List<TimeSpan>();
+        sync.FinalRetryDelay = d => { delays.Add(d); wire.Succeed = true; return Task.CompletedTask; };
+        try
+        {
+            settings.Current.UnifiedId = "sign-out-test";
+            settings.Current.AuthToken = "fake";
+            settings.Current.OfflineMode = false;
+            settings.Current.PlayerLevel = 1;
+            settings.Current.PlayerXP = xp;
+            settings.Current.LastConfirmedServerXp = confirmed;
+            settings.Current.LastConfirmedServerXpAccount = "sign-out-test";
+            settings.Current.LastConfirmedServerXpSeason = settings.Current.CurrentSeason;
+            sync.MarkLoaded(null);
+            Assert.Equal(waits, await sync.PushBeforeLogoutAsync());
+            Assert.Equal(waits ? new[] { TimeSpan.FromSeconds(13) } : Array.Empty<TimeSpan>(), delays);
         }
         finally
         {

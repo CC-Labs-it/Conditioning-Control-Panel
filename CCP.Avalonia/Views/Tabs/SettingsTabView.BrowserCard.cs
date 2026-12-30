@@ -123,13 +123,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         private int _volumeStartLevel, _volumeNavigation;
+        private bool _volumeMoved;   // a page may remember an older level, so back at the start level counts as moved too
 
         /// <summary>The page start script carries the level from when the browser was built. After a slider move the new
         /// page is told while it loads, since a video can start before the load is over.</summary>
         private async System.Threading.Tasks.Task FollowVolumeWhileLoadingAsync()
         {
             var navigation = ++_volumeNavigation;
-            if (WebHostMedia.VideoLevel == _volumeStartLevel) return;
+            _volumeMoved |= WebHostMedia.VideoLevel != _volumeStartLevel;
+            if (!_volumeMoved) return;
             for (var i = 0; i < 80 && navigation == _volumeNavigation; i++)
             {
                 await System.Threading.Tasks.Task.Delay(250);

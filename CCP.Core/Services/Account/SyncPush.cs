@@ -486,7 +486,30 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>The last upload before a sign-out clears the local progress (row B243): the cooldown and the backoff
         /// protect the server from repeats, and skipping here would drop what was earned since the last one.</summary>
-        public Task<bool> PushBeforeLogoutAsync() => PushCoreAsync("pre-logout", true, false, final: true);
+        public async Task<bool> PushBeforeLogoutAsync()
+        {
+            var s = CoreSettings.Current;
+            var (id, session) = (s.UnifiedId, Volatile.Read(ref _sessionVersion));
+            _finalRetryAfter = null;
+            if (await PushCoreAsync("pre-logout", true, false, final: true)) return true;
+            // The server takes one sync per 30 s. Only somebody who earned XP since the last one has to wait it out.
+            if (_finalRetryAfter is not { } wait || ProfileAdopt.TotalXp(s) <= ProfileAdopt.ActiveXpWatermark(s)) return false;
+            await FinalRetryDelay(wait);
+            if (session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current) || s.UnifiedId != id) return false;
+            return await PushCoreAsync("pre-logout", true, false, final: true);
+        }
+
+        private TimeSpan? _finalRetryAfter;
+        internal Func<TimeSpan, Task> FinalRetryDelay { get; set; } = Task.Delay;
+
+        /// <summary>The server's own "retry_after" seconds plus one for rounding, never longer than its 30 s cooldown needs.</summary>
+        private static TimeSpan RetryAfter(string json)
+        {
+            var seconds = 30.0;
+            try { if (JObject.Parse(json)["retry_after"] is { Type: JTokenType.Integer or JTokenType.Float } t) seconds = t.Value<double>(); }
+            catch (Exception ex) { Log.Debug("Sync cooldown reply unreadable: {Error}", ex.Message); }
+            return TimeSpan.FromSeconds(Math.Clamp(seconds, 0, 30) + 1);
+        }
 
         // WPF Login.cs:175-181: only the post-login fallback can try without a profile read.
         internal Task<bool> PushAfterFailedReadAsync() => PushCoreAsync("after login", false, true);
@@ -639,6 +662,7 @@ namespace ConditioningControlPanel.Services
                             SyncHealthChanged?.Invoke(this, ConsecutiveSyncFailures);
                         }
                         LastSyncTime = UtcNow();
+                        if (final && response.StatusCode == (HttpStatusCode)429) _finalRetryAfter = RetryAfter(json);
                         if (response.StatusCode == HttpStatusCode.Conflict) QueueStreakResolve(s, id, session);
                         Log.Warning("V2 Profile sync refused by server ({Status}), will retry after the cooldown", (int)response.StatusCode);
                         return false;

@@ -425,7 +425,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>Row B147: how long a wait that ended with no wake word and no stop rests before the microphone is
         /// opened again (gone, refused or busy). It never gives up, since the spoken stop hangs on this loop.</summary>
-        internal static readonly int[] WakeRetryMs = { 1000, 3000, 8000, 20000 };
+        internal static readonly int[] WakeRetryMs = { 1000, 3000, 5000 };
         internal static TimeSpan WakeHealthyListen = TimeSpan.FromSeconds(20);
         internal Func<int, CancellationToken, Task>? WakeRetryDelayOverride;
 

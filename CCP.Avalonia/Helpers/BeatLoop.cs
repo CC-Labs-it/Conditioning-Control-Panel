@@ -40,9 +40,22 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             {
                 Interval = interval ?? TimeSpan.FromSeconds(1.0 / 30),
                 PauseWhenInactive = pauseWhenInactive,
-                PauseForGame = true,
             };
-            _clock.Tick += (_, _) => { if (Parked) _clock.Stop(); else Step(); };
+            _clock.Tick += (_, _) => { if (Parked) _clock.Stop(); else { Step(); RestForGames(); } };
+        }
+
+        /// <summary>Longer than any one-shot act: an entrance that starts invisible must arrive while a game is open
+        /// (ccp-bugs #2010, #2011).</summary>
+        internal static readonly TimeSpan ActTime = TimeSpan.FromSeconds(12);
+
+        /// <summary>A loop that is still beating after <see cref="ActTime"/> is endless decoration and rests for a game.</summary>
+        private void RestForGames()
+        {
+            if (_clock.PauseForGame || !_clock.IsEnabled || Time.GetElapsedTime(_started) < ActTime) return;
+            _clock.PauseForGame = true;
+            if (!TopLevelFrameSource.ExternalGamePaused) return;
+            _clock.Stop();   // joins again as a resting clock, so the window may sleep
+            _clock.Start();
         }
 
         /// <summary>While its owner is hidden or its window minimised a loop parks: the clock stops,
@@ -80,6 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             if (_running) return;
             _running = true;
             _started = Time.GetTimestamp();
+            _clock.PauseForGame = false;
             _step(0);
             Live.Add(this);
             Arm();
