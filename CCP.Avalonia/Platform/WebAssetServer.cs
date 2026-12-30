@@ -74,7 +74,16 @@ public sealed class WebAssetServer : IDisposable
     // The local page origin, without starting a server (WebHost's banked-deny repair).
     internal static string? SharedOrigin { get { lock (_sharedLock) return _shared == null ? null : $"http://127.0.0.1:{_shared.Port}"; } }
 
-    readonly SemaphoreSlim _inFlight = new(16);
+    readonly SemaphoreSlim _inFlight = new(32);
+
+    /// <summary>Open-ended video range cap for Chromium/WebView2: keeps each 206 slice to a small rolling window
+    /// so keep-alive connections return to the 6-socket HTTP/1.1 pool instead of starving concurrent tiles.</summary>
+    internal const long VideoOpenRangeCapBytes = 4L * 1024 * 1024;
+    /// <summary>Initial full-speed burst for paced non-Chromium video streams (instant moov, seek and first frames).</summary>
+    internal const long VideoPaceBurstBytes = 4L * 1024 * 1024;
+    /// <summary>Sustained stream rate after the initial burst (~32 Mbps, well above 1440p/4K bitrates): prevents
+    /// loopback from flooding WebKitGTK/GStreamer downloadbuffer with hundreds of MB ahead of playback.</summary>
+    internal const long VideoPaceBytesPerSec = 4L * 1024 * 1024;
 
     static readonly Dictionary<string, string> Types = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -274,6 +283,7 @@ public sealed class WebAssetServer : IDisposable
         }
         var slots = relay ? _relayInFlight : _inFlight;
         bool held = false;
+        bool aborted = false;
         try
         {
             string? relayPath = null;
@@ -285,7 +295,7 @@ public sealed class WebAssetServer : IDisposable
             }
             else if (ctx.Request.HttpMethod == "OPTIONS")
             {
-                Serve(ctx);
+                await ServeAsync(ctx).ConfigureAwait(false);
                 return;
             }
             else if (!Admit(ctx, out _)) return;
@@ -296,12 +306,17 @@ public sealed class WebAssetServer : IDisposable
                 ctx.Response.Headers.Add("Retry-After", "2");
                 return;
             }
-            if (relay) await ServeRelayAsync(ctx, relayPath!).ConfigureAwait(false); else Serve(ctx);
+            if (relay) await ServeRelayAsync(ctx, relayPath!).ConfigureAwait(false); else await ServeAsync(ctx).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsClientDisconnect(ex))
+        {
+            aborted = true;
+            try { ctx.Response.Abort(); } catch { }
         }
         catch (Exception ex) { Log.Debug(ex, "WebAssetServer: request failed"); }
         finally
         {
-            try { ctx.Response.Close(); } catch { }
+            if (!aborted) { try { ctx.Response.Close(); } catch { } }
             if (held) slots.Release();
         }
     }
@@ -339,7 +354,7 @@ public sealed class WebAssetServer : IDisposable
         || requestPath.StartsWith(GlassroadFolderPrefix, StringComparison.Ordinal)
         || requestPath.StartsWith(GlassroadScrolllerPrefix, StringComparison.Ordinal);
 
-    void Serve(HttpListenerContext ctx)
+    async Task ServeAsync(HttpListenerContext ctx)
     {
         var req = ctx.Request;
         var res = ctx.Response;
@@ -402,8 +417,8 @@ public sealed class WebAssetServer : IDisposable
                   || requestPath.StartsWith(GlassroadFolderPrefix, StringComparison.Ordinal)
                     ? "private, max-age=300"
                     : CacheControlFor(path);
-        SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
-            cacheControl, noCachePragma: isScrolllerFile);
+        await SendFileAsync(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
+            cacheControl, noCachePragma: isScrolllerFile).ConfigureAwait(false);
     }
 
     /// <summary>The relay port's rule: its own Host, loopback only, GET / HEAD (and an OPTIONS preflight, answered 204),
@@ -485,11 +500,36 @@ public sealed class WebAssetServer : IDisposable
                 break;
         }
         if (path == null || !File.Exists(path)) { res.StatusCode = 502; return; }
-        SendFile(ctx, path, ScrolllerRelay.ContentTypeFor(url!), ScrolllerNoStoreCacheControl, noCachePragma: true);
+        await SendFileAsync(ctx, path, ScrolllerRelay.ContentTypeFor(url!), ScrolllerNoStoreCacheControl, noCachePragma: true).ConfigureAwait(false);
+    }
+
+    internal static bool IsClientDisconnect(Exception ex) =>
+        ex is HttpListenerException or IOException or OperationCanceledException or ObjectDisposedException;
+
+    internal static bool IsChromiumUserAgent(string? userAgent) =>
+        !string.IsNullOrEmpty(userAgent)
+        && (userAgent.Contains("Chrome/", StringComparison.OrdinalIgnoreCase)
+            || userAgent.Contains("Chromium/", StringComparison.OrdinalIgnoreCase)
+            || userAgent.Contains("Edg/", StringComparison.OrdinalIgnoreCase));
+
+    internal static bool IsVideoContentType(string? contentType) =>
+        !string.IsNullOrEmpty(contentType)
+        && contentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Applies the Chromium/WebView2 open-ended range slice cap for large video streams while leaving
+    /// explicit slices, non-video files, and WebKitGTK/GStreamer open-ended ranges untouched.</summary>
+    internal static (long From, long To, bool Capped) CapRangeForClient(
+        long from, long to, bool openEnded, string? contentType, string? userAgent,
+        long capBytes = VideoOpenRangeCapBytes)
+    {
+        if (openEnded && capBytes > 0 && IsVideoContentType(contentType) && IsChromiumUserAgent(userAgent)
+            && to - from + 1 > capBytes)
+            return (from, from + capBytes - 1, true);
+        return (from, to, false);
     }
 
     /// <summary>Streams one file (or the one byte range asked for) with the house headers.</summary>
-    void SendFile(HttpListenerContext ctx, string path, string contentType, string cacheControl, bool noCachePragma = false)
+    async Task SendFileAsync(HttpListenerContext ctx, string path, string contentType, string cacheControl, bool noCachePragma = false)
     {
         var req = ctx.Request;
         var res = ctx.Response;
@@ -502,34 +542,52 @@ public sealed class WebAssetServer : IDisposable
         if (RainAssetsRoot != null && path == Path.Combine(_root, "rain-wardrobe", "host-bridge.js"))
         {
             var bytes = Encoding.UTF8.GetBytes(RainWardrobeHost.CarrierPrelude + File.ReadAllText(path).Replace("https://ccp.rain-assets/", "/ccp.rain-assets/", StringComparison.Ordinal));
-            res.ContentLength64 = bytes.Length; if (req.HttpMethod == "GET") res.OutputStream.Write(bytes); return;
+            res.ContentLength64 = bytes.Length;
+            if (req.HttpMethod == "GET") await res.OutputStream.WriteAsync(bytes, _closing.Token).ConfigureAwait(false);
+            return;
         }
         if (RewriteArcademySpiralScript(path) is { } rewritten)
         {
             var bytes = Encoding.UTF8.GetBytes(rewritten);
-            res.ContentLength64 = bytes.Length; if (req.HttpMethod == "GET") res.OutputStream.Write(bytes); return;
+            res.ContentLength64 = bytes.Length;
+            if (req.HttpMethod == "GET") await res.OutputStream.WriteAsync(bytes, _closing.Token).ConfigureAwait(false);
+            return;
         }
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: 81920, useAsync: true);
         long from = 0, to = file.Length - 1;
+        bool cappedForChromium = false;
         // One bytes=a-b / a- / -n range (what a media element asks for to seek, as WebView2's virtual host
         // answers it): 206 with just that slice, 416 when it lies past the end; anything else gets the whole file.
-        if (ParseRange(req.Headers["Range"], file.Length) is { } r)
+        if (ParseRange(req.Headers["Range"], file.Length, out bool openEnded) is { } r)
         {
             if (r.From < 0) { res.StatusCode = 416; res.Headers.Add("Content-Range", $"bytes */{file.Length}"); return; }
-            (from, to) = r;
+            (from, to, cappedForChromium) = CapRangeForClient(r.From, r.To, openEnded, contentType, req.UserAgent);
             res.StatusCode = 206;
             res.Headers.Add("Content-Range", $"bytes {from}-{to}/{file.Length}");
         }
-        res.ContentLength64 = to - from + 1;
+        long total = to - from + 1;
+        res.ContentLength64 = total;
         if (req.HttpMethod != "GET") return;
         file.Position = from;
+        bool paceVideo = !cappedForChromium && IsVideoContentType(contentType) && total > VideoPaceBurstBytes;
+        var sw = paceVideo ? System.Diagnostics.Stopwatch.StartNew() : null;
         var buf = new byte[81920];
-        for (long left = to - from + 1; left > 0;)
+        long sent = 0;
+        for (long left = total; left > 0;)
         {
-            int n = file.Read(buf, 0, (int)Math.Min(buf.Length, left));
+            int n = await file.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left)), _closing.Token).ConfigureAwait(false);
             if (n <= 0) break;
-            res.OutputStream.Write(buf, 0, n);
+            await res.OutputStream.WriteAsync(buf.AsMemory(0, n), _closing.Token).ConfigureAwait(false);
             left -= n;
+            sent += n;
+            if (sw != null && sent > VideoPaceBurstBytes)
+            {
+                double targetMs = (sent - VideoPaceBurstBytes) * 1000.0 / VideoPaceBytesPerSec;
+                int delayMs = (int)(targetMs - sw.Elapsed.TotalMilliseconds);
+                if (delayMs >= 10)
+                    await Task.Delay(Math.Min(delayMs, 50), _closing.Token).ConfigureAwait(false);
+            }
         }
     }
 
@@ -607,8 +665,12 @@ public sealed class WebAssetServer : IDisposable
     internal static string CacheControlFor(string path) => DtrhRemoteMedia.IsCopyFile(path) ? "no-store" : "no-cache";
 
     /// <summary>A single byte range, clamped to the file; (-1,-1) = unsatisfiable; null = absent or not one range.</summary>
-    internal static (long From, long To)? ParseRange(string? header, long length)
+    internal static (long From, long To)? ParseRange(string? header, long length) =>
+        ParseRange(header, length, out _);
+
+    internal static (long From, long To)? ParseRange(string? header, long length, out bool openEnded)
     {
+        openEnded = false;
         if (header == null || !header.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return null;
         var spec = header[6..].Trim();
         int dash = spec.IndexOf('-');
@@ -621,7 +683,14 @@ public sealed class WebAssetServer : IDisposable
         }
         if (!long.TryParse(a, out var from) || from < 0) return null;
         long to = length - 1;
-        if (b.Length > 0 && (!long.TryParse(b, out to) || to < from)) return null;
+        if (b.Length > 0)
+        {
+            if (!long.TryParse(b, out to) || to < from) return null;
+        }
+        else
+        {
+            openEnded = true;
+        }
         if (from >= length) return (-1, -1);
         return (from, Math.Min(to, length - 1));
     }
@@ -1298,65 +1367,226 @@ public sealed class WebAssetServer : IDisposable
         return EncodeAtlasBitmap(sheet, frames: lastSampled, cols: cols, fps: lastSampled > 1 ? fps : 0, aspect: aspect, tilePx: tilePx);
     }
 
-    static RaceAtlasEntry? DecodeVideoAtlas(string realPath, int tilePx, bool isScrolller, CancellationToken ct)
+    const int VideoAtlasMaxFrames = 16;
+    const double VideoAtlasMaxWindowSeconds = 6.0;
+    const int VideoAtlasMaxDecodeFrames = 240;
+
+    static void BlitMatToBitmap(
+        OpenCvSharp.Mat src,
+        OpenCvSharp.Mat resized,
+        OpenCvSharp.Mat bgra,
+        SKBitmap dst,
+        int destX,
+        int destY,
+        int width,
+        int height,
+        ref byte[] rowBuf)
     {
-        using var cap = new OpenCvSharp.VideoCapture(realPath);
-        if (!cap.IsOpened()) return null;
-        ct.ThrowIfCancellationRequested();
-
-        using var mat = new OpenCvSharp.Mat();
-        if (!cap.Read(mat) || mat.Empty()) return null;
-        ct.ThrowIfCancellationRequested();
-
-        var mean = OpenCvSharp.Cv2.Mean(mat);
-        double luma = (mean.Val0 + mean.Val1 + mean.Val2) / 3.0;
-        if (luma < 12.0)
-        {
-            double frameCount = cap.FrameCount;
-            if (frameCount > 10)
-            {
-                int targetFrame = Math.Max(1, Math.Min((int)(frameCount * 0.1), 120));
-                cap.Set(OpenCvSharp.VideoCaptureProperties.PosFrames, targetFrame);
-                using var alt = new OpenCvSharp.Mat();
-                if (cap.Read(alt) && !alt.Empty())
-                {
-                    var altMean = OpenCvSharp.Cv2.Mean(alt);
-                    double altLuma = (altMean.Val0 + altMean.Val1 + altMean.Val2) / 3.0;
-                    if (altLuma > luma) alt.CopyTo(mat);
-                }
-            }
-        }
-        ct.ThrowIfCancellationRequested();
-
-        int srcW = mat.Width, srcH = mat.Height;
-        if (srcW <= 0 || srcH <= 0) return null;
-        string aspect = ((double)srcW / srcH).ToString("0.####", CultureInfo.InvariantCulture);
-
-        using var resized = new OpenCvSharp.Mat();
-        OpenCvSharp.Cv2.Resize(mat, resized, new OpenCvSharp.Size(tilePx, tilePx), 0, 0, OpenCvSharp.InterpolationFlags.Linear);
-        using var bgra = new OpenCvSharp.Mat();
+        if (width <= 0 || height <= 0) return;
+        OpenCvSharp.Cv2.Resize(src, resized, new OpenCvSharp.Size(width, height), 0, 0, OpenCvSharp.InterpolationFlags.Linear);
         if (resized.Channels() == 4) resized.CopyTo(bgra);
         else if (resized.Channels() == 1) OpenCvSharp.Cv2.CvtColor(resized, bgra, OpenCvSharp.ColorConversionCodes.GRAY2BGRA);
         else OpenCvSharp.Cv2.CvtColor(resized, bgra, OpenCvSharp.ColorConversionCodes.BGR2BGRA);
 
-        using var bmp = new SKBitmap(new SKImageInfo(tilePx, tilePx, SKColorType.Bgra8888, SKAlphaType.Opaque));
-        IntPtr dstPtr = bmp.GetPixels();
-        int dstStride = bmp.RowBytes;
+        IntPtr dstPtr = dst.GetPixels();
+        int dstStride = dst.RowBytes;
         int srcStride = (int)bgra.Step();
-        int copyBytes = Math.Min(dstStride, srcStride);
+        int copyBytes = Math.Min(width * 4, srcStride);
+        int copyRows = Math.Min(height, bgra.Rows);
+        if (rowBuf.Length < copyBytes) rowBuf = new byte[copyBytes];
         IntPtr srcPtr = bgra.Data;
-        var rowBuf = new byte[copyBytes];
-        for (int y = 0; y < tilePx; y++)
+        int dstXBytes = destX * 4;
+        for (int y = 0; y < copyRows; y++)
         {
             Marshal.Copy(IntPtr.Add(srcPtr, y * srcStride), rowBuf, 0, copyBytes);
-            Marshal.Copy(rowBuf, 0, IntPtr.Add(dstPtr, y * dstStride), copyBytes);
+            Marshal.Copy(rowBuf, 0, IntPtr.Add(dstPtr, (destY + y) * dstStride + dstXBytes), copyBytes);
         }
+    }
+
+    static bool TryReadVideoFrameAt(
+        OpenCvSharp.VideoCapture cap,
+        ref int nextFrameIdx,
+        int targetIdx,
+        OpenCvSharp.Mat dst,
+        CancellationToken ct)
+    {
+        if (targetIdx < nextFrameIdx) return false;
+        int skip = targetIdx - nextFrameIdx;
+        if (skip > 64)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!cap.Set(OpenCvSharp.VideoCaptureProperties.PosFrames, targetIdx)) return false;
+            nextFrameIdx = targetIdx;
+            skip = 0;
+        }
+        for (int i = 0; i < skip; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!cap.Grab()) return false;
+            nextFrameIdx++;
+        }
+        ct.ThrowIfCancellationRequested();
+        if (!cap.Read(dst) || dst.Empty()) return false;
+        nextFrameIdx++;
+        return true;
+    }
+
+    static RaceAtlasEntry? EncodeSingleVideoFrame(
+        OpenCvSharp.Mat frame,
+        OpenCvSharp.Mat resized,
+        OpenCvSharp.Mat bgra,
+        int tilePx,
+        string aspect,
+        bool isScrolller)
+    {
+        using var bmp = new SKBitmap(new SKImageInfo(tilePx, tilePx, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        var rowBuf = new byte[tilePx * 4];
+        BlitMatToBitmap(frame, resized, bgra, bmp, 0, 0, tilePx, tilePx, ref rowBuf);
+        bmp.NotifyPixelsChanged();
         if (isScrolller)
         {
             using var canvas = new SKCanvas(bmp);
             DrawScrolllerCreditStrip(canvas, SKRect.Create(0, 0, tilePx, tilePx));
         }
         return EncodeAtlasBitmap(bmp, frames: 1, cols: 1, fps: 0, aspect: aspect, tilePx: tilePx);
+    }
+
+    internal static RaceAtlasEntry? DecodeVideoAtlas(string realPath, int tilePx, bool isScrolller, CancellationToken ct)
+    {
+        using var cap = new OpenCvSharp.VideoCapture(realPath);
+        if (!cap.IsOpened()) return null;
+        ct.ThrowIfCancellationRequested();
+
+        using var frame0 = new OpenCvSharp.Mat();
+        if (!cap.Read(frame0) || frame0.Empty()) return null;
+        ct.ThrowIfCancellationRequested();
+
+        int srcW = frame0.Width, srcH = frame0.Height;
+        if (srcW <= 0 || srcH <= 0) return null;
+        string aspect = ((double)srcW / srcH).ToString("0.####", CultureInfo.InvariantCulture);
+
+        double rawFps = cap.Fps;
+        double effectiveFps = double.IsFinite(rawFps) && rawFps > 0.1 && rawFps <= 240.0 ? rawFps : 24.0;
+        double rawFrameCount = cap.FrameCount;
+        int knownFrameCount = double.IsFinite(rawFrameCount) && rawFrameCount >= 1.0 && rawFrameCount < 10_000_000.0
+            ? (int)Math.Round(rawFrameCount)
+            : 0;
+
+        using var workMat = new OpenCvSharp.Mat();
+        int startFrame = 0;
+        int nextFrameIdx = 1;
+        var mean = OpenCvSharp.Cv2.Mean(frame0);
+        double luma = (mean.Val0 + mean.Val1 + mean.Val2) / 3.0;
+        if (luma < 12.0 && knownFrameCount > 10)
+        {
+            int targetFrame = Math.Min(Math.Max(1, Math.Min((int)(knownFrameCount * 0.1), 120)), knownFrameCount - 1);
+            if (cap.Set(OpenCvSharp.VideoCaptureProperties.PosFrames, targetFrame))
+            {
+                if (cap.Read(workMat) && !workMat.Empty())
+                {
+                    var altMean = OpenCvSharp.Cv2.Mean(workMat);
+                    double altLuma = (altMean.Val0 + altMean.Val1 + altMean.Val2) / 3.0;
+                    if (altLuma > luma)
+                    {
+                        workMat.CopyTo(frame0);
+                        startFrame = targetFrame;
+                        nextFrameIdx = targetFrame + 1;
+                    }
+                    else if (!cap.Set(OpenCvSharp.VideoCaptureProperties.PosFrames, 1))
+                    {
+                        nextFrameIdx = -1;
+                    }
+                }
+                else if (!cap.Set(OpenCvSharp.VideoCaptureProperties.PosFrames, 1))
+                {
+                    nextFrameIdx = -1;
+                }
+            }
+        }
+        ct.ThrowIfCancellationRequested();
+
+        using var resized = new OpenCvSharp.Mat();
+        using var bgra = new OpenCvSharp.Mat();
+
+        bool canSampleMulti = nextFrameIdx >= 1 && knownFrameCount != 1;
+        int windowFrames = 0;
+        int targetSamples = 1;
+        int unknownStride = 1;
+        if (canSampleMulti)
+        {
+            int maxWindowFrames = Math.Min(
+                VideoAtlasMaxDecodeFrames,
+                Math.Max(2, (int)Math.Round(effectiveFps * VideoAtlasMaxWindowSeconds)));
+            if (knownFrameCount > 1)
+            {
+                int remaining = knownFrameCount - startFrame;
+                if (remaining > 1)
+                {
+                    windowFrames = Math.Min(remaining, maxWindowFrames);
+                    targetSamples = Math.Min(VideoAtlasMaxFrames, windowFrames);
+                }
+            }
+            else
+            {
+                unknownStride = Math.Max(1, (int)Math.Round(effectiveFps / 6.0));
+                targetSamples = Math.Max(2, Math.Min(VideoAtlasMaxFrames, 1 + (maxWindowFrames / unknownStride)));
+            }
+        }
+
+        if (targetSamples <= 1)
+            return EncodeSingleVideoFrame(frame0, resized, bgra, tilePx, aspect, isScrolller);
+
+        int TargetIdx(int slot) => windowFrames > 0
+            ? startFrame + (targetSamples == windowFrames ? slot : (int)Math.Floor((double)slot * windowFrames / targetSamples))
+            : startFrame + slot * unknownStride;
+
+        int firstSampleIdx = TargetIdx(1);
+        if (!TryReadVideoFrameAt(cap, ref nextFrameIdx, firstSampleIdx, workMat, ct))
+            return EncodeSingleVideoFrame(frame0, resized, bgra, tilePx, aspect, isScrolller);
+
+        int cellPx = tilePx / 4;
+        using var sheet = new SKBitmap(new SKImageInfo(tilePx, tilePx, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using (var clearCanvas = new SKCanvas(sheet))
+            clearCanvas.Clear(AtlasCabinetBackground);
+
+        var rowBuf = new byte[cellPx * 4];
+        BlitMatToBitmap(frame0, resized, bgra, sheet, 0, 0, cellPx, cellPx, ref rowBuf);
+        BlitMatToBitmap(workMat, resized, bgra, sheet, cellPx, 0, cellPx, cellPx, ref rowBuf);
+        int lastSampled = 2;
+        int lastFrameIdx = firstSampleIdx;
+
+        for (int slot = 2; slot < targetSamples; slot++)
+        {
+            int targetIdx = TargetIdx(slot);
+            if (!TryReadVideoFrameAt(cap, ref nextFrameIdx, targetIdx, workMat, ct))
+                break;
+            int col = slot % 4;
+            int row = slot / 4;
+            BlitMatToBitmap(workMat, resized, bgra, sheet, col * cellPx, row * cellPx, cellPx, cellPx, ref rowBuf);
+            lastSampled = slot + 1;
+            lastFrameIdx = targetIdx;
+        }
+        sheet.NotifyPixelsChanged();
+
+        if (isScrolller)
+        {
+            using var creditCanvas = new SKCanvas(sheet);
+            for (int slot = 0; slot < lastSampled; slot++)
+            {
+                int col = slot % 4;
+                int row = slot / 4;
+                DrawScrolllerCreditStrip(creditCanvas, SKRect.Create(col * cellPx, row * cellPx, cellPx, cellPx));
+            }
+        }
+        ct.ThrowIfCancellationRequested();
+
+        double durationSec = windowFrames > 0 && lastSampled == targetSamples
+            ? windowFrames / effectiveFps
+            : ((double)(lastFrameIdx - startFrame) * lastSampled / (lastSampled - 1)) / effectiveFps;
+        double fps = durationSec > 0
+            ? Math.Clamp(Math.Round(lastSampled / durationSec, 3), 0.5, 18.0)
+            : 10.0;
+        return EncodeAtlasBitmap(sheet, frames: lastSampled, cols: 4, fps: fps, aspect: aspect, tilePx: tilePx);
     }
 
     /// <summary>Downloaded audio-web mirror; read on every request so a pack installed during a run is available.</summary>
