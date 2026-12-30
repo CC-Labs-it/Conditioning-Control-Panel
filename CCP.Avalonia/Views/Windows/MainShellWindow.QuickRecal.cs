@@ -39,7 +39,11 @@ public partial class MainShellWindow
     /// a minimized shell included.</summary>
     internal static Task ShowQuickRecalDialog(WebcamQuickRecalWindow dialog, Window? owner)
     {
-        if (owner != null) return dialog.ShowDialogSafe(owner);
+        if (owner != null)
+        {
+            WebcamCalibrationWindow.PlaceOnCalibratedScreen(dialog, owner);
+            return dialog.ShowFullscreenDialogSafe(owner);
+        }
         var closed = new TaskCompletionSource();
         dialog.Closed += (_, _) => closed.TrySetResult();
         dialog.Show();
