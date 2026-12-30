@@ -176,18 +176,18 @@ internal sealed partial class GameWindow
             }
             catch (Exception ex) { Log.Debug("[Arcademy] local sample walk of {Dir} failed: {E}", dir, ex.Message); }
         }
-        // WPF :5148-5172: seeded off reqId (FNV-1a), partial Fisher-Yates consumed as it goes, 200 header probes.
+        // WPF :5148-5172: seeded off reqId (FNV-1a), partial Fisher-Yates consumed as it goes;
+        // WebP header verdicts are cached by (Length, LastWriteTicks) so libraries > 200 files stay fast and accurate.
         uint h = 2166136261;
         foreach (var ch in reqId) { h ^= ch; h *= 16777619; }
         var rng = new Random((int)(h & 0x7FFFFFFF));
-        int probed = 0;
         for (int i = 0; i < pool.Count && rows.Count < count; i++)
         {
             int j = rng.Next(i, pool.Count);
             (pool[i], pool[j]) = (pool[j], pool[i]);
             var file = pool[i];
             var ext = Path.GetExtension(file).ToLowerInvariant();
-            bool animated = ext == ".webp" && probed++ < 200 && ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile(file);
+            bool animated = ext == ".webp" && ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile(file);
             if (kind == "loop" && ext == ".webp" && !animated) continue;
             var rowKind = animated ? "loop" : kind;
             var rel = Path.GetRelativePath(root, file).Replace('\\', '/');

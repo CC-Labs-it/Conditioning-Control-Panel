@@ -649,17 +649,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             => !RemoteCommands.OverlaysStopped && (PinkFilterOverlay.AiHold || RemoteCommands.OverlayRunning || (App.Sessions?.IsPaused != true
                && (CoreSession.IsEngineRunningProvider is null || CoreSession.IsEngineRunning || App.Sessions?.IsRunning == true)));
 
-        /// <summary>WPF OverlayService.WarmSpiralCache (:1907-1936): decode the GIF spiral off-thread so
+        private static bool IsWarmableSpiralExtension(string path) =>
+            path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>WPF OverlayService.WarmSpiralCache (:1907-1936): decode the GIF/animated WebP spiral off-thread so
         /// the first chaos spiral does not hitch. No-op when already warm; never fails the caller.</summary>
         internal static void WarmCache()
         {
             try
             {
                 var path = SourcePath();
-                if (!path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) ||
+                if (!IsWarmableSpiralExtension(path) ||
                     (_framesKey == path && _frames.Count > 0) || Decoding is { IsCompleted: false }) return;
                 _wantedPath = path;
-                Decoding = DecodeThenRefresh(path);
+                Decoding = DecodeThenRefresh(path, warmUpOnly: true);
             }
             catch (Exception ex) { Log.Debug("Spiral: warm-up failed: {E}", ex.Message); }
         }
@@ -668,15 +672,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             _decodeHost = host;
             if (Decoding is { IsCompleted: false }) return;
-            Decoding = DecodeThenRefresh(path);
+            Decoding = DecodeThenRefresh(path, warmUpOnly: false);
         }
 
-        private static async Task DecodeThenRefresh(string path)
+        private static async Task DecodeThenRefresh(string path, bool warmUpOnly = false)
         {
             var runId = _runId;
             var version = FileVersion(path);
             await Task.Yield();
-            var (frames, delay) = await Task.Run(() => Decode(path));
+            var (frames, delay) = await Task.Run(() =>
+            {
+                if (warmUpOnly && path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
+                    && !ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile(path))
+                    return (new List<Bitmap>(), TimeSpan.Zero);
+                return Decode(path);
+            });
             var host = _decodeHost;
             _decodeHost = null;
             if (runId != _runId || _wantedPath != path)
@@ -694,8 +704,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             if (frames.Count == 0)
             {
-                FailedSources[path] = version;
-                Log.Warning("Spiral: no frames decoded from {Path}; spiral not shown", path);
+                if (!warmUpOnly)
+                {
+                    FailedSources[path] = version;
+                    Log.Warning("Spiral: no frames decoded from {Path}; spiral not shown", path);
+                }
             }
             else
             {
@@ -720,7 +733,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <param name="averageFrameDelay">Use WPF AnimatedWebp timing (average kept frame, times the stride).</param>
         /// <param name="cancellationToken">Cancel a removed cascade faller's pending decode.</param>
         /// <param name="allFramesBudgetBytes">When positive, keep every frame if the scaled frames fit this many bytes.</param>
-        /// <param name="averageKeptFramesOnly">When true (with <paramref name="flash"/> false), average only kept frames with positive duration (under 20 ms -> 100 ms) times the stride.</param>
+        /// <param name="averageKeptFramesOnly">When true (with <paramref name="flash"/> false), average only kept frames with positive duration (under 10 ms -> 100 ms) times the stride.</param>
         /// <param name="timeBudget">When set, stop decoding after this long and keep the frames made so far (at least one).</param>
         /// <param name="maxWait">Remaining burst time, checked before waiting and again before starting a decode.</param>
         internal static (List<Bitmap> Frames, TimeSpan Delay) Decode(string path, int fitLongSide = 0, int maxFrames = 0,
@@ -807,6 +820,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 using var scaled = plan.Width == full.Width && plan.Height == full.Height ? null :
                     new SKBitmap(new SKImageInfo(plan.Width, plan.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
                 var pixels = scaled ?? canvas;
+                int canvasStateFrame = -1;
+                int backupStateFrame = -1;
+                byte[]? backup = null;
                 long keptMs = 0;
                 var keptTimed = 0;
                 long visitedMs = 0;
@@ -821,12 +837,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             clock.ElapsedMilliseconds, frames.Count, plan.Frames, CornerGifPlanner.LogWhere(path));
                         break;
                     }
-                    // canvas holds frame i-1. Reuse it only when that is the frame i builds on; otherwise
-                    // (restore-previous disposal) the codec decodes the required frame itself.
-                    var required = i < info.Length ? info[i].RequiredFrame : -1;
-                    var r = codec.GetPixels(full, canvas.GetPixels(), new SKCodecOptions(i, required == i - 1 ? i - 1 : -1));
+                    var hasInfo = i < info.Length;
+                    var fi = hasInfo ? info[i] : default;
+                    var req = hasInfo ? fi.RequiredFrame : -1;
+                    var willRestorePrev = hasInfo && fi.DisposalMethod == SKCodecAnimationDisposalMethod.RestorePrevious;
+                    if (willRestorePrev)
+                    {
+                        backup ??= new byte[canvas.ByteCount];
+                        canvas.GetPixelSpan().CopyTo(backup);
+                        backupStateFrame = canvasStateFrame;
+                    }
+                    if (req == -1)
+                    {
+                        canvas.Erase(SKColors.Transparent);
+                        canvasStateFrame = -1;
+                    }
+                    int priorArg = canvasStateFrame == req ? req : -1;
+                    var r = codec.GetPixels(full, canvas.GetPixels(), new SKCodecOptions(i, priorArg));
                     if (r != SKCodecResult.Success && r != SKCodecResult.IncompleteInput) break;
-                    var rawMs = i < info.Length ? info[i].Duration : 100;
+                    canvasStateFrame = i;
+
+                    var rawMs = hasInfo ? fi.Duration : 100;
                     var normalizedMs = SpiralFrames.NormalizeDelayMs(rawMs);
                     visitedMs += normalizedMs;
                     visitedCount++;
@@ -837,11 +868,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         if (i % plan.Step == 0) frameDurations.Add(TimeSpan.Zero);
                         frameDurations[^1] += TimeSpan.FromMilliseconds(normalizedMs);
                     }
-                    if (i % plan.Step != 0) continue;
-                    if (i < info.Length && info[i].Duration > 0) { keptMs += info[i].Duration; keptTimed++; }
-                    if (scaled != null) canvas.ScalePixels(scaled, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
-                    frames.Add(new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, pixels.GetPixels(),
-                        new PixelSize(plan.Width, plan.Height), new Vector(96, 96), pixels.RowBytes));
+                    if (i % plan.Step == 0)
+                    {
+                        if (hasInfo && fi.Duration > 0) { keptMs += fi.Duration; keptTimed++; }
+                        if (scaled != null) canvas.ScalePixels(scaled, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+                        frames.Add(new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, pixels.GetPixels(),
+                            new PixelSize(plan.Width, plan.Height), new Vector(96, 96), pixels.RowBytes));
+                    }
+
+                    if (willRestorePrev)
+                    {
+                        System.Runtime.InteropServices.Marshal.Copy(backup!, 0, canvas.GetPixels(), backup!.Length);
+                        canvasStateFrame = backupStateFrame;
+                    }
+                    else if (hasInfo && fi.DisposalMethod == SKCodecAnimationDisposalMethod.RestoreBackgroundColor)
+                    {
+                        var nextReq = i + 1 < count && i + 1 < info.Length ? info[i + 1].RequiredFrame : -1;
+                        if (nextReq == -1)
+                        {
+                            canvas.Erase(SKColors.Transparent);
+                            canvasStateFrame = -1;
+                        }
+                        else
+                        {
+                            canvas.Erase(SKColors.Transparent, fi.FrameRect);
+                            canvasStateFrame = i;
+                        }
+                    }
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 Log.Information("Spiral: decoded {Count} frames ({W}x{H}) from {Path}", frames.Count, plan.Width, plan.Height, CornerGifPlanner.LogWhere(path));
@@ -856,20 +909,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     // A long hold can coincide with every retained frame. The skipped frames have
                     // their own delays, so account for the whole decoded span before averaging.
                     delay = plan.Step > 1 && frames.Count > 0
-                        ? Math.Clamp((double)visitedMs / frames.Count, 20, 2000)
+                        ? Math.Clamp((double)visitedMs / frames.Count, 10, 2000)
                         : FlashFrames.DelayMs(keptMs, keptTimed, plan.Step);
                 }
                 else if (averageKeptFramesOnly)
                 {
                     // WPF AnimatedWebp.cs:235-244: average only kept frames with positive duration, then account for the stride.
                     double average = keptTimed > 0 ? (double)keptMs / keptTimed : 100;
-                    if (average < 20) average = 100;
-                    delay = Math.Clamp(average * plan.Step, 20, 2000);
+                    if (average < 10) average = 100;
+                    delay = Math.Clamp(average * plan.Step, 10, 2000);
                 }
                 else
                 {
                     double average = visitedCount > 0 ? (double)visitedMs / visitedCount : 100.0;
-                    delay = Math.Clamp(average * plan.Step, 20.0, 2000.0);
+                    delay = Math.Clamp(average * plan.Step, 10.0, 2000.0);
                 }
                 return (frames, TimeSpan.FromMilliseconds(delay));
             }

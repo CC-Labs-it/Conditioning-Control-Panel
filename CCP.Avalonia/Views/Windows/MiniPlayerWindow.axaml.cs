@@ -51,7 +51,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     public partial class MiniPlayerWindow : Window
     {
         private static readonly string[] VideoExtensions = { ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm", ".m4v", ".flv", ".mpeg", ".mpg", ".3gp", ".ts", ".ogv" };
-        private static readonly string[] GifExtensions = { ".gif" };
+        private static readonly string[] GifExtensions = { ".gif", ".webp" };
 
         private readonly TextBlock _txtFileName, _txtTime;
         private readonly Button _btnPlayPause;
@@ -255,7 +255,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private async Task DecodeGif(string filePath)
         {
-            var (frames, delay) = await Task.Run(() => SpiralOverlay.Decode(filePath));
+            var (frames, delay) = await Task.Run(() =>
+            {
+                if (Path.GetExtension(filePath).Equals(".webp", StringComparison.OrdinalIgnoreCase)
+                    && !ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile(filePath))
+                    return (new List<Bitmap>(), TimeSpan.Zero);
+                return SpiralOverlay.Decode(filePath);
+            });
             if (_closed || frames.Count < 2)
             {
                 foreach (var f in frames) f.Dispose();

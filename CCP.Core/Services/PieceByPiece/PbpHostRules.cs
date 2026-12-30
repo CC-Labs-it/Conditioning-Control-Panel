@@ -166,12 +166,18 @@ public static class PbpHostRules
     }
 
     /// <summary>
-    /// Up to <paramref name="count"/> urls per kind, reservoir-sampled in one walk. GIFs are split OUT
-    /// of images: a tile that loops and one that does not are different things to whatever places them.
+    /// Up to <paramref name="count"/> urls per kind, reservoir-sampled in one walk. GIFs (and animated
+    /// WebPs when <paramref name="isAnimatedWebp"/> returns true) are split OUT of images: a tile that
+    /// loops and one that does not are different things to whatever places them.
     /// <paramref name="pool"/> is the active library (relative name, page url, is-image).
     /// </summary>
     public static (string[] Images, string[] Gifs, string[] Videos) SampleMedia(
         IEnumerable<(string Rel, string Url, bool IsImage)> pool, HashSet<string> kinds, int count, Random rng)
+        => SampleMedia(pool, kinds, count, rng, null);
+
+    public static (string[] Images, string[] Gifs, string[] Videos) SampleMedia(
+        IEnumerable<(string Rel, string Url, bool IsImage)> pool, HashSet<string> kinds, int count, Random rng,
+        Func<string, bool>? isAnimatedWebp)
     {
         var images = new List<string>(count);
         var gifs = new List<string>(count);
@@ -182,9 +188,15 @@ public static class PbpHostRules
         {
             foreach (var (rel, url, isImage) in pool)
             {
-                bool isGif = rel.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
-                if (!isImage) { if (wantVideos) Offer(videos, ref seenVideos, count, url, rng); }
-                else if (isGif) { if (wantGifs) Offer(gifs, ref seenGifs, count, url, rng); }
+                if (!isImage)
+                {
+                    if (wantVideos) Offer(videos, ref seenVideos, count, url, rng);
+                    continue;
+                }
+                if (!wantGifs && !wantImages) continue;
+                bool isGif = rel.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+                    || (isAnimatedWebp != null && rel.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) && isAnimatedWebp(rel));
+                if (isGif) { if (wantGifs) Offer(gifs, ref seenGifs, count, url, rng); }
                 else if (wantImages) Offer(images, ref seenImages, count, url, rng);
             }
         }

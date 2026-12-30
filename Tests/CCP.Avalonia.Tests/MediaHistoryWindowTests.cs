@@ -691,4 +691,51 @@ public sealed class MediaHistoryWindowTests
         }
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public Task MediaLog_animates_animated_webp_while_keeping_static_webp_still() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        const string stillWebp = "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=";
+        const string animWebp = "UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAEAAGQAAAJWUDggMgAAADABAJ0BKgIAAgABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkYAAAAAAAAAAAABAAABAABkAAAAVlA4IC4AAAA0AQCdASoCAAIAAAAmJaAAA3AA/vtV4///S4P/+lwf/9Lg/9Lg//rV5Vesq6AA";
+        var dir = Directory.CreateTempSubdirectory("ccp-mhw-webp-").FullName;
+        var still = Path.Combine(dir, "still.webp");
+        var anim = Path.Combine(dir, "anim.webp");
+        System.IO.File.WriteAllBytes(still, System.Convert.FromBase64String(stillWebp));
+        System.IO.File.WriteAllBytes(anim, System.Convert.FromBase64String(animWebp));
+        var history = new MediaHistoryService(Path.Combine(dir, "media_history.json"));
+        var before = App.MediaHistory;
+        MediaHistoryWindow? w = null;
+        try
+        {
+            App.MediaHistory = history;
+            history.RecordImages(new[] { still, anim });
+            w = new MediaHistoryWindow();
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var list = w.FindControl<ListBox>("MediaList")!;
+
+            list.SelectedIndex = 0; // newest: anim.webp
+            await w.GifAnimationTask!;
+            Assert.Equal(2, w.GifFrameCount);
+            Assert.True(w.GifAnimating);
+
+            list.SelectedIndex = 1; // still.webp
+            await w.GifAnimationTask!;
+            Assert.Equal(0, w.GifFrameCount);
+            Assert.False(w.GifAnimating);
+            Assert.NotNull(w.FindControl<Image>("PreviewImage")!.Source);
+        }
+        finally
+        {
+            w?.Close();
+            App.MediaHistory = before;
+            history.Dispose();
+            Dispatcher.UIThread.RunJobs();
+            Directory.Delete(dir, true);
+        }
+    });
 }

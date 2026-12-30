@@ -483,4 +483,55 @@ process.stdin.on('data', d => raw += d).on('end', () => {
         Assert.True((bool)result["poolHasLoom"]!);
         Assert.Equal("loom", (string?)result["kin"]);
     }
+
+    // LIBRARIES > 200 WEBP FILES: lifting the 200-probe cap classifies animated webps #201+ and caches verdicts.
+    [Fact]
+    public void Arcademy_LocalSampleProbesPast200WebpFilesAndCachesHeaderVerdicts() => Run((_, _) =>
+    {
+        var lib = Directory.CreateTempSubdirectory("arc-webp200-").FullName;
+        var s = CoreSettings.Current;
+        var old = (CorePaths.EffectiveAssetsProvider, s.DisabledAssetPaths.ToHashSet(), s.MediaSource);
+        var w = new GameWindow(GameWindow.Games["arcademy"]);
+        var frames = new List<JObject>(); w.Posted += json => frames.Add(JObject.Parse(json));
+        try
+        {
+            ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.ResetWebpProbeCacheForTests();
+            var dir = Path.Combine(lib, "images", "pile");
+            Directory.CreateDirectory(dir);
+            var stillHeader = new byte[21];
+            "RIFF"u8.CopyTo(stillHeader); "WEBPVP8X"u8.CopyTo(stillHeader.AsSpan(8));
+            for (int i = 0; i < 210; i++)
+                File.WriteAllBytes(Path.Combine(dir, $"still_{i:D3}.webp"), stillHeader);
+            var animHeader = (byte[])stillHeader.Clone();
+            animHeader[20] = 2;
+            File.WriteAllBytes(Path.Combine(dir, "z_anim_after_200.webp"), animHeader);
+
+            CorePaths.EffectiveAssetsProvider = () => lib;
+            s.DisabledAssetPaths = new();
+            s.MediaSource = "local";
+
+            w.HandleMessage("{\"type\":\"local-sample-request\",\"reqId\":\"loop1\",\"kind\":\"loop\",\"count\":8}");
+            Settle(w.ArcademyLastLocalSample);
+            var loop1 = frames.Last(f => (string?)f["reqId"] == "loop1");
+            var row = Assert.Single((JArray)loop1["urls"]!);
+            Assert.EndsWith("/ccp.assets/images/pile/z_anim_after_200.webp#.gif", (string?)row["url"]);
+            Assert.Equal("loop", (string?)row["kind"]);
+            long readsAfterFirst = ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.WebpHeaderReadsForTests;
+            Assert.Equal(211, readsAfterFirst);
+
+            // Second sample reuses the cached (Length, LastWriteTicks) verdicts without re-reading headers.
+            w.HandleMessage("{\"type\":\"local-sample-request\",\"reqId\":\"loop2\",\"kind\":\"loop\",\"count\":8}");
+            Settle(w.ArcademyLastLocalSample);
+            var loop2 = frames.Last(f => (string?)f["reqId"] == "loop2");
+            Assert.EndsWith("/ccp.assets/images/pile/z_anim_after_200.webp#.gif", (string?)((JArray)loop2["urls"]!).Single()["url"]);
+            Assert.Equal(readsAfterFirst, ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.WebpHeaderReadsForTests);
+        }
+        finally
+        {
+            w.Close();
+            ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.ResetWebpProbeCacheForTests();
+            (CorePaths.EffectiveAssetsProvider, s.DisabledAssetPaths, s.MediaSource) = old;
+            Directory.Delete(lib, true);
+        }
+    });
 }

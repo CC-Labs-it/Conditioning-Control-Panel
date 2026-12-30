@@ -459,7 +459,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 if (c.Frames is { Count: > 1 } frames)   // WPF: a local GIF keeps animating at Motion Off; only remote clips freeze there
                 {
                     c.FrameAcc += dt;
-                    double delay = Math.Max(0.02, c.Delay.TotalSeconds);
+                    double delay = Math.Max(0.01, c.Delay.TotalSeconds);
                     if (c.FrameAcc < delay) continue;
                     c.FrameAcc %= delay;
                     c.FrameIndex = (c.FrameIndex + 1) % frames.Count;

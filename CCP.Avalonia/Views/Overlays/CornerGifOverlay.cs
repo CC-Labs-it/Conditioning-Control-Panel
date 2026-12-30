@@ -376,8 +376,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF CornerGifMedia.Attach -> AnimatedWebp.DecodeFrames (AnimatedWebp.cs:167-245), for the standalone
         /// slots and the session's overlay alike: at most 48 frames inside 24 MB, strided over the whole loop, played at
-        /// the kept frames' average delay times the stride (a GIF with no usable delay, under 20 ms, plays at 100 ms a
-        /// frame; the result is held to 20..2000 ms). No more than the first 600 source frames are decoded (WPF
+        /// the kept frames' average delay times the stride (a GIF with no usable delay, under 10 ms, plays at 100 ms a
+        /// frame; the result is held to 10..2000 ms). No more than the first 600 source frames are decoded (WPF
         /// DECODE_CEILING).</summary>
         internal static (List<Bitmap> Frames, TimeSpan Delay) DecodeCorner(string path, PixelRect bounds) =>
             SpiralOverlay.Decode(path, DecodeLongSide(bounds), maxFrames: MaxDecodeFrames, maxMemoryBytes: DecodeBudgetBytes,

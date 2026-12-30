@@ -26,6 +26,11 @@ internal static partial class FlashOverlay
     private static readonly JackpotRemixBuilder.FailureState RemixFailures = new();
     internal static JackpotRemixDirector? _remix;
 
+    internal static bool IsRemixLoopSource(string path) =>
+        path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+        || (path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
+            && ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile(path));
+
     private static JackpotRemixDirector EnsureRemix()
     {
         if (_remix != null) return _remix;
@@ -37,7 +42,7 @@ internal static partial class FlashOverlay
             var root = CorePaths.EffectiveAssets;
             var dir = Path.Combine(root, "images");
             return Directory.Exists(dir) ? AssetFolderExclusion.Enabled(Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
-                .Where(p => p.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)).ToList(), root, CoreSettings.Current) : Array.Empty<string>();
+                .Where(IsRemixLoopSource).ToList(), root, CoreSettings.Current) : Array.Empty<string>();
         }, () => Active.Count > 0, RemixVideoBusy,
             () => CoreFlash.IsRunning && CoreSettings.Current.FlashEnabled && CoreSettings.Current.JackpotRemixEnabled,
             folder, () => PrizeOwnership.IsGranted(PrizeOwnership.JackpotRemix), () => CoreSettings.Current.MotionLevel,

@@ -406,5 +406,32 @@ public class JackpotRemixFlowTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public void RemixPoolAdmitsAnimatedWebpAndExcludesStaticWebp()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-remix-webp-").FullName;
+        try
+        {
+            var gif = Path.Combine(dir, "a.gif");
+            var animWebp = Path.Combine(dir, "anim.webp");
+            var stillWebp = Path.Combine(dir, "still.webp");
+            var png = Path.Combine(dir, "pic.png");
+            File.WriteAllBytes(gif, new byte[] { 1 });
+            File.WriteAllBytes(png, new byte[] { 1 });
+            var head = new byte[21];
+            "RIFF"u8.CopyTo(head); "WEBPVP8X"u8.CopyTo(head.AsSpan(8));
+            File.WriteAllBytes(stillWebp, head);
+            var animHead = (byte[])head.Clone();
+            animHead[20] = 2;
+            File.WriteAllBytes(animWebp, animHead);
+
+            Assert.True(FlashOverlay.IsRemixLoopSource(gif));
+            Assert.True(FlashOverlay.IsRemixLoopSource(animWebp));
+            Assert.False(FlashOverlay.IsRemixLoopSource(stillWebp));
+            Assert.False(FlashOverlay.IsRemixLoopSource(png));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 }

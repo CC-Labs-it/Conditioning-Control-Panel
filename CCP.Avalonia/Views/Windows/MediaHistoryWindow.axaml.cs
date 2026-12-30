@@ -70,6 +70,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private Bitmap? _still;
         private List<Bitmap> _gifFrames = new();
 
+        internal System.Threading.Tasks.Task? GifAnimationTask { get; private set; }
+        internal int GifFrameCount => _gifFrames.Count;
+        internal bool GifAnimating => _gifTimer?.IsEnabled == true;
+
         public MediaHistoryWindow()
         {
             AvaloniaXamlLoader.Load(this);
@@ -303,7 +307,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             _previewMissing.IsVisible = false;
 
-            bool gif = string.Equals(Path.GetExtension(row.Entry.FilePath), ".gif", StringComparison.OrdinalIgnoreCase);
+            var ext = Path.GetExtension(row.Entry.FilePath);
+            bool animatable = string.Equals(ext, ".gif", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, ".webp", StringComparison.OrdinalIgnoreCase);
             if (row.Entry.Type != MediaType.Video)
             {
                 try
@@ -323,7 +329,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (row.Entry.Type == MediaType.Video && MediaHistoryPreviewRules.VideoLooksBroken(row.Entry.FilePath))
                 ShowMissing("label_file_not_found");   // WPF PreviewVideo_MediaFailed
             else if (row.Entry.Type == MediaType.Video) PlayLoop(row.Entry.FilePath);
-            else if (gif) _ = AnimateGifAsync(row.Entry.FilePath, _previewGeneration);
+            else if (animatable) GifAnimationTask = AnimateGifAsync(row.Entry.FilePath, _previewGeneration);
         }
 
         /// <summary>WPF XamlAnimatedGif (RepeatBehavior Forever) on the spiral's bounded SkiaSharp
@@ -331,7 +337,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// runs only while this preview is the selected one and the window is open.</summary>
         private async System.Threading.Tasks.Task AnimateGifAsync(string path, int generation)
         {
-            var (frames, delay) = await System.Threading.Tasks.Task.Run(() => Views.Overlays.SpiralOverlay.Decode(path));
+            var (frames, delay) = await System.Threading.Tasks.Task.Run(() =>
+            {
+                if (string.Equals(Path.GetExtension(path), ".webp", StringComparison.OrdinalIgnoreCase)
+                    && !ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile(path))
+                    return (new List<Bitmap>(), TimeSpan.Zero);
+                return Views.Overlays.SpiralOverlay.Decode(path);
+            });
             if (generation != _previewGeneration || frames.Count < 2)
             {
                 foreach (var f in frames) f.Dispose();

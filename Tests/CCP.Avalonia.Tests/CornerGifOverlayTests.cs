@@ -132,9 +132,8 @@ public sealed class CornerGifOverlayTests
     }
 
     /// <summary>WPF CornerGifMedia.Attach (:162-168) + AnimatedWebp.DecodeFramesCore (:167-245): the frames decode to
-    /// the overlay's physical long edge held to 64..512 px, and play at the kept frames' AVERAGE delay, where a delay
-    /// under 20 ms reads as 100 ms (this head used to take the first frame's delay and read a short one as 50 ms, so a
-    /// GIF saved with 10 ms frames ran twice as fast as on WPF).</summary>
+    /// the overlay's physical long edge held to 64..512 px, and play at the kept frames' AVERAGE delay, where valid
+    /// fast delays (10-20 ms) play smoothly and corrupt delays under 10 ms (0 ms) read as 100 ms.</summary>
     [Fact]
     public Task CornerFramesDecodeAtTheWpfSizeAndPlayAtTheWpfSpeed() => AvaloniaTestDispatcher.RunAsync(() =>
     {
@@ -152,20 +151,29 @@ public sealed class CornerGifOverlayTests
             var bytes = Convert.FromBase64String(TinyGif);
             var gif30 = Path.Combine(dir, "thirty.gif");
             File.WriteAllBytes(gif30, bytes);
-            // Every graphic control extension (21 F9 04 flags lo hi): 1 centisecond a frame.
+            // Every graphic control extension (21 F9 04 flags lo hi): 1 centisecond (10 ms) a frame.
             var fast = (byte[])bytes.Clone();
             for (var i = 0; i + 5 < fast.Length; i++)
                 if (fast[i] == 0x21 && fast[i + 1] == 0xF9 && fast[i + 2] == 0x04) { fast[i + 4] = 1; fast[i + 5] = 0; }
             var gif10 = Path.Combine(dir, "ten.gif");
             File.WriteAllBytes(gif10, fast);
+            // Zero centiseconds (corrupt 0 ms) -> falls back to 100 ms.
+            var zero = (byte[])bytes.Clone();
+            for (var i = 0; i + 5 < zero.Length; i++)
+                if (zero[i] == 0x21 && zero[i + 1] == 0xF9 && zero[i + 2] == 0x04) { zero[i + 4] = 0; zero[i + 5] = 0; }
+            var gif0 = Path.Combine(dir, "zero.gif");
+            File.WriteAllBytes(gif0, zero);
 
             var (frames30, delay30) = CornerGifOverlay.DecodeCorner(gif30, new PixelRect(0, 0, 300, 300));
             Assert.Equal(3, frames30.Count);
             Assert.Equal(30, delay30.TotalMilliseconds, 3);
             var (frames10, delay10) = CornerGifOverlay.DecodeCorner(gif10, new PixelRect(0, 0, 300, 300));
             Assert.Equal(3, frames10.Count);
-            Assert.Equal(100, delay10.TotalMilliseconds, 3);
-            foreach (var f in frames30.Concat(frames10)) f.Dispose();
+            Assert.Equal(10, delay10.TotalMilliseconds, 3);
+            var (frames0, delay0) = CornerGifOverlay.DecodeCorner(gif0, new PixelRect(0, 0, 300, 300));
+            Assert.Equal(3, frames0.Count);
+            Assert.Equal(100, delay0.TotalMilliseconds, 3);
+            foreach (var f in frames30.Concat(frames10).Concat(frames0)) f.Dispose();
         }
         finally { Directory.Delete(dir, true); }
         return Task.CompletedTask;

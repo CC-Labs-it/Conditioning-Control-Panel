@@ -28,16 +28,17 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>
-        /// Normalizes a single GIF/WebP frame delay to standard browser timing: delays &lt;= 10 ms
-        /// fall back to 100 ms, and delays above 2000 ms are capped at 2000 ms.
+        /// Normalizes a single GIF/WebP frame delay to standard browser timing: corrupt delays &lt; 10 ms
+        /// (including 0 ms) fall back to 100 ms, while valid fast frames (10..2000 ms) are preserved
+        /// and delays above 2000 ms are capped at 2000 ms.
         /// </summary>
         public static int NormalizeDelayMs(int frameDelayMs) =>
-            frameDelayMs <= 10 ? 100 : Math.Min(frameDelayMs, 2000);
+            frameDelayMs < 10 ? 100 : Math.Min(frameDelayMs, 2000);
 
         /// <summary>
         /// Which frames to keep and at what size (#572 "3.5 GB / laggy"): the long side capped at
         /// <see cref="MaxDimension"/>, at most <see cref="MaxFrames"/> frames and
-        /// <see cref="MaxCacheBytes"/> in total (never fewer than 8). A GIF delay &lt;= 10 ms
+        /// <see cref="MaxCacheBytes"/> in total (never fewer than 8). A GIF delay &lt; 10 ms
         /// falls back to 100 ms and delays up to 2000 ms are preserved. Ceiling stride, not floor:
         /// floor keeps frames 0..max-1 and drops the tail, breaking the loop point (#683); the
         /// delay is scaled by the stride so the loop keeps its wall-clock length.

@@ -332,7 +332,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             PbpPending = Task.Run(() =>
             {
                 (string[] Images, string[] Gifs, string[] Videos) media;
-                try { lock (PbpRng) media = PbpHostRules.SampleMedia(library.Value, kinds, count, PbpRng); }
+                try
+                {
+                    lock (PbpRng)
+                        media = PbpHostRules.SampleMedia(library.Value, kinds, count, PbpRng,
+                            ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile);
+                }
                 catch (Exception ex) { Log.Debug("PieceByPiece: media walk failed: {E}", ex.Message); media = (Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>()); }
                 Dispatcher.UIThread.Post(() => { if (!_closing) Post(PbpHostRules.MediaFrame(media)); });
                 Log.Debug("PieceByPiece: media reply {I} images, {G} gifs, {V} videos", media.Images.Length, media.Gifs.Length, media.Videos.Length);
@@ -345,8 +350,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (server == null) return Array.Empty<(string, string, bool)>();
             // Videos too: WPF EnumerateActive walks both trees (BuildLocal is the picture-only Breakout deal).
-            var m = GameMediaManifest.Build(assets, server.AssetUrl, disabled);
-            return m.Images.Select(e => (e.Name, e.Url, true)).Concat(m.Videos.Select(e => (e.Name, e.Url, false)));
+            var m = GameMediaManifest.Build(assets, rel => rel, disabled);
+            string FullPath(string rel) => Path.Combine(assets, rel.Replace('/', Path.DirectorySeparatorChar));
+            return m.Images.Select(e => (FullPath(e.Url), server.AssetUrl(e.Url), true))
+                .Concat(m.Videos.Select(e => (FullPath(e.Url), server.AssetUrl(e.Url), false)));
         }
 
         /// <summary>WPF OnNetRequest (:559): never leaves a call unanswered (an id with no reply sits in the page's pending map for 45 s).</summary>
