@@ -41,6 +41,7 @@ namespace ConditioningControlPanel
         public static volatile Func<bool>? HasCaptureDeviceProvider;
         public static volatile Func<CoreSpeechModelStatus>? ModelStatusProvider;
         public static volatile Func<IReadOnlyList<SpeechInputDevice>>? EnumerateInputDevicesProvider;
+        public static volatile Action? InvalidateInputDeviceCacheProvider;
 
         /// <summary>True when recognition can actually run: a model is loaded and a mic exists.
         /// Says nothing about consent - callers gate on that themselves.</summary>
@@ -73,6 +74,13 @@ namespace ConditioningControlPanel
         {
             try { return EnumerateInputDevicesProvider?.Invoke() ?? Array.Empty<SpeechInputDevice>(); }
             catch { return Array.Empty<SpeechInputDevice>(); }
+        }
+
+        /// <summary>Invalidate any short-lived head microphone enumeration cache before a forced refresh.</summary>
+        public static void InvalidateInputDeviceCache()
+        {
+            try { InvalidateInputDeviceCacheProvider?.Invoke(); }
+            catch { }
         }
     }
 }

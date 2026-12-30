@@ -283,17 +283,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             var provider = CoreSpeech.EnumerateInputDevicesProvider;
             if (provider == null) return MicRefreshTask = Task.CompletedTask;
             var gen = System.Threading.Interlocked.Increment(ref _micScanGeneration);
-            var task = RunMicScanAsync(gen, provider);
+            var task = RunMicScanAsync(gen, provider, force);
             MicRefreshTask = task;
             return task;
         }
 
-        private async Task RunMicScanAsync(int gen, Func<System.Collections.Generic.IReadOnlyList<SpeechInputDevice>> enumerate)
+        private async Task RunMicScanAsync(int gen, Func<System.Collections.Generic.IReadOnlyList<SpeechInputDevice>> enumerate, bool force)
         {
             System.Collections.Generic.IReadOnlyList<SpeechInputDevice> devices;
             try
             {
-                devices = await Task.Run(enumerate).ConfigureAwait(false);
+                devices = await Task.Run(() =>
+                {
+                    if (force) CoreSpeech.InvalidateInputDeviceCache();
+                    return enumerate();
+                }).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -315,7 +319,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         {
             if (devices == null || devices.Count == 0) return;   // no speech head attached; keep the placeholder
 
-            int saved = CoreSettings.Current.SpeechInputDeviceIndex;
+            var s = CoreSettings.Current;
+            var resolved = Services.Speech.SpeechEngine.ResolveInputDevice(devices, s.SpeechInputDeviceIndex, s.SpeechInputDeviceName);
             _micPopulating = true;   // Clear() raises SelectionChanged here as it does on WPF
             try
             {
@@ -325,7 +330,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 {
                     var item = new ComboBoxItem { Content = dev.Index < 0 ? Loc.Get("set2_mic_system_default") : dev.Name, Tag = dev.Index };
                     CmbMicDevice.Items.Add(item);
-                    if (dev.Index == saved) toSelect = item;
+                    if (resolved is { } match && dev == match) toSelect = item;
                 }
                 // Fall back to the first entry (the OS default) if the saved device is gone.
                 CmbMicDevice.SelectedItem = toSelect ?? (CmbMicDevice.Items.Count > 0 ? CmbMicDevice.Items[0] : null);
