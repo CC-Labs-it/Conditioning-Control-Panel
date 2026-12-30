@@ -13,7 +13,8 @@
 #   3. The plugin tree equals plugins.allow exactly, and no plugin declares a GPL license.
 #   4. probe.py decodes H.264+AAC (mp4, ts), VP9+Opus (webm), WMV2+WMA2 (wmv), FLV1+MP3 (flv)
 #      and MP3, plus a rotated mp4 and an uncompressed avi, through the bundled libvlc
-#      into vmem/amem, headless, with the default plugin discovery (no VLC_PLUGIN_PATH).
+#      into vmem/amem, headless, with the default plugin discovery (no VLC_PLUGIN_PATH), and writes
+#      the audio of each one as a WAV file, as the app does for its own tracks and for toys.
 # Test clips come from ffmpeg in CLIP_IMAGE and are cached in out/clips; nothing from it ships.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -64,7 +65,7 @@ if [ "${1:-}" = --inside ]; then
         "h264_aac.ts 40 1.5" "wmv2_wma.wmv 40 1.5" "flv1_mp3.flv 40 1.5" \
         "rotated.mp4 40 1.5" "raw.avi 40 1.5"; do
         read -r clip frames secs <<<"$c"
-        python3 /src/probe.py "$rt/libvlc.so.5" "/clips/$clip" "$frames" "$secs" || bad "decode $clip"
+        python3 /src/probe.py "$rt/libvlc.so.5" "/clips/$clip" "$frames" "$secs" "/tmp/$clip.wav" || bad "decode $clip"
     done
     [ "$fail" = 0 ] && echo "check: PASS" || echo "check: FAIL"
     exit "$fail"

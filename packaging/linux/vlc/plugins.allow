@@ -62,4 +62,10 @@ video_chroma/libi422_i420_plugin.so
 # transform = the rotation tag of phone videos; without it VLC shows no picture at all.
 video_filter/libtransform_plugin.so
 video_output/libvmem_plugin.so
+# Audio file -> WAV: a track of your own in Racing Thoughts, the Deeper waveform, and the audio that drives toys
+# (RaceTrackPlayer.TranscodeToWav). araw above is also the PCM encoder.
+stream_out/libstream_out_transcode_plugin.so
+stream_out/libstream_out_standard_plugin.so
+mux/libmux_wav_plugin.so
+access_output/libaccess_output_file_plugin.so
 logger/libconsole_logger_plugin.so

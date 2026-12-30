@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Decode a clip through the bundled libvlc with no window and no sound card.
 
-usage: probe.py LIBVLC_SO CLIP MIN_VIDEO_FRAMES MIN_AUDIO_SECONDS
+usage: probe.py LIBVLC_SO CLIP MIN_VIDEO_FRAMES MIN_AUDIO_SECONDS [WAV]
+With WAV the clip's audio is also written there first, mono 16 kHz, as RaceTrackPlayer.TranscodeToWav does.
 Video goes to vmem (RV32, as VlcFrameSink asks), audio to amem (S16N 48 kHz stereo). Exits 1
 unless playback reaches Ended with at least the given number of frames and seconds of audio,
 and, when MIN_VIDEO_FRAMES > 0, LibVLC accepted the RV32 chroma.
 """
 import ctypes as C
+import os
 import sys
 import time
 
@@ -65,6 +67,24 @@ args = (C.c_char_p * 2)(b"--quiet", b"--no-video-title-show")
 inst = vlc.libvlc_new(len(args), args)
 if not inst:
     sys.exit("FAIL libvlc_new returned NULL (plugins not found?)")
+if len(sys.argv) > 5:
+    wav = sys.argv[5]
+    media = vlc.libvlc_media_new_path(inst, clip.encode())
+    vlc.libvlc_media_add_option.argtypes = [C.c_void_p, C.c_char_p]
+    for o in (":sout=#transcode{vcodec=none,acodec=s16l,channels=1,samplerate=16000}:std{access=file,mux=wav,dst='" + wav + "'}",
+              ":no-sout-video", ":sout-keep"):
+        vlc.libvlc_media_add_option(media, o.encode())
+    player = vlc.libvlc_media_player_new_from_media(media)
+    vlc.libvlc_media_player_play(player)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and vlc.libvlc_media_player_get_state(player) not in (6, 7):
+        time.sleep(0.05)
+    vlc.libvlc_media_player_release(player)
+    vlc.libvlc_media_release(media)
+    size = os.path.getsize(wav) if os.path.exists(wav) else 0
+    print(f"{'ok  ' if size >= min_audio * 32000 else 'FAIL'} {clip} -> WAV: {size} bytes")
+    if size < min_audio * 32000:
+        sys.exit(1)
 media = vlc.libvlc_media_new_path(inst, clip.encode())
 player = vlc.libvlc_media_player_new_from_media(media)
 vlc.libvlc_video_set_format_callbacks(C.c_void_p(player), on_format, None)
