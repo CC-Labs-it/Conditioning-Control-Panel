@@ -4,6 +4,24 @@ namespace ConditioningControlPanel
     public static class ReleaseNotes
     {
         public const string Current =
+            "v7.5.4 - Profile Studio\n" +
+            "\n" +
+            "- A dialog or a game window no longer opens behind a panel that is pinned on top.\n" +
+            "- HypnoTube videos in the browser follow your video volume, also right after the next one starts.\n" +
+            "- Strokes and vibration follow the video in the browser more closely, the audio sync sliders work on the video that is playing, and the toy rests when the video is silent.\n" +
+            "- The Handy moves with triggers and browser videos when it is connected through Intiface.\n" +
+            "- Voice lines start on the audio output you picked, without cutting off their first moment.\n" +
+            "- Full screen in the browser stays on the monitor you chose for videos.\n" +
+            "- If your microphone drops out, the wake word and the spoken stop come back by themselves once it is there again.\n" +
+            "- A network that is down or asks for a wifi login no longer signs you out or ends your membership early, and signing out sends your last progress first.\n" +
+            "- A dare can be answered again after a panic, and the Poke, Invite and Watch choices scroll into view.\n" +
+            "- Midnight Glass is back in the Prize Counter.\n" +
+            "- A quest reroll gives you a different kind of quest.\n" +
+            "- The webcam asks you to pick a picture less often.\n" +
+            "- When someone else takes over your remote session, you get a notice.\n" +
+            "- Pass codes say so when you need to sign in first.\n" +
+            "- Linux: menus and hover boxes keep working while a game is open, toys stop when CCP closes or the PC goes to sleep, and the microphone is found again after a slow start.\n" +
+            "\n" +
             "v7.5.3 - Profile Studio\n" +
             "\n" +
             "- Terms & Conditioning, Racing Thoughts, the Back Room, Breakout, chess and the Goon Game get their Scrolller pictures when you choose them inside the game, also when your Library is set to your own files only.\n" +
