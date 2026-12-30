@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
@@ -38,8 +41,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal BubbleStage Stage { get; } = new();
         private readonly Border _shortcutHintBanner, _introPanel, _errorPanel, _verifyPanel;
         private readonly TextBlock _txtErrorDetail;
+        private readonly Button _btnIntroContinue, _btnErrorClose, _btnVerifyDone;
         private readonly TaskCompletionSource<bool> _introDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool _cancelled, _completedOk, _subscribed;
+
+        internal sealed class TargetMonitorState
+        {
+            public PixelRect Bounds;
+            public double ScreenScaling;
+            public string DeviceName = "";
+            public bool Hooked;
+            public bool Reconciling;
+        }
+        private static readonly ConditionalWeakTable<Window, TargetMonitorState> TargetMonitors = new();
+
+        /// <summary>Native fullscreen monitor setup seam (X11 returns true, Win32 and headless return false).</summary>
+        internal static Func<Window, PixelRect, bool> PrepareNativeFullscreen = X11Overlay.PrepareFullscreenMonitorWindow;
 
         /// <summary>True while a calibration window is on screen (the 6-blink gesture checks it).</summary>
         public static bool IsShowing { get; private set; }
@@ -64,16 +81,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _errorPanel = this.FindControl<Border>("ErrorPanel")!;
             _txtErrorDetail = this.FindControl<TextBlock>("TxtErrorDetail")!;
             _verifyPanel = this.FindControl<Border>("VerifyPanel")!;
+            _btnIntroContinue = this.FindControl<Button>("BtnIntroContinue")!;
+            _btnErrorClose = this.FindControl<Button>("BtnErrorClose")!;
+            _btnVerifyDone = this.FindControl<Button>("BtnVerifyDone")!;
             this.FindControl<Grid>("Root")!.Children.Insert(0, Stage);
 
             // topmost: true so the popup layers above this full-screen calibration window.
             this.FindControl<Button>("BtnCalibrationHelp")!.Click += (_, _) =>
                 HelpVideoWindow.Show(HelpContentService.GetContent("WebcamCalibration"), this, topmost: true);
-            this.FindControl<Button>("BtnIntroContinue")!.Click += (_, _) => _introDone.TrySetResult(true);
-            this.FindControl<Button>("BtnErrorClose")!.Click += (_, _) => Close(_completedOk);
+            _btnIntroContinue.Click += (_, _) => _introDone.TrySetResult(true);
+            _btnErrorClose.Click += (_, _) => Close(_completedOk);
             this.FindControl<Button>("BtnVerifyRecalibrate")!.Click += (_, _) => { WantsRecalibrate = true; Close(false); };
-            this.FindControl<Button>("BtnVerifyDone")!.Click += (_, _) => Close(true);
-            KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(_completedOk); };
+            _btnVerifyDone.Click += (_, _) => Close(true);
+            // Tunnel Escape so focused buttons on Linux/Windows never swallow cancellation.
+            AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(PointerMovedEvent, (_, e) => Stage.MouseAt(e.GetPosition(this)), RoutingStrategies.Tunnel, handledEventsToo: true);
             Opened += Window_Opened;
             Loaded += Window_Loaded;
@@ -83,11 +104,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             IsShowing = true;
         }
 
+        private void Window_KeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            if (!_completedOk) _cancelled = true;
+            Close(_completedOk);
+        }
+
         private void Window_Opened(object? sender, EventArgs e)
         {
-            // Tests that set explicit Width/Height stay untouched.
-            if (double.IsNaN(Width) || double.IsNaN(Height))
+            // On Linux XWayland/KWin, a borderless window can map with DesktopScaling == 1.0 even when
+            // Screen.Scaling > 1.0, or get repositioned/shrunk on map. Reconcile against live scaling,
+            // move/resize via X11, and enter FullScreen while leaving tests with explicit Width/Height untouched.
+            if (TargetMonitors.TryGetValue(this, out _))
+            {
+                ReconcileMonitorBounds(this, enterFullScreen: true);
+                var expectedW = Width;
+                var expectedH = Height;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (IsVisible && !_cancelled
+                        && (X11Overlay.BackendOf(TryGetPlatformHandle()) == OverlayBackend.X11
+                            || (Math.Abs(Width - expectedW) <= 1 && Math.Abs(Height - expectedH) <= 1)))
+                        ReconcileMonitorBounds(this, enterFullScreen: true);
+                }, DispatcherPriority.Loaded);
+            }
+            else if (double.IsNaN(Width) || double.IsNaN(Height))
+            {
                 PlaceOnCalibratedScreen(this, Owner as Window);
+                ReconcileMonitorBounds(this, enterFullScreen: true);
+            }
+            Activate();
         }
 
         private async void Window_Loaded(object? sender, RoutedEventArgs e)
@@ -103,14 +151,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // The bubbles wait for Start (ESC cancels).
             _introPanel.IsVisible = _shortcutHintBanner.IsVisible = true;
+            FocusForKeyboard(_btnIntroContinue);
             if (!await _introDone.Task || _cancelled) return;
             _introPanel.IsVisible = _shortcutHintBanner.IsVisible = false;
+            // Reclaim focus from the now-hidden Continue button so Escape stays live on Linux.
+            FocusForKeyboard(this);
             try { await RunSequenceAsync(); }
             catch (Exception ex)
             {
                 Log.Warning(ex, "WebcamCalibrationWindow: calibration sequence threw");
                 ShowError("Calibration failed unexpectedly. See logs/app.log for details.");
             }
+        }
+
+        private void FocusForKeyboard(InputElement target)
+        {
+            target.Focus();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (IsVisible && !_cancelled && target.IsEffectivelyVisible) target.Focus();
+            }, DispatcherPriority.Input);
         }
 
         private void Window_Closed(object? sender, EventArgs e)
@@ -127,16 +187,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Tracker.RememberOn(Tracker.Calibration?.MonitorBounds);
         }
 
+        internal (double Width, double Height) ResolveCanvasSize() =>
+            ResolveCanvasSize(this, Bounds.Size, ClientSize);
+
+        internal static (double Width, double Height) ResolveCanvasSize(Window window, Size bounds, Size clientSize)
+        {
+            const double minSpan = WebcamCalibrationFit.EdgeMargin * 2 + 1;
+            if (bounds.Width >= minSpan && bounds.Height >= minSpan) return (bounds.Width, bounds.Height);
+            if (clientSize.Width >= minSpan && clientSize.Height >= minSpan) return (clientSize.Width, clientSize.Height);
+            if (TargetMonitors.TryGetValue(window, out var target) && target.Bounds.Width > 0 && target.Bounds.Height > 0)
+            {
+                double scale = EffectiveWindowScale(window, target.ScreenScaling);
+                return (target.Bounds.Width / scale, target.Bounds.Height / scale);
+            }
+            return (Math.Max(bounds.Width, clientSize.Width), Math.Max(bounds.Height, clientSize.Height));
+        }
+
         /// <summary>The monitor this window covers (WPF Screen.FromHandle), with the window's own size: every bubble
         /// is placed in this space.</summary>
         private MonitorBoundsRecord Here()
         {
-            var here = new MonitorBoundsRecord { Width = (int)Bounds.Width, Height = (int)Bounds.Height, DpiScale = RenderScaling };
-            if (Screens.ScreenFromWindow(this) is { } sc)
+            var (w, h) = ResolveCanvasSize();
+            double dpiScale = EffectiveWindowScale(this);
+            var here = new MonitorBoundsRecord
             {
-                here.DeviceName = Platform.WebcamScreens.Name(sc);
-                here.X = sc.Bounds.X;
-                here.Y = sc.Bounds.Y;
+                Width = (int)Math.Round(w),
+                Height = (int)Math.Round(h),
+                DpiScale = dpiScale,
+            };
+            PixelPoint liveOrigin = X11Overlay.TryGetRootOrigin(this, out var rootOrigin) ? rootOrigin : Position;
+            TargetMonitors.TryGetValue(this, out var targetState);
+            var screens = Features.ScreenList.Enumerate(this);
+            if (ResolveMonitorIdentity(screens, Screens.ScreenFromWindow(this), liveOrigin, w, h, dpiScale,
+                targetState, CoreSettings.Current.WebcamCalibrationScreen) is { } mon)
+            {
+                here.DeviceName = mon.DeviceName;
+                here.X = mon.X;
+                here.Y = mon.Y;
             }
             return here;
         }
@@ -151,6 +238,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private async Task RunSequenceAsync()
         {
+            if (TargetMonitors.TryGetValue(this, out _)) ReconcileMonitorBounds(this, enterFullScreen: true);
+            var (gridW, gridH) = ResolveCanvasSize();
             Tracker.RememberOn(Here());
             Tracker.Remembered.Collecting = true;
             bool seen = await Stage.RunAsync(CalibrationBubbles.All);
@@ -166,7 +255,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var missed = Stage.Looks.Where(l => !verdict.There.Contains(l.Look)).Select(l => l.Place).ToList();
             var used = Enumerable.Range(0, Stage.Places.Length).Except(missed).ToList();   // a bubble the eyes never came to teaches neither way
             var fit = WebcamCalibrationFit.Fit(used.Select(i => Stage.Samples[i]).ToList(), Stage.Poses,
-                used.Select(i => new OpenCvSharp.Point2d(Stage.Places[i].X, Stage.Places[i].Y)).ToArray(), Bounds.Width, Bounds.Height);
+                used.Select(i => new OpenCvSharp.Point2d(Stage.Places[i].X, Stage.Places[i].Y)).ToArray(), gridW, gridH);
             Log.Information("[Webcam] calibration: {Looks} of {Places} looks, good {Good}, bubbles missed: {Missed}, calibrated way rms {Rx:F0} x {Ry:F0} DIPs",
                 Stage.Looks.Count, Stage.Places.Length, verdict.Good, missed, fit.RmsX, fit.RmsY);
             if (fit.Data is not { } data)
@@ -207,6 +296,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             WebcamQuickRecalWindow.Play("result.mp3", 0.6f);   // CalibrationSoundService.CalibrationVerified
 
             _verifyPanel.IsVisible = _shortcutHintBanner.IsVisible = true;
+            FocusForKeyboard(_btnVerifyDone);
             await Task.WhenAny(learned, Task.Delay(TimeSpan.FromMilliseconds(LearnMs), Time));
             if (Over) return;
             GazeDebugCursor.Show(GazeDebugCursor.VerifyKey);
@@ -234,7 +324,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var dlg = new WebcamCalibrationWindow();
                 PlaceOnCalibratedScreen(dlg, owner);
-                final = await dlg.ShowDialogSafe<bool?>(owner);
+                final = await dlg.ShowFullscreenDialogSafe<bool?>(owner);
                 if (!dlg.WantsRecalibrate) break;
             }
             return final;
@@ -245,36 +335,117 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal static void PlaceOnCalibratedScreen(Window window, Window? owner)
         {
-            var screens = window.Screens.All;
-            if (screens.Count == 0 && owner != null) screens = owner.Screens.All;
+            var screens = Features.ScreenList.Enumerate(window);
+            if (screens.Count == 0 && owner != null) screens = Features.ScreenList.Enumerate(owner);
             var screen = Platform.WebcamScreens.Resolve(screens, CoreSettings.Current.WebcamCalibrationScreen)
                 ?? (owner != null ? owner.Screens.ScreenFromWindow(owner) : null)
                 ?? window.Screens.Primary
                 ?? owner?.Screens.Primary
                 ?? screens.FirstOrDefault();
-            if (screen != null && ApplyMonitorBounds(window, screen.Bounds, screen.Scaling)) return;
+            if (screen != null && ApplyMonitorBounds(window, screen.Bounds, screen.Scaling, Platform.WebcamScreens.Name(screen))) return;
             Platform.WebcamScreens.Place(window);
         }
 
-        /// <summary>Span the full target monitor in DIPs before Show so KWin/X11 and Windows both map full-screen. On Linux
-        /// XWayland/KWin a borderless window can be moved or shrunk all the same when it comes up; then it is put back once.</summary>
-        internal static bool ApplyMonitorBounds(Window window, PixelRect bounds, double scaling)
+        /// <summary>Span the full target monitor in DIPs before Show so KWin/X11 and Windows both map full-screen.</summary>
+        internal static bool ApplyMonitorBounds(Window window, PixelRect bounds, double scaling, string? deviceName = null)
         {
             if (bounds.Width <= 0 || bounds.Height <= 0) return false;
-            double scale = scaling > 0 ? scaling : 1.0;
-            void Again(object? sender, EventArgs e)
+            double screenScale = scaling > 0 ? scaling : 1.0;
+            var state = TargetMonitors.GetOrCreateValue(window);
+            state.Bounds = bounds;
+            state.ScreenScaling = screenScale;
+            state.DeviceName = string.IsNullOrEmpty(deviceName) ? $"{bounds.X},{bounds.Y}" : deviceName;
+            if (!state.Hooked)
             {
-                window.Opened -= Again;
-                if (window.Position != bounds.Position || window.ClientSize.Width < bounds.Width / scale - 2 || window.ClientSize.Height < bounds.Height / scale - 2)
-                    ApplyMonitorBounds(window, bounds, scale);
+                state.Hooked = true;
+                window.ScalingChanged += (_, _) =>
+                {
+                    if (window.IsVisible) ReconcileMonitorBounds(window, enterFullScreen: false);
+                };
             }
-            if (!window.IsVisible) window.Opened += Again;
+            // Pre-map: size with target screen scaling (Windows mixed-DPI and native X11).
+            // Once mapped, ReconcileMonitorBounds switches to the window's actual DesktopScaling
+            // (needed on XWayland where DesktopScaling can be 1.0 while Screen.Scaling > 1.0).
+            double scale = window.IsVisible ? EffectiveWindowScale(window, screenScale) : screenScale;
             window.WindowStartupLocation = WindowStartupLocation.Manual;
             window.WindowState = WindowState.Normal;
             window.Position = bounds.Position;
             window.Width = bounds.Width / scale;
             window.Height = bounds.Height / scale;
+            if (window.IsVisible) X11Overlay.MoveResize(window, bounds);
             return true;
+        }
+
+        internal static double EffectiveWindowScale(Window window, double fallbackScale = 1.0)
+        {
+            if (window.RenderScaling is > 0.25 and < 8.0) return window.RenderScaling;
+            if (window.DesktopScaling is > 0.25 and < 8.0) return window.DesktopScaling;
+            return fallbackScale is > 0.25 and < 8.0 ? fallbackScale : 1.0;
+        }
+
+        internal static void ReconcileMonitorBounds(Window window, bool enterFullScreen)
+        {
+            if (!TargetMonitors.TryGetValue(window, out var state) || state.Reconciling) return;
+            if (state.Bounds.Width <= 0 || state.Bounds.Height <= 0) return;
+            state.Reconciling = true;
+            try
+            {
+                double scale = EffectiveWindowScale(window, state.ScreenScaling);
+                double dipW = state.Bounds.Width / scale;
+                double dipH = state.Bounds.Height / scale;
+                bool needsGeometry = window.Position != state.Bounds.Position
+                    || Math.Abs(window.Width - dipW) > 1.0
+                    || Math.Abs(window.Height - dipH) > 1.0
+                    || window.ClientSize.Width < dipW - 2
+                    || window.ClientSize.Height < dipH - 2;
+                if (needsGeometry)
+                {
+                    window.Position = state.Bounds.Position;
+                    window.Width = dipW;
+                    window.Height = dipH;
+                }
+                else if (!enterFullScreen)
+                {
+                    return;
+                }
+                bool nativeReady = PrepareNativeFullscreen(window, state.Bounds);
+                if (enterFullScreen && nativeReady && window.WindowState != WindowState.FullScreen)
+                    window.WindowState = WindowState.FullScreen;
+            }
+            finally { state.Reconciling = false; }
+        }
+
+        internal static (string DeviceName, int X, int Y)? ResolveMonitorIdentity(
+            IReadOnlyList<Screen> screens,
+            Screen? windowScreen,
+            PixelPoint? liveOrigin,
+            double canvasWidthDip,
+            double canvasHeightDip,
+            double dpiScale,
+            TargetMonitorState? target,
+            string? savedMonitorName)
+        {
+            if (liveOrigin is { } origin && screens.Count > 0)
+            {
+                double scale = dpiScale > 0 ? dpiScale : 1.0;
+                var center = new PixelPoint(
+                    origin.X + (int)Math.Round(Math.Max(0, canvasWidthDip) * scale / 2.0),
+                    origin.Y + (int)Math.Round(Math.Max(0, canvasHeightDip) * scale / 2.0));
+                var hit = screens.FirstOrDefault(s => s.Bounds.Contains(center))
+                    ?? screens.FirstOrDefault(s => s.Bounds.Position == origin);
+                if (hit != null) return (Platform.WebcamScreens.Name(hit), hit.Bounds.X, hit.Bounds.Y);
+            }
+            if (windowScreen != null)
+                return (Platform.WebcamScreens.Name(windowScreen), windowScreen.Bounds.X, windowScreen.Bounds.Y);
+            if (target != null && target.Bounds.Width > 0 && target.Bounds.Height > 0)
+            {
+                var hit = screens.FirstOrDefault(s => s.Bounds == target.Bounds);
+                var name = hit != null ? Platform.WebcamScreens.Name(hit) : target.DeviceName;
+                return (name, target.Bounds.X, target.Bounds.Y);
+            }
+            if (Platform.WebcamScreens.Resolve(screens, savedMonitorName) is { } resolved)
+                return (Platform.WebcamScreens.Name(resolved), resolved.Bounds.X, resolved.Bounds.Y);
+            return null;
         }
 
         private void ShowError(string detail)
@@ -282,6 +453,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _introPanel.IsVisible = false;
             _txtErrorDetail.Text = detail;
             _errorPanel.IsVisible = true;
+            FocusForKeyboard(_btnErrorClose);
         }
     }
 }

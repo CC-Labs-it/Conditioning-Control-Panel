@@ -5,7 +5,9 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
@@ -43,6 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly TextBlock _txtErrorDetail;
         private readonly Border _errorPanel;
         private readonly StackPanel _heading;
+        private readonly Button _btnErrorClose;
 
         /// <summary>Set by the shell while its global Quick Recal and camera chords are armed.</summary>
         internal static Func<string?> HotkeyHint = () => null;
@@ -55,6 +58,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtErrorDetail = this.FindControl<TextBlock>("TxtErrorDetail")!;
             _errorPanel = this.FindControl<Border>("ErrorPanel")!;
             _heading = this.FindControl<StackPanel>("Heading")!;
+            _btnErrorClose = this.FindControl<Button>("BtnErrorClose")!;
             this.FindControl<Grid>("Root")!.Children.Insert(0, Stage);
 
             // WPF QuickRecalHotkeyHint quotes both webcam chords; hidden while either is not armed here.
@@ -65,13 +69,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF openers call App.ApplyCalibrationScreenPlacement: the bubbles must sit on the calibrated monitor.
             WebcamCalibrationWindow.PlaceOnCalibratedScreen(this);
 
-            this.FindControl<Button>("BtnErrorClose")!.Click += (_, _) => Close(_completedOk);
-            KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(_completedOk); };
+            _btnErrorClose.Click += (_, _) => Close(_completedOk);
+            AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        }
+
+        private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            if (!_completedOk) _cancelled = true;
+            Close(_completedOk);
         }
 
         protected override async void OnOpened(EventArgs e)
         {
             base.OnOpened(e);
+            WebcamCalibrationWindow.ReconcileMonitorBounds(this, enterFullScreen: true);
+            var expectedW = Width;
+            var expectedH = Height;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (IsVisible && !_cancelled
+                    && (X11Overlay.BackendOf(TryGetPlatformHandle()) == OverlayBackend.X11
+                        || (Math.Abs(Width - expectedW) <= 1 && Math.Abs(Height - expectedH) <= 1)))
+                    WebcamCalibrationWindow.ReconcileMonitorBounds(this, enterFullScreen: true);
+            }, DispatcherPriority.Loaded);
+            Activate();
+            Focus();
             Active.Add(this);
             if (!Tracker.IsRunning)
             {
@@ -217,6 +241,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             _txtErrorDetail.Text = detail;
             _errorPanel.IsVisible = true;
+            _btnErrorClose.Focus();
         }
     }
 }
