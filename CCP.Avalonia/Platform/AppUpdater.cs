@@ -561,6 +561,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var fill = progress.FindControl<Border>("ProgressFill");
                 var installer = await DownloadInstallerAsync(api, info.Version, p => Dispatcher.UIThread.Post(() =>
                     progress.SetProgress(p / 100.0, (fill?.Parent as Control)?.Bounds.Width ?? 0)));
+                // Nothing downloaded is run until Windows vouches for its signature and the signer is CC Labs.
+                await RequireTrustedInstallerAsync(installer, info.Version);
 
                 var go = await MessageDialog.AskYesNoAsync(progress, Loc.Get("title_ready_to_update"), Loc.Get("msg_ready_to_update"), MessageIcon.Question);
                 progress.Close();
@@ -573,6 +575,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     UpdateFailedDialog.ShowFor(owner, Loc.Get("title_update_not_installed"), Loc.Get("msg_update_permission_declined"));
                 }
             }
+            catch (InstallerNotTrustedException refused)
+            {
+                // Logged, and the file deleted, by RequireTrustedInstallerAsync.
+                try { progress.Close(); } catch { }
+                Restore();
+                if (HoldsBackRefusedVersion(refused.Verdict.Outcome)) ReleaseFeed.SetSkippedUpdateVersion(UserData, info.Version);
+                _ = TellInstallerRefusedAsync(owner, info.Version);
+            }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to download installer");
@@ -581,6 +591,55 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 UpdateFailedDialog.ShowFor(owner, Loc.Get("title_update_failed"), Loc.Get("msg_update_download_failed"), ex.Message);
             }
             finally { if (lockdown != null) lockdown.LockdownActivated -= LockdownStarted; }
+        }
+
+        /// <summary>The signer check, a test seam no product code assigns.</summary>
+        internal static Func<string, string, InstallerTrust.Verdict> InstallerCheck = (path, version) =>
+            InstallerTrust.Check(path, version, OperatingSystem.IsWindows() ? new WindowsAuthenticode() : null);
+
+        /// <summary>
+        /// Whether a refused version is left off offer for SkipMarkerLifetimeHours. Yes when the refusal is about
+        /// what the file is (somebody else's, another product or version, a revoked certificate): the same download
+        /// would only be fetched and refused again. No when Windows could not vouch for the file, which is also
+        /// what a cut download or a file locked by a scanner looks like, so the next try may well pass.
+        /// </summary>
+        internal static bool HoldsBackRefusedVersion(InstallerTrust.Outcome outcome) =>
+            outcome is InstallerTrust.Outcome.WrongSigner or InstallerTrust.Outcome.WrongProduct or InstallerTrust.Outcome.Revoked;
+
+        /// <summary>
+        /// The gate between the download and the install. The Setup comes from the newest GitHub release, so it is
+        /// run only when Windows accepts its signature, the signer is CC Labs and the file is this product at
+        /// <paramref name="version"/>, the version being offered (<see cref="InstallerTrust"/>). A refused file is
+        /// deleted, so nothing later can run it, and <see cref="InstallerNotTrustedException"/> is thrown.
+        /// </summary>
+        internal static async Task RequireTrustedInstallerAsync(string installerPath, string version)
+        {
+            var check = InstallerCheck;
+            var verdict = await Task.Run(() => check(installerPath, version));   // Windows hashes the whole file: off the UI thread
+            if (verdict.Trusted)
+            {
+                Log.Information("Installer signature accepted: {Detail}", verdict.Detail);
+                return;
+            }
+            Log.Error("Installer refused and deleted ({Outcome}): {Detail}", verdict.Outcome, verdict.Detail);
+            try { File.Delete(installerPath); } catch (Exception ex) { Log.Warning(ex, "Could not delete the refused installer"); }
+            throw new InstallerNotTrustedException(verdict);
+        }
+
+        /// <summary>A refused installer is reported with the plain "did not install" box, in words the app already
+        /// has. Not <see cref="UpdateFailedDialog"/>: its whole point is the manual download, and the releases page
+        /// holds the very file that was just refused.</summary>
+        private static async Task TellInstallerRefusedAsync(Window owner, string version)
+        {
+            try
+            {
+                // Topmost, as the update failure dialog it stands in for is.
+                var box = new MessageDialog(Loc.Get("title_update_failed"),
+                    Loc.GetF("msg_update_install_failed", version, CoreReleaseContent.AppVersion),
+                    showCancel: false, icon: MessageIcon.Warning) { Topmost = true };
+                await box.ShowDialogSafe<bool?>(owner);
+            }
+            catch (Exception ex) { Log.Warning(ex, "Could not show the refused-installer notice"); }
         }
 
         /// <summary>Row C88, a test seam no product code assigns: the open windows the download hides, the app's own
