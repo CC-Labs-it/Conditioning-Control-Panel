@@ -1,5 +1,6 @@
 using System;
 using ConditioningControlPanel.Services.Tc;
+using Microsoft.Web.WebView2.Core;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -9,6 +10,45 @@ namespace ConditioningControlPanel.Tests;
 /// owns, the subscriber and medal reads, and the page frame gate (Contract v2 + CONTRACT.md v1).</summary>
 public class TcHostRulesTests
 {
+    // ---- a WebView2 process failure (ccp-bugs #1903) ----
+
+    [Theory]
+    [InlineData(CoreWebView2ProcessFailedKind.GpuProcessExited)]
+    [InlineData(CoreWebView2ProcessFailedKind.UtilityProcessExited)]
+    [InlineData(CoreWebView2ProcessFailedKind.PpapiPluginProcessExited)]
+    [InlineData(CoreWebView2ProcessFailedKind.PpapiBrokerProcessExited)]
+    public void A_process_WebView2_restarts_by_itself_keeps_the_window(CoreWebView2ProcessFailedKind kind)
+        => Assert.Equal(TcWatchVerdict.Keep, TcHostRules.ProcessFailed(kind));
+
+    [Theory]
+    [InlineData(CoreWebView2ProcessFailedKind.BrowserProcessExited)]
+    [InlineData(CoreWebView2ProcessFailedKind.RenderProcessExited)]
+    [InlineData(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)]
+    [InlineData(CoreWebView2ProcessFailedKind.FrameRenderProcessExited)]
+    [InlineData(CoreWebView2ProcessFailedKind.SandboxHelperProcessExited)]
+    [InlineData(CoreWebView2ProcessFailedKind.UnknownProcessExited)]
+    public void A_dead_page_or_browser_still_closes_the_window(CoreWebView2ProcessFailedKind kind)
+        => Assert.Equal(TcWatchVerdict.Close, TcHostRules.ProcessFailed(kind));
+
+    [Fact]
+    public void The_host_asks_the_rule_before_it_closes_on_a_process_failure()
+    {
+        var src = System.IO.File.ReadAllText(RepoFile("ConditioningControlPanel/Services/Tc/TcHostService.cs"));
+        var at = src.IndexOf("OnProcessFailed = kind", StringComparison.Ordinal);
+        Assert.True(at >= 0);
+        var body = src.Substring(at, 600);
+        Assert.True(body.IndexOf("TcHostRules.ProcessFailed(kind)", StringComparison.Ordinal) < body.IndexOf("Close();", StringComparison.Ordinal));
+        Assert.Contains("TcHostRules.ProcessFailed(kind)", body);
+    }
+
+    private static string RepoFile(string rel)
+    {
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, rel))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        return System.IO.Path.Combine(dir!.FullName, rel);
+    }
+
     // ---- edition ----
 
     [Theory]
